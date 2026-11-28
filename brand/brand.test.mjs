@@ -11,6 +11,7 @@ test('approved palette, shared fonts, and identical site navigation', () => {
  for(const locale of ['en','zh','ja','ko'])for(const [key] of nav.links)assert.ok(nav.labels[locale][key]);
  for(const family of ['Geist','Tinos','Noto_Serif_SC','Noto_Serif_JP'])assert.ok(fonts.includes(family));
  assert.match(shell,/data-turboism-brand/);assert.match(shell,/<details/);assert.match(shell,/aria-current/);
+ assert.match(shell,/contact@turboism\.dev/);assert.match(shell,/mailto:/);
  assert.doesNotMatch(shell,/tb-tools|非 Live2D 官方出品|给想法一点活动空间|首页设计预览|为创作者而做/);
  assert.ok(read('../app/layout.tsx').includes('@/brand/brand.css'));
 });

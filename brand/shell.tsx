@@ -5,6 +5,9 @@ import navigation from './navigation.json';
 import { attachQQ, qqMarkup } from './qq.mjs';
 export type BrandLocale = 'en' | 'zh' | 'ja' | 'ko';
 export type BrandSite = 'home' | 'features' | 'docs' | 'sdk' | 'plugins' | 'learn' | 'sponsor' | 'thanks' | 'download' | 'about';
+const BRAND_HOME_HREF = 'https://turboism.dev/';
+const CONTACT_EMAIL = 'contact@turboism.dev';
+const CONTACT_EMAIL_HREF = `mailto:${CONTACT_EMAIL}`;
 function BrandQQ({ locale }: { locale: BrandLocale }) {
   const root = useRef<HTMLSpanElement>(null);
   // React compares dangerouslySetInnerHTML by object identity and rewrites innerHTML whenever it changes, which would
@@ -23,7 +26,7 @@ export function BrandHeader({ active, locale = 'en', languageControl }: { active
   return <header className="tb-header" data-turboism-brand={navigation.version}><div className="tb-header-row"><a className="tb-logo" href="https://turboism.dev/" aria-label="Turboism">Turboism.</a>{nav}{languageControl && <div className="tb-language">{languageControl}</div>}<BrandSocials locale={locale}/><details className="tb-menu"><summary aria-label={text.menu}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></summary><div className="tb-menu-panel">{nav}{languageControl && <div className="tb-language">{languageControl}</div>}</div></details></div></header>;
 }
 export function BrandFooter() {
-  return <footer className="tb-footer"><div><a href="https://turboism.dev/">Turboism</a> © {new Date().getFullYear()}</div></footer>;
+  return <footer className="tb-footer"><div><span><a href={BRAND_HOME_HREF}>Turboism</a> © {new Date().getFullYear()}</span><a className="tb-footer-contact" href={CONTACT_EMAIL_HREF}>{CONTACT_EMAIL}</a></div></footer>;
 }
 export function BrandLanguage({ locale, onChange }: { locale: BrandLocale; onChange: (locale: BrandLocale) => void }) {
   return <div className="tb-locale" role="group" aria-label="Language">{(['en', 'zh', 'ja', 'ko'] as const).map(value => <button key={value} type="button" lang={value === 'zh' ? 'zh-CN' : value} aria-pressed={value === locale} onClick={() => onChange(value)}>{({ en: 'EN', zh: '中文', ja: '日本語', ko: '한국어' })[value]}</button>)}</div>;

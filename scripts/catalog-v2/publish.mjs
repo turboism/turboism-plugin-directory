@@ -36,7 +36,7 @@
 // inputs are accepted (no .tplugin, no ZIP store input). Nothing is written
 // to `--out` unless every stage passes. The private key never enters this
 // repository.
-import { lstatSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import path from "node:path";
 import {
   checkJarBinding,
@@ -272,6 +272,18 @@ const committed = commitPointer(outDir, next.id);
 if (!committed.ok) {
   fail("pointer", committed.message);
 }
+
+// Prune superseded generation readmes/ trees to keep static deployment file counts bounded
+// while preserving every historical catalog.json and catalog.json.sig snapshot.
+const generationsRoot = path.join(outDir, "generations");
+for (const entry of readdirSync(generationsRoot, { withFileTypes: true })) {
+  if (!entry.isDirectory() || entry.name === next.id) continue;
+  const oldReadmesDir = path.join(generationsRoot, entry.name, "readmes");
+  if (existsSync(oldReadmesDir)) {
+    rmSync(oldReadmesDir, { recursive: true, force: true });
+  }
+}
+
 console.log(
   `published generation ${next.id} -> ${path.join(outDir, "generations", next.id)} (${canonicalBytes.length} catalog bytes, ${envelopeBytes.length} signature bytes); pointer committed`,
 );

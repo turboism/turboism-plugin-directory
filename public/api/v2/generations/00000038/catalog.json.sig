@@ -1,0 +1,1 @@
+{"format":"turboism.plugin.catalog.signature","schemaVersion":2,"algorithm":"Ed25519","keyId":"turboism-official-v1","catalogSha256":"3e0eac099d9b2eff8817abf7d072f8fcd8573f37ba08e871f22321041bd031a9","signature":"3O5aikmVZc2gzGyZeeajwMJzCs6nS2seaem3+aAx6ft4wdArm+t4eB5zq/Pfgfx6aeoA97wKPGn9KAhmg6dzBg=="}

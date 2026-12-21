@@ -42,6 +42,15 @@ import {
 } from "@/lib/auth/client";
 import { withBasePath } from "@/lib/base-path.mjs";
 import { resolveLocalizedPlugin } from "@/lib/directory-view.mjs";
+import {
+  CHUNK_BYTE_SIZE,
+  CHUNK_UPLOAD_THRESHOLD_BYTES,
+  MAX_TOTAL_UPLOAD_BYTES,
+  packDirectoryEntriesToZipBytes,
+  sha256HexBrowser,
+  sliceBytesIntoChunks,
+} from "@/lib/submissions/client-chunk-packer";
+import type { ChunkedUploadDescriptor } from "@/lib/submissions/chunk-staging.d.mts";
 
 const SUMMARY_OVERRIDE_LOCALES = ["en", "zh", "ja", "ko"] as const;
 type SummaryOverrideLocale = (typeof SUMMARY_OVERRIDE_LOCALES)[number];
@@ -198,6 +207,8 @@ export function SubmitWizard() {
 
   // Direct Upload state
   const [uploadTarget, setUploadTarget] = useState<SelectedUploadTarget | null>(null);
+  const [stagedChunkedUpload, setStagedChunkedUpload] = useState<ChunkedUploadDescriptor | null>(null);
+  const [uploadProgressText, setUploadProgressText] = useState<string | null>(null);
   const [uploadChannel, setUploadChannel] = useState<"stable" | "preview">("stable");
   const [dragActive, setDragActive] = useState(false);
   const archiveInputRef = useRef<HTMLInputElement | null>(null);
@@ -392,6 +403,7 @@ export function SubmitWizard() {
   const handleArchiveFileSelected = (fileList: FileList | null) => {
     if (!fileList || fileList.length === 0) return;
     const file = fileList[0];
+    setStagedChunkedUpload(null);
     setUploadTarget({
       kind: "archive",
       file,
@@ -415,6 +427,7 @@ export function SubmitWizard() {
       entries.push({ file: f, relativePath: rel });
       totalBytes += f.size;
     }
+    setStagedChunkedUpload(null);
     setUploadTarget({
       kind: "directory",
       folderName,
@@ -440,6 +453,7 @@ export function SubmitWizard() {
         const dirEntries = await readAllWebKitDirectoryEntries(entry, entry.name);
         if (dirEntries.length > 0) {
           const totalBytes = dirEntries.reduce((acc, cur) => acc + cur.file.size, 0);
+          setStagedChunkedUpload(null);
           setUploadTarget({
             kind: "directory",
             folderName: entry.name,
@@ -461,6 +475,7 @@ export function SubmitWizard() {
         relativePath: f.name,
       }));
       const totalBytes = entries.reduce((acc, cur) => acc + cur.file.size, 0);
+      setStagedChunkedUpload(null);
       setUploadTarget({
         kind: "directory",
         folderName: "plugin",
@@ -489,30 +504,139 @@ export function SubmitWizard() {
     };
   };
 
-  const buildFetchInitForMode = (): RequestInit => {
+  const prepareRequestInitForMode = async (options?: {
+    reuseStagedChunks?: boolean;
+  }): Promise<RequestInit> => {
     const sharedOverrides = buildOverridesPayload();
+
     if (mode === "upload" && uploadTarget) {
-      const formData = new FormData();
-      formData.set(
-        "payload",
-        JSON.stringify({
-          ...sharedOverrides,
-          channel: uploadChannel,
-          folderName: uploadTarget.kind === "directory" ? uploadTarget.folderName : undefined,
-        }),
-      );
-      if (uploadTarget.kind === "archive") {
-        formData.set("packageFile", uploadTarget.file, uploadTarget.file.name);
-      } else {
-        for (const item of uploadTarget.entries) {
-          formData.append("directoryFiles", item.file, item.file.name);
-          formData.append("directoryPaths", item.relativePath);
-        }
+      // Reuse already-staged HMAC chunk receipts during Step 2 (Submit PR) so large files are never uploaded twice!
+      if (options?.reuseStagedChunks && stagedChunkedUpload) {
+        return {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            ...sharedOverrides,
+            channel: uploadChannel,
+            folderName: uploadTarget.kind === "directory" ? uploadTarget.folderName : undefined,
+            chunkedUpload: stagedChunkedUpload,
+          }),
+        };
       }
+
+      let archiveFileName: string;
+      let archiveBytes: Uint8Array;
+
+      if (uploadTarget.kind === "directory") {
+        setUploadProgressText(copy.submit.packingDirectoryProgress);
+        const packed = await packDirectoryEntriesToZipBytes(uploadTarget.entries);
+        archiveFileName = `${uploadTarget.folderName || "plugin"}.zip`;
+        archiveBytes = packed.zipBytes;
+      } else {
+        if (uploadTarget.file.size > MAX_TOTAL_UPLOAD_BYTES) {
+          const err = new Error("PACKAGE_TOO_LARGE");
+          throw err;
+        }
+        archiveFileName = uploadTarget.file.name || "plugin.jar";
+        archiveBytes = new Uint8Array(await uploadTarget.file.arrayBuffer());
+      }
+
+      // Fast single-request path when <= 3 MiB (well beneath Vercel's 4.5 MB request body limit)
+      if (archiveBytes.byteLength <= CHUNK_UPLOAD_THRESHOLD_BYTES) {
+        setStagedChunkedUpload(null);
+        setUploadProgressText(null);
+        const formData = new FormData();
+        formData.set(
+          "payload",
+          JSON.stringify({
+            ...sharedOverrides,
+            channel: uploadChannel,
+            folderName: uploadTarget.kind === "directory" ? uploadTarget.folderName : undefined,
+          }),
+        );
+        const safeCopy = new Uint8Array(archiveBytes.byteLength);
+        safeCopy.set(archiveBytes);
+        const blob = new Blob([safeCopy.buffer], { type: "application/octet-stream" });
+        formData.set("packageFile", blob, archiveFileName);
+        return {
+          method: "POST",
+          credentials: "same-origin",
+          body: formData,
+        };
+      }
+
+      // Multi-request chunked path (> 3 MiB): slice into <= 3 MiB binary requests to /api/submissions/upload-chunk
+      const slices = sliceBytesIntoChunks(archiveBytes, CHUNK_BYTE_SIZE);
+      const totalSha256 = await sha256HexBrowser(archiveBytes);
+      const randomHex = Array.from(crypto.getRandomValues(new Uint8Array(12)))
+        .map((b) => b.toString(16).padStart(2, "0"))
+        .join("");
+      const uploadId = `up_${Date.now().toString(36)}_${randomHex}`;
+      const receipts: string[] = [];
+
+      for (let idx = 0; idx < slices.length; idx += 1) {
+        setUploadProgressText(
+          copy.submit.uploadingChunksProgress
+            .replace("{current}", String(idx + 1))
+            .replace("{total}", String(slices.length)),
+        );
+        const slice = slices[idx];
+        const chunkSha256 = await sha256HexBrowser(slice);
+        const chunkCopy = new Uint8Array(slice.byteLength);
+        chunkCopy.set(slice);
+
+        const params = new URLSearchParams({
+          uploadId,
+          chunkIndex: String(idx),
+          totalChunks: String(slices.length),
+          sha256: chunkSha256,
+        });
+        const chunkResp = await fetch(
+          withBasePath(`/api/submissions/upload-chunk?${params.toString()}`),
+          {
+            method: "POST",
+            credentials: "same-origin",
+            headers: {
+              "Content-Type": "application/octet-stream",
+            },
+            body: chunkCopy.buffer,
+          },
+        );
+        const chunkJson = (await chunkResp.json().catch(() => ({}))) as {
+          ok?: boolean;
+          receipt?: string;
+          error?: { code?: string; message?: string };
+        };
+        if (!chunkResp.ok || !chunkJson.ok || typeof chunkJson.receipt !== "string") {
+          const err = new Error(chunkJson.error?.message || "Chunk upload failed") as Error & {
+            apiCode?: string;
+          };
+          err.apiCode = chunkJson.error?.code;
+          throw err;
+        }
+        receipts.push(chunkJson.receipt);
+      }
+
+      const descriptor: ChunkedUploadDescriptor = {
+        fileName: archiveFileName,
+        totalSize: archiveBytes.byteLength,
+        totalSha256,
+        receipts,
+      };
+      setStagedChunkedUpload(descriptor);
+      setUploadProgressText(copy.submit.verifyingChunksProgress);
+
       return {
         method: "POST",
         credentials: "same-origin",
-        body: formData,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...sharedOverrides,
+          channel: uploadChannel,
+          folderName: uploadTarget.kind === "directory" ? uploadTarget.folderName : undefined,
+          chunkedUpload: descriptor,
+        }),
       };
     }
 
@@ -535,16 +659,15 @@ export function SubmitWizard() {
     if (mode === "upload" && !uploadTarget) return;
 
     setPreflightLoading(true);
+    setUploadProgressText(null);
     setPreflightError(null);
     setSubmitError(null);
     setSubmitResult(null);
     setAcknowledged(false);
 
     try {
-      const response = await fetch(
-        withBasePath("/api/submissions/preflight"),
-        buildFetchInitForMode(),
-      );
+      const fetchInit = await prepareRequestInitForMode({ reuseStagedChunks: false });
+      const response = await fetch(withBasePath("/api/submissions/preflight"), fetchInit);
       const payload = (await response.json().catch(() => ({}))) as
         | PreflightSuccessResponse
         | SubmissionApiErrorPayload;
@@ -568,10 +691,24 @@ export function SubmitWizard() {
         setActiveReadmeLocale(availableLocales[0]);
       }
       setStep(2);
-    } catch {
-      setPreflightError({ message: copy.submissionErrors.unknown, issues: [] });
+    } catch (error) {
+      const errWithCode = error as Error & { apiCode?: string };
+      if (errWithCode?.message === "PACKAGE_TOO_LARGE") {
+        setPreflightError({
+          message: resolveSubmissionErrorMessage(copy, "package_too_large"),
+          issues: [],
+        });
+      } else if (errWithCode?.apiCode) {
+        setPreflightError({
+          message: resolveSubmissionErrorMessage(copy, errWithCode.apiCode, errWithCode.message),
+          issues: [],
+        });
+      } else {
+        setPreflightError({ message: copy.submissionErrors.unknown, issues: [] });
+      }
     } finally {
       setPreflightLoading(false);
+      setUploadProgressText(null);
     }
   };
 
@@ -581,10 +718,8 @@ export function SubmitWizard() {
     setSubmittingPr(true);
     setSubmitError(null);
     try {
-      const response = await fetch(
-        withBasePath("/api/submissions/submit"),
-        buildFetchInitForMode(),
-      );
+      const fetchInit = await prepareRequestInitForMode({ reuseStagedChunks: true });
+      const response = await fetch(withBasePath("/api/submissions/submit"), fetchInit);
       const payload = (await response.json().catch(() => ({}))) as
         | SubmitPrSuccessResponse
         | SubmissionApiErrorPayload;
@@ -596,15 +731,23 @@ export function SubmitWizard() {
       }
 
       setSubmitResult(payload);
-    } catch {
-      setSubmitError(copy.submissionErrors.unknown);
+    } catch (error) {
+      const errWithCode = error as Error & { apiCode?: string };
+      if (errWithCode?.apiCode) {
+        setSubmitError(resolveSubmissionErrorMessage(copy, errWithCode.apiCode, errWithCode.message));
+      } else {
+        setSubmitError(copy.submissionErrors.unknown);
+      }
     } finally {
       setSubmittingPr(false);
+      setUploadProgressText(null);
     }
   };
 
   const resetWizardForAnother = () => {
     setStep(1);
+    setStagedChunkedUpload(null);
+    setUploadProgressText(null);
     setPreflightResult(null);
     setPreflightError(null);
     setSubmitResult(null);
@@ -928,7 +1071,7 @@ export function SubmitWizard() {
                         <FileCheck2 size={16} />
                       )}
                       {preflightLoading
-                        ? copy.submit.runningPreflight
+                        ? uploadProgressText ?? copy.submit.runningPreflight
                         : copy.submit.runPreflightButton}
                     </button>
                   </div>

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import {
   AUTH_COOKIE_PATH,
   OAUTH_FLOW_COOKIE_NAME,
@@ -80,6 +80,72 @@ test("sealSession and verifySession require positive integer githubId and reject
     "utf8",
   ).toString("base64url");
   assert.equal(verifySession(`${parts[0]}.${forgedPayload}.${parts[2]}`, TEST_SECRET, { nowMs }).ok, false);
+});
+
+test("sealSession and verifySession preserve Google and Discord identities and reject malformed provider fields", () => {
+  const nowMs = 1_750_000_000_000;
+
+  const googleToken = sealSession(
+    {
+      githubId: 201,
+      login: "g-ada",
+      name: "Ada Lovelace",
+      avatarUrl: "https://lh3.googleusercontent.com/a/ada=s96-c",
+      provider: "google",
+      googleId: "109876543210987654321",
+    },
+    TEST_SECRET,
+    { nowMs },
+  );
+  const googleSession = verifySession(googleToken, TEST_SECRET, { nowMs });
+  assert.equal(googleSession.ok, true);
+  assert.equal(googleSession.session.provider, "google");
+  assert.equal(googleSession.session.googleId, "109876543210987654321");
+
+  const discordToken = sealSession(
+    {
+      githubId: 202,
+      login: "d-ada",
+      name: "Ada",
+      avatarUrl: "",
+      provider: "discord",
+      discordId: "123456789012345678",
+    },
+    TEST_SECRET,
+    { nowMs },
+  );
+  const discordSession = verifySession(discordToken, TEST_SECRET, { nowMs });
+  assert.equal(discordSession.ok, true);
+  assert.equal(discordSession.session.provider, "discord");
+  assert.equal(discordSession.session.discordId, "123456789012345678");
+
+  const githubSession = verifySession(
+    sealSession({ githubId: 203, login: "octocat", provider: "github" }, TEST_SECRET, { nowMs }),
+    TEST_SECRET,
+    { nowMs },
+  ).session;
+  assert.equal(githubSession.provider, undefined);
+  assert.equal(githubSession.googleId, undefined);
+  assert.equal(githubSession.discordId, undefined);
+
+  const issuedAt = Math.floor(nowMs / 1000);
+  const basePayload = {
+    githubId: 204,
+    login: "mallory",
+    name: "",
+    avatarUrl: "",
+    issuedAt,
+    expiresAt: issuedAt + 3600,
+  };
+  const forge = (extra) => {
+    const payload = Buffer.from(JSON.stringify({ ...basePayload, ...extra }), "utf8").toString("base64url");
+    const signature = createHmac("sha256", TEST_SECRET).update(`v1.${payload}`, "utf8").digest("base64url");
+    return `v1.${payload}.${signature}`;
+  };
+
+  assert.equal(verifySession(forge({ provider: "attacker" }), TEST_SECRET, { nowMs }).ok, false);
+  assert.equal(verifySession(forge({ provider: "google", googleId: "" }), TEST_SECRET, { nowMs }).ok, false);
+  assert.equal(verifySession(forge({ provider: "discord", discordId: 7 }), TEST_SECRET, { nowMs }).ok, false);
 });
 
 test("isDevMockAuthEnabled only permits mock auth outside production with ALLOW_DEV_MOCK_AUTH=1", () => {

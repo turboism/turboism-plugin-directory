@@ -674,7 +674,6 @@ export function SubmitWizard() {
 
   const handleRunPreflight = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!slugOverride.trim()) return;
     if (mode === "github" && (!selectedTag || !selectedAssetName)) return;
     if (mode === "upload" && !uploadTarget) return;
 
@@ -1041,15 +1040,11 @@ export function SubmitWizard() {
 
                   <OptionalOverridesPanel
                     copy={copy}
-                    ownerLogin={session.user?.login ?? ""}
                     showClassificationFields={true}
                     categoryOverride={categoryOverride}
                     onCategoryChange={setCategoryOverride}
                     tagsInput={tagsInput}
                     onTagsInputChange={setTagsInput}
-                    slugOverride={slugOverride}
-                    onSlugChange={setSlugOverride}
-                    slugLocked={false}
                     authorOverride={authorOverride}
                     onAuthorChange={setAuthorOverride}
                     homepageUrl={homepageUrl}
@@ -1067,7 +1062,7 @@ export function SubmitWizard() {
                   <div className="flex justify-end">
                     <button
                       type="submit"
-                      disabled={preflightLoading || !uploadTarget || !slugOverride.trim()}
+                      disabled={preflightLoading || !uploadTarget}
                       className="inline-flex items-center gap-2 rounded-full bg-[var(--tb-violet)] px-6 py-3 text-sm font-medium text-white shadow-sm hover:bg-[var(--tb-deep)] disabled:opacity-50 cursor-pointer"
                     >
                       {preflightLoading ? (
@@ -1257,15 +1252,11 @@ export function SubmitWizard() {
 
                           <OptionalOverridesPanel
                             copy={copy}
-                            ownerLogin={session.user?.login ?? ""}
                             showClassificationFields={false}
                             categoryOverride={categoryOverride}
                             onCategoryChange={setCategoryOverride}
                             tagsInput={tagsInput}
                             onTagsInputChange={setTagsInput}
-                            slugOverride={slugOverride}
-                            onSlugChange={setSlugOverride}
-                            slugLocked={Boolean(releasesData.catalogedPlugin)}
                             authorOverride={authorOverride}
                             onAuthorChange={setAuthorOverride}
                             homepageUrl={homepageUrl}
@@ -1283,7 +1274,7 @@ export function SubmitWizard() {
                           <div className="flex justify-end">
                             <button
                               type="submit"
-                              disabled={preflightLoading || !selectedTag || !selectedAssetName || !slugOverride.trim()}
+                              disabled={preflightLoading || !selectedTag || !selectedAssetName}
                               className="inline-flex items-center gap-2 rounded-full bg-[var(--tb-violet)] px-6 py-3 text-sm font-medium text-white shadow-sm hover:bg-[var(--tb-deep)] disabled:opacity-50 cursor-pointer"
                             >
                               {preflightLoading ? (
@@ -1329,15 +1320,11 @@ export function SubmitWizard() {
 
 function OptionalOverridesPanel({
   copy,
-  ownerLogin,
   showClassificationFields,
   categoryOverride,
   onCategoryChange,
   tagsInput,
   onTagsInputChange,
-  slugOverride,
-  onSlugChange,
-  slugLocked,
   authorOverride,
   onAuthorChange,
   homepageUrl,
@@ -1348,15 +1335,11 @@ function OptionalOverridesPanel({
   onSummaryOverridesChange,
 }: {
   copy: Copy;
-  ownerLogin: string;
   showClassificationFields: boolean;
   categoryOverride: string;
   onCategoryChange: (val: string) => void;
   tagsInput: string;
   onTagsInputChange: (val: string) => void;
-  slugOverride: string;
-  onSlugChange: (val: string) => void;
-  slugLocked: boolean;
   authorOverride: string;
   onAuthorChange: (val: string) => void;
   homepageUrl: string;
@@ -1375,28 +1358,6 @@ function OptionalOverridesPanel({
       </h3>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <label className="block space-y-1.5">
-          <span className="text-xs font-medium text-[var(--tb-ink)]">
-            {copy.submit.slugOverrideLabel} <span className="text-rose-600">*</span>
-          </span>
-          <div className="flex items-center rounded-xl border border-[var(--tb-border)] bg-white focus-within:border-[var(--tb-violet)] overflow-hidden">
-            {ownerLogin && !slugLocked && (
-              <span className="select-none border-r border-[var(--tb-border)] bg-[var(--tb-soft)]/60 px-2.5 py-2 font-mono text-xs text-[var(--tb-muted)]">
-                {ownerLogin}/
-              </span>
-            )}
-            <input
-              type="text"
-              required
-              value={slugOverride}
-              onChange={(event) => onSlugChange(event.target.value)}
-              disabled={slugLocked}
-              placeholder="my-plugin"
-              className="w-full min-w-0 bg-transparent px-3 py-2 text-sm font-mono text-[var(--tb-ink)] disabled:bg-[var(--tb-soft)] disabled:text-[var(--tb-muted)] focus:outline-none"
-            />
-          </div>
-        </label>
-
         <label className="block space-y-1.5">
           <span className="text-xs font-medium text-[var(--tb-ink)]">
             {copy.submit.authorOverrideLabel}

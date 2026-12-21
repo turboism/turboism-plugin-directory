@@ -1,6 +1,9 @@
 export const OWNERSHIP_FORMAT: "turboism.plugin.ownership";
 export const OWNERSHIP_SCHEMA_VERSION: 1;
 export const PUBLISHERS_MANIFEST_PATH: ".github/turboism-publishers.json";
+export const DIRECTORY_HOSTED_REPO_FULL_NAME: "turboism/turboism-plugin-directory";
+export const DIRECTORY_HOSTED_REPO_URL: "https://github.com/turboism/turboism-plugin-directory";
+export const DIRECTORY_HOSTED_REPO_ID: number;
 export const RESERVED_CORE_PLUGIN_ID: "dev.turboism.core";
 export const RESERVED_TURBOISM_NAMESPACE_PREFIX: "dev.turboism.";
 export const RETIRED_CLIENT_PLUGIN_IDS: readonly string[];
@@ -38,6 +41,7 @@ export interface NamespaceValidationInput {
   repositoryUrl: string;
   catalog: { plugins: Array<Record<string, unknown>> };
   ownership: OwnershipRegistry;
+  allowSameOwnerHostedSwitch?: boolean;
 }
 
 export type NamespaceValidationResult =
@@ -67,8 +71,16 @@ export type PublisherVerificationResult =
   | { ok: true; reason: "repo_owner" | "org_public_member" | "publishers_manifest" }
   | { ok: false; error: string };
 
+export type AuthorDisplayNameValidationResult =
+  | { ok: true; name: string }
+  | { ok: false; error: string };
+
 export function isReservedOrRetiredPluginId(pluginId: string): boolean;
 export function normalizeGitHubRepositoryUrl(rawUrl: unknown): string | null;
+export function normalizeCustomHttpsUrl(rawUrl: unknown): string | null;
+export function validateThirdPartyAuthorDisplayName(
+  rawName: unknown,
+): AuthorDisplayNameValidationResult;
 export function parseOwnershipRegistry(input: Buffer | Uint8Array | string | unknown): ParseOwnershipResult;
 export function serializeOwnershipRegistry(registry: OwnershipRegistry): string;
 export function validatePluginNamespaceAndOwnership(

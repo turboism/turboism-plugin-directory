@@ -8,6 +8,7 @@ import {
   GitPullRequest,
   Loader2,
   LogIn,
+  Package,
   PlusCircle,
   RefreshCw,
   Sparkles,
@@ -347,7 +348,14 @@ export function PublisherDashboard() {
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {(activeData?.catalogedPlugins ?? []).map((plugin) => {
-                  const ownerRepo = extractRepoFullName(plugin.repository);
+                  const hostRepo = plugin.releaseHostRepository ?? plugin.repository;
+                  const ownerRepo = extractRepoFullName(hostRepo);
+                  const isDirectHosted =
+                    Boolean(plugin.isDirectHosted) ||
+                    ownerRepo.toLowerCase() === "turboism/turboism-plugin-directory";
+                  const submitHref = isDirectHosted
+                    ? `/submit?mode=upload&slug=${encodeURIComponent(plugin.slug)}`
+                    : `/submit?mode=github&repo=${encodeURIComponent(ownerRepo)}`;
                   const trustValue: PluginTrust =
                     plugin.trust === "official" ? "official" : "reviewed-third-party";
                   return (
@@ -362,6 +370,12 @@ export function PublisherDashboard() {
                           >
                             {trustValue === "official" ? copy.official : copy.reviewed}
                           </span>
+                          {isDirectHosted && (
+                            <span className="inline-flex items-center gap-1 rounded-full border border-[var(--tb-border)] bg-[var(--tb-soft)] px-2.5 py-0.5 font-mono text-[11px] font-semibold text-[var(--tb-violet)]">
+                              <Package size={11} />
+                              {copy.dashboard.directHostedBadge}
+                            </span>
+                          )}
                           {plugin.latestVersion && (
                             <span className="rounded border border-[var(--tb-border)] bg-white px-2 py-0.5 font-mono text-[11px] font-semibold text-[var(--tb-ink)]">
                               v{plugin.latestVersion}
@@ -388,16 +402,18 @@ export function PublisherDashboard() {
                           href={plugin.repository}
                           target="_blank"
                           rel="noreferrer"
-                          className="inline-flex items-center gap-1 font-mono text-xs text-[var(--tb-violet)] hover:underline"
+                          className="inline-flex items-center gap-1 font-mono text-xs text-[var(--tb-violet)] hover:underline break-all"
                         >
-                          {ownerRepo}
-                          <ArrowUpRight size={13} />
+                          {plugin.repository.startsWith("https://github.com/")
+                            ? extractRepoFullName(plugin.repository)
+                            : plugin.repository}
+                          <ArrowUpRight size={13} className="shrink-0" />
                         </a>
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-[var(--tb-border)]">
                         <Link
-                          href={`/submit?repo=${encodeURIComponent(ownerRepo)}`}
+                          href={submitHref}
                           className="inline-flex items-center gap-1.5 rounded-full bg-[var(--tb-violet)] px-4 py-2 text-xs font-medium text-white hover:bg-[var(--tb-deep)] transition-colors"
                         >
                           <PlusCircle size={13} />

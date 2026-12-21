@@ -1,5 +1,6 @@
 import { withBasePath } from "@/lib/base-path.mjs";
 import type { Copy } from "@/components/language-provider";
+import type { ArchiveNormalizationMode } from "@/lib/submissions/archive-normalizer.d.mts";
 import type { BytecodeAuditReport } from "@/lib/submissions/bytecode-scan.d.mts";
 import type { DevMockSimulatedPr } from "@/lib/submissions/dev-mock-fixtures.d.mts";
 import type {
@@ -79,6 +80,7 @@ export interface PreflightSuccessResponse {
       summary: string;
       trust: string;
       author: string;
+      submitterLogin?: string;
       license: string;
       repository: string;
       support: string;
@@ -91,6 +93,11 @@ export interface PreflightSuccessResponse {
     permissions: Array<{ id: string; scope: string; reason: string }>;
     bytecodeAudit: BytecodeAuditReport;
     readmesHtml: Record<string, string>;
+    packageNormalization?: {
+      mode: ArchiveNormalizationMode;
+      assetFileName: string;
+      size: number;
+    };
   };
 }
 

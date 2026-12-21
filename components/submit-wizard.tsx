@@ -8,7 +8,10 @@ import {
   ArrowRight,
   ArrowUpRight,
   CheckCircle2,
+  FileArchive,
   FileCheck2,
+  FolderOpen,
+  GitBranch,
   GitPullRequest,
   Loader2,
   LogIn,
@@ -16,10 +19,12 @@ import {
   ShieldAlert,
   ShieldCheck,
   Sparkles,
+  Upload,
+  X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { trustBadgeClassName } from "@/components/directory-browser";
-import { useLanguage } from "@/components/language-provider";
+import { useLanguage, type Copy } from "@/components/language-provider";
 import {
   AUTH_CHANGED_EVENT,
   type AuthSessionState,
@@ -40,6 +45,74 @@ import { resolveLocalizedPlugin } from "@/lib/directory-view.mjs";
 
 const SUMMARY_OVERRIDE_LOCALES = ["en", "zh", "ja", "ko"] as const;
 type SummaryOverrideLocale = (typeof SUMMARY_OVERRIDE_LOCALES)[number];
+type SubmissionMode = "upload" | "github";
+
+type SelectedUploadTarget =
+  | {
+      kind: "archive";
+      file: File;
+      displayName: string;
+      totalBytes: number;
+    }
+  | {
+      kind: "directory";
+      folderName: string;
+      entries: Array<{ file: File; relativePath: string }>;
+      displayName: string;
+      totalBytes: number;
+    };
+
+interface WebKitFileEntry {
+  isFile: boolean;
+  isDirectory: boolean;
+  name: string;
+  fullPath: string;
+  file?: (success: (file: File) => void, error?: (err: unknown) => void) => void;
+  createReader?: () => {
+    readEntries: (
+      success: (entries: WebKitFileEntry[]) => void,
+      error?: (err: unknown) => void,
+    ) => void;
+  };
+}
+
+async function readAllWebKitDirectoryEntries(
+  dirEntry: WebKitFileEntry,
+  prefix: string,
+): Promise<Array<{ file: File; relativePath: string }>> {
+  const reader = dirEntry.createReader?.();
+  if (!reader) return [];
+  const collected: WebKitFileEntry[] = [];
+  for (;;) {
+    const batch = await new Promise<WebKitFileEntry[]>((resolve) => {
+      reader.readEntries(
+        (entries) => resolve(entries),
+        () => resolve([]),
+      );
+    });
+    if (batch.length === 0) break;
+    collected.push(...batch);
+  }
+  const results: Array<{ file: File; relativePath: string }> = [];
+  for (const child of collected) {
+    const childPath = prefix ? `${prefix}/${child.name}` : child.name;
+    if (child.isFile && child.file) {
+      const fileObj = await new Promise<File | null>((resolve) => {
+        child.file?.(
+          (f) => resolve(f),
+          () => resolve(null),
+        );
+      });
+      if (fileObj) {
+        results.push({ file: fileObj, relativePath: childPath });
+      }
+    } else if (child.isDirectory) {
+      const nested = await readAllWebKitDirectoryEntries(child, childPath);
+      results.push(...nested);
+    }
+  }
+  return results;
+}
 
 interface ManifestReleaseSummary {
   version: string;
@@ -91,14 +164,23 @@ function riskBadgeClassName(riskLevel: string): string {
 
 /**
  * Interactive two-step third-party plugin submission wizard (/submit):
- * Step 1 selects a verified repository, release, and optional overrides to run preflight;
- * Step 2 inspects L1/L2 audit findings, live previews, and submits the GitOps review PR.
+ * Supports both Direct Package Upload (.jar / .zip / Folder drop — zero Git barrier)
+ * and GitHub Release Import, plus custom Display Nickname, Custom Homepage & Support URLs,
+ * and localized summaries.
  */
 export function SubmitWizard() {
   const { copy, language, catalogLocale } = useLanguage();
   const searchParams = useSearchParams();
   const repoQueryParam = searchParams.get("repo")?.trim() ?? "";
+  const slugQueryParam = searchParams.get("slug")?.trim() ?? "";
+  const modeQueryParam = searchParams.get("mode")?.trim() ?? "";
 
+  const initialMode: SubmissionMode =
+    modeQueryParam === "github" || (repoQueryParam.length > 0 && modeQueryParam !== "upload")
+      ? "github"
+      : "upload";
+
+  const [mode, setMode] = useState<SubmissionMode>(initialMode);
   const [session, setSession] = useState<AuthSessionState | null>(null);
   const [sessionLoading, setSessionLoading] = useState(true);
 
@@ -113,7 +195,18 @@ export function SubmitWizard() {
 
   const [selectedTag, setSelectedTag] = useState("");
   const [selectedAssetName, setSelectedAssetName] = useState("");
-  const [slugOverride, setSlugOverride] = useState("");
+
+  // Direct Upload state
+  const [uploadTarget, setUploadTarget] = useState<SelectedUploadTarget | null>(null);
+  const [uploadChannel, setUploadChannel] = useState<"stable" | "preview">("stable");
+  const [dragActive, setDragActive] = useState(false);
+  const archiveInputRef = useRef<HTMLInputElement | null>(null);
+  const folderInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Shared optional overrides (persisted in catalog!)
+  const [slugOverride, setSlugOverride] = useState(slugQueryParam);
+  const [authorOverride, setAuthorOverride] = useState("");
+  const [homepageUrl, setHomepageUrl] = useState("");
   const [supportUrl, setSupportUrl] = useState("");
   const [summaryOverrides, setSummaryOverrides] = useState<Record<SummaryOverrideLocale, string>>({
     en: "",
@@ -137,6 +230,13 @@ export function SubmitWizard() {
   const [submitResult, setSubmitResult] = useState<SubmitPrSuccessResponse | null>(null);
 
   const autoLoadedRepoRef = useRef<string>("");
+
+  useEffect(() => {
+    if (folderInputRef.current) {
+      folderInputRef.current.setAttribute("webkitdirectory", "");
+      folderInputRef.current.setAttribute("directory", "");
+    }
+  }, [step, mode, session?.authenticated]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -257,18 +357,20 @@ export function SubmitWizard() {
   );
 
   useEffect(() => {
-    if (!session?.authenticated) return;
+    if (!session?.authenticated || mode !== "github") return;
+    if (repos.length > 0) return;
     const timer = window.setTimeout(() => {
       void loadUserRepositories();
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [session?.authenticated, loadUserRepositories]);
+  }, [session?.authenticated, mode, repos.length, loadUserRepositories]);
 
   useEffect(() => {
     if (!session?.authenticated || !repoQueryParam) return;
     if (autoLoadedRepoRef.current === repoQueryParam) return;
     autoLoadedRepoRef.current = repoQueryParam;
     const timer = window.setTimeout(() => {
+      setMode("github");
       setRepoInput(repoQueryParam);
       void loadReleasesForRepo(repoQueryParam);
     }, 0);
@@ -287,7 +389,89 @@ export function SubmitWizard() {
     setPreflightError(null);
   };
 
-  const buildRequestPayload = () => {
+  const handleArchiveFileSelected = (fileList: FileList | null) => {
+    if (!fileList || fileList.length === 0) return;
+    const file = fileList[0];
+    setUploadTarget({
+      kind: "archive",
+      file,
+      displayName: file.name,
+      totalBytes: file.size,
+    });
+    setPreflightError(null);
+  };
+
+  const handleFolderSelected = (fileList: FileList | null) => {
+    if (!fileList || fileList.length === 0) return;
+    const entries: Array<{ file: File; relativePath: string }> = [];
+    let totalBytes = 0;
+    let folderName = "plugin";
+    for (let i = 0; i < fileList.length; i += 1) {
+      const f = fileList[i];
+      const rel = (f as File & { webkitRelativePath?: string }).webkitRelativePath || f.name;
+      if (i === 0 && rel.includes("/")) {
+        folderName = rel.split("/")[0] || "plugin";
+      }
+      entries.push({ file: f, relativePath: rel });
+      totalBytes += f.size;
+    }
+    setUploadTarget({
+      kind: "directory",
+      folderName,
+      entries,
+      displayName: `${folderName}/ (${entries.length})`,
+      totalBytes,
+    });
+    setPreflightError(null);
+  };
+
+  const handleDropZoneDrop = async (event: React.DragEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    setDragActive(false);
+    setPreflightError(null);
+
+    const items = event.dataTransfer.items;
+    if (items && items.length > 0) {
+      const firstItem = items[0] as DataTransferItem & {
+        webkitGetAsEntry?: () => WebKitFileEntry | null;
+      };
+      const entry = firstItem.webkitGetAsEntry?.();
+      if (entry && entry.isDirectory) {
+        const dirEntries = await readAllWebKitDirectoryEntries(entry, entry.name);
+        if (dirEntries.length > 0) {
+          const totalBytes = dirEntries.reduce((acc, cur) => acc + cur.file.size, 0);
+          setUploadTarget({
+            kind: "directory",
+            folderName: entry.name,
+            entries: dirEntries,
+            displayName: `${entry.name}/ (${dirEntries.length})`,
+            totalBytes,
+          });
+          return;
+        }
+      }
+    }
+
+    const files = event.dataTransfer.files;
+    if (files && files.length === 1) {
+      handleArchiveFileSelected(files);
+    } else if (files && files.length > 1) {
+      const entries = Array.from(files).map((f) => ({
+        file: f,
+        relativePath: f.name,
+      }));
+      const totalBytes = entries.reduce((acc, cur) => acc + cur.file.size, 0);
+      setUploadTarget({
+        kind: "directory",
+        folderName: "plugin",
+        entries,
+        displayName: `plugin/ (${entries.length})`,
+        totalBytes,
+      });
+    }
+  };
+
+  const buildOverridesPayload = () => {
     const cleanSummaryOverrides: Record<string, string> = {};
     for (const loc of SUMMARY_OVERRIDE_LOCALES) {
       const val = summaryOverrides[loc].trim();
@@ -296,19 +480,59 @@ export function SubmitWizard() {
       }
     }
     return {
-      repository: releasesData?.repository.fullName ?? repoInput.trim(),
-      tag: selectedTag,
-      assetFileName: selectedAssetName,
       slug: slugOverride.trim() || undefined,
+      authorOverride: authorOverride.trim() || undefined,
+      homepageUrl: homepageUrl.trim() || undefined,
       supportUrl: supportUrl.trim() || undefined,
       summaryOverrides:
         Object.keys(cleanSummaryOverrides).length > 0 ? cleanSummaryOverrides : undefined,
     };
   };
 
+  const buildFetchInitForMode = (): RequestInit => {
+    const sharedOverrides = buildOverridesPayload();
+    if (mode === "upload" && uploadTarget) {
+      const formData = new FormData();
+      formData.set(
+        "payload",
+        JSON.stringify({
+          ...sharedOverrides,
+          channel: uploadChannel,
+          folderName: uploadTarget.kind === "directory" ? uploadTarget.folderName : undefined,
+        }),
+      );
+      if (uploadTarget.kind === "archive") {
+        formData.set("packageFile", uploadTarget.file, uploadTarget.file.name);
+      } else {
+        for (const item of uploadTarget.entries) {
+          formData.append("directoryFiles", item.file, item.file.name);
+          formData.append("directoryPaths", item.relativePath);
+        }
+      }
+      return {
+        method: "POST",
+        credentials: "same-origin",
+        body: formData,
+      };
+    }
+
+    return {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        repository: releasesData?.repository.fullName ?? repoInput.trim(),
+        tag: selectedTag,
+        assetFileName: selectedAssetName,
+        ...sharedOverrides,
+      }),
+    };
+  };
+
   const handleRunPreflight = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!selectedTag || !selectedAssetName) return;
+    if (mode === "github" && (!selectedTag || !selectedAssetName)) return;
+    if (mode === "upload" && !uploadTarget) return;
 
     setPreflightLoading(true);
     setPreflightError(null);
@@ -317,12 +541,10 @@ export function SubmitWizard() {
     setAcknowledged(false);
 
     try {
-      const response = await fetch(withBasePath("/api/submissions/preflight"), {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(buildRequestPayload()),
-      });
+      const response = await fetch(
+        withBasePath("/api/submissions/preflight"),
+        buildFetchInitForMode(),
+      );
       const payload = (await response.json().catch(() => ({}))) as
         | PreflightSuccessResponse
         | SubmissionApiErrorPayload;
@@ -359,12 +581,10 @@ export function SubmitWizard() {
     setSubmittingPr(true);
     setSubmitError(null);
     try {
-      const response = await fetch(withBasePath("/api/submissions/submit"), {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(buildRequestPayload()),
-      });
+      const response = await fetch(
+        withBasePath("/api/submissions/submit"),
+        buildFetchInitForMode(),
+      );
       const payload = (await response.json().catch(() => ({}))) as
         | SubmitPrSuccessResponse
         | SubmissionApiErrorPayload;
@@ -513,285 +733,420 @@ export function SubmitWizard() {
 
           {step === 1 && (
             <div className="space-y-6 rounded-2xl border border-[var(--tb-border)] bg-white p-6 md:p-8 shadow-sm">
-              <div className="space-y-4">
-                <div className="flex items-center justify-between gap-2">
-                  <h2 className="text-lg font-bold text-[var(--tb-ink)]">
-                    {copy.submit.selectRepositoryLabel}
-                  </h2>
+              {/* Mode Switcher: Direct Package Upload vs GitHub Release Import */}
+              <div className="space-y-2">
+                <span className="block text-xs font-mono font-bold uppercase tracking-wider text-[var(--tb-muted)]">
+                  {copy.submit.modeSwitchLabel}
+                </span>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3" role="tablist">
                   <button
                     type="button"
-                    onClick={() => void loadUserRepositories()}
-                    disabled={reposLoading}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-[var(--tb-border)] px-3 py-1 text-xs font-medium text-[var(--tb-muted)] hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)] disabled:opacity-50 cursor-pointer"
+                    role="tab"
+                    aria-selected={mode === "upload"}
+                    onClick={() => {
+                      setMode("upload");
+                      setPreflightError(null);
+                    }}
+                    className={`flex flex-col items-start gap-1.5 rounded-2xl border p-4 text-left transition-all cursor-pointer ${
+                      mode === "upload"
+                        ? "border-[var(--tb-violet)] bg-[var(--tb-soft)]/70 ring-2 ring-[var(--tb-violet)]/15"
+                        : "border-[var(--tb-border)] bg-[var(--tb-paper)] hover:border-[var(--tb-violet)]/60"
+                    }`}
                   >
-                    <RefreshCw size={12} className={reposLoading ? "animate-spin" : ""} />
-                    {copy.dashboard.refreshButton}
-                  </button>
-                </div>
-
-                {reposError && (
-                  <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
-                    {reposError}
-                  </div>
-                )}
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <label className="block space-y-1.5">
-                    <span className="text-xs font-mono font-semibold uppercase tracking-wider text-[var(--tb-muted)]">
-                      {copy.submit.repoDropdownLabel}
-                    </span>
-                    <select
-                      value={
-                        repos.some((r) => r.fullName === repoInput) ? repoInput : ""
-                      }
-                      onChange={(event) => {
-                        const val = event.target.value;
-                        if (!val) return;
-                        setRepoInput(val);
-                        void loadReleasesForRepo(val);
-                      }}
-                      disabled={reposLoading}
-                      className="w-full rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] px-3.5 py-2.5 text-sm text-[var(--tb-ink)] focus:border-[var(--tb-violet)] focus:outline-none"
-                    >
-                      <option value="">
-                        {reposLoading ? copy.submit.loadingRepos : copy.submit.repoDropdownPlaceholder}
-                      </option>
-                      {repos.map((repo) => (
-                        <option key={repo.id} value={repo.fullName}>
-                          {repo.fullName} {repo.isMock ? "(Dev Mock)" : ""}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-
-                  <div className="space-y-1.5">
-                    <label htmlFor="manual-repo-input" className="block text-xs font-mono font-semibold uppercase tracking-wider text-[var(--tb-muted)]">
-                      {copy.submit.manualRepoLabel}
-                    </label>
-                    <div className="flex gap-2">
-                      <input
-                        id="manual-repo-input"
-                        type="text"
-                        value={repoInput}
-                        onChange={(event) => setRepoInput(event.target.value)}
-                        placeholder={copy.submit.manualRepoPlaceholder}
-                        className="flex-1 min-w-0 rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] px-3.5 py-2.5 text-sm font-mono text-[var(--tb-ink)] focus:border-[var(--tb-violet)] focus:outline-none"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => void loadReleasesForRepo(repoInput)}
-                        disabled={!repoInput.trim() || releasesLoading}
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--tb-violet)] px-4 py-2.5 text-sm font-medium text-white hover:bg-[var(--tb-deep)] disabled:opacity-50 cursor-pointer shrink-0"
-                      >
-                        {releasesLoading && <Loader2 size={14} className="animate-spin" />}
-                        {copy.submit.loadReleasesButton}
-                      </button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Upload size={16} className="text-[var(--tb-violet)]" />
+                      <span className="text-sm font-bold text-[var(--tb-ink)]">
+                        {copy.submit.modeDirectUploadTitle}
+                      </span>
+                      <span className="rounded-full border border-[var(--tb-violet)]/30 bg-[#EEE8AA]/60 px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-[var(--tb-ink)]">
+                        {copy.submit.modeDirectUploadBadge}
+                      </span>
                     </div>
-                  </div>
+                    <p className="text-xs text-[var(--tb-muted)] leading-relaxed">
+                      {copy.submit.modeDirectUploadSubtitle}
+                    </p>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={mode === "github"}
+                    onClick={() => {
+                      setMode("github");
+                      setPreflightError(null);
+                    }}
+                    className={`flex flex-col items-start gap-1.5 rounded-2xl border p-4 text-left transition-all cursor-pointer ${
+                      mode === "github"
+                        ? "border-[var(--tb-violet)] bg-[var(--tb-soft)]/70 ring-2 ring-[var(--tb-violet)]/15"
+                        : "border-[var(--tb-border)] bg-[var(--tb-paper)] hover:border-[var(--tb-violet)]/60"
+                    }`}
+                  >
+                    <div className="flex items-center gap-2">
+                      <GitBranch size={16} className="text-[var(--tb-violet)]" />
+                      <span className="text-sm font-bold text-[var(--tb-ink)]">
+                        {copy.submit.modeGitHubReleaseTitle}
+                      </span>
+                    </div>
+                    <p className="text-xs text-[var(--tb-muted)] leading-relaxed">
+                      {copy.submit.modeGitHubReleaseSubtitle}
+                    </p>
+                  </button>
                 </div>
               </div>
 
-              {releasesLoading && (
-                <div className="rounded-xl border border-[var(--tb-border)] bg-[var(--tb-soft)]/50 px-4 py-3 text-sm text-[var(--tb-muted)] flex items-center gap-2">
-                  <Loader2 size={16} className="animate-spin text-[var(--tb-violet)]" />
-                  {copy.submit.loadingReleases}
-                </div>
-              )}
+              {mode === "upload" ? (
+                <form onSubmit={(event) => void handleRunPreflight(event)} className="space-y-6 pt-2 border-t border-[var(--tb-border)]">
+                  <div
+                    onDragOver={(event) => {
+                      event.preventDefault();
+                      setDragActive(true);
+                    }}
+                    onDragLeave={() => setDragActive(false)}
+                    onDrop={(event) => void handleDropZoneDrop(event)}
+                    className={`rounded-2xl border-2 border-dashed p-6 md:p-8 text-center transition-colors ${
+                      dragActive
+                        ? "border-[var(--tb-violet)] bg-[var(--tb-soft)]"
+                        : "border-[var(--tb-border)] bg-[var(--tb-paper)]"
+                    }`}
+                  >
+                    <input
+                      ref={archiveInputRef}
+                      type="file"
+                      accept=".jar,.zip,.rar,.7z,application/java-archive,application/zip"
+                      onChange={(event) => handleArchiveFileSelected(event.target.files)}
+                      className="hidden"
+                    />
+                    <input
+                      ref={folderInputRef}
+                      type="file"
+                      multiple
+                      onChange={(event) => handleFolderSelected(event.target.files)}
+                      className="hidden"
+                    />
 
-              {releasesError && (
-                <div className="rounded-xl border border-rose-300 bg-rose-50 p-4 space-y-2">
-                  <div className="flex items-start gap-2.5 text-sm font-medium text-rose-900">
-                    <AlertTriangle size={18} className="text-rose-600 shrink-0 mt-0.5" />
-                    <span>{releasesError.message}</span>
+                    <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-[var(--tb-soft)] text-[var(--tb-violet)]">
+                      <FileArchive size={22} />
+                    </div>
+                    <h3 className="text-base font-bold text-[var(--tb-ink)] mb-1.5">
+                      {copy.submit.directDropzoneTitle}
+                    </h3>
+                    <p className="mx-auto max-w-2xl text-xs text-[var(--tb-muted)] leading-relaxed mb-5">
+                      {copy.submit.directDropzoneHint}
+                    </p>
+
+                    <div className="flex flex-wrap items-center justify-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() => archiveInputRef.current?.click()}
+                        className="inline-flex items-center gap-2 rounded-full bg-[var(--tb-violet)] px-5 py-2.5 text-xs font-medium text-white shadow-sm hover:bg-[var(--tb-deep)] transition-colors cursor-pointer"
+                      >
+                        <FileArchive size={15} />
+                        {copy.submit.selectArchiveButton}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => folderInputRef.current?.click()}
+                        className="inline-flex items-center gap-2 rounded-full border border-[var(--tb-border)] bg-white px-5 py-2.5 text-xs font-medium text-[var(--tb-ink)] hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)] transition-colors cursor-pointer"
+                      >
+                        <FolderOpen size={15} />
+                        {copy.submit.selectFolderButton}
+                      </button>
+                    </div>
                   </div>
-                  {releasesError.code === "publisher_verification_failed" && (
-                    <div className="ml-6 rounded-lg border border-rose-200 bg-white p-3 text-xs text-[var(--tb-ink)] space-y-1">
-                      <p className="font-semibold">{copy.submit.publisherFailHelpTitle}</p>
-                      <p className="text-[var(--tb-muted)] leading-relaxed">
-                        {copy.submit.publisherFailHelpBody}
-                      </p>
+
+                  {uploadTarget && (
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-300 bg-emerald-50/70 px-4 py-3">
+                      <div className="flex items-center gap-2.5 text-sm text-emerald-950">
+                        <CheckCircle2 size={17} className="text-emerald-600 shrink-0" />
+                        <span className="font-medium">{copy.submit.selectedPackageLabel}:</span>
+                        <code className="font-mono text-xs font-semibold">{uploadTarget.displayName}</code>
+                        <span className="font-mono text-xs text-emerald-800">
+                          ({formatByteSize(uploadTarget.totalBytes)})
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setUploadTarget(null);
+                          if (archiveInputRef.current) archiveInputRef.current.value = "";
+                          if (folderInputRef.current) folderInputRef.current.value = "";
+                        }}
+                        className="inline-flex items-center gap-1 text-xs font-medium text-emerald-900 hover:underline cursor-pointer"
+                      >
+                        <X size={13} />
+                        {copy.submit.clearSelectedPackage}
+                      </button>
                     </div>
                   )}
-                </div>
-              )}
 
-              {releasesData && (
-                <form onSubmit={(event) => void handleRunPreflight(event)} className="space-y-6 pt-4 border-t border-[var(--tb-border)]">
-                  <div className="flex flex-wrap items-center gap-2.5">
-                    <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-300 bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-800">
-                      <CheckCircle2 size={14} />
-                      {copy.submit.verifiedOwnerBadge}:{" "}
-                      {copy.submit.verificationReasonLabels[releasesData.verificationReason] ??
-                        releasesData.verificationReason}
-                    </span>
-                    <a
-                      href={releasesData.repository.url}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1 font-mono text-xs text-[var(--tb-violet)] hover:underline"
+                  <div className="max-w-xs">
+                    <label className="block space-y-1.5">
+                      <span className="text-xs font-mono font-semibold uppercase tracking-wider text-[var(--tb-muted)]">
+                        {copy.submit.channelSelectLabel}
+                      </span>
+                      <select
+                        value={uploadChannel}
+                        onChange={(event) =>
+                          setUploadChannel(event.target.value === "preview" ? "preview" : "stable")
+                        }
+                        className="w-full rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] px-3.5 py-2 text-sm text-[var(--tb-ink)] focus:border-[var(--tb-violet)] focus:outline-none"
+                      >
+                        <option value="stable">{copy.submit.channelStableOption}</option>
+                        <option value="preview">{copy.submit.channelPreviewOption}</option>
+                      </select>
+                    </label>
+                  </div>
+
+                  <OptionalOverridesPanel
+                    copy={copy}
+                    slugOverride={slugOverride}
+                    onSlugChange={setSlugOverride}
+                    slugLocked={false}
+                    authorOverride={authorOverride}
+                    onAuthorChange={setAuthorOverride}
+                    homepageUrl={homepageUrl}
+                    onHomepageUrlChange={setHomepageUrl}
+                    supportUrl={supportUrl}
+                    onSupportUrlChange={setSupportUrl}
+                    summaryOverrides={summaryOverrides}
+                    onSummaryOverridesChange={setSummaryOverrides}
+                  />
+
+                  {preflightError && (
+                    <PreflightErrorAlert copy={copy} preflightError={preflightError} />
+                  )}
+
+                  <div className="flex justify-end">
+                    <button
+                      type="submit"
+                      disabled={preflightLoading || !uploadTarget}
+                      className="inline-flex items-center gap-2 rounded-full bg-[var(--tb-violet)] px-6 py-3 text-sm font-medium text-white shadow-sm hover:bg-[var(--tb-deep)] disabled:opacity-50 cursor-pointer"
                     >
-                      {releasesData.repository.fullName}
-                      <ArrowUpRight size={13} />
-                    </a>
+                      {preflightLoading ? (
+                        <Loader2 size={16} className="animate-spin" />
+                      ) : (
+                        <FileCheck2 size={16} />
+                      )}
+                      {preflightLoading
+                        ? copy.submit.runningPreflight
+                        : copy.submit.runPreflightButton}
+                    </button>
+                  </div>
+                </form>
+              ) : (
+                <>
+                  <div className="space-y-4 pt-2 border-t border-[var(--tb-border)]">
+                    <div className="flex items-center justify-between gap-2">
+                      <h2 className="text-lg font-bold text-[var(--tb-ink)]">
+                        {copy.submit.selectRepositoryLabel}
+                      </h2>
+                      <button
+                        type="button"
+                        onClick={() => void loadUserRepositories()}
+                        disabled={reposLoading}
+                        className="inline-flex items-center gap-1.5 rounded-full border border-[var(--tb-border)] px-3 py-1 text-xs font-medium text-[var(--tb-muted)] hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)] disabled:opacity-50 cursor-pointer"
+                      >
+                        <RefreshCw size={12} className={reposLoading ? "animate-spin" : ""} />
+                        {copy.dashboard.refreshButton}
+                      </button>
+                    </div>
+
+                    {reposError && (
+                      <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+                        {reposError}
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <label className="block space-y-1.5">
+                        <span className="text-xs font-mono font-semibold uppercase tracking-wider text-[var(--tb-muted)]">
+                          {copy.submit.repoDropdownLabel}
+                        </span>
+                        <select
+                          value={
+                            repos.some((r) => r.fullName === repoInput) ? repoInput : ""
+                          }
+                          onChange={(event) => {
+                            const val = event.target.value;
+                            if (!val) return;
+                            setRepoInput(val);
+                            void loadReleasesForRepo(val);
+                          }}
+                          disabled={reposLoading}
+                          className="w-full rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] px-3.5 py-2.5 text-sm text-[var(--tb-ink)] focus:border-[var(--tb-violet)] focus:outline-none"
+                        >
+                          <option value="">
+                            {reposLoading ? copy.submit.loadingRepos : copy.submit.repoDropdownPlaceholder}
+                          </option>
+                          {repos.map((repo) => (
+                            <option key={repo.id} value={repo.fullName}>
+                              {repo.fullName} {repo.isMock ? "(Dev Mock)" : ""}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+
+                      <div className="space-y-1.5">
+                        <label htmlFor="manual-repo-input" className="block text-xs font-mono font-semibold uppercase tracking-wider text-[var(--tb-muted)]">
+                          {copy.submit.manualRepoLabel}
+                        </label>
+                        <div className="flex gap-2">
+                          <input
+                            id="manual-repo-input"
+                            type="text"
+                            value={repoInput}
+                            onChange={(event) => setRepoInput(event.target.value)}
+                            placeholder={copy.submit.manualRepoPlaceholder}
+                            className="flex-1 min-w-0 rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] px-3.5 py-2.5 text-sm font-mono text-[var(--tb-ink)] focus:border-[var(--tb-violet)] focus:outline-none"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => void loadReleasesForRepo(repoInput)}
+                            disabled={!repoInput.trim() || releasesLoading}
+                            className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--tb-violet)] px-4 py-2.5 text-sm font-medium text-white hover:bg-[var(--tb-deep)] disabled:opacity-50 cursor-pointer shrink-0"
+                          >
+                            {releasesLoading && <Loader2 size={14} className="animate-spin" />}
+                            {copy.submit.loadReleasesButton}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
                   </div>
 
-                  {releasesData.catalogedPlugin && (
-                    <div className="rounded-xl border border-[var(--tb-border)] bg-[var(--tb-soft)]/60 px-4 py-3 text-sm text-[var(--tb-ink)]">
-                      {copy.submit.existingPluginNotice
-                        .replace("{pluginId}", releasesData.catalogedPlugin.pluginId)
-                        .replace("{slug}", releasesData.catalogedPlugin.slug)}
+                  {releasesLoading && (
+                    <div className="rounded-xl border border-[var(--tb-border)] bg-[var(--tb-soft)]/50 px-4 py-3 text-sm text-[var(--tb-muted)] flex items-center gap-2">
+                      <Loader2 size={16} className="animate-spin text-[var(--tb-violet)]" />
+                      {copy.submit.loadingReleases}
                     </div>
                   )}
 
-                  {releasesData.releases.length === 0 ? (
-                    <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-                      {copy.submit.noEligibleReleases}
+                  {releasesError && (
+                    <div className="rounded-xl border border-rose-300 bg-rose-50 p-4 space-y-2">
+                      <div className="flex items-start gap-2.5 text-sm font-medium text-rose-900">
+                        <AlertTriangle size={18} className="text-rose-600 shrink-0 mt-0.5" />
+                        <span>{releasesError.message}</span>
+                      </div>
+                      {releasesError.code === "publisher_verification_failed" && (
+                        <div className="ml-6 rounded-lg border border-rose-200 bg-white p-3 text-xs text-[var(--tb-ink)] space-y-1">
+                          <p className="font-semibold">{copy.submit.publisherFailHelpTitle}</p>
+                          <p className="text-[var(--tb-muted)] leading-relaxed">
+                            {copy.submit.publisherFailHelpBody}
+                          </p>
+                        </div>
+                      )}
                     </div>
-                  ) : (
-                    <>
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                        <label className="block space-y-1.5">
-                          <span className="text-xs font-mono font-semibold uppercase tracking-wider text-[var(--tb-muted)]">
-                            {copy.submit.selectReleaseLabel}
-                          </span>
-                          <select
-                            value={selectedTag}
-                            onChange={(event) => handleReleaseChange(event.target.value)}
-                            className="w-full rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] px-3.5 py-2.5 text-sm font-mono text-[var(--tb-ink)] focus:border-[var(--tb-violet)] focus:outline-none"
-                          >
-                            {releasesData.releases.map((rel) => (
-                              <option key={rel.id} value={rel.tagName}>
-                                {rel.tagName} ({rel.channel} · {rel.publishedAt.slice(0, 10)})
-                              </option>
-                            ))}
-                          </select>
-                        </label>
+                  )}
 
-                        <label className="block space-y-1.5">
-                          <span className="text-xs font-mono font-semibold uppercase tracking-wider text-[var(--tb-muted)]">
-                            {copy.submit.selectAssetLabel}
-                          </span>
-                          <select
-                            value={selectedAssetName}
-                            onChange={(event) => setSelectedAssetName(event.target.value)}
-                            className="w-full rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] px-3.5 py-2.5 text-sm font-mono text-[var(--tb-ink)] focus:border-[var(--tb-violet)] focus:outline-none"
-                          >
-                            {(selectedRelease?.assets ?? []).map((asset) => (
-                              <option key={asset.id} value={asset.name}>
-                                {asset.name} ({formatByteSize(asset.size)})
-                              </option>
-                            ))}
-                          </select>
-                        </label>
+                  {releasesData && (
+                    <form onSubmit={(event) => void handleRunPreflight(event)} className="space-y-6 pt-4 border-t border-[var(--tb-border)]">
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-300 bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-800">
+                          <CheckCircle2 size={14} />
+                          {copy.submit.verifiedOwnerBadge}:{" "}
+                          {copy.submit.verificationReasonLabels[releasesData.verificationReason] ??
+                            releasesData.verificationReason}
+                        </span>
+                        <a
+                          href={releasesData.repository.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 font-mono text-xs text-[var(--tb-violet)] hover:underline"
+                        >
+                          {releasesData.repository.fullName}
+                          <ArrowUpRight size={13} />
+                        </a>
                       </div>
 
-                      <div className="rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] p-5 space-y-4">
-                        <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-[var(--tb-muted)]">
-                          {copy.submit.optionalFieldsTitle}
-                        </h3>
-
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                          <label className="block space-y-1">
-                            <span className="text-xs font-medium text-[var(--tb-ink)]">
-                              {copy.submit.slugOverrideLabel}
-                            </span>
-                            <input
-                              type="text"
-                              value={slugOverride}
-                              onChange={(event) => setSlugOverride(event.target.value)}
-                              disabled={Boolean(releasesData.catalogedPlugin)}
-                              placeholder="my-plugin"
-                              className="w-full rounded-xl border border-[var(--tb-border)] bg-white px-3 py-2 text-sm font-mono text-[var(--tb-ink)] disabled:bg-[var(--tb-soft)] disabled:text-[var(--tb-muted)] focus:border-[var(--tb-violet)] focus:outline-none"
-                            />
-                            <span className="block text-[11px] text-[var(--tb-muted)]">
-                              {copy.submit.slugOverrideHint}
-                            </span>
-                          </label>
-
-                          <label className="block space-y-1">
-                            <span className="text-xs font-medium text-[var(--tb-ink)]">
-                              {copy.submit.supportUrlLabel}
-                            </span>
-                            <input
-                              type="url"
-                              value={supportUrl}
-                              onChange={(event) => setSupportUrl(event.target.value)}
-                              placeholder="https://github.com/owner/repo/issues"
-                              className="w-full rounded-xl border border-[var(--tb-border)] bg-white px-3 py-2 text-sm font-mono text-[var(--tb-ink)] focus:border-[var(--tb-violet)] focus:outline-none"
-                            />
-                            <span className="block text-[11px] text-[var(--tb-muted)]">
-                              {copy.submit.supportUrlHint}
-                            </span>
-                          </label>
-                        </div>
-
-                        <div className="space-y-2">
-                          <span className="block text-xs font-medium text-[var(--tb-ink)]">
-                            {copy.submit.summaryOverridesLabel}
-                          </span>
-                          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                            {SUMMARY_OVERRIDE_LOCALES.map((loc) => (
-                              <label key={loc} className="flex items-center gap-2">
-                                <span className="w-8 font-mono text-xs font-semibold uppercase text-[var(--tb-muted)]">
-                                  {loc}
-                                </span>
-                                <input
-                                  type="text"
-                                  value={summaryOverrides[loc]}
-                                  onChange={(event) =>
-                                    setSummaryOverrides((prev) => ({
-                                      ...prev,
-                                      [loc]: event.target.value,
-                                    }))
-                                  }
-                                  placeholder={copy.submit.summaryOverridePlaceholder}
-                                  className="flex-1 rounded-lg border border-[var(--tb-border)] bg-white px-3 py-1.5 text-xs text-[var(--tb-ink)] focus:border-[var(--tb-violet)] focus:outline-none"
-                                />
-                              </label>
-                            ))}
-                          </div>
-                        </div>
-                      </div>
-
-                      {preflightError && (
-                        <div className="rounded-xl border border-rose-300 bg-rose-50 p-4 space-y-2">
-                          <div className="flex items-start gap-2 text-sm font-semibold text-rose-900">
-                            <ShieldAlert size={18} className="text-rose-600 shrink-0 mt-0.5" />
-                            <span>
-                              {copy.submit.preflightIssuesTitle}: {preflightError.message}
-                            </span>
-                          </div>
-                          {preflightError.issues.length > 0 && (
-                            <ul className="ml-6 space-y-1 text-xs font-mono text-rose-800 list-disc">
-                              {preflightError.issues.map((issue, idx) => (
-                                <li key={`${issue.path}-${idx}`}>
-                                  <span className="font-semibold">{issue.path}</span>: {issue.message}
-                                </li>
-                              ))}
-                            </ul>
-                          )}
+                      {releasesData.catalogedPlugin && (
+                        <div className="rounded-xl border border-[var(--tb-border)] bg-[var(--tb-soft)]/60 px-4 py-3 text-sm text-[var(--tb-ink)]">
+                          {copy.submit.existingPluginNotice
+                            .replace("{pluginId}", releasesData.catalogedPlugin.pluginId)
+                            .replace("{slug}", releasesData.catalogedPlugin.slug)}
                         </div>
                       )}
 
-                      <div className="flex justify-end">
-                        <button
-                          type="submit"
-                          disabled={preflightLoading || !selectedTag || !selectedAssetName}
-                          className="inline-flex items-center gap-2 rounded-full bg-[var(--tb-violet)] px-6 py-3 text-sm font-medium text-white shadow-sm hover:bg-[var(--tb-deep)] disabled:opacity-50 cursor-pointer"
-                        >
-                          {preflightLoading ? (
-                            <Loader2 size={16} className="animate-spin" />
-                          ) : (
-                            <FileCheck2 size={16} />
+                      {releasesData.releases.length === 0 ? (
+                        <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                          {copy.submit.noEligibleReleases}
+                        </div>
+                      ) : (
+                        <>
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            <label className="block space-y-1.5">
+                              <span className="text-xs font-mono font-semibold uppercase tracking-wider text-[var(--tb-muted)]">
+                                {copy.submit.selectReleaseLabel}
+                              </span>
+                              <select
+                                value={selectedTag}
+                                onChange={(event) => handleReleaseChange(event.target.value)}
+                                className="w-full rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] px-3.5 py-2.5 text-sm font-mono text-[var(--tb-ink)] focus:border-[var(--tb-violet)] focus:outline-none"
+                              >
+                                {releasesData.releases.map((rel) => (
+                                  <option key={rel.id} value={rel.tagName}>
+                                    {rel.tagName} ({rel.channel} · {rel.publishedAt.slice(0, 10)})
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+
+                            <label className="block space-y-1.5">
+                              <span className="text-xs font-mono font-semibold uppercase tracking-wider text-[var(--tb-muted)]">
+                                {copy.submit.selectAssetLabel}
+                              </span>
+                              <select
+                                value={selectedAssetName}
+                                onChange={(event) => setSelectedAssetName(event.target.value)}
+                                className="w-full rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] px-3.5 py-2.5 text-sm font-mono text-[var(--tb-ink)] focus:border-[var(--tb-violet)] focus:outline-none"
+                              >
+                                {(selectedRelease?.assets ?? []).map((asset) => (
+                                  <option key={asset.id} value={asset.name}>
+                                    {asset.name} ({formatByteSize(asset.size)})
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                          </div>
+
+                          <OptionalOverridesPanel
+                            copy={copy}
+                            slugOverride={slugOverride}
+                            onSlugChange={setSlugOverride}
+                            slugLocked={Boolean(releasesData.catalogedPlugin)}
+                            authorOverride={authorOverride}
+                            onAuthorChange={setAuthorOverride}
+                            homepageUrl={homepageUrl}
+                            onHomepageUrlChange={setHomepageUrl}
+                            supportUrl={supportUrl}
+                            onSupportUrlChange={setSupportUrl}
+                            summaryOverrides={summaryOverrides}
+                            onSummaryOverridesChange={setSummaryOverrides}
+                          />
+
+                          {preflightError && (
+                            <PreflightErrorAlert copy={copy} preflightError={preflightError} />
                           )}
-                          {preflightLoading
-                            ? copy.submit.runningPreflight
-                            : copy.submit.runPreflightButton}
-                        </button>
-                      </div>
-                    </>
+
+                          <div className="flex justify-end">
+                            <button
+                              type="submit"
+                              disabled={preflightLoading || !selectedTag || !selectedAssetName}
+                              className="inline-flex items-center gap-2 rounded-full bg-[var(--tb-violet)] px-6 py-3 text-sm font-medium text-white shadow-sm hover:bg-[var(--tb-deep)] disabled:opacity-50 cursor-pointer"
+                            >
+                              {preflightLoading ? (
+                                <Loader2 size={16} className="animate-spin" />
+                              ) : (
+                                <FileCheck2 size={16} />
+                              )}
+                              {preflightLoading
+                                ? copy.submit.runningPreflight
+                                : copy.submit.runPreflightButton}
+                            </button>
+                          </div>
+                        </>
+                      )}
+                    </form>
                   )}
-                </form>
+                </>
               )}
             </div>
           )}
@@ -815,6 +1170,168 @@ export function SubmitWizard() {
         </div>
       )}
     </section>
+  );
+}
+
+function OptionalOverridesPanel({
+  copy,
+  slugOverride,
+  onSlugChange,
+  slugLocked,
+  authorOverride,
+  onAuthorChange,
+  homepageUrl,
+  onHomepageUrlChange,
+  supportUrl,
+  onSupportUrlChange,
+  summaryOverrides,
+  onSummaryOverridesChange,
+}: {
+  copy: Copy;
+  slugOverride: string;
+  onSlugChange: (val: string) => void;
+  slugLocked: boolean;
+  authorOverride: string;
+  onAuthorChange: (val: string) => void;
+  homepageUrl: string;
+  onHomepageUrlChange: (val: string) => void;
+  supportUrl: string;
+  onSupportUrlChange: (val: string) => void;
+  summaryOverrides: Record<SummaryOverrideLocale, string>;
+  onSummaryOverridesChange: React.Dispatch<
+    React.SetStateAction<Record<SummaryOverrideLocale, string>>
+  >;
+}) {
+  return (
+    <div className="rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] p-5 space-y-4">
+      <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-[var(--tb-muted)]">
+        {copy.submit.optionalFieldsTitle}
+      </h3>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <label className="block space-y-1">
+          <span className="text-xs font-medium text-[var(--tb-ink)]">
+            {copy.submit.authorOverrideLabel}
+          </span>
+          <input
+            type="text"
+            maxLength={120}
+            value={authorOverride}
+            onChange={(event) => onAuthorChange(event.target.value)}
+            placeholder={copy.submit.authorOverridePlaceholder}
+            className="w-full rounded-xl border border-[var(--tb-border)] bg-white px-3 py-2 text-sm text-[var(--tb-ink)] focus:border-[var(--tb-violet)] focus:outline-none"
+          />
+          <span className="block text-[11px] text-[var(--tb-muted)]">
+            {copy.submit.authorOverrideHint}
+          </span>
+        </label>
+
+        <label className="block space-y-1">
+          <span className="text-xs font-medium text-[var(--tb-ink)]">
+            {copy.submit.slugOverrideLabel}
+          </span>
+          <input
+            type="text"
+            value={slugOverride}
+            onChange={(event) => onSlugChange(event.target.value)}
+            disabled={slugLocked}
+            placeholder="my-plugin"
+            className="w-full rounded-xl border border-[var(--tb-border)] bg-white px-3 py-2 text-sm font-mono text-[var(--tb-ink)] disabled:bg-[var(--tb-soft)] disabled:text-[var(--tb-muted)] focus:border-[var(--tb-violet)] focus:outline-none"
+          />
+          <span className="block text-[11px] text-[var(--tb-muted)]">
+            {copy.submit.slugOverrideHint}
+          </span>
+        </label>
+
+        <label className="block space-y-1">
+          <span className="text-xs font-medium text-[var(--tb-ink)]">
+            {copy.submit.homepageUrlLabel}
+          </span>
+          <input
+            type="url"
+            value={homepageUrl}
+            onChange={(event) => onHomepageUrlChange(event.target.value)}
+            placeholder={copy.submit.homepageUrlPlaceholder}
+            className="w-full rounded-xl border border-[var(--tb-border)] bg-white px-3 py-2 text-sm font-mono text-[var(--tb-ink)] focus:border-[var(--tb-violet)] focus:outline-none"
+          />
+          <span className="block text-[11px] text-[var(--tb-muted)]">
+            {copy.submit.homepageUrlHint}
+          </span>
+        </label>
+
+        <label className="block space-y-1">
+          <span className="text-xs font-medium text-[var(--tb-ink)]">
+            {copy.submit.supportUrlLabel}
+          </span>
+          <input
+            type="url"
+            value={supportUrl}
+            onChange={(event) => onSupportUrlChange(event.target.value)}
+            placeholder="https://..."
+            className="w-full rounded-xl border border-[var(--tb-border)] bg-white px-3 py-2 text-sm font-mono text-[var(--tb-ink)] focus:border-[var(--tb-violet)] focus:outline-none"
+          />
+          <span className="block text-[11px] text-[var(--tb-muted)]">
+            {copy.submit.supportUrlHint}
+          </span>
+        </label>
+      </div>
+
+      <div className="space-y-2">
+        <span className="block text-xs font-medium text-[var(--tb-ink)]">
+          {copy.submit.summaryOverridesLabel}
+        </span>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          {SUMMARY_OVERRIDE_LOCALES.map((loc) => (
+            <label key={loc} className="flex items-center gap-2">
+              <span className="w-8 font-mono text-xs font-semibold uppercase text-[var(--tb-muted)]">
+                {loc}
+              </span>
+              <input
+                type="text"
+                maxLength={500}
+                value={summaryOverrides[loc]}
+                onChange={(event) =>
+                  onSummaryOverridesChange((prev) => ({
+                    ...prev,
+                    [loc]: event.target.value,
+                  }))
+                }
+                placeholder={copy.submit.summaryOverridePlaceholder}
+                className="flex-1 rounded-lg border border-[var(--tb-border)] bg-white px-3 py-1.5 text-xs text-[var(--tb-ink)] focus:border-[var(--tb-violet)] focus:outline-none"
+              />
+            </label>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function PreflightErrorAlert({
+  copy,
+  preflightError,
+}: {
+  copy: Copy;
+  preflightError: { message: string; issues: PreflightIssue[] };
+}) {
+  return (
+    <div className="rounded-xl border border-rose-300 bg-rose-50 p-4 space-y-2">
+      <div className="flex items-start gap-2 text-sm font-semibold text-rose-900">
+        <ShieldAlert size={18} className="text-rose-600 shrink-0 mt-0.5" />
+        <span>
+          {copy.submit.preflightIssuesTitle}: {preflightError.message}
+        </span>
+      </div>
+      {preflightError.issues.length > 0 && (
+        <ul className="ml-6 space-y-1 text-xs font-mono text-rose-800 list-disc">
+          {preflightError.issues.map((issue, idx) => (
+            <li key={`${issue.path}-${idx}`}>
+              <span className="font-semibold">{issue.path}</span>: {issue.message}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
 
@@ -847,6 +1364,7 @@ function Step2PreflightAndSubmit({
 }) {
   const { copy } = useLanguage();
   const { manifest, preview, isFirstClaim } = preflightResult;
+  const isDirectUpload = manifest.submitter.verificationReason === "direct_package_upload";
   const releaseSummary = useMemo(
     () => readManifestReleaseSummary(manifest.release),
     [manifest.release],
@@ -866,7 +1384,7 @@ function Step2PreflightAndSubmit({
 
   const readmeLocales = Object.keys(preview.readmesHtml);
   const activeHtml = preview.readmesHtml[activeReadmeLocale] ?? "";
-  const { bytecodeAudit } = preview;
+  const { bytecodeAudit, packageNormalization } = preview;
 
   return (
     <div className="space-y-6">
@@ -995,9 +1513,17 @@ function Step2PreflightAndSubmit({
                 <ShieldCheck size={20} className="text-emerald-600" />
                 {copy.submit.l1ContractTitle}
               </h2>
-              <span className="rounded-full border border-[var(--tb-border)] bg-[var(--tb-soft)] px-3 py-1 font-mono text-xs font-semibold text-[var(--tb-violet)]">
-                {isFirstClaim ? copy.submit.firstClaimBadge : copy.submit.updateReleaseBadge}
-              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                {packageNormalization && (
+                  <span className="rounded-full border border-emerald-300 bg-emerald-50 px-3 py-1 font-mono text-xs font-medium text-emerald-800">
+                    {copy.submit.normalizationModeLabels[packageNormalization.mode] ??
+                      packageNormalization.mode}
+                  </span>
+                )}
+                <span className="rounded-full border border-[var(--tb-border)] bg-[var(--tb-soft)] px-3 py-1 font-mono text-xs font-semibold text-[var(--tb-violet)]">
+                  {isFirstClaim ? copy.submit.firstClaimBadge : copy.submit.updateReleaseBadge}
+                </span>
+              </div>
             </div>
 
             <dl className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
@@ -1021,6 +1547,18 @@ function Step2PreflightAndSubmit({
 
               <div className="rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] p-3.5">
                 <dt className="text-xs font-mono uppercase text-[var(--tb-muted)] mb-1">
+                  {copy.submit.publicAuthorLabel}
+                </dt>
+                <dd className="text-xs font-semibold text-[var(--tb-ink)] flex flex-wrap items-center gap-2">
+                  <span>{preview.card.author}</span>
+                  <span className="rounded-full border border-emerald-300 bg-emerald-50 px-2 py-0.5 font-mono text-[11px] font-medium text-emerald-800">
+                    @{manifest.submitter.login}
+                  </span>
+                </dd>
+              </div>
+
+              <div className="rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] p-3.5">
+                <dt className="text-xs font-mono uppercase text-[var(--tb-muted)] mb-1">
                   {copy.submit.versionLabel}
                 </dt>
                 <dd className="font-mono text-xs text-[var(--tb-ink)]">
@@ -1030,6 +1568,28 @@ function Step2PreflightAndSubmit({
 
               <div className="rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] p-3.5">
                 <dt className="text-xs font-mono uppercase text-[var(--tb-muted)] mb-1">
+                  {copy.submit.projectUrlLabel}
+                </dt>
+                <dd className="font-mono text-xs text-[var(--tb-violet)] break-all">
+                  <a href={preview.card.repository} target="_blank" rel="noreferrer" className="hover:underline">
+                    {preview.card.repository}
+                  </a>
+                </dd>
+              </div>
+
+              <div className="rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] p-3.5">
+                <dt className="text-xs font-mono uppercase text-[var(--tb-muted)] mb-1">
+                  {copy.supportLabel}
+                </dt>
+                <dd className="font-mono text-xs text-[var(--tb-violet)] break-all">
+                  <a href={preview.card.support} target="_blank" rel="noreferrer" className="hover:underline">
+                    {preview.card.support}
+                  </a>
+                </dd>
+              </div>
+
+              <div className="md:col-span-2 rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] p-3.5">
+                <dt className="text-xs font-mono uppercase text-[var(--tb-muted)] mb-1">
                   {copy.turboismApiLabel} · {copy.cubismVersionsLabel}
                 </dt>
                 <dd className="font-mono text-xs text-[var(--tb-ink)]">
@@ -1037,15 +1597,6 @@ function Step2PreflightAndSubmit({
                   {releaseSummary.requiresCubism && releaseSummary.cubismVersions.length > 0
                     ? releaseSummary.cubismVersions.join(", ")
                     : copy.cubismIndependent}
-                </dd>
-              </div>
-
-              <div className="md:col-span-2 rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] p-3.5">
-                <dt className="text-xs font-mono uppercase text-[var(--tb-muted)] mb-1">
-                  {copy.submit.sourceRevisionLabel}
-                </dt>
-                <dd className="font-mono text-xs text-[var(--tb-ink)] break-all">
-                  {manifest.repository.sourceRevision}
                 </dd>
               </div>
 
@@ -1181,9 +1732,12 @@ function Step2PreflightAndSubmit({
                       {copy.categoryNames[preview.card.category] ?? preview.card.category}
                     </span>
                   </div>
-                  <h4 className="text-lg font-bold text-[var(--tb-ink)] mb-1.5">
+                  <h4 className="text-lg font-bold text-[var(--tb-ink)] mb-1">
                     {localizedPreview.name}
                   </h4>
+                  <p className="text-xs font-medium text-[var(--tb-muted)] mb-2">
+                    {copy.authorFilterLabel}: <span className="text-[var(--tb-ink)]">{preview.card.author}</span>
+                  </p>
                   <p className="text-sm text-[var(--tb-muted)] leading-relaxed mb-4">
                     {localizedPreview.summary}
                   </p>
@@ -1256,7 +1810,9 @@ function Step2PreflightAndSubmit({
                 className="mt-1 h-4 w-4 accent-[var(--tb-violet)] shrink-0"
               />
               <span className="text-sm text-[var(--tb-ink)] leading-relaxed">
-                {copy.submit.acknowledgementText}
+                {isDirectUpload
+                  ? copy.submit.acknowledgementDirectUploadText
+                  : copy.submit.acknowledgementText}
               </span>
             </label>
 

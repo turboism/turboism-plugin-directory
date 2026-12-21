@@ -106,8 +106,11 @@ export function buildIngestionSummaryMarkdown({ manifest, catalogVersion, isFirs
     `- **Status**: ${modeLabel}`,
     `- **Slug**: \`${manifest.plugin.slug}\``,
     `- **Trust Tier**: \`${manifest.plugin.trust}\``,
-    `- **Submitter**: @${manifest.submitter.login} (\`${manifest.submitter.githubId}\`)`,
-    `- **Repository**: ${manifest.repository.url} (\`${manifest.repository.releaseTag}\` @ \`${manifest.repository.sourceRevision}\`)`,
+    `- **Author Display Name**: ${manifest.plugin.author}`,
+    `- **Submitter**: @${manifest.submitter.login} (\`${manifest.submitter.githubId}\`, \`${manifest.submitter.verificationReason ?? "repo_owner"}\`)`,
+    `- **Project / Homepage URL**: ${manifest.plugin.repository}`,
+    `- **Support URL**: ${manifest.plugin.support}`,
+    `- **Release Host Repository**: ${manifest.repository.url} (\`${manifest.repository.releaseTag}\` @ \`${manifest.repository.sourceRevision}\`)`,
     `- **Artifact**: ${manifest.release.artifact.url}`,
     `- **Artifact SHA-256**: \`${manifest.release.artifact.sha256}\` (${manifest.release.artifact.size} bytes)`,
     `- **First Ownership Claim**: ${isFirstClaim ? "yes" : "no"}`,
@@ -164,6 +167,7 @@ export function ingestSubmissionManifest({ manifest, jarPathOrBytes, catalog, ow
     ownership: currentOwnership,
     repoReadmes: manifest.readmes,
     submittedAt: manifest.submittedAt,
+    overrides: manifest.overrides,
   });
 
   if (!preflight.ok) {

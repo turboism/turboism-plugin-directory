@@ -4,19 +4,28 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
   AlertTriangle,
+  ArrowDown,
   ArrowLeft,
   ArrowUpRight,
   CheckCircle2,
   ChevronDown,
   Download,
+  Heart,
   PlusCircle,
   Search,
   ShieldAlert,
   SlidersHorizontal,
   X,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { DependencyPluginTarget, DirectoryListingEntry, PluginEntry, PluginTrust } from "@/lib/directory";
+import {
+  type PluginMetricCounts,
+  fetchPluginMetrics,
+  formatMetricCount,
+  togglePluginLikeRequest,
+  trackPluginDownload,
+} from "@/lib/metrics/client";
 import {
   collectAvailableCategories,
   collectAvailableTags,
@@ -82,12 +91,84 @@ export type FrameworkChannelHeads = Record<string, string>;
 export function DirectoryBrowser({
   plugins = [],
   frameworkChannels = {},
+  initialMetrics = {},
 }: {
   plugins?: DirectoryListingEntry[];
   frameworkChannels?: FrameworkChannelHeads;
+  initialMetrics?: Record<string, PluginMetricCounts>;
 }) {
   const { copy, catalogLocale } = useLanguage();
   const searchParams = useSearchParams();
+  const [metricsById, setMetricsById] = useState<Record<string, PluginMetricCounts>>(initialMetrics);
+  const [likedIds, setLikedIds] = useState<Set<string>>(() => new Set());
+  const [togglingLikeId, setTogglingLikeId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetchPluginMetrics(controller.signal)
+      .then((payload) => {
+        if (controller.signal.aborted) return;
+        setMetricsById((prev) => ({ ...prev, ...payload.metrics }));
+        setLikedIds(new Set(payload.likedIds));
+      })
+      .catch(() => {
+        // Keep SSR metrics when client refresh fails.
+      });
+    return () => controller.abort();
+  }, []);
+
+  const handleTrackDownload = useCallback((pluginId: string) => {
+    setMetricsById((prev) => {
+      const current = prev[pluginId] ?? { downloads: 0, likes: 0 };
+      return {
+        ...prev,
+        [pluginId]: { ...current, downloads: current.downloads + 1 },
+      };
+    });
+    void trackPluginDownload(pluginId).then((updated) => {
+      if (!updated) return;
+      setMetricsById((prev) => ({ ...prev, [pluginId]: updated }));
+    });
+  }, []);
+
+  const handleToggleLike = useCallback(
+    async (pluginId: string) => {
+      if (togglingLikeId === pluginId) return;
+      setTogglingLikeId(pluginId);
+      const wasLiked = likedIds.has(pluginId);
+      setLikedIds((prev) => {
+        const next = new Set(prev);
+        if (wasLiked) next.delete(pluginId);
+        else next.add(pluginId);
+        return next;
+      });
+      setMetricsById((prev) => {
+        const current = prev[pluginId] ?? { downloads: 0, likes: 0 };
+        return {
+          ...prev,
+          [pluginId]: {
+            ...current,
+            likes: Math.max(0, current.likes + (wasLiked ? -1 : 1)),
+          },
+        };
+      });
+      const updated = await togglePluginLikeRequest(pluginId);
+      if (updated) {
+        setLikedIds((prev) => {
+          const next = new Set(prev);
+          if (updated.liked) next.add(pluginId);
+          else next.delete(pluginId);
+          return next;
+        });
+        setMetricsById((prev) => ({
+          ...prev,
+          [pluginId]: { downloads: updated.downloads, likes: updated.likes },
+        }));
+      }
+      setTogglingLikeId(null);
+    },
+    [likedIds, togglingLikeId],
+  );
 
   const authorParam = searchParams.get("author") || null;
   const licenseParam = searchParams.get("license") || null;
@@ -395,7 +476,16 @@ export function DirectoryBrowser({
         ) : (
           <div className="tb-plugin-grid-3d grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {filteredPlugins.map((plugin) => (
-              <PluginCard key={plugin.id} plugin={plugin} frameworkChannels={frameworkChannels} />
+              <PluginCard
+                key={plugin.id}
+                plugin={plugin}
+                frameworkChannels={frameworkChannels}
+                metric={metricsById[plugin.id] ?? { downloads: 0, likes: 0 }}
+                liked={likedIds.has(plugin.id)}
+                liking={togglingLikeId === plugin.id}
+                onDownload={handleTrackDownload}
+                onToggleLike={handleToggleLike}
+              />
             ))}
           </div>
         )}
@@ -479,9 +569,19 @@ function formatCubismRange(entry: { cubismVersions: string[] }): string | null {
 function PluginCard({
   plugin,
   frameworkChannels,
+  metric = { downloads: 0, likes: 0 },
+  liked = false,
+  liking = false,
+  onDownload,
+  onToggleLike,
 }: {
   plugin: DirectoryListingEntry;
   frameworkChannels: FrameworkChannelHeads;
+  metric?: PluginMetricCounts;
+  liked?: boolean;
+  liking?: boolean;
+  onDownload?: (pluginId: string) => void;
+  onToggleLike?: (pluginId: string) => void;
 }) {
   const { copy, catalogLocale } = useLanguage();
   const isOfficial = plugin.trust === "official";
@@ -566,17 +666,41 @@ function PluginCard({
       </div>
 
       <div className="pt-4 border-t border-[var(--tb-border)] flex items-center justify-between gap-2">
-        <Link
-          href={plugin.routePath ?? `/${plugin.slug}`}
-          className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--tb-muted)] hover:text-[var(--tb-violet)] transition-colors"
-        >
-          {copy.viewDetails}
-        </Link>
+        <div className="flex items-center gap-3 min-w-0">
+          <Link
+            href={plugin.routePath ?? `/${plugin.slug}`}
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--tb-muted)] hover:text-[var(--tb-violet)] transition-colors whitespace-nowrap"
+          >
+            {copy.viewDetails}
+          </Link>
+          <div className="flex items-center gap-2 text-xs font-mono text-[var(--tb-muted)]">
+            <span className="inline-flex items-center gap-1" aria-label={`Downloads: ${metric.downloads}`}>
+              <ArrowDown size={13} className="shrink-0" />
+              <span>{formatMetricCount(metric.downloads)}</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => onToggleLike?.(plugin.id)}
+              disabled={liking}
+              aria-pressed={liked}
+              aria-label={`Likes: ${metric.likes}`}
+              className={`inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 transition-colors cursor-pointer disabled:opacity-60 ${
+                liked
+                  ? "text-rose-600 bg-rose-50 hover:bg-rose-100"
+                  : "text-[var(--tb-muted)] hover:text-rose-600 hover:bg-rose-50/70"
+              }`}
+            >
+              <Heart size={13} className={`shrink-0 ${liked ? "fill-rose-500 text-rose-500" : ""}`} />
+              <span>{formatMetricCount(metric.likes)}</span>
+            </button>
+          </div>
+        </div>
         <a
           href={plugin.recommendedDownloadUrl}
           target="_blank"
           rel="noreferrer"
-          className="inline-flex items-center gap-1.5 rounded-full bg-[var(--tb-violet)] text-white px-3.5 py-1.5 text-xs font-medium shadow-sm hover:bg-[var(--tb-deep)] transition-colors"
+          onClick={() => onDownload?.(plugin.id)}
+          className="inline-flex items-center gap-1.5 rounded-full bg-[var(--tb-violet)] text-white px-3.5 py-1.5 text-xs font-medium shadow-sm hover:bg-[var(--tb-deep)] transition-colors whitespace-nowrap shrink-0"
         >
           <Download size={13} />
           {copy.downloadJar}
@@ -593,6 +717,7 @@ export function PluginDetailView({
   readmeBasePath,
   dependencyPlugins = {},
   verifiedOwnerLogin = null,
+  initialMetric = { downloads: 0, likes: 0 },
 }: {
   plugin: PluginEntry;
   readmes?: Record<string, string>;
@@ -600,6 +725,7 @@ export function PluginDetailView({
   readmeBasePath?: string;
   dependencyPlugins?: Record<string, DependencyPluginTarget>;
   verifiedOwnerLogin?: string | null;
+  initialMetric?: PluginMetricCounts;
 }) {
   const { copy, catalogLocale } = useLanguage();
   const isOfficial = plugin.trust === "official";
@@ -620,6 +746,49 @@ export function PluginDetailView({
   const [versionHistoryOpen, setVersionHistoryOpen] = useState(false);
   const [versionReadmes, setVersionReadmes] = useState<Record<string, string> | null>(null);
   const [readmeFailed, setReadmeFailed] = useState(false);
+  const [metric, setMetric] = useState<PluginMetricCounts>(initialMetric);
+  const [liked, setLiked] = useState(false);
+  const [liking, setLiking] = useState(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetchPluginMetrics(controller.signal)
+      .then((payload) => {
+        if (controller.signal.aborted) return;
+        if (payload.metrics[plugin.id]) {
+          setMetric(payload.metrics[plugin.id]);
+        }
+        setLiked(payload.likedIds.includes(plugin.id));
+      })
+      .catch(() => {
+        // Keep initial SSR metric when client refresh fails.
+      });
+    return () => controller.abort();
+  }, [plugin.id]);
+
+  const handleDetailDownload = useCallback(() => {
+    setMetric((prev) => ({ ...prev, downloads: prev.downloads + 1 }));
+    void trackPluginDownload(plugin.id).then((updated) => {
+      if (updated) setMetric(updated);
+    });
+  }, [plugin.id]);
+
+  const handleDetailToggleLike = useCallback(async () => {
+    if (liking) return;
+    setLiking(true);
+    const nextLiked = !liked;
+    setLiked(nextLiked);
+    setMetric((prev) => ({
+      ...prev,
+      likes: Math.max(0, prev.likes + (nextLiked ? 1 : -1)),
+    }));
+    const updated = await togglePluginLikeRequest(plugin.id);
+    if (updated) {
+      setLiked(updated.liked);
+      setMetric({ downloads: updated.downloads, likes: updated.likes });
+    }
+    setLiking(false);
+  }, [liked, liking, plugin.id]);
 
   const activeRelease = useMemo(
     () => plugin.releases.find((release) => release.version === selectedVersion),
@@ -710,7 +879,7 @@ export function PluginDetailView({
           {localized.summary}
         </p>
 
-        <div className="flex flex-wrap gap-2 mb-8">
+        <div className="flex flex-wrap gap-2 mb-6">
           {plugin.tags.map((tag) => (
             <Link
               key={tag}
@@ -720,6 +889,41 @@ export function PluginDetailView({
               {tag}
             </Link>
           ))}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3 mb-8">
+          <a
+            href={activeRelease?.downloadUrl ?? plugin.recommendedDownloadUrl}
+            target="_blank"
+            rel="noreferrer"
+            onClick={handleDetailDownload}
+            className="inline-flex items-center gap-2 rounded-full bg-[var(--tb-violet)] text-white px-5 py-2.5 text-sm font-medium shadow-sm hover:bg-[var(--tb-deep)] transition-colors"
+          >
+            <Download size={15} />
+            {copy.downloadJar}
+          </a>
+          <span
+            className="inline-flex items-center gap-1.5 rounded-full border border-[var(--tb-border)] bg-white px-3.5 py-2 font-mono text-xs font-semibold text-[var(--tb-muted)]"
+            aria-label={`Downloads: ${metric.downloads}`}
+          >
+            <ArrowDown size={14} className="shrink-0" />
+            <span>{formatMetricCount(metric.downloads)}</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => void handleDetailToggleLike()}
+            disabled={liking}
+            aria-pressed={liked}
+            aria-label={`Likes: ${metric.likes}`}
+            className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 font-mono text-xs font-semibold transition-colors cursor-pointer disabled:opacity-60 ${
+              liked
+                ? "border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100"
+                : "border-[var(--tb-border)] bg-white text-[var(--tb-muted)] hover:border-rose-300 hover:bg-rose-50/70 hover:text-rose-700"
+            }`}
+          >
+            <Heart size={14} className={`shrink-0 ${liked ? "fill-rose-500 text-rose-500" : ""}`} />
+            <span>{formatMetricCount(metric.likes)}</span>
+          </button>
         </div>
 
         {!isOfficial && (
@@ -993,6 +1197,7 @@ export function PluginDetailView({
                               href={release.downloadUrl}
                               target="_blank"
                               rel="noreferrer"
+                              onClick={handleDetailDownload}
                               className="inline-flex items-center gap-1 text-xs font-medium text-[var(--tb-violet)] hover:text-[var(--tb-deep)] transition-colors"
                             >
                               <Download size={12} />

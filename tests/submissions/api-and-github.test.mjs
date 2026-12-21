@@ -29,8 +29,14 @@ import {
   makeRelease as makeV2Release,
 } from "../catalog-v2/fixtures.mjs";
 import {
+  handleGetPluginMetrics,
+  handleRecordPluginDownload,
+  handleTogglePluginLike,
+} from "../../lib/metrics/http.mjs";
+import {
   loadNeonOwnershipClaims,
   loadNeonSignedCatalog,
+  resetMemoryMetricsForTest,
   updateNeonPluginVisibility,
 } from "../../lib/storage/neon-store.mjs";
 import {
@@ -1244,5 +1250,88 @@ test("Neon Postgres store updates visibility and re-signs Ed25519 catalog instan
     assert.equal(signedAfterShow.catalog.plugins[0].releases[0].status, "active");
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("plugin metrics endpoints track downloads and toggle likes across web and desktop client", async () => {
+  resetMemoryMetricsForTest();
+  try {
+    const env = {};
+    const badDownload = await handleRecordPluginDownload(
+      new Request(`${PUBLIC_ORIGIN}/plugins/api/v2/metrics/download`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ pluginId: "invalid" }),
+      }),
+      { env },
+    );
+    assert.equal(badDownload.status, 400);
+
+    const dlWeb = await handleRecordPluginDownload(
+      new Request(`${PUBLIC_ORIGIN}/plugins/api/v2/metrics/download`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ pluginId: "com.acme.mesh-helper", source: "web" }),
+      }),
+      { env },
+    );
+    assert.equal(dlWeb.status, 200);
+    assert.equal((await dlWeb.json()).downloads, 1);
+
+    const dlClient = await handleRecordPluginDownload(
+      new Request(`${PUBLIC_ORIGIN}/plugins/api/v2/metrics/download`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ pluginId: "com.acme.mesh-helper", source: "client" }),
+      }),
+      { env },
+    );
+    assert.equal(dlClient.status, 200);
+    assert.equal((await dlClient.json()).downloads, 2);
+
+    const like1 = await handleTogglePluginLike(
+      new Request(`${PUBLIC_ORIGIN}/plugins/api/v2/metrics/like`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-turboism-client-id": "desktop-install-001",
+        },
+        body: JSON.stringify({ pluginId: "com.acme.mesh-helper" }),
+      }),
+      { env },
+    );
+    assert.equal(like1.status, 200);
+    const like1Json = await like1.json();
+    assert.equal(like1Json.liked, true);
+    assert.equal(like1Json.likes, 1);
+
+    const getMetrics = await handleGetPluginMetrics(
+      new Request(`${PUBLIC_ORIGIN}/plugins/api/v2/metrics`, {
+        headers: { "x-turboism-client-id": "desktop-install-001" },
+      }),
+      { env },
+    );
+    assert.equal(getMetrics.status, 200);
+    const metricsJson = await getMetrics.json();
+    assert.deepEqual(metricsJson.metrics["com.acme.mesh-helper"], { downloads: 2, likes: 1 });
+    assert.deepEqual(metricsJson.likedIds, ["com.acme.mesh-helper"]);
+
+    const unlike = await handleTogglePluginLike(
+      new Request(`${PUBLIC_ORIGIN}/plugins/api/v2/metrics/like`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-turboism-client-id": "desktop-install-001",
+        },
+        body: JSON.stringify({ pluginId: "com.acme.mesh-helper" }),
+      }),
+      { env },
+    );
+    assert.equal(unlike.status, 200);
+    const unlikeJson = await unlike.json();
+    assert.equal(unlikeJson.liked, false);
+    assert.equal(unlikeJson.likes, 0);
+  } finally {
+    resetMemoryMetricsForTest();
   }
 });

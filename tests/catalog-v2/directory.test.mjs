@@ -25,6 +25,7 @@ import {
   serveLiveLegacyPlugins,
 } from "../../lib/directory.ts";
 import { withBasePath } from "../../lib/base-path.mjs";
+import { resolveExternalPluginLink } from "../../lib/directory-view.mjs";
 import { deployPair, makeCatalog, makePlugin, makePopulatedDirectoryCatalog, makeRelease } from "./fixtures.mjs";
 
 function tempDir() {
@@ -351,4 +352,32 @@ test("live visibility overrides hide and restore third-party plugins immediately
     resetLiveOwnershipStateForTest();
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("resolveExternalPluginLink hides empty, brand-placeholder, and directory-host fallback URLs on third-party plugins", () => {
+  assert.equal(resolveExternalPluginLink("", { trust: "reviewed-third-party" }), null);
+  assert.equal(resolveExternalPluginLink("https://turboism.dev/", { trust: "reviewed-third-party" }), null);
+  assert.equal(resolveExternalPluginLink("https://turboism.dev/sdk/index.html", { trust: "reviewed-third-party" }), null);
+  assert.equal(
+    resolveExternalPluginLink("https://github.com/turboism/turboism-plugin-directory/issues", { trust: "reviewed-third-party" }),
+    null,
+  );
+  assert.equal(
+    resolveExternalPluginLink("https://github.com/RainTrap341", {
+      trust: "reviewed-third-party",
+      verifiedOwnerLogin: "RainTrap341",
+    }),
+    null,
+  );
+  assert.equal(
+    resolveExternalPluginLink("https://github.com/alice/my-plugin", {
+      trust: "reviewed-third-party",
+      verifiedOwnerLogin: "alice",
+    }),
+    "https://github.com/alice/my-plugin",
+  );
+  assert.equal(
+    resolveExternalPluginLink("https://github.com/turboism/Turboism", { trust: "official" }),
+    "https://github.com/turboism/Turboism",
+  );
 });

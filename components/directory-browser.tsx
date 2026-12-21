@@ -24,6 +24,7 @@ import {
   formatFrameworkRequirement,
   formatPluginVersionLabel,
   frameworkFloorOf,
+  resolveExternalPluginLink,
   resolveLocalizedPlugin,
 } from "@/lib/directory-view.mjs";
 import { useLanguage } from "@/components/language-provider";
@@ -605,7 +606,15 @@ export function PluginDetailView({
   const localized = resolveLocalizedPlugin(plugin, catalogLocale);
   const categoryLabel = copy.categoryNames[plugin.category] ?? plugin.category;
   const requirement = formatFrameworkRequirement(plugin.frameworkFloor, frameworkChannels);
-  const isGitHubSource = isGitHubRepositoryUrl(plugin.repository);
+  const resolvedRepositoryUrl = resolveExternalPluginLink(plugin.repository, {
+    trust: plugin.trust,
+    verifiedOwnerLogin,
+  });
+  const resolvedSupportUrl = resolveExternalPluginLink(plugin.support, {
+    trust: plugin.trust,
+    verifiedOwnerLogin,
+  });
+  const isGitHubSource = resolvedRepositoryUrl ? isGitHubRepositoryUrl(resolvedRepositoryUrl) : false;
 
   const [selectedVersion, setSelectedVersion] = useState(plugin.recommendedVersion);
   const [versionHistoryOpen, setVersionHistoryOpen] = useState(false);
@@ -836,15 +845,19 @@ export function PluginDetailView({
               {isGitHubSource ? copy.sourceLabel : copy.projectHomepageLabel}
             </dt>
             <dd>
-              <a
-                href={plugin.repository}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1.5 text-[var(--tb-violet)] font-medium hover:text-[var(--tb-deep)] transition-colors"
-              >
-                {isGitHubSource ? copy.openRepository : copy.openProjectHomepage}{" "}
-                <ArrowUpRight size={16} />
-              </a>
+              {resolvedRepositoryUrl ? (
+                <a
+                  href={resolvedRepositoryUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 text-[var(--tb-violet)] font-medium hover:text-[var(--tb-deep)] transition-colors"
+                >
+                  {isGitHubSource ? copy.openRepository : copy.openProjectHomepage}{" "}
+                  <ArrowUpRight size={16} />
+                </a>
+              ) : (
+                <span className="text-[var(--tb-ink)] font-medium">{copy.noneValue}</span>
+              )}
             </dd>
           </div>
           <div>
@@ -852,14 +865,18 @@ export function PluginDetailView({
               {copy.supportLabel}
             </dt>
             <dd>
-              <a
-                href={plugin.support}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1.5 text-[var(--tb-violet)] font-medium hover:text-[var(--tb-deep)] transition-colors"
-              >
-                {copy.supportChannel} <ArrowUpRight size={16} />
-              </a>
+              {resolvedSupportUrl ? (
+                <a
+                  href={resolvedSupportUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 text-[var(--tb-violet)] font-medium hover:text-[var(--tb-deep)] transition-colors"
+                >
+                  {copy.supportChannel} <ArrowUpRight size={16} />
+                </a>
+              ) : (
+                <span className="text-[var(--tb-ink)] font-medium">{copy.noneValue}</span>
+              )}
             </dd>
           </div>
         </dl>

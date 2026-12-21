@@ -32,6 +32,8 @@ export interface SessionUserInput {
   login: string;
   name?: string | null;
   avatarUrl?: string | null;
+  provider?: "github" | "discord";
+  discordId?: string;
 }
 
 export interface AuthSession {
@@ -39,6 +41,8 @@ export interface AuthSession {
   login: string;
   name: string;
   avatarUrl: string;
+  provider?: "github" | "discord";
+  discordId?: string;
   issuedAt: number;
   expiresAt: number;
 }

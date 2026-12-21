@@ -44,6 +44,9 @@ export interface SubmissionRuntimeConfig {
   publicAppOrigin: string;
   devMockEnabled: boolean;
   oauthConfigured: boolean;
+  discordClientId: string;
+  discordClientSecret: string;
+  discordOauthConfigured: boolean;
   submissionBotConfigured: boolean;
 }
 

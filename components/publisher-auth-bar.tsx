@@ -9,6 +9,7 @@ import { useLanguage } from "@/components/language-provider";
 import {
   AUTH_CHANGED_EVENT,
   type AuthSessionState,
+  buildDiscordLoginHref,
   buildGitHubLoginHref,
   fetchAuthSession,
   isSafeAvatarUrl,
@@ -74,6 +75,7 @@ export function PublisherAuthBar() {
 
   const returnPath = pathname.startsWith("/") ? pathname : `/${pathname}`;
   const loginHref = buildGitHubLoginHref(returnPath);
+  const discordLoginHref = buildDiscordLoginHref(returnPath);
 
   return (
     <div className="tb-page-tools" role="region" aria-label={copy.auth.submitPluginAction}>
@@ -134,6 +136,15 @@ export function PublisherAuthBar() {
             <PlusCircle size={14} />
             {copy.nominate}
           </Link>
+          {session?.capabilities.discordOauthConfigured && (
+            <a
+              href={discordLoginHref}
+              className="tb-action"
+            >
+              <LogIn size={14} />
+              {copy.auth.signInWithDiscord}
+            </a>
+          )}
           <a
             href={loginHref}
             className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-[5px] border border-[var(--tb-violet)] bg-[var(--tb-violet)] px-3.5 py-2 text-xs font-medium text-white transition-colors hover:bg-[var(--tb-deep)]"

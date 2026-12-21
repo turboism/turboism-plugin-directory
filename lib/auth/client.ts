@@ -21,10 +21,12 @@ export interface SessionUser {
   login: string;
   name: string;
   avatarUrl: string;
+  provider?: "github" | "discord";
 }
 
 export interface SessionCapabilities {
   oauthConfigured: boolean;
+  discordOauthConfigured?: boolean;
   devMockEnabled: boolean;
   submissionBotConfigured: boolean;
 }
@@ -217,3 +219,7 @@ export function extractRepoFullName(repositoryUrl: string): string {
 }
 
 export type { PublicRepositorySummary, EligibleRepositoryRelease, PreflightIssue, AuthorCatalogedPlugin, AuthorSubmissionPrItem };
+
+export function buildDiscordLoginHref(returnTo = "/plugins"): string {
+  return `${withBasePath("/api/auth/discord/login")}?returnTo=${encodeURIComponent(returnTo)}`;
+}

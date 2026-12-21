@@ -10,6 +10,7 @@ const LANGUAGE_STORAGE_KEY = "turboism-interface-language";
 export type AuthCopy = {
   loadingSession: string;
   signInWithGitHub: string;
+  signInWithDiscord: string;
   devPreviewSignIn: string;
   devPreviewBadge: string;
   mySubmissions: string;
@@ -332,6 +333,7 @@ const copy: Record<Language, Copy> = {
     auth: {
       loadingSession: "GitHub 로그인 상태 확인 중...",
       signInWithGitHub: "GitHub로 로그인",
+      signInWithDiscord: "Discord로 로그인",
       devPreviewSignIn: "데모 계정 체험 (Dev Preview)",
       devPreviewBadge: "개발 프리뷰",
       mySubmissions: "내 제출 현황",
@@ -645,6 +647,7 @@ const copy: Record<Language, Copy> = {
     auth: {
       loadingSession: "Checking GitHub session...",
       signInWithGitHub: "Sign in with GitHub",
+      signInWithDiscord: "Sign in with Discord",
       devPreviewSignIn: "Demo Sign-In (Dev Preview)",
       devPreviewBadge: "Dev Preview",
       mySubmissions: "My submissions",
@@ -958,6 +961,7 @@ const copy: Record<Language, Copy> = {
     auth: {
       loadingSession: "正在检查 GitHub 登录状态...",
       signInWithGitHub: "GitHub 登录",
+      signInWithDiscord: "Discord 登录",
       devPreviewSignIn: "演示账号一键体验 (Dev Preview)",
       devPreviewBadge: "开发预览",
       mySubmissions: "我的插件",
@@ -1271,6 +1275,7 @@ const copy: Record<Language, Copy> = {
     auth: {
       loadingSession: "GitHub セッションを確認中...",
       signInWithGitHub: "GitHub でサインイン",
+      signInWithDiscord: "Discord でサインイン",
       devPreviewSignIn: "デモアカウントで体験 (Dev Preview)",
       devPreviewBadge: "開発プレビュー",
       mySubmissions: "マイ提出一覧",

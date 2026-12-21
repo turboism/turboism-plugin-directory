@@ -102,6 +102,7 @@ export type SubmitWizardCopy = {
   projectUrlLabel: string;
   sourceRevisionLabel: string;
   artifactSizeLabel: string;
+  pythonAuditNotice: string;
   l2AuditTitle: string;
   scannedClassesLabel: string;
   riskLevelLabel: string;
@@ -448,7 +449,8 @@ const copy: Record<Language, Copy> = {
       publicAuthorLabel: "표시 작성자 닉네임",
       projectUrlLabel: "프로젝트 / 홈페이지 URL",
       sourceRevisionLabel: "소스 / 스테이징 커밋 SHA",
-      artifactSizeLabel: "JAR 크기 / SHA-256",
+      artifactSizeLabel: "패키지 크기 / SHA-256",
+      pythonAuditNotice: "Python 패키지이므로 JVM 바이트코드가 없어 L2 바이트코드 감사를 건너뜁니다.",
       l2AuditTitle: "L2 바이트코드 정적 권한 감사",
       scannedClassesLabel: "검사된 클래스 수",
       riskLevelLabel: "위험 등급",
@@ -766,7 +768,8 @@ const copy: Record<Language, Copy> = {
       publicAuthorLabel: "Public author display name",
       projectUrlLabel: "Project / Homepage URL",
       sourceRevisionLabel: "Source / Staging commit SHA",
-      artifactSizeLabel: "JAR size / SHA-256",
+      artifactSizeLabel: "Package size / SHA-256",
+      pythonAuditNotice: "This is a Python package. It contains no JVM bytecode, so the L2 bytecode audit is skipped.",
       l2AuditTitle: "L2 Bytecode Capability Audit",
       scannedClassesLabel: "Scanned .class files",
       riskLevelLabel: "Risk level",
@@ -1084,7 +1087,8 @@ const copy: Record<Language, Copy> = {
       publicAuthorLabel: "公开展示作者昵称",
       projectUrlLabel: "项目主页 URL",
       sourceRevisionLabel: "源码 / 托管锚点 SHA",
-      artifactSizeLabel: "JAR 体积 / SHA-256",
+      artifactSizeLabel: "包体积 / SHA-256",
+      pythonAuditNotice: "这是 Python 插件包，不含 JVM 字节码，因此跳过 L2 字节码审计。",
       l2AuditTitle: "L2 字节码静态能力审计",
       scannedClassesLabel: "已扫描 .class 数量",
       riskLevelLabel: "风险等级",
@@ -1402,7 +1406,8 @@ const copy: Record<Language, Copy> = {
       publicAuthorLabel: "公開表示作成者名",
       projectUrlLabel: "プロジェクト / ホームページ URL",
       sourceRevisionLabel: "ソース / ステージング SHA",
-      artifactSizeLabel: "JAR サイズ / SHA-256",
+      artifactSizeLabel: "パッケージサイズ / SHA-256",
+      pythonAuditNotice: "Python パッケージのため JVM バイトコードは含まれず、L2 バイトコード監査はスキップされます。",
       l2AuditTitle: "L2 バイトコード静的権限監査",
       scannedClassesLabel: "検査済み .class 数",
       riskLevelLabel: "リスクレベル",

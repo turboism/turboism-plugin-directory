@@ -7,7 +7,7 @@ import {
   getThirdPartyOwnerSlugParams,
 } from "@/lib/directory";
 import { loadFrameworkChannelHeads } from "@/lib/framework-channels.mjs";
-import { resolvePluginPublicRoutePath } from "@/lib/submissions/ownership.mjs";
+import { resolvePluginPublicRoutePath } from "@/lib/submissions/slug-namespace.mjs";
 
 export const dynamicParams = true;
 

@@ -42,7 +42,7 @@ import {
 } from "@/lib/auth/client";
 import { withBasePath } from "@/lib/base-path.mjs";
 import { resolveLocalizedPlugin } from "@/lib/directory-view.mjs";
-import { resolvePluginPublicRoutePath } from "@/lib/submissions/ownership.mjs";
+import { resolvePluginPublicRoutePath } from "@/lib/submissions/slug-namespace.mjs";
 
 const FIXED_PLUGIN_CATEGORIES = [
   "modeling",

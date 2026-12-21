@@ -16,7 +16,7 @@ import {
 import { useCallback, useEffect, useState } from "react";
 import { trustBadgeClassName } from "@/components/directory-browser";
 import { useLanguage } from "@/components/language-provider";
-import { resolvePluginPublicRoutePath } from "@/lib/submissions/ownership.mjs";
+import { resolvePluginPublicRoutePath } from "@/lib/submissions/slug-namespace.mjs";
 import {
   AUTH_CHANGED_EVENT,
   type AuthSessionState,

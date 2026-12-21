@@ -87,3 +87,8 @@ export function handleSubmissionsMine(
   request: Request,
   options?: SubmissionRouteOptions,
 ): Promise<Response>;
+
+export function handleSubmissionsVisibility(
+  request: Request,
+  options?: SubmissionRouteOptions,
+): Promise<Response>;

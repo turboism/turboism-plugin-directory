@@ -173,7 +173,9 @@ export function loadDirectorySnapshot(storage?: DirectoryStorageOptions): Direct
 }
 
 export function getDirectoryPlugins(storage?: DirectoryStorageOptions): PluginEntry[] {
-  return loadDirectorySnapshot(storage).plugins;
+  const { ownershipFile } = resolveStoragePaths(storage);
+  const claims = loadOwnershipClaimsById(ownershipFile);
+  return loadDirectorySnapshot(storage).plugins.filter((plugin) => claims[plugin.id]?.hidden !== true);
 }
 
 /**
@@ -253,6 +255,7 @@ export function getPluginDetail(
   if (!plugin) return undefined;
 
   const claims = loadOwnershipClaimsById(ownershipFile);
+  if (claims[plugin.id]?.hidden === true) return undefined;
   const verifiedOwnerLogin = claims[plugin.id]?.ownerLogin ?? null;
 
   const byId = new Map(snapshot.plugins.map((entry) => [entry.id, entry]));

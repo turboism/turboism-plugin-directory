@@ -154,6 +154,37 @@ function verifyAlreadyIngestedMatch(manifest, existingPlugin, existingRelease, o
   return null;
 }
 
+const RELEASE_STATUS_ACTIVE = "active";
+const RELEASE_STATUS_YANKED = "yanked";
+
+function applyOwnershipVisibilityToCatalog(catalog, ownership) {
+  const claims = ownership?.claims ?? {};
+  const nextPlugins = structuredClone(catalog.plugins);
+  const visibilityUpdates = [];
+
+  for (const plugin of nextPlugins) {
+    if (!plugin || plugin.trust !== REVIEWED_THIRD_PARTY_TRUST) continue;
+    const claim = Object.prototype.hasOwnProperty.call(claims, plugin.id) ? claims[plugin.id] : null;
+    if (!claim) continue;
+    const targetStatus = claim.hidden === true ? RELEASE_STATUS_YANKED : RELEASE_STATUS_ACTIVE;
+    let changed = false;
+    for (const release of plugin.releases ?? []) {
+      if (release.status !== targetStatus) {
+        release.status = targetStatus;
+        changed = true;
+      }
+    }
+    if (changed) {
+      visibilityUpdates.push({ pluginId: plugin.id, hidden: claim.hidden === true });
+    }
+  }
+
+  return {
+    catalog: visibilityUpdates.length > 0 ? { ...catalog, plugins: nextPlugins } : catalog,
+    visibilityUpdates,
+  };
+}
+
 /**
  * Scans all submission manifests under submissionsDir, verifies pending releases against their JARs,
  * and produces updated catalog and ownership files with a single catalogVersion increment.
@@ -182,15 +213,6 @@ export async function syncMergedSubmissions({
   }
 
   const manifestFiles = collectSubmissionJsonFiles(submissionsDir);
-  if (manifestFiles.length === 0) {
-    return {
-      ingested: [],
-      skipped: [],
-      catalogVersion: catalogParsed.catalog.catalogVersion,
-      changed: false,
-    };
-  }
-
   const records = manifestFiles.map((filePath) => {
     const raw = readBoundedRegularFile(filePath, MAX_MANIFEST_BYTES, "submission manifest");
     const parsed = parseStrictJsonBytes(raw);
@@ -270,10 +292,15 @@ export async function syncMergedSubmissions({
     }
   }
 
-  if (ingested.length === 0) {
+  const visibilitySync = applyOwnershipVisibilityToCatalog(currentCatalog, currentOwnership);
+  currentCatalog = visibilitySync.catalog;
+  const visibilityUpdates = visibilitySync.visibilityUpdates;
+
+  if (ingested.length === 0 && visibilityUpdates.length === 0) {
     return {
       ingested,
       skipped,
+      visibilityUpdates,
       catalogVersion: baseCatalogVersion,
       changed: false,
     };
@@ -300,6 +327,7 @@ export async function syncMergedSubmissions({
   return {
     ingested,
     skipped,
+    visibilityUpdates,
     catalogVersion: finalCheck.catalog.catalogVersion,
     changed: true,
   };

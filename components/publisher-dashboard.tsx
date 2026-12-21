@@ -4,6 +4,9 @@ import Link from "next/link";
 import {
   ArrowLeft,
   ArrowUpRight,
+  CheckCircle2,
+  Eye,
+  EyeOff,
   FolderGit2,
   GitPullRequest,
   Loader2,
@@ -12,6 +15,7 @@ import {
   PlusCircle,
   RefreshCw,
   Sparkles,
+  X,
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { trustBadgeClassName } from "@/components/directory-browser";
@@ -20,7 +24,9 @@ import { resolvePluginPublicRoutePath } from "@/lib/submissions/slug-namespace.m
 import {
   AUTH_CHANGED_EVENT,
   type AuthSessionState,
+  type AuthorCatalogedPlugin,
   type AuthorSubmissionPrItem,
+  type PluginVisibilityUpdateResponse,
   type SubmissionApiErrorPayload,
   type SubmissionsMineResponse,
   buildGitHubLoginHref,
@@ -32,6 +38,7 @@ import { withBasePath } from "@/lib/base-path.mjs";
 import type { PluginTrust } from "@/lib/directory";
 
 const PR_VERSION_PATTERN = /\bv([0-9]+\.[0-9]+\.[0-9]+)\b/;
+const DIRECTORY_HOSTED_REPO_LOWER = "turboism/turboism-plugin-directory";
 
 function resolvePrStatusKey(item: AuthorSubmissionPrItem): "merged" | "open" | "closed" {
   if (item.mergedAt) return "merged";
@@ -54,8 +61,8 @@ function extractTargetVersion(title: string): string | null {
 }
 
 /**
- * Publisher Console (/dashboard) displaying the developer's submission PRs
- * and claimed third-party plugins with one-click new-release submission links.
+ * Publisher Console (/dashboard) displaying submission PR history on the left
+ * and published plugins with marketplace visibility controls on the right.
  */
 export function PublisherDashboard() {
   const { copy } = useLanguage();
@@ -64,20 +71,68 @@ export function PublisherDashboard() {
   const [data, setData] = useState<SubmissionsMineResponse | null>(null);
   const [loadingMine, setLoadingMine] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [togglingPluginId, setTogglingPluginId] = useState<string | null>(null);
+  const [visibilityNotice, setVisibilityNotice] = useState<string | null>(null);
 
-  const loadMine = useCallback(async (signal?: AbortSignal) => {
-    setLoadingMine(true);
-    setError(null);
-    try {
-      const response = await fetch(withBasePath("/api/submissions/mine"), {
-        method: "GET",
-        credentials: "same-origin",
-        cache: "no-store",
-        signal,
-      });
-      if (!response.ok) {
-        const errPayload = (await response.json().catch(() => ({}))) as SubmissionApiErrorPayload;
+  const loadMine = useCallback(
+    async (signal?: AbortSignal) => {
+      setLoadingMine(true);
+      setError(null);
+      try {
+        const response = await fetch(withBasePath("/api/submissions/mine"), {
+          method: "GET",
+          credentials: "same-origin",
+          cache: "no-store",
+          signal,
+        });
+        if (!response.ok) {
+          const errPayload = (await response.json().catch(() => ({}))) as SubmissionApiErrorPayload;
+          if (!signal?.aborted) {
+            setError(
+              resolveSubmissionErrorMessage(
+                copy,
+                errPayload.error?.code,
+                errPayload.error?.message,
+              ),
+            );
+          }
+          return;
+        }
+        const payload = (await response.json()) as SubmissionsMineResponse;
         if (!signal?.aborted) {
+          setData(payload);
+        }
+      } catch {
+        if (!signal?.aborted) {
+          setError(copy.submissionErrors.unknown);
+        }
+      } finally {
+        if (!signal?.aborted) {
+          setLoadingMine(false);
+        }
+      }
+    },
+    [copy],
+  );
+
+  const handleToggleVisibility = useCallback(
+    async (plugin: AuthorCatalogedPlugin) => {
+      const nextHidden = !Boolean(plugin.hidden);
+      setTogglingPluginId(plugin.pluginId);
+      setError(null);
+      setVisibilityNotice(null);
+      try {
+        const response = await fetch(withBasePath("/api/submissions/visibility"), {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            pluginId: plugin.pluginId,
+            hidden: nextHidden,
+          }),
+        });
+        if (!response.ok) {
+          const errPayload = (await response.json().catch(() => ({}))) as SubmissionApiErrorPayload;
           setError(
             resolveSubmissionErrorMessage(
               copy,
@@ -85,23 +140,34 @@ export function PublisherDashboard() {
               errPayload.error?.message,
             ),
           );
+          return;
         }
-        return;
-      }
-      const payload = (await response.json()) as SubmissionsMineResponse;
-      if (!signal?.aborted) {
-        setData(payload);
-      }
-    } catch {
-      if (!signal?.aborted) {
+        const payload = (await response.json()) as PluginVisibilityUpdateResponse;
+        setData((prev) => {
+          if (!prev) return prev;
+          return {
+            ...prev,
+            catalogedPlugins: prev.catalogedPlugins.map((entry) =>
+              entry.pluginId === plugin.pluginId ? { ...entry, hidden: payload.hidden } : entry,
+            ),
+          };
+        });
+        const baseMessage = payload.hidden
+          ? copy.dashboard.visibilityUpdatedHiddenNotice
+          : copy.dashboard.visibilityUpdatedVisibleNotice;
+        setVisibilityNotice(
+          payload.simulated
+            ? `${baseMessage} ${copy.dashboard.visibilitySimulatedSuffix}`
+            : baseMessage,
+        );
+      } catch {
         setError(copy.submissionErrors.unknown);
+      } finally {
+        setTogglingPluginId(null);
       }
-    } finally {
-      if (!signal?.aborted) {
-        setLoadingMine(false);
-      }
-    }
-  }, [copy]);
+    },
+    [copy],
+  );
 
   useEffect(() => {
     const controller = new AbortController();
@@ -151,13 +217,15 @@ export function PublisherDashboard() {
   }, [session?.authenticated, loadMine]);
 
   const activeData = session?.authenticated ? data : null;
+  const submissions = activeData?.submissions ?? [];
+  const catalogedPlugins = activeData?.catalogedPlugins ?? [];
 
   const loginHref = buildGitHubLoginHref("/dashboard");
   const devMockHref = buildGitHubLoginHref("/dashboard", { mock: true });
 
   return (
-    <section className="container mx-auto max-w-5xl px-4 py-10 md:px-8">
-      <div className="mb-8 flex flex-wrap items-start justify-between gap-4">
+    <section className="container mx-auto max-w-7xl px-4 py-10 md:px-8">
+      <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
         <div>
           <Link
             href="/"
@@ -180,7 +248,7 @@ export function PublisherDashboard() {
               type="button"
               onClick={() => void loadMine()}
               disabled={loadingMine}
-              className="inline-flex items-center gap-1.5 rounded-full border border-[var(--tb-border)] bg-white px-4 py-2 text-xs font-medium text-[var(--tb-ink)] hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)] disabled:opacity-50 cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-full border border-[var(--tb-border)] bg-white px-4 py-2 text-xs font-medium text-[var(--tb-ink)] hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)] disabled:opacity-50 transition-colors cursor-pointer"
             >
               <RefreshCw size={14} className={loadingMine ? "animate-spin" : ""} />
               {copy.dashboard.refreshButton}
@@ -202,7 +270,7 @@ export function PublisherDashboard() {
           {copy.auth.loadingSession}
         </div>
       ) : !session?.authenticated ? (
-        <div className="rounded-2xl border border-[var(--tb-border)] bg-white p-6 md:p-8 shadow-sm space-y-6">
+        <div className="rounded-2xl border border-[var(--tb-border)] bg-white p-6 md:p-8 shadow-sm space-y-6 max-w-3xl">
           <div>
             <h2 className="text-xl font-bold text-[var(--tb-ink)] mb-2">
               {copy.dashboard.loginRequiredTitle}
@@ -247,192 +315,284 @@ export function PublisherDashboard() {
           {copy.dashboard.loadingDashboard}
         </div>
       ) : (
-        <div className="space-y-8">
+        <div className="space-y-6">
           {error && (
             <div className="rounded-xl border border-rose-300 bg-rose-50 px-4 py-3 text-sm text-rose-900">
               {error}
             </div>
           )}
 
-          <section className="rounded-2xl border border-[var(--tb-border)] bg-white p-6 md:p-8 shadow-sm space-y-4">
-            <div className="flex items-center gap-2">
-              <GitPullRequest size={18} className="text-[var(--tb-violet)]" />
-              <h2 className="text-lg font-bold text-[var(--tb-ink)]">
-                {copy.dashboard.prsSectionTitle}
-              </h2>
-            </div>
-
-            {activeData && !activeData.prIntegrationConfigured && (
-              <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950">
-                {copy.dashboard.prIntegrationNotice}
+          {visibilityNotice && (
+            <div className="flex items-start justify-between gap-3 rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
+              <div className="flex items-start gap-2.5">
+                <CheckCircle2 size={17} className="mt-0.5 shrink-0 text-emerald-700" />
+                <span>{visibilityNotice}</span>
               </div>
-            )}
+              <button
+                type="button"
+                onClick={() => setVisibilityNotice(null)}
+                aria-label="Dismiss"
+                className="rounded-md p-1 text-emerald-700 hover:bg-emerald-100 transition-colors cursor-pointer"
+              >
+                <X size={15} />
+              </button>
+            </div>
+          )}
 
-            {activeData && activeData.submissions.length === 0 ? (
-              <p className="rounded-xl border border-dashed border-[var(--tb-border)] bg-[var(--tb-paper)] px-5 py-6 text-sm text-[var(--tb-muted)]">
-                {copy.dashboard.noPrsYet}
-              </p>
-            ) : (
-              <ul className="divide-y divide-[var(--tb-border)]">
-                {(activeData?.submissions ?? []).map((item) => {
-                  const statusKey = resolvePrStatusKey(item);
-                  const targetVersion = extractTargetVersion(item.title);
-                  return (
-                    <li
-                      key={item.number}
-                      className="py-4 first:pt-0 last:pb-0 flex flex-col md:flex-row md:items-center md:justify-between gap-3"
-                    >
-                      <div className="space-y-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span
-                            className={`inline-flex items-center rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-semibold ${prStatusBadgeClass(statusKey)}`}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            {/* Left column: Submission History */}
+            <section className="lg:col-span-5 rounded-2xl border border-[var(--tb-border)] bg-white p-6 shadow-sm space-y-5">
+              <div className="flex items-center justify-between gap-3 pb-3 border-b border-[var(--tb-border)]">
+                <div className="flex items-center gap-2">
+                  <GitPullRequest size={18} className="text-[var(--tb-violet)]" />
+                  <h2 className="text-lg font-bold text-[var(--tb-ink)]">
+                    {copy.dashboard.prsSectionTitle}
+                  </h2>
+                </div>
+                <span className="inline-flex items-center rounded-full border border-[var(--tb-border)] bg-[var(--tb-paper)] px-2.5 py-0.5 font-mono text-xs font-semibold text-[var(--tb-muted)]">
+                  {submissions.length}
+                </span>
+              </div>
+
+              {activeData && !activeData.prIntegrationConfigured && (
+                <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs leading-relaxed text-amber-950">
+                  {copy.dashboard.prIntegrationNotice}
+                </div>
+              )}
+
+              {activeData && submissions.length === 0 ? (
+                <p className="rounded-xl border border-dashed border-[var(--tb-border)] bg-[var(--tb-paper)] px-5 py-8 text-center text-sm text-[var(--tb-muted)]">
+                  {copy.dashboard.noPrsYet}
+                </p>
+              ) : (
+                <ul className="divide-y divide-[var(--tb-border)]">
+                  {submissions.map((item) => {
+                    const statusKey = resolvePrStatusKey(item);
+                    const targetVersion = extractTargetVersion(item.title);
+                    return (
+                      <li key={item.number} className="py-4 first:pt-0 last:pb-0 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span
+                              className={`inline-flex items-center rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-semibold ${prStatusBadgeClass(statusKey)}`}
+                            >
+                              {copy.dashboard.prStatusLabels[statusKey] ?? item.state}
+                            </span>
+                            <span className="font-mono text-xs text-[var(--tb-muted)]">
+                              #{item.number}
+                            </span>
+                            {targetVersion && (
+                              <span className="rounded border border-[var(--tb-border)] bg-[var(--tb-paper)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--tb-ink)]">
+                                v{targetVersion}
+                              </span>
+                            )}
+                            {item.slug && (
+                              <span className="font-mono text-xs text-[var(--tb-violet)]">
+                                /{item.slug}
+                              </span>
+                            )}
+                          </div>
+
+                          <a
+                            href={item.htmlUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 rounded-full border border-[var(--tb-border)] bg-[var(--tb-paper)] px-3 py-1 text-xs font-medium text-[var(--tb-ink)] hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)] transition-colors shrink-0"
                           >
-                            {copy.dashboard.prStatusLabels[statusKey] ?? item.state}
-                          </span>
-                          <span className="font-mono text-xs text-[var(--tb-muted)]">
-                            #{item.number}
-                          </span>
-                          {targetVersion && (
-                            <span className="rounded border border-[var(--tb-border)] bg-[var(--tb-paper)] px-2 py-0.5 font-mono text-[11px] text-[var(--tb-ink)]">
-                              v{targetVersion}
-                            </span>
-                          )}
-                          {item.slug && (
-                            <span className="font-mono text-xs text-[var(--tb-violet)]">
-                              /{item.slug}
-                            </span>
-                          )}
+                            {copy.dashboard.openPrOnGitHub}
+                            <ArrowUpRight size={13} />
+                          </a>
                         </div>
-                        <p className="text-sm font-semibold text-[var(--tb-ink)]">{item.title}</p>
+
+                        <p className="text-sm font-semibold text-[var(--tb-ink)] leading-snug break-words">
+                          {item.title}
+                        </p>
+
                         <p className="text-xs text-[var(--tb-muted)] font-mono">
                           {copy.dashboard.prUpdatedLabel}: {item.updatedAt.slice(0, 10)}
                         </p>
-                      </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </section>
 
-                      <a
-                        href={item.htmlUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1.5 self-start md:self-center rounded-full border border-[var(--tb-border)] bg-[var(--tb-paper)] px-4 py-2 text-xs font-medium text-[var(--tb-ink)] hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)] transition-colors shrink-0"
+            {/* Right column: Published Plugins */}
+            <section className="lg:col-span-7 rounded-2xl border border-[var(--tb-border)] bg-white p-6 shadow-sm space-y-5">
+              <div className="flex items-center justify-between gap-3 pb-3 border-b border-[var(--tb-border)]">
+                <div className="flex items-center gap-2">
+                  <FolderGit2 size={18} className="text-[var(--tb-violet)]" />
+                  <h2 className="text-lg font-bold text-[var(--tb-ink)]">
+                    {copy.dashboard.claimedSectionTitle}
+                  </h2>
+                </div>
+                <span className="inline-flex items-center rounded-full border border-[var(--tb-border)] bg-[var(--tb-paper)] px-2.5 py-0.5 font-mono text-xs font-semibold text-[var(--tb-muted)]">
+                  {catalogedPlugins.length}
+                </span>
+              </div>
+
+              {activeData && catalogedPlugins.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-[var(--tb-border)] bg-[var(--tb-paper)] p-8 text-center space-y-4">
+                  <p className="text-sm text-[var(--tb-muted)]">
+                    {copy.dashboard.noClaimedPlugins}
+                  </p>
+                  <Link
+                    href="/submit"
+                    className="inline-flex items-center gap-2 rounded-full bg-[var(--tb-violet)] px-5 py-2.5 text-sm font-medium text-white hover:bg-[var(--tb-deep)] transition-colors"
+                  >
+                    <PlusCircle size={15} />
+                    {copy.dashboard.submitFirstPluginButton}
+                  </Link>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+                  {catalogedPlugins.map((plugin) => {
+                    const hostRepo = plugin.releaseHostRepository ?? plugin.repository;
+                    const ownerRepo = extractRepoFullName(hostRepo);
+                    const isDirectHosted =
+                      Boolean(plugin.isDirectHosted) ||
+                      ownerRepo.toLowerCase() === DIRECTORY_HOSTED_REPO_LOWER;
+                    const submitHref = isDirectHosted
+                      ? `/submit?mode=upload&slug=${encodeURIComponent(plugin.slug)}`
+                      : `/submit?mode=github&repo=${encodeURIComponent(ownerRepo)}`;
+                    const trustValue: PluginTrust =
+                      plugin.trust === "official" ? "official" : "reviewed-third-party";
+                    const isHidden = Boolean(plugin.hidden);
+                    const isToggling = togglingPluginId === plugin.pluginId;
+
+                    return (
+                      <article
+                        key={plugin.pluginId}
+                        className={`flex flex-col justify-between rounded-2xl border p-5 space-y-4 transition-colors ${
+                          isHidden
+                            ? "border-dashed border-amber-300 bg-amber-50/40"
+                            : "border-[var(--tb-border)] bg-[var(--tb-paper)]"
+                        }`}
                       >
-                        {copy.dashboard.openPrOnGitHub}
-                        <ArrowUpRight size={14} />
-                      </a>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </section>
+                        <div className="space-y-2.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span
+                              className={`inline-flex items-center rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-semibold uppercase tracking-wider ${trustBadgeClassName(trustValue)}`}
+                            >
+                              {trustValue === "official" ? copy.official : copy.reviewed}
+                            </span>
+                            {isDirectHosted && (
+                              <span className="inline-flex items-center gap-1 rounded-full border border-[var(--tb-border)] bg-[var(--tb-soft)] px-2.5 py-0.5 font-mono text-[11px] font-semibold text-[var(--tb-violet)]">
+                                <Package size={11} />
+                                {copy.dashboard.directHostedBadge}
+                              </span>
+                            )}
+                            {plugin.latestVersion && (
+                              <span className="rounded border border-[var(--tb-border)] bg-white px-2 py-0.5 font-mono text-[11px] font-semibold text-[var(--tb-ink)]">
+                                v{plugin.latestVersion}
+                              </span>
+                            )}
+                            <span
+                              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-semibold ${
+                                isHidden
+                                  ? "border-amber-300 bg-amber-100/80 text-amber-900"
+                                  : "border-emerald-300 bg-emerald-50 text-emerald-800"
+                              }`}
+                            >
+                              {isHidden ? <EyeOff size={11} /> : <Eye size={11} />}
+                              {isHidden
+                                ? copy.dashboard.visibilityHiddenBadge
+                                : copy.dashboard.visibilityVisibleBadge}
+                            </span>
+                          </div>
 
-          <section className="rounded-2xl border border-[var(--tb-border)] bg-white p-6 md:p-8 shadow-sm space-y-4">
-            <div className="flex items-center gap-2">
-              <FolderGit2 size={18} className="text-[var(--tb-violet)]" />
-              <h2 className="text-lg font-bold text-[var(--tb-ink)]">
-                {copy.dashboard.claimedSectionTitle}
-              </h2>
-            </div>
+                          <div>
+                            <h3 className="text-lg font-bold text-[var(--tb-ink)] leading-snug">
+                              {plugin.name}
+                            </h3>
+                            <p className="font-mono text-xs text-[var(--tb-muted)] break-all mt-0.5">
+                              {plugin.pluginId}
+                            </p>
+                          </div>
 
-            {activeData && activeData.catalogedPlugins.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-[var(--tb-border)] bg-[var(--tb-paper)] p-6 text-center space-y-4">
-                <p className="text-sm text-[var(--tb-muted)]">
-                  {copy.dashboard.noClaimedPlugins}
-                </p>
-                <Link
-                  href="/submit"
-                  className="inline-flex items-center gap-2 rounded-full bg-[var(--tb-violet)] px-5 py-2.5 text-sm font-medium text-white hover:bg-[var(--tb-deep)] transition-colors"
-                >
-                  <PlusCircle size={15} />
-                  {copy.dashboard.submitFirstPluginButton}
-                </Link>
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {(activeData?.catalogedPlugins ?? []).map((plugin) => {
-                  const hostRepo = plugin.releaseHostRepository ?? plugin.repository;
-                  const ownerRepo = extractRepoFullName(hostRepo);
-                  const isDirectHosted =
-                    Boolean(plugin.isDirectHosted) ||
-                    ownerRepo.toLowerCase() === "turboism/turboism-plugin-directory";
-                  const submitHref = isDirectHosted
-                    ? `/submit?mode=upload&slug=${encodeURIComponent(plugin.slug)}`
-                    : `/submit?mode=github&repo=${encodeURIComponent(ownerRepo)}`;
-                  const trustValue: PluginTrust =
-                    plugin.trust === "official" ? "official" : "reviewed-third-party";
-                  return (
-                    <article
-                      key={plugin.pluginId}
-                      className="flex flex-col justify-between rounded-2xl border border-[var(--tb-border)] bg-[var(--tb-paper)] p-5 space-y-4"
-                    >
-                      <div className="space-y-2">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span
-                            className={`inline-flex items-center rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-semibold uppercase tracking-wider ${trustBadgeClassName(trustValue)}`}
+                          <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--tb-muted)]">
+                            <span>
+                              {copy.dashboard.releasesCountLabel}: {plugin.releasesCount}
+                            </span>
+                            <span>·</span>
+                            <span>
+                              {copy.dashboard.claimedAtLabel}: {plugin.claimedAt.slice(0, 10)}
+                            </span>
+                          </div>
+
+                          <a
+                            href={plugin.repository}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 font-mono text-xs text-[var(--tb-violet)] hover:underline break-all"
                           >
-                            {trustValue === "official" ? copy.official : copy.reviewed}
-                          </span>
-                          {isDirectHosted && (
-                            <span className="inline-flex items-center gap-1 rounded-full border border-[var(--tb-border)] bg-[var(--tb-soft)] px-2.5 py-0.5 font-mono text-[11px] font-semibold text-[var(--tb-violet)]">
-                              <Package size={11} />
-                              {copy.dashboard.directHostedBadge}
-                            </span>
-                          )}
-                          {plugin.latestVersion && (
-                            <span className="rounded border border-[var(--tb-border)] bg-white px-2 py-0.5 font-mono text-[11px] font-semibold text-[var(--tb-ink)]">
-                              v{plugin.latestVersion}
-                            </span>
+                            {plugin.repository.startsWith("https://github.com/")
+                              ? extractRepoFullName(plugin.repository)
+                              : plugin.repository}
+                            <ArrowUpRight size={13} className="shrink-0" />
+                          </a>
+
+                          {isHidden && (
+                            <p className="text-xs text-amber-900 bg-amber-100/60 border border-amber-200 rounded-lg px-3 py-1.5">
+                              {copy.dashboard.visibilityHiddenHint}
+                            </p>
                           )}
                         </div>
 
-                        <h3 className="text-lg font-bold text-[var(--tb-ink)]">{plugin.name}</h3>
-                        <p className="font-mono text-xs text-[var(--tb-muted)] break-all">
-                          {plugin.pluginId}
-                        </p>
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-[var(--tb-border)]">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Link
+                              href={submitHref}
+                              className="inline-flex items-center gap-1.5 rounded-full bg-[var(--tb-violet)] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[var(--tb-deep)] transition-colors"
+                            >
+                              <PlusCircle size={13} />
+                              {copy.dashboard.submitNewReleaseButton}
+                            </Link>
+                            {!isHidden && (
+                              <Link
+                                href={resolvePluginPublicRoutePath(
+                                  { slug: plugin.slug, trust: plugin.trust },
+                                  data?.user?.login,
+                                )}
+                                className="inline-flex items-center gap-1.5 rounded-full border border-[var(--tb-border)] bg-white px-3.5 py-1.5 text-xs font-medium text-[var(--tb-ink)] hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)] transition-colors"
+                              >
+                                {copy.dashboard.viewListingButton}
+                              </Link>
+                            )}
+                          </div>
 
-                        <div className="flex flex-wrap items-center gap-3 text-xs text-[var(--tb-muted)]">
-                          <span>
-                            {copy.dashboard.releasesCountLabel}: {plugin.releasesCount}
-                          </span>
-                          <span>·</span>
-                          <span>
-                            {copy.dashboard.claimedAtLabel}: {plugin.claimedAt.slice(0, 10)}
-                          </span>
+                          <button
+                            type="button"
+                            onClick={() => void handleToggleVisibility(plugin)}
+                            disabled={isToggling || togglingPluginId !== null}
+                            className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-medium transition-colors disabled:opacity-50 cursor-pointer ${
+                              isHidden
+                                ? "border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
+                                : "border-[var(--tb-border)] bg-white text-[var(--tb-muted)] hover:border-amber-400 hover:bg-amber-50 hover:text-amber-900"
+                            }`}
+                          >
+                            {isToggling ? (
+                              <Loader2 size={13} className="animate-spin" />
+                            ) : isHidden ? (
+                              <Eye size={13} />
+                            ) : (
+                              <EyeOff size={13} />
+                            )}
+                            {isToggling
+                              ? copy.dashboard.visibilityUpdatingLabel
+                              : isHidden
+                                ? copy.dashboard.visibilityShowButton
+                                : copy.dashboard.visibilityHideButton}
+                          </button>
                         </div>
-
-                        <a
-                          href={plugin.repository}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1 font-mono text-xs text-[var(--tb-violet)] hover:underline break-all"
-                        >
-                          {plugin.repository.startsWith("https://github.com/")
-                            ? extractRepoFullName(plugin.repository)
-                            : plugin.repository}
-                          <ArrowUpRight size={13} className="shrink-0" />
-                        </a>
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-[var(--tb-border)]">
-                        <Link
-                          href={submitHref}
-                          className="inline-flex items-center gap-1.5 rounded-full bg-[var(--tb-violet)] px-4 py-2 text-xs font-medium text-white hover:bg-[var(--tb-deep)] transition-colors"
-                        >
-                          <PlusCircle size={13} />
-                          {copy.dashboard.submitNewReleaseButton}
-                        </Link>
-                        <Link
-                          href={resolvePluginPublicRoutePath({ slug: plugin.slug, trust: plugin.trust }, data?.user?.login)}
-                          className="inline-flex items-center gap-1.5 rounded-full border border-[var(--tb-border)] bg-white px-4 py-2 text-xs font-medium text-[var(--tb-ink)] hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)] transition-colors"
-                        >
-                          {copy.dashboard.viewListingButton}
-                        </Link>
-                      </div>
-                    </article>
-                  );
-                })}
-              </div>
-            )}
-          </section>
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          </div>
         </div>
       )}
     </section>

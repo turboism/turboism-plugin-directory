@@ -157,6 +157,15 @@ export type DashboardCopy = {
   submitNewReleaseButton: string;
   viewListingButton: string;
   submitFirstPluginButton: string;
+  visibilityVisibleBadge: string;
+  visibilityHiddenBadge: string;
+  visibilityHideButton: string;
+  visibilityShowButton: string;
+  visibilityUpdatingLabel: string;
+  visibilityHiddenHint: string;
+  visibilityUpdatedHiddenNotice: string;
+  visibilityUpdatedVisibleNotice: string;
+  visibilitySimulatedSuffix: string;
 };
 
 export type Copy = {
@@ -503,7 +512,7 @@ const copy: Record<Language, Copy> = {
         "GitHub 계정으로 로그인하면 제출한 심사 PR 상태와 소유가 확인된 디렉터리 플러그인을 확인할 수 있습니다.",
       loadingDashboard: "제출 내역 및 소유 플러그인을 불러오는 중...",
       refreshButton: "새로 고침",
-      prsSectionTitle: "심사 중 및 최근 제출 PR",
+      prsSectionTitle: "제출 기록",
       prIntegrationNotice:
         "이 환경에는 GitHub App PR 조회 자격 증명이 설정되어 있지 않아 로컬에 등재된 소유 플러그인만 표시됩니다.",
       noPrsYet: "아직 제출된 Pull Request 기록이 없습니다.",
@@ -514,7 +523,7 @@ const copy: Record<Language, Copy> = {
       },
       prUpdatedLabel: "최근 업데이트",
       openPrOnGitHub: "PR 열기",
-      claimedSectionTitle: "소유권이 등록된 디렉터리 플러그인",
+      claimedSectionTitle: "게시된 플러그인",
       noClaimedPlugins: "아직 이 계정에 귀속된 디렉터리 플러그인이 없습니다.",
       claimedAtLabel: "등록일",
       releasesCountLabel: "활성 릴리스 수",
@@ -522,6 +531,15 @@ const copy: Record<Language, Copy> = {
       submitNewReleaseButton: "새 버전 제출",
       viewListingButton: "목록 페이지",
       submitFirstPluginButton: "첫 플러그인 제출하기",
+      visibilityVisibleBadge: "마켓 공개",
+      visibilityHiddenBadge: "숨김",
+      visibilityHideButton: "숨기기",
+      visibilityShowButton: "다시 표시",
+      visibilityUpdatingLabel: "저장 중...",
+      visibilityHiddenHint: "현재 공개 플러그인 마켓에서 숨겨져 있습니다.",
+      visibilityUpdatedHiddenNotice: "플러그인을 마켓에서 숨김 처리했습니다. 카탈로그 동기화 후 반영됩니다.",
+      visibilityUpdatedVisibleNotice: "플러그인을 마켓에 다시 표시하도록 설정했습니다. 카탈로그 동기화 후 반영됩니다.",
+      visibilitySimulatedSuffix: "(로컬 미리보기 시뮬레이션)",
     },
     submissionErrors: {
       unauthorized: "로그인이 만료되었거나 인증되지 않았습니다. 다시 로그인해 주세요.",
@@ -558,6 +576,9 @@ const copy: Record<Language, Copy> = {
       invalid_chunked_upload: "분할 업로드 메타데이터가 올바르지 않습니다.",
       invalid_chunk_receipt: "분할 업로드 토큰이 만료되었거나 유효하지 않습니다. 다시 검증해 주세요.",
       chunk_integrity_failed: "분할 업로드 SHA-256 무결성 검증에 실패했습니다. 다시 시도해 주세요.",
+      invalid_visibility_request: "공개 상태 변경 요청 형식이 올바르지 않습니다.",
+      plugin_not_found: "디렉터리에서 해당 플러그인을 찾을 수 없습니다.",
+      not_plugin_owner: "이 플러그인의 공개 상태를 변경할 권한이 없습니다.",
       slug_collision: "해당 디렉터리 슬러그는 이미 다른 작성자가 사용 중입니다. 다른 슬러그를 입력해 주세요.",
       unknown: "요청을 처리하는 중 예기치 않은 오류가 발생했습니다.",
     },
@@ -822,7 +843,7 @@ const copy: Record<Language, Copy> = {
         "Authenticate with GitHub to inspect your active review pull requests and release updates for plugins claimed under your account.",
       loadingDashboard: "Loading your submissions and claimed plugins...",
       refreshButton: "Refresh",
-      prsSectionTitle: "Submission Pull Requests",
+      prsSectionTitle: "Submission History",
       prIntegrationNotice:
         "GitHub App pull request integration is not configured in this environment. Only locally cataloged claimed plugins are shown below.",
       noPrsYet: "No submission pull requests found for your account yet.",
@@ -833,7 +854,7 @@ const copy: Record<Language, Copy> = {
       },
       prUpdatedLabel: "Updated",
       openPrOnGitHub: "Open PR",
-      claimedSectionTitle: "Claimed Directory Plugins",
+      claimedSectionTitle: "Published Plugins",
       noClaimedPlugins: "No directory plugins are currently claimed by your GitHub account.",
       claimedAtLabel: "Claimed",
       releasesCountLabel: "Active releases",
@@ -841,6 +862,15 @@ const copy: Record<Language, Copy> = {
       submitNewReleaseButton: "Submit new release",
       viewListingButton: "View listing",
       submitFirstPluginButton: "Submit a plugin",
+      visibilityVisibleBadge: "Visible",
+      visibilityHiddenBadge: "Hidden",
+      visibilityHideButton: "Hide",
+      visibilityShowButton: "Show",
+      visibilityUpdatingLabel: "Saving...",
+      visibilityHiddenHint: "Currently hidden from the public plugin directory.",
+      visibilityUpdatedHiddenNotice: "Plugin marked as hidden. The public directory will update after catalog sync completes.",
+      visibilityUpdatedVisibleNotice: "Plugin marked as visible. The public directory will update after catalog sync completes.",
+      visibilitySimulatedSuffix: "(local preview simulation)",
     },
     submissionErrors: {
       unauthorized: "Authentication required or session expired. Please sign in again.",
@@ -878,6 +908,9 @@ const copy: Record<Language, Copy> = {
       invalid_chunk_receipt: "Staged upload receipt expired or is invalid. Please re-run verification.",
       chunk_integrity_failed: "Chunk SHA-256 integrity check failed during transfer. Please retry.",
       slug_collision: "This directory slug is already claimed by another author. Please choose a unique slug.",
+      invalid_visibility_request: "Invalid visibility update request payload.",
+      plugin_not_found: "This plugin could not be found in the directory registry.",
+      not_plugin_owner: "You do not have permission to change visibility for this plugin.",
       unknown: "An unexpected error occurred while processing your request.",
     },
   },
@@ -1141,7 +1174,7 @@ const copy: Record<Language, Copy> = {
         "使用 GitHub 登录后，可统一追踪待审核 PR 状态并一键为已认领插件提交新版本。",
       loadingDashboard: "正在加载提交记录与名下插件...",
       refreshButton: "刷新状态",
-      prsSectionTitle: "审核中与近期提交记录",
+      prsSectionTitle: "提交记录",
       prIntegrationNotice:
         "当前服务端未配置 GitHub App PR 查询凭证，此处仅展示本地已收录归属您的插件。",
       noPrsYet: "暂无与您账号关联的插件提交 Pull Request。",
@@ -1152,7 +1185,7 @@ const copy: Record<Language, Copy> = {
       },
       prUpdatedLabel: "更新时间",
       openPrOnGitHub: "查看 PR",
-      claimedSectionTitle: "名下已认领上架插件",
+      claimedSectionTitle: "已发布插件",
       noClaimedPlugins: "当前 GitHub 账号名下暂无已认领上架的目录插件。",
       claimedAtLabel: "认领时间",
       releasesCountLabel: "已收录版本数",
@@ -1160,6 +1193,15 @@ const copy: Record<Language, Copy> = {
       submitNewReleaseButton: "提交新版本",
       viewListingButton: "查看目录页",
       submitFirstPluginButton: "去提交首个插件",
+      visibilityVisibleBadge: "市场可见",
+      visibilityHiddenBadge: "已隐藏",
+      visibilityHideButton: "隐藏插件",
+      visibilityShowButton: "恢复显示",
+      visibilityUpdatingLabel: "保存中...",
+      visibilityHiddenHint: "该插件当前已在公开插件市场中隐藏。",
+      visibilityUpdatedHiddenNotice: "已将插件设为隐藏，目录自动同步完成后生效。",
+      visibilityUpdatedVisibleNotice: "已恢复插件在市场中的显示，目录自动同步完成后生效。",
+      visibilitySimulatedSuffix: "（本地预览模拟）",
     },
     submissionErrors: {
       unauthorized: "登录状态已失效或未登录，请重新使用 GitHub 登录。",
@@ -1197,6 +1239,9 @@ const copy: Record<Language, Copy> = {
       invalid_chunk_receipt: "分片上传凭据已过期或校验失败，请重新点击预检上传。",
       chunk_integrity_failed: "分片传输 SHA-256 完整性校验不一致，请重试。",
       slug_collision: "该目录路由 Slug 已被其他作者占用，请更换一个不冲突的 Slug。",
+      invalid_visibility_request: "可见性修改请求参数无效。",
+      plugin_not_found: "在目录归属清单中未找到该插件。",
+      not_plugin_owner: "您不是该插件的认领所有者，无权调整其可见性。",
       unknown: "处理请求时发生未知错误，请稍后重试。",
     },
   },
@@ -1460,7 +1505,7 @@ const copy: Record<Language, Copy> = {
         "GitHub でサインインすると、審査中の PR 状況や所有登録済みプラグインの新バージョン提出を行えます。",
       loadingDashboard: "提出履歴と登録済みプラグインを読み込み中...",
       refreshButton: "更新",
-      prsSectionTitle: "審査中および最近の提出 PR",
+      prsSectionTitle: "提出履歴",
       prIntegrationNotice:
         "この環境では GitHub App 連携が設定されていないため、ローカルに登録済みの所有プラグインのみ表示されています。",
       noPrsYet: "このアカウントに関連する提出 Pull Request はまだありません。",
@@ -1471,7 +1516,7 @@ const copy: Record<Language, Copy> = {
       },
       prUpdatedLabel: "更新日時",
       openPrOnGitHub: "PR を開く",
-      claimedSectionTitle: "所有登録済みディレクトリプラグイン",
+      claimedSectionTitle: "公開済みプラグイン",
       noClaimedPlugins: "この GitHub アカウントに紐づく掲載プラグインはまだありません。",
       claimedAtLabel: "登録日時",
       releasesCountLabel: "有効リリース数",
@@ -1479,6 +1524,15 @@ const copy: Record<Language, Copy> = {
       submitNewReleaseButton: "新バージョンを提出",
       viewListingButton: "詳細ページ",
       submitFirstPluginButton: "最初のプラグインを提出",
+      visibilityVisibleBadge: "公開中",
+      visibilityHiddenBadge: "非表示",
+      visibilityHideButton: "非表示にする",
+      visibilityShowButton: "再表示する",
+      visibilityUpdatingLabel: "保存中...",
+      visibilityHiddenHint: "現在、公開プラグインディレクトリでは非表示です。",
+      visibilityUpdatedHiddenNotice: "プラグインを非表示に設定しました。カタログ同期後に反映されます。",
+      visibilityUpdatedVisibleNotice: "プラグインを再表示に設定しました。カタログ同期後に反映されます。",
+      visibilitySimulatedSuffix: "（ローカルプレビュー）",
     },
     submissionErrors: {
       unauthorized: "認証が必要かセッションの有効期限が切れています。再度サインインしてください。",
@@ -1516,6 +1570,9 @@ const copy: Record<Language, Copy> = {
       invalid_chunk_receipt: "分割アップロードのトークンの有効期限が切れました。再度検証を実行してください。",
       chunk_integrity_failed: "チャンク転送中の SHA-256 整合性チェックに失敗しました。再試行してください。",
       slug_collision: "このディレクトリスラッグは既に他の作成者に使用されています。別のスラッグを指定してください。",
+      invalid_visibility_request: "公開設定のリクエスト内容が無効です。",
+      plugin_not_found: "対象のプラグインがディレクトリに見つかりませんでした。",
+      not_plugin_owner: "このプラグインの公開設定を変更する権限がありません。",
       unknown: "リクエストの処理中に予期しないエラーが発生しました。",
     },
   },

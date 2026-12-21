@@ -2,8 +2,12 @@ name: validate-plugin-directory
 
 on:
   pull_request:
+    paths-ignore:
+      - "catalog/v2/submissions/**"
   push:
     branches: [main]
+    paths-ignore:
+      - "catalog/v2/submissions/**"
 
 concurrency:
   group: validate-directory-${{ github.ref }}

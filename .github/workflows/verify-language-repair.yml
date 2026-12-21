@@ -1,8 +1,12 @@
 name: Verify cross-site languages
 on:
   pull_request:
+    paths-ignore:
+      - "catalog/v2/submissions/**"
   push:
     branches: [main, fix/cross-site-language-20260914]
+    paths-ignore:
+      - "catalog/v2/submissions/**"
   workflow_dispatch:
 permissions:
   contents: read

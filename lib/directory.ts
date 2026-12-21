@@ -69,6 +69,49 @@ export interface DirectoryStorageOptions {
 }
 
 const MAX_OWNERSHIP_SIDE_BYTES = 2 * 1024 * 1024;
+const MAX_SNAPSHOT_CACHE_ENTRIES = 8;
+const CURRENT_POINTER_FILENAME = "current";
+const GENERATIONS_DIR_NAME = "generations";
+const CATALOG_FILENAME = "catalog.json";
+const SIGNATURE_FILENAME = "catalog.json.sig";
+const RE_SAFE_GENERATION_ID = /^[0-9A-Za-z._-]+$/;
+
+interface CachedSnapshotEntry {
+  fingerprint: string;
+  snapshot: DirectorySnapshot;
+}
+
+const snapshotCache = new Map<string, CachedSnapshotEntry>();
+
+function readRegularFileStamp(filePath: string): string | null {
+  try {
+    const stats = lstatSync(filePath);
+    if (stats.isSymbolicLink() || !stats.isFile()) return null;
+    return `${stats.mtimeMs}:${stats.size}`;
+  } catch {
+    return null;
+  }
+}
+
+/** Computes a stat-validated fingerprint so cached snapshots invalidate on any generation or key mutation. */
+function computeSnapshotFingerprint(dir: string, trustedKeysFile: string): string | null {
+  const currentPath = path.join(dir, CURRENT_POINTER_FILENAME);
+  const currentStamp = readRegularFileStamp(currentPath);
+  if (currentStamp === null) return null;
+  let generationId: string;
+  try {
+    generationId = readFileSync(currentPath, "utf8").trim();
+  } catch {
+    return null;
+  }
+  if (!RE_SAFE_GENERATION_ID.test(generationId)) return null;
+  const genDir = path.join(dir, GENERATIONS_DIR_NAME, generationId);
+  const catalogStamp = readRegularFileStamp(path.join(genDir, CATALOG_FILENAME));
+  const signatureStamp = readRegularFileStamp(path.join(genDir, SIGNATURE_FILENAME));
+  const keysStamp = readRegularFileStamp(trustedKeysFile);
+  if (catalogStamp === null || signatureStamp === null || keysStamp === null) return null;
+  return `${generationId}|${currentStamp}|${catalogStamp}|${signatureStamp}|${keysStamp}`;
+}
 
 function defaultTrustedKeysFile(): string {
   return path.join(process.cwd(), "lib", "catalog-v2", "trusted-keys.json");
@@ -105,11 +148,28 @@ function loadOwnershipClaimsById(ownershipFile: string): Record<string, Ownershi
 
 export function loadDirectorySnapshot(storage?: DirectoryStorageOptions): DirectorySnapshot {
   const { dir, trustedKeysFile } = resolveStoragePaths(storage);
+  const cacheKey = `${dir}\0${trustedKeysFile}`;
+  const fingerprint = computeSnapshotFingerprint(dir, trustedKeysFile);
+  if (fingerprint !== null) {
+    const cached = snapshotCache.get(cacheKey);
+    if (cached !== undefined && cached.fingerprint === fingerprint) {
+      return cached.snapshot;
+    }
+  }
   const verified = loadVerifiedCurrentGeneration(dir, trustedKeysFile);
   if (!verified.ok) {
+    snapshotCache.delete(cacheKey);
     throw new Error(`Verified catalog generation unavailable (${verified.code}): ${verified.message}`);
   }
-  return projectCatalogToDirectory(verified.catalog as RawCatalogV2, verified.generationId);
+  const snapshot = projectCatalogToDirectory(verified.catalog as RawCatalogV2, verified.generationId);
+  if (fingerprint !== null) {
+    if (snapshotCache.size >= MAX_SNAPSHOT_CACHE_ENTRIES && !snapshotCache.has(cacheKey)) {
+      const oldestKey = snapshotCache.keys().next().value;
+      if (oldestKey !== undefined) snapshotCache.delete(oldestKey);
+    }
+    snapshotCache.set(cacheKey, { fingerprint, snapshot });
+  }
+  return snapshot;
 }
 
 export function getDirectoryPlugins(storage?: DirectoryStorageOptions): PluginEntry[] {

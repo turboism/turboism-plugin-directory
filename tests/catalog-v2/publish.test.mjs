@@ -125,7 +125,7 @@ test("publish refuses a .tplugin artifact and non-.jar manifest entries", () => 
     writeFileSync(allowlistFile, JSON.stringify(makeAllowlist("turboism-official-v1", keys.publicKey, "production")));
     const catalogFile = path.join(dir, "catalog-source.json");
     writeFileSync(catalogFile, stringifyCanonical({ format: "turboism.plugin.catalog", schemaVersion: 2, catalogVersion: 1, publishedAt: "2026-08-15T00:00:00Z", plugins: [makePlugin()] }, "catalog"));
-    assert.throws(() => runPublish(["--catalog", catalogFile, "--jars", manifestFile, "--key", keyFile, "--key-id", "turboism-official-v1", "--keys", allowlistFile, "--out", path.join(dir, "out")]), /must be a \.jar file/);
+    assert.throws(() => runPublish(["--catalog", catalogFile, "--jars", manifestFile, "--key", keyFile, "--key-id", "turboism-official-v1", "--keys", allowlistFile, "--out", path.join(dir, "out")]), /must be a \.jar or \.zip file/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

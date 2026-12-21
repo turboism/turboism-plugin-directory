@@ -1,4 +1,5 @@
 export const DESCRIPTOR_ENTRY: "META-INF/turboism/plugin.json";
+export const PYTHON_DESCRIPTOR_ENTRY: "plugin.json";
 export const CUBISM_SIDECAR_ENTRY: "META-INF/turboism/cubism-versions.json";
 export const MANIFEST_ENTRY: "META-INF/MANIFEST.MF";
 

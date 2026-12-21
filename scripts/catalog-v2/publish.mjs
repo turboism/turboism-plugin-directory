@@ -190,8 +190,8 @@ for (const plugin of catalog.plugins) {
     if (typeof jarPath !== "string") {
       fail("binding", `no JAR for ${plugin.id}@${release.version}`);
     }
-    if (!/\.jar$/i.test(jarPath)) {
-      fail("binding", `artifact for ${plugin.id}@${release.version} must be a .jar file, got "${jarPath}"`);
+    if (!/\.(?:jar|zip)$/i.test(jarPath)) {
+      fail("binding", `artifact for ${plugin.id}@${release.version} must be a .jar or .zip file, got "${jarPath}"`);
     }
     const bound = checkJarBinding(path.resolve(jarPath), release, plugin.id);
     if (!bound.ok) {

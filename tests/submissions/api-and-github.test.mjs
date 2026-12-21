@@ -782,8 +782,11 @@ test("dev mock mode completes login, preflight, and simulated PR without GitHub 
   assert.equal(submitRes.status, 200);
   const submitJson = await submitRes.json();
   assert.equal(submitJson.simulated, true);
-  assert.equal(submitJson.mockSimulatedPr.slug, "demo-plugin-author-mesh-inspector");
-  assert.equal(submitJson.mockSimulatedPr.branchName, "submission/demo-plugin-author-mesh-inspector-v1.0.0");
+  assert.match(submitJson.mockSimulatedPr.slug, /^[0-9a-z]{8}$/);
+  assert.equal(
+    submitJson.mockSimulatedPr.branchName,
+    `submission/${submitJson.mockSimulatedPr.slug}-v1.0.0`,
+  );
 });
 
 test("ingest-submission --dry-run and sync-merged-submissions verify remote JAR and merge idempotently", async () => {

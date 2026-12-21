@@ -2,6 +2,8 @@ import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { PluginDetailView } from "@/components/directory-browser";
 import {
+  getDirectoryPlugins,
+  getPluginDetail,
   getPluginDetailByOwnerAndSlug,
   getPluginReadmes,
   getThirdPartyOwnerSlugParams,
@@ -9,35 +11,51 @@ import {
 import { loadFrameworkChannelHeads } from "@/lib/framework-channels.mjs";
 import { resolvePluginPublicRoutePath } from "@/lib/submissions/slug-namespace.mjs";
 
+type PluginRouteParams = { slug: string[] };
+
 export const dynamicParams = true;
 
-export function generateStaticParams() {
-  return getThirdPartyOwnerSlugParams();
+export function generateStaticParams(): PluginRouteParams[] {
+  return [
+    ...getDirectoryPlugins().map((plugin) => ({ slug: [plugin.slug] })),
+    ...getThirdPartyOwnerSlugParams().map((param) => ({ slug: [param.owner, param.slug] })),
+  ];
+}
+
+function resolveDetail(segments: string[]) {
+  if (segments.length === 1) return getPluginDetail(segments[0]);
+  if (segments.length === 2) return getPluginDetailByOwnerAndSlug(segments[0], segments[1]);
+  return null;
 }
 
 export async function generateMetadata({
   params,
 }: {
-  params: Promise<{ owner: string; slug: string }>;
+  params: Promise<PluginRouteParams>;
 }): Promise<Metadata> {
-  const { owner, slug } = await params;
-  const detail = getPluginDetailByOwnerAndSlug(owner, slug);
+  const { slug } = await params;
+  const segments = Array.isArray(slug) ? slug : [];
+  const detail = resolveDetail(segments);
   if (!detail) return {};
-  const publicPath = resolvePluginPublicRoutePath(detail.plugin, detail.verifiedOwnerLogin ?? owner);
+  const canonicalPath =
+    segments.length === 1
+      ? `/plugins/${detail.plugin.slug}`
+      : `/plugins${resolvePluginPublicRoutePath(detail.plugin, detail.verifiedOwnerLogin ?? segments[0])}`;
   return {
     title: detail.plugin.name,
     description: detail.plugin.summary,
-    alternates: { canonical: `/plugins${publicPath}` },
+    alternates: { canonical: canonicalPath },
   };
 }
 
-export default async function NamespacedPluginDetailPage({
+export default async function PluginDetailPage({
   params,
 }: {
-  params: Promise<{ owner: string; slug: string }>;
+  params: Promise<PluginRouteParams>;
 }) {
-  const { owner, slug } = await params;
-  const detail = getPluginDetailByOwnerAndSlug(owner, slug);
+  const { slug } = await params;
+  const segments = Array.isArray(slug) ? slug : [];
+  const detail = resolveDetail(segments);
   if (!detail) notFound();
 
   const { plugin, readmeBasePath, dependencyPlugins, verifiedOwnerLogin } = detail;

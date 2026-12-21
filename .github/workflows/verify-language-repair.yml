@@ -20,26 +20,65 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
         with:
           node-version: '22'
+          cache: npm
+      - name: Cache node_modules
+        id: cache-nm
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: node_modules
+          key: ${{ runner.os }}-node22-nm-${{ hashFiles('package-lock.json') }}
       - name: Identify site and install locked dependencies
+        env:
+          NM_CACHE_HIT: ${{ steps.cache-nm.outputs.cache-hit }}
         run: |
           set -euo pipefail
           site="${GITHUB_REPOSITORY#*/turboism-}"
           case "$site" in www|docs|learn|plugin-directory|thanks) ;; *) exit 1 ;; esac
           echo "SITE_NAME=$site" >> "$GITHUB_ENV"
-          if [ -f pnpm-lock.yaml ]; then corepack enable; corepack pnpm install --frozen-lockfile; else npm ci; fi
+          if [ -f pnpm-lock.yaml ]; then
+            corepack enable
+            corepack pnpm install --frozen-lockfile
+          elif [ "$NM_CACHE_HIT" != "true" ]; then
+            npm ci --prefer-offline --no-audit --no-fund
+          fi
+      - name: Cache Next.js and ESLint
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: .next/cache
+          key: ${{ runner.os }}-next-${{ hashFiles('package-lock.json') }}-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-next-${{ hashFiles('package-lock.json') }}-
       - name: Check and build the exact source revision
         run: |
           set -euo pipefail
           git diff --check
           git log -1 --format='VERIFIED_CANDIDATE %H %T'
           if [ -f pnpm-lock.yaml ]; then corepack pnpm run release:check; corepack pnpm run build; else npm run release:check; npm run build; fi
+      - name: Cache isolated browser runtime
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: |
+            ~/.cache/language-qa
+            ~/.cache/ms-playwright
+          key: ${{ runner.os }}-language-qa-pw-1.61.1
       - name: Install isolated browser runtime
         run: |
-          npm install --prefix "$RUNNER_TEMP/language-qa" playwright@1.61.1
-          "$RUNNER_TEMP/language-qa/node_modules/.bin/playwright" install --with-deps chromium
+          set -euo pipefail
+          qa_dir="$HOME/.cache/language-qa"
+          if [ ! -d "$qa_dir/node_modules/playwright" ]; then
+            mkdir -p "$qa_dir"
+            npm install --no-audit --no-fund --prefix "$qa_dir" playwright@1.61.1
+          fi
+          echo "PLAYWRIGHT_MODULE=$qa_dir/node_modules/playwright" >> "$GITHUB_ENV"
+          for candidate in /usr/bin/chromium /usr/bin/google-chrome /usr/bin/chromium-browser; do
+            if [ -x "$candidate" ]; then
+              echo "CHROMIUM_PATH=$candidate" >> "$GITHUB_ENV"
+              echo "Using pre-installed browser: $candidate"
+              exit 0
+            fi
+          done
+          "$qa_dir/node_modules/.bin/playwright" install --with-deps --only-shell chromium
       - name: Verify real controls, legacy preferences and reload persistence
-        env:
-          PLAYWRIGHT_MODULE: ${{ runner.temp }}/language-qa/node_modules/playwright
         run: |
           set -euo pipefail
           mkdir -p artifacts/site-language

@@ -2082,7 +2082,7 @@ async function mainIngest(argv) {
 // hydrate: temporary local JAR manifest for EVERY catalog release
 // ---------------------------------------------------------------------------
 
-const DEFAULT_HYDRATE_CONCURRENCY = 8;
+const DEFAULT_HYDRATE_CONCURRENCY = 24;
 const MAX_HYDRATE_CONCURRENCY = 32;
 
 /**

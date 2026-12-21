@@ -1,0 +1,243 @@
+{
+  "format": "turboism.plugin.submission",
+  "schemaVersion": 1,
+  "submittedAt": "2026-12-21T16:23:52Z",
+  "submitter": {
+    "githubId": 134304874,
+    "login": "Murasamesamauwu",
+    "name": "",
+    "verificationReason": "direct_package_upload"
+  },
+  "repository": {
+    "id": 1309015710,
+    "fullName": "turboism/turboism-plugin-directory",
+    "url": "https://github.com/turboism/turboism-plugin-directory",
+    "defaultBranch": "main",
+    "releaseTag": "third-party-2cs6kxtl-v0.4.19",
+    "releaseUrl": "https://github.com/turboism/turboism-plugin-directory/releases/tag/third-party-2cs6kxtl-v0.4.19",
+    "sourceRevision": "1a8f80d626a40d423614b2a2a2aa1bef4ba856ba",
+    "publishedAt": "2026-12-21T16:23:52Z"
+  },
+  "overrides": {
+    "summaryOverrides": {
+      "zh-Hans": "基于茶籽qnq（Teaseedw）开发的开源项目「织点」改编而成的 Live2D Cubism 自动布点插件，通过 Turboism 集成至原生自动网格生成界面，帮助建模师提高布点效率，减少重复的手动调整工作。",
+      "en": "A Live2D Cubism automatic mesh generation plugin adapted from the open-source project Zhidian by Teaseedw (茶籽qnq). Integrated into Cubism’s native Auto Mesh Generation interface through Turboism, it helps Live2D modelers streamline mesh creation and reduce repetitive manual adjustments."
+    }
+  },
+  "plugin": {
+    "id": "local.zhidian-automesh",
+    "slug": "2cs6kxtl",
+    "name": "Zhidian Auto Points",
+    "summary": "A Live2D Cubism automatic mesh generation plugin adapted from the open-source project Zhidian by Teaseedw (茶籽qnq). Integrated into Cubism’s native Auto Mesh Generation interface through Turboism, it helps Live2D modelers streamline mesh creation and reduce repetitive manual adjustments.",
+    "trust": "reviewed-third-party",
+    "author": "HoshimiMuyu（星见Muyu）",
+    "license": "MIT",
+    "repository": "https://turboism.dev/",
+    "support": "https://turboism.dev/",
+    "localizations": {
+      "zh-Hans": {
+        "name": "织点自动布点",
+        "summary": "基于茶籽qnq（Teaseedw）开发的开源项目「织点」改编而成的 Live2D Cubism 自动布点插件，通过 Turboism 集成至原生自动网格生成界面，帮助建模师提高布点效率，减少重复的手动调整工作。"
+      }
+    },
+    "releases": [
+      {
+        "version": "0.4.19",
+        "channel": "stable",
+        "status": "active",
+        "publishedAt": "2026-12-21T16:23:52Z",
+        "category": "modeling",
+        "tags": [
+          "mesh",
+          "artmesh",
+          "automesh",
+          "point-placement"
+        ],
+        "turboismApi": "[0.70.17,1.0.0)",
+        "requiresCubism": true,
+        "cubismVersions": [
+          "5.2.00",
+          "5.2.01",
+          "5.2.02",
+          "5.2.03",
+          "5.3.00",
+          "5.3.01",
+          "5.3.02",
+          "5.3.03",
+          "5.3.04",
+          "5.3.05"
+        ],
+        "platforms": [
+          "windows-x64"
+        ],
+        "dependencies": [],
+        "permissions": [
+          {
+            "id": "turboism.cubism.mesh.automesh.contribute",
+            "scope": "application",
+            "reason": "Register the Zhidian point-placement algorithm in Cubism's native Auto Mesh Generate entry."
+          },
+          {
+            "id": "turboism.cubism.model.observe",
+            "scope": "application",
+            "reason": "Refresh layer names and canvas dimensions when a model is opened, created or closed."
+          },
+          {
+            "id": "turboism.cubism.model.read",
+            "scope": "application",
+            "reason": "Read layer names and canvas dimensions for placement and existing meshes for user-invoked local learning."
+          },
+          {
+            "id": "turboism.event.subscribe",
+            "scope": "application",
+            "reason": "Refresh the active layer context when the selection changes."
+          },
+          {
+            "id": "turboism.action.register",
+            "scope": "application",
+            "reason": "Register menu actions that select the Zhidian algorithm, restore Cubism's native generator, import personal profiles or run local learning."
+          },
+          {
+            "id": "turboism.ui.menu.contribute",
+            "scope": "application",
+            "reason": "Add the Zhidian selection, profile import and local learning commands to the Turboism menu."
+          },
+          {
+            "id": "turboism.ui.status.notify",
+            "scope": "application",
+            "reason": "Report AutoMesh algorithm selection, profile import and local learning progress or errors."
+          },
+          {
+            "id": "turboism.ui.file-chooser.request",
+            "scope": "application",
+            "reason": "Let the user choose a Zhidian personal profile JSON file to import."
+          },
+          {
+            "id": "turboism.file.read",
+            "scope": "application",
+            "reason": "Read the user-selected Zhidian personal profile JSON file."
+          },
+          {
+            "id": "turboism.ui.canvas.hint",
+            "scope": "application",
+            "reason": "Show a non-modal canvas hint when Zhidian point placement succeeds or fails."
+          }
+        ],
+        "hotReload": true,
+        "releaseUrl": "https://github.com/turboism/turboism-plugin-directory/releases/tag/third-party-2cs6kxtl-v0.4.19",
+        "sourceRevision": "1a8f80d626a40d423614b2a2a2aa1bef4ba856ba",
+        "artifact": {
+          "mediaType": "application/java-archive",
+          "fileName": "Zhidian-Turboism-0.4.19.jar",
+          "url": "https://github.com/turboism/turboism-plugin-directory/releases/download/third-party-2cs6kxtl-v0.4.19/Zhidian-Turboism-0.4.19.jar",
+          "sha256": "a16a8fe51c64ef69997733c2d364b9a42cc36d8bb49bb36b3c4875a652c40a4a",
+          "descriptorSha256": "6c51ee0a853bc51725be0e57ce1e0eef94cb6612df6e7231bfdf457839539a97",
+          "size": 97242
+        }
+      }
+    ]
+  },
+  "release": {
+    "version": "0.4.19",
+    "channel": "stable",
+    "status": "active",
+    "publishedAt": "2026-12-21T16:23:52Z",
+    "category": "modeling",
+    "tags": [
+      "mesh",
+      "artmesh",
+      "automesh",
+      "point-placement"
+    ],
+    "turboismApi": "[0.70.17,1.0.0)",
+    "requiresCubism": true,
+    "cubismVersions": [
+      "5.2.00",
+      "5.2.01",
+      "5.2.02",
+      "5.2.03",
+      "5.3.00",
+      "5.3.01",
+      "5.3.02",
+      "5.3.03",
+      "5.3.04",
+      "5.3.05"
+    ],
+    "platforms": [
+      "windows-x64"
+    ],
+    "dependencies": [],
+    "permissions": [
+      {
+        "id": "turboism.cubism.mesh.automesh.contribute",
+        "scope": "application",
+        "reason": "Register the Zhidian point-placement algorithm in Cubism's native Auto Mesh Generate entry."
+      },
+      {
+        "id": "turboism.cubism.model.observe",
+        "scope": "application",
+        "reason": "Refresh layer names and canvas dimensions when a model is opened, created or closed."
+      },
+      {
+        "id": "turboism.cubism.model.read",
+        "scope": "application",
+        "reason": "Read layer names and canvas dimensions for placement and existing meshes for user-invoked local learning."
+      },
+      {
+        "id": "turboism.event.subscribe",
+        "scope": "application",
+        "reason": "Refresh the active layer context when the selection changes."
+      },
+      {
+        "id": "turboism.action.register",
+        "scope": "application",
+        "reason": "Register menu actions that select the Zhidian algorithm, restore Cubism's native generator, import personal profiles or run local learning."
+      },
+      {
+        "id": "turboism.ui.menu.contribute",
+        "scope": "application",
+        "reason": "Add the Zhidian selection, profile import and local learning commands to the Turboism menu."
+      },
+      {
+        "id": "turboism.ui.status.notify",
+        "scope": "application",
+        "reason": "Report AutoMesh algorithm selection, profile import and local learning progress or errors."
+      },
+      {
+        "id": "turboism.ui.file-chooser.request",
+        "scope": "application",
+        "reason": "Let the user choose a Zhidian personal profile JSON file to import."
+      },
+      {
+        "id": "turboism.file.read",
+        "scope": "application",
+        "reason": "Read the user-selected Zhidian personal profile JSON file."
+      },
+      {
+        "id": "turboism.ui.canvas.hint",
+        "scope": "application",
+        "reason": "Show a non-modal canvas hint when Zhidian point placement succeeds or fails."
+      }
+    ],
+    "hotReload": true,
+    "releaseUrl": "https://github.com/turboism/turboism-plugin-directory/releases/tag/third-party-2cs6kxtl-v0.4.19",
+    "sourceRevision": "1a8f80d626a40d423614b2a2a2aa1bef4ba856ba",
+    "artifact": {
+      "mediaType": "application/java-archive",
+      "fileName": "Zhidian-Turboism-0.4.19.jar",
+      "url": "https://github.com/turboism/turboism-plugin-directory/releases/download/third-party-2cs6kxtl-v0.4.19/Zhidian-Turboism-0.4.19.jar",
+      "sha256": "a16a8fe51c64ef69997733c2d364b9a42cc36d8bb49bb36b3c4875a652c40a4a",
+      "descriptorSha256": "6c51ee0a853bc51725be0e57ce1e0eef94cb6612df6e7231bfdf457839539a97",
+      "size": 97242
+    }
+  },
+  "bytecodeAudit": {
+    "scannedClassCount": 0,
+    "riskLevel": "low",
+    "undeclaredCapabilities": [],
+    "findings": []
+  },
+  "readmes": {
+    "en": "# 织点自动布点 · Turboism 插件\n\n**0.4.19 · Windows x64 · 非官方改编**\n\n基于 [Teaseedw（茶籽qnq）的织点](https://github.com/Teaseedw/Zhidian) v0.2.0 测试版布点引擎，由 HoshimiMuyu（星见Muyu）改编为 Live2D Cubism Editor 的 Turboism 插件。原作版权和修改范围见 [NOTICE](NOTICE)，MIT 许可全文见 [LICENSE](LICENSE)。\n\n## 使用\n\n在 Turboism 的「管理插件」中安装构建出的 JAR 并启用。选中 ArtMesh，打开「自动网格生成」，选择「织点自动布点」。建议先在模型副本上检查轮廓和孔洞。\n\n- 用原生「预置」切换配置，支持追加、覆盖、删除。通过插件菜单导入个人 JSON 或从已有网格学习。\n- 可调整图层类型、整体密度、内部密度、护边排数和点距等。护边最小点距下方提供九项数值微调。\n- 「仅护边互连」保留未连线的内部点。若只需要护边点，同时勾选「内部不出现额外点」。\n\n## 源码与构建\n\n这是插件源码仓库。Java 接入代码在 [src/main/java](src/main/java)，Python 工作进程和配置在 [runtime](runtime)，测试在 [src/test/java](src/test/java) 和 [tools](tools)。不含上游引擎源码副本、预编译运行时、SDK、安装包或模型素材。\n\n使用 JDK 17、Gradle 8.10.2 和 Turboism 0.70.17-beta.2。在项目根目录准备以下本地文件，均已排除出版本控制。\n\n| 文件 | 来源及用途 |\n| --- | --- |\n| libs/turboism-sdk-0.70.17-beta.2.jar | [Turboism 公开 SDK](https://turboism.dev/docs/en/reference/sdk-api) |\n| libs/turboism-event-processor-0.70.17-beta.2.jar | 同版本注解处理器 |\n| src/main/resources/engine/zhidian-runtime.zip | 插件开发包的基础运行时，含 Windows Python 3.11、原版模块、预置和组件声明。也可从已有 0.4.19 JAR 的 engine/ 目录提取同名文件。原版桌面程序的 ZIP 不能直接替代。 |\n| src/test/resources/chazi.json | 原版测试包 profiles/chazi.json，仅测试需要 |\n| src/test/resources/skirt.png | 原开发项目的回归测试样图，仅测试需要。用不同图片会改变顶点数断言。 |\n\n运行 `gradle jar` 构建到 build/libs。准备好测试资源后运行 `gradle releaseJar`，通过回归及打包检查后输出至 dist。仅克隆本仓库无法独立构建，缺少本地运行时时请联系维护者。历史版本对比任务另需旧版 SDK 和插件。\n\n## 许可与分发\n\nCopyright (c) 2026 Teaseedw (茶籽qnq)\n\n插件源码沿用 MIT。原版测试包的组件和参考说明保存在 [原始组件说明](docs/UPSTREAM-COMPONENTS.txt)。如需分发含运行时的 JAR，请另外核对 Python、Triangle 及其他依赖的授权、源码提供和声明要求，保留运行时内的 notices。插件的 MIT 许可不覆盖这些依赖。"
+  }
+}

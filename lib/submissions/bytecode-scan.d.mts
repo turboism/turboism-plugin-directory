@@ -5,7 +5,7 @@ export type CapabilityCategory =
   | "native_or_unsafe"
   | "dynamic_loading_or_reflection";
 
-export type BytecodeRiskLevel = "low" | "medium" | "high";
+export type BytecodeRiskLevel = "none" | "low" | "medium" | "high";
 
 export const CAPABILITY_CATEGORIES: Readonly<{
   PROCESS_EXECUTION: "process_execution";
@@ -34,6 +34,7 @@ export interface ClassScanResult {
 }
 
 export interface BytecodeAuditReport {
+  status?: "skipped-python";
   scannedClassCount: number;
   riskLevel: BytecodeRiskLevel;
   undeclaredCapabilities: CapabilityCategory[];

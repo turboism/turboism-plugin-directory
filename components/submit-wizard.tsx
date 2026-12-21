@@ -1544,11 +1544,13 @@ function Step2PreflightAndSubmit({
   const activeHtml = preview.readmesHtml[activeReadmeLocale] ?? "";
   const { bytecodeAudit: rawBytecodeAudit, packageNormalization } = preview;
   const bytecodeAudit = {
+    status: rawBytecodeAudit?.status,
     scannedClassCount: rawBytecodeAudit?.scannedClassCount ?? 0,
     riskLevel: rawBytecodeAudit?.riskLevel ?? "none",
     undeclaredCapabilities: rawBytecodeAudit?.undeclaredCapabilities ?? [],
     findings: rawBytecodeAudit?.findings ?? [],
   };
+  const isPythonPackage = bytecodeAudit.status === "skipped-python";
 
   return (
     <div className="space-y-6">
@@ -1781,17 +1783,27 @@ function Step2PreflightAndSubmit({
                 {copy.submit.l2AuditTitle}
               </h2>
               <div className="flex flex-wrap items-center gap-2">
-                <span className="rounded-full border border-[var(--tb-border)] bg-[var(--tb-paper)] px-3 py-1 font-mono text-xs text-[var(--tb-ink)]">
-                  {copy.submit.scannedClassesLabel}: {bytecodeAudit.scannedClassCount}
-                </span>
-                <span
-                  className={`rounded-full border px-3 py-1 font-mono text-xs font-semibold ${riskBadgeClassName(bytecodeAudit.riskLevel)}`}
-                >
-                  {copy.submit.riskLevelLabel}:{" "}
-                  {copy.submit.riskLevelLabels[bytecodeAudit.riskLevel] ?? bytecodeAudit.riskLevel}
-                </span>
+                {!isPythonPackage && (
+                  <>
+                    <span className="rounded-full border border-[var(--tb-border)] bg-[var(--tb-paper)] px-3 py-1 font-mono text-xs text-[var(--tb-ink)]">
+                      {copy.submit.scannedClassesLabel}: {bytecodeAudit.scannedClassCount}
+                    </span>
+                    <span
+                      className={`rounded-full border px-3 py-1 font-mono text-xs font-semibold ${riskBadgeClassName(bytecodeAudit.riskLevel)}`}
+                    >
+                      {copy.submit.riskLevelLabel}:{" "}
+                      {copy.submit.riskLevelLabels[bytecodeAudit.riskLevel] ?? bytecodeAudit.riskLevel}
+                    </span>
+                  </>
+                )}
               </div>
             </div>
+
+            {isPythonPackage && (
+              <p className="rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] px-4 py-3 text-sm text-[var(--tb-ink)]">
+                {copy.submit.pythonAuditNotice}
+              </p>
+            )}
 
             {bytecodeAudit.undeclaredCapabilities.length > 0 && (
               <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950">
@@ -1802,7 +1814,7 @@ function Step2PreflightAndSubmit({
               </div>
             )}
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+            <div className={`grid grid-cols-1 gap-5 ${isPythonPackage ? "" : "md:grid-cols-2"}`}>
               <div className="space-y-2">
                 <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-[var(--tb-muted)]">
                   {copy.submit.declaredPermissionsTitle}
@@ -1833,45 +1845,47 @@ function Step2PreflightAndSubmit({
                 )}
               </div>
 
-              <div className="space-y-2">
-                <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-[var(--tb-muted)]">
-                  {copy.submit.bytecodeFindingsTitle}
-                </h3>
-                {bytecodeAudit.findings.length === 0 ? (
-                  <p className="rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] px-4 py-3 text-xs text-[var(--tb-muted)]">
-                    {copy.submit.noSensitiveCallsDetected}
-                  </p>
-                ) : (
-                  <ul className="space-y-2 max-h-64 overflow-y-auto pr-1">
-                    {bytecodeAudit.findings.map((finding, index) => (
-                      <li
-                        key={`${finding.className}-${finding.symbol}-${index}`}
-                        className="rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] px-3.5 py-2.5 text-xs space-y-1"
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="font-mono font-semibold text-[var(--tb-ink)]">
-                            {finding.category}
-                          </span>
-                          <span
-                            className={`rounded px-2 py-0.5 font-mono text-[10px] font-semibold ${
-                              finding.declaredPermissionMatched
-                                ? "bg-emerald-100 text-emerald-800"
-                                : "bg-amber-100 text-amber-900"
-                            }`}
-                          >
-                            {finding.declaredPermissionMatched
-                              ? copy.submit.matchedPermissionLabel
-                              : copy.submit.unmatchedCapabilityLabel}
-                          </span>
-                        </div>
-                        <p className="font-mono text-[11px] text-[var(--tb-muted)] break-all">
-                          {finding.className} → {finding.symbol}
-                        </p>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
+              {!isPythonPackage && (
+                <div className="space-y-2">
+                  <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-[var(--tb-muted)]">
+                    {copy.submit.bytecodeFindingsTitle}
+                  </h3>
+                  {bytecodeAudit.findings.length === 0 ? (
+                    <p className="rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] px-4 py-3 text-xs text-[var(--tb-muted)]">
+                      {copy.submit.noSensitiveCallsDetected}
+                    </p>
+                  ) : (
+                    <ul className="space-y-2 max-h-64 overflow-y-auto pr-1">
+                      {bytecodeAudit.findings.map((finding, index) => (
+                        <li
+                          key={`${finding.className}-${finding.symbol}-${index}`}
+                          className="rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] px-3.5 py-2.5 text-xs space-y-1"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-mono font-semibold text-[var(--tb-ink)]">
+                              {finding.category}
+                            </span>
+                            <span
+                              className={`rounded px-2 py-0.5 font-mono text-[10px] font-semibold ${
+                                finding.declaredPermissionMatched
+                                  ? "bg-emerald-100 text-emerald-800"
+                                  : "bg-amber-100 text-amber-900"
+                              }`}
+                            >
+                              {finding.declaredPermissionMatched
+                                ? copy.submit.matchedPermissionLabel
+                                : copy.submit.unmatchedCapabilityLabel}
+                            </span>
+                          </div>
+                          <p className="font-mono text-[11px] text-[var(--tb-muted)] break-all">
+                            {finding.className} → {finding.symbol}
+                          </p>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
             </div>
           </div>
 

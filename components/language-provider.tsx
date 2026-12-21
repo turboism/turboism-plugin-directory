@@ -453,6 +453,7 @@ const copy: Record<Language, Copy> = {
       scannedClassesLabel: "검사된 클래스 수",
       riskLevelLabel: "위험 등급",
       riskLevelLabels: {
+        none: "없음 (None)",
         low: "낮음 (Low)",
         medium: "보통 (Medium)",
         high: "높음 (High)",
@@ -770,6 +771,7 @@ const copy: Record<Language, Copy> = {
       scannedClassesLabel: "Scanned .class files",
       riskLevelLabel: "Risk level",
       riskLevelLabels: {
+        none: "None",
         low: "Low",
         medium: "Medium",
         high: "High",
@@ -1087,6 +1089,7 @@ const copy: Record<Language, Copy> = {
       scannedClassesLabel: "已扫描 .class 数量",
       riskLevelLabel: "风险等级",
       riskLevelLabels: {
+        none: "无 (None)",
         low: "低 (Low)",
         medium: "中 (Medium)",
         high: "高 (High)",
@@ -1404,6 +1407,7 @@ const copy: Record<Language, Copy> = {
       scannedClassesLabel: "検査済み .class 数",
       riskLevelLabel: "リスクレベル",
       riskLevelLabels: {
+        none: "なし (None)",
         low: "低 (Low)",
         medium: "中 (Medium)",
         high: "高 (High)",

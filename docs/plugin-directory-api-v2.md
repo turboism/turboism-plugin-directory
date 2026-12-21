@@ -94,7 +94,7 @@ Limits:
 
 A publisher increments `catalogVersion` for every semantic catalog change. Rebuilding identical bytes MUST NOT increment it.
 
-Within a catalog, plugin IDs and slugs are unique and release versions are unique within a plugin. Every artifact URL is immutable. Hashes are lowercase SHA-256. `artifact.fileName` ends in `.jar`, media type is exactly `application/java-archive`, and size is 1 through 16 MiB inclusive.
+Within a catalog, plugin IDs and slugs are unique and release versions are unique within a plugin. Every artifact URL is immutable. Hashes are lowercase SHA-256. `artifact.fileName` ends in `.jar`, media type is exactly `application/java-archive`, and size is 1 through 100 MiB inclusive.
 
 The detached envelope is:
 

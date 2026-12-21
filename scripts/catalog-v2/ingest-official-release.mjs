@@ -119,7 +119,7 @@ const MARKET_FORMAT = "turboism.market-release";
 const MARKET_SCHEMA = 1;
 
 const MAX_BUNDLE_ARTIFACTS = 100; // aligned with the catalog MAX_PLUGINS/MAX_RELEASES order of magnitude
-const MAX_BUNDLE_ZIP_BYTES = MAX_BUNDLE_ARTIFACTS * MAX_ARTIFACT_SIZE; // 1.6 GiB strict download/extract cap
+const MAX_BUNDLE_ZIP_BYTES = MAX_BUNDLE_ARTIFACTS * MAX_ARTIFACT_SIZE; // 10 GiB strict download/extract cap
 const MAX_BUNDLE_ENTRIES = 4096; // entry-count cap for the extracted artifact zip
 const MAX_ARTIFACT_NAME = 256;
 const MAX_REDIRECTS = 5;

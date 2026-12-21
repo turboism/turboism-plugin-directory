@@ -2082,8 +2082,26 @@ async function mainIngest(argv) {
 // hydrate: temporary local JAR manifest for EVERY catalog release
 // ---------------------------------------------------------------------------
 
+const DEFAULT_HYDRATE_CONCURRENCY = 8;
+const MAX_HYDRATE_CONCURRENCY = 32;
+
+/**
+ * Resolves the hydrate download pool size from --concurrency or
+ * HYDRATE_CONCURRENCY. Every downloaded asset is still verified against the
+ * catalog SHA-256/size, so parallelism changes only wall time, never trust.
+ */
+function resolveHydrateConcurrency(raw) {
+  const candidate = raw === undefined ? process.env.HYDRATE_CONCURRENCY : raw;
+  if (candidate === undefined || candidate === "") return DEFAULT_HYDRATE_CONCURRENCY;
+  const parsed = Number(candidate);
+  if (!Number.isInteger(parsed) || parsed < 1 || parsed > MAX_HYDRATE_CONCURRENCY) {
+    fail(`hydrate concurrency must be an integer between 1 and ${MAX_HYDRATE_CONCURRENCY}, got ${JSON.stringify(candidate)}`);
+  }
+  return parsed;
+}
+
 async function mainHydrate(argv) {
-  const flags = parseFlags(argv, { strings: ["catalog", "bundle", "dir", "manifest-out", "asset-base", "readmes-dir"] });
+  const flags = parseFlags(argv, { strings: ["catalog", "bundle", "dir", "manifest-out", "asset-base", "readmes-dir", "concurrency"] });
   const catalogPath = requireFlag(flags, "catalog");
   const bundlePath = flags["bundle"] ?? null;
   const dir = requireFlag(flags, "dir");
@@ -2120,46 +2138,75 @@ async function mainHydrate(argv) {
   }
   mkdirSync(dir, { recursive: true });
   const manifest = {};
+
+  const hydrateRelease = async (plugin, release) => {
+    const key = `${plugin.id}@${release.version}`;
+    const artifact = release.artifact;
+    if (!isPlainObject(artifact) || typeof artifact.url !== "string" || typeof artifact.sha256 !== "string" || typeof artifact.size !== "number") {
+      fail(`catalog release ${key} has a malformed artifact`);
+    }
+    const target = path.join(dir, `${plugin.slug}-${release.version}.jar`);
+    const resolved = path.resolve(target);
+    if (!resolved.startsWith(path.resolve(dir) + path.sep)) fail(`hydration target for ${key} escapes the temp dir`);
+    const match = bundleIndex.get(`${artifact.sha256}:${artifact.size}`);
+    let reused = false;
+    if (match !== undefined) {
+      // Automated mode may reuse incoming bundle bytes only on an exact
+      // SHA-256/size match; a regular-file or symlink problem always fails
+      // closed, while plain byte drift falls back to the authoritative
+      // Release asset (which is verified against the catalog hash).
+      requireFileRegular(match.jarPath, "bundle JAR");
+      const localBytes = readFileSync(match.jarPath);
+      if (sha256Hex(localBytes) === artifact.sha256 && localBytes.byteLength === artifact.size) {
+        copyFileSync(match.jarPath, resolved);
+        console.log(`hydrated ${key} from bundle bytes (${localBytes.byteLength} bytes)`);
+        reused = true;
+      }
+    }
+    if (!reused) {
+      const downloadUrl = downloadTarget(artifact.url, assetBase);
+      const bytes = await fetchBounded(downloadUrl, MAX_ARTIFACT_SIZE, {
+        approvedHosts: assetNetwork.hosts,
+        allowHttp: assetNetwork.allowHttp,
+      });
+      if (bytes.byteLength !== artifact.size || sha256Hex(bytes) !== artifact.sha256) {
+        fail(`downloaded asset for ${key} failed size/SHA-256 verification (${bytes.byteLength} bytes)`);
+      }
+      writeFileSync(resolved, bytes, { mode: 0o600 });
+      console.log(`hydrated ${key} from ${artifact.url} (${bytes.byteLength} bytes)`);
+    }
+    manifest[key] = resolved;
+  };
+
+  // Every release is an independent download-and-verify job, and per-asset
+  // request latency dominates the total wall time (hundreds of ~200 KiB
+  // assets), so hydrate with bounded concurrency instead of one blocking
+  // round-trip per release.
+  const jobs = [];
   for (const plugin of catalog.plugins) {
     for (const release of plugin.releases) {
-      const key = `${plugin.id}@${release.version}`;
-      const artifact = release.artifact;
-      if (!isPlainObject(artifact) || typeof artifact.url !== "string" || typeof artifact.sha256 !== "string" || typeof artifact.size !== "number") {
-        fail(`catalog release ${key} has a malformed artifact`);
-      }
-      const target = path.join(dir, `${plugin.slug}-${release.version}.jar`);
-      const resolved = path.resolve(target);
-      if (!resolved.startsWith(path.resolve(dir) + path.sep)) fail(`hydration target for ${key} escapes the temp dir`);
-      const match = bundleIndex.get(`${artifact.sha256}:${artifact.size}`);
-      let reused = false;
-      if (match !== undefined) {
-        // Automated mode may reuse incoming bundle bytes only on an exact
-        // SHA-256/size match; a regular-file or symlink problem always fails
-        // closed, while plain byte drift falls back to the authoritative
-        // Release asset (which is verified against the catalog hash).
-        requireFileRegular(match.jarPath, "bundle JAR");
-        const localBytes = readFileSync(match.jarPath);
-        if (sha256Hex(localBytes) === artifact.sha256 && localBytes.byteLength === artifact.size) {
-          copyFileSync(match.jarPath, resolved);
-          console.log(`hydrated ${key} from bundle bytes (${localBytes.byteLength} bytes)`);
-          reused = true;
-        }
-      }
-      if (!reused) {
-        const downloadUrl = downloadTarget(artifact.url, assetBase);
-        const bytes = await fetchBounded(downloadUrl, MAX_ARTIFACT_SIZE, {
-          approvedHosts: assetNetwork.hosts,
-          allowHttp: assetNetwork.allowHttp,
-        });
-        if (bytes.byteLength !== artifact.size || sha256Hex(bytes) !== artifact.sha256) {
-          fail(`downloaded asset for ${key} failed size/SHA-256 verification (${bytes.byteLength} bytes)`);
-        }
-        writeFileSync(resolved, bytes, { mode: 0o600 });
-        console.log(`hydrated ${key} from ${artifact.url} (${bytes.byteLength} bytes)`);
-      }
-      manifest[key] = resolved;
+      jobs.push({ plugin, release });
     }
   }
+  const concurrency = resolveHydrateConcurrency(flags["concurrency"]);
+  console.log(`hydrating ${jobs.length} release asset(s) with concurrency ${concurrency}`);
+  let cursor = 0;
+  let failure = null;
+  const worker = async () => {
+    while (failure === null) {
+      const job = jobs[cursor];
+      cursor += 1;
+      if (job === undefined) return;
+      try {
+        await hydrateRelease(job.plugin, job.release);
+      } catch (error) {
+        failure = failure ?? error;
+        return;
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(concurrency, jobs.length)) }, worker));
+  if (failure !== null) throw failure;
   if (flags["readmes-dir"]) {
     writeGenerationReadmes(flags["readmes-dir"], manifest);
   }

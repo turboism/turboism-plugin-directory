@@ -134,6 +134,16 @@ export interface SubmissionsMineResponse {
   user: SessionUser;
 }
 
+export interface PluginVisibilityUpdateResponse {
+  ok: true;
+  simulated: boolean;
+  changed: boolean;
+  pluginId: string;
+  hidden: boolean;
+  commitSha: string | null;
+  commitUrl: string | null;
+}
+
 /**
  * Fetches the current GitHub OAuth session state without caching.
  */

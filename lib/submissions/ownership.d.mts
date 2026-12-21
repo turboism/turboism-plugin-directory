@@ -16,6 +16,7 @@ export interface OwnershipClaim {
   repoId: number;
   repository: string;
   claimedAt: string;
+  hidden?: boolean;
 }
 
 export interface OwnershipRegistry {

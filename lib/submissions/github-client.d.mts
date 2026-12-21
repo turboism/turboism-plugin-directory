@@ -13,6 +13,7 @@ export const LABEL_AUTHOR_ID_PREFIX: string;
 export const LABEL_SLUG_PREFIX: string;
 export const SUBMISSION_BRANCH_PREFIX: string;
 export const SUBMISSION_DIR_PREFIX: string;
+export const OWNERSHIP_FILE_PATH: string;
 export const HOSTED_SUBMISSION_TAG_PREFIX: string;
 
 export const ERROR_CODES: Readonly<{
@@ -29,6 +30,8 @@ export const ERROR_CODES: Readonly<{
   ARTIFACT_HASH_CONFLICT: "artifact_hash_conflict";
   TAG_RESOLUTION_FAILED: "tag_resolution_failed";
   INVALID_MANIFEST: "invalid_manifest";
+  PLUGIN_NOT_FOUND: "plugin_not_found";
+  NOT_PLUGIN_OWNER: "not_plugin_owner";
 }>;
 
 export interface SubmissionRuntimeConfig {
@@ -178,6 +181,7 @@ export interface AuthorCatalogedPlugin {
   claimedAt: string;
   latestVersion: string | null;
   releasesCount: number;
+  hidden?: boolean;
 }
 
 export interface AuthorSubmissionPrItem {
@@ -301,10 +305,37 @@ export function createOrUpdateSubmissionPr(params: {
   fetchImpl?: typeof fetch;
 }): Promise<CreateOrUpdateSubmissionPrResult>;
 
+export interface UpdatePluginVisibilityResult {
+  ok: true;
+  changed: boolean;
+  pluginId: string;
+  hidden: boolean;
+  commitSha: string | null;
+  commitUrl: string | null;
+}
+
+export function fetchRemoteOwnershipRegistry(params: {
+  installationToken: string;
+  directoryRepo?: string;
+  baseBranch?: string;
+  fetchImpl?: typeof fetch;
+}): Promise<{ registry: OwnershipRegistry; sha: string }>;
+
+export function updatePluginVisibility(params: {
+  pluginId: string;
+  hidden: boolean;
+  ownerGithubId: number;
+  installationToken: string;
+  directoryRepo?: string;
+  baseBranch?: string;
+  fetchImpl?: typeof fetch;
+}): Promise<UpdatePluginVisibilityResult>;
+
 export function listAuthorSubmissions(params: {
   githubId: number;
   installationToken?: string;
   directoryRepo?: string;
+  baseBranch?: string;
   catalog: { plugins: Array<Record<string, unknown>> };
   ownership: OwnershipRegistry;
   fetchImpl?: typeof fetch;

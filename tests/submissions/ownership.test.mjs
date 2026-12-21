@@ -92,6 +92,46 @@ test("parseOwnershipRegistry and serializeOwnershipRegistry validate strict sche
     },
   };
   assert.equal(parseOwnershipRegistry(duplicateSlug).ok, false);
+
+  const hiddenClaim = {
+    format: OWNERSHIP_FORMAT,
+    schemaVersion: OWNERSHIP_SCHEMA_VERSION,
+    claims: {
+      "com.example.alpha": {
+        ...populated.claims["com.example.alpha"],
+        hidden: true,
+      },
+    },
+  };
+  const hiddenSerialized = serializeOwnershipRegistry(hiddenClaim);
+  const hiddenReparsed = parseOwnershipRegistry(hiddenSerialized);
+  assert.equal(hiddenReparsed.ok, true);
+  assert.equal(hiddenReparsed.registry.claims["com.example.alpha"].hidden, true);
+
+  const visibleClaim = {
+    format: OWNERSHIP_FORMAT,
+    schemaVersion: OWNERSHIP_SCHEMA_VERSION,
+    claims: {
+      "com.example.alpha": {
+        ...populated.claims["com.example.alpha"],
+        hidden: false,
+      },
+    },
+  };
+  const visibleSerialized = serializeOwnershipRegistry(visibleClaim);
+  assert.equal(visibleSerialized.includes('"hidden"'), false);
+
+  const invalidHiddenType = {
+    format: OWNERSHIP_FORMAT,
+    schemaVersion: OWNERSHIP_SCHEMA_VERSION,
+    claims: {
+      "com.example.alpha": {
+        ...populated.claims["com.example.alpha"],
+        hidden: "yes",
+      },
+    },
+  };
+  assert.equal(parseOwnershipRegistry(invalidHiddenType).ok, false);
 });
 
 test("validatePluginNamespaceAndOwnership blocks reserved namespaces, retired ids, official collisions, and cross-owner/cross-repo hijacking", () => {

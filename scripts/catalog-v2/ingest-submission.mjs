@@ -266,6 +266,7 @@ export function ingestSubmissionManifest({ manifest, jarPathOrBytes, catalog, ow
     repoId: manifest.repository.id,
     repository: manifest.repository.url,
     claimedAt: isFirstClaim ? manifest.submittedAt : existingClaim.claimedAt,
+    ...(existingClaim?.hidden === true ? { hidden: true } : {}),
   };
   const ownershipText = serializeOwnershipRegistry(nextOwnership);
 

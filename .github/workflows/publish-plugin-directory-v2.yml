@@ -66,6 +66,7 @@ on:
     branches: [main]
     paths:
       - "catalog/v2/submissions/**/*.json"
+      - "catalog/v2/ownership.json"
   workflow_dispatch:
     inputs:
       source_run_id:

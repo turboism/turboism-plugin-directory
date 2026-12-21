@@ -32,6 +32,7 @@ import {
   handleSubmissionsReleases,
   handleSubmissionsRepos,
   handleSubmissionsSubmit,
+  handleSubmissionsVisibility,
 } from "../../lib/submissions/http.mjs";
 import {
   OWNERSHIP_FORMAT,
@@ -876,7 +877,165 @@ test("ingest-submission --dry-run and sync-merged-submissions verify remote JAR 
     assert.equal(secondSync.changed, false);
     assert.equal(secondSync.ingested.length, 0);
     assert.equal(secondSync.skipped.length, 1);
+
+    const hiddenOwnership = structuredClone(ownershipValidation.registry);
+    hiddenOwnership.claims["com.acme.mesh-helper"].hidden = true;
+    writeFileSync(ownershipPath, `${JSON.stringify(hiddenOwnership, null, 2)}\n`, "utf8");
+
+    const hideSync = await syncMergedSubmissions({
+      submissionsDir,
+      catalogPath,
+      ownershipPath,
+      fetchImpl: () => {
+        throw new Error("Visibility sync should not re-download JARs.");
+      },
+    });
+    assert.equal(hideSync.changed, true);
+    assert.equal(hideSync.catalogVersion, 3);
+    const hiddenCatalog = validateCatalogBytes(readFileSync(catalogPath));
+    assert.equal(hiddenCatalog.ok, true);
+    assert.equal(hiddenCatalog.catalog.plugins[0].releases[0].status, "yanked");
+
+    delete hiddenOwnership.claims["com.acme.mesh-helper"].hidden;
+    writeFileSync(ownershipPath, `${JSON.stringify(hiddenOwnership, null, 2)}\n`, "utf8");
+    const restoreSync = await syncMergedSubmissions({
+      submissionsDir,
+      catalogPath,
+      ownershipPath,
+      fetchImpl: () => {
+        throw new Error("Visibility restore sync should not re-download JARs.");
+      },
+    });
+    assert.equal(restoreSync.changed, true);
+    assert.equal(restoreSync.catalogVersion, 4);
+    const restoredCatalog = validateCatalogBytes(readFileSync(catalogPath));
+    assert.equal(restoredCatalog.ok, true);
+    assert.equal(restoredCatalog.catalog.plugins[0].releases[0].status, "active");
   } finally {
     rmSync(workDir, { recursive: true, force: true });
   }
+});
+
+test("handleSubmissionsVisibility enforces ownership and updates catalog/v2/ownership.json", async () => {
+  const { privateKey } = makeRsaKeyPair();
+  const ownerToken = sealSession(TEST_USER, TEST_SESSION_SECRET);
+  const otherToken = sealSession(
+    { githubId: 999999, login: "other-user", name: "Other", avatarUrl: "" },
+    TEST_SESSION_SECRET,
+  );
+  const env = {
+    NODE_ENV: "production",
+    PUBLIC_APP_ORIGIN: PUBLIC_ORIGIN,
+    AUTH_SESSION_SECRET: TEST_SESSION_SECRET,
+    GITHUB_SUBMISSION_APP_ID: "998877",
+    GITHUB_SUBMISSION_INSTALLATION_ID: "665544",
+    GITHUB_SUBMISSION_PRIVATE_KEY_PEM: privateKey,
+    GITHUB_DIRECTORY_REPO: "turboism/turboism-plugin-directory",
+    GITHUB_DIRECTORY_BASE_BRANCH: "main",
+  };
+
+  let remoteOwnership = {
+    format: OWNERSHIP_FORMAT,
+    schemaVersion: OWNERSHIP_SCHEMA_VERSION,
+    claims: {
+      "com.acme.mesh-helper": {
+        slug: "mesh-helper",
+        ownerGithubId: TEST_USER.githubId,
+        ownerLogin: TEST_USER.login,
+        repoId: TEST_REPO_ID,
+        repository: TEST_REPO_URL,
+        claimedAt: TEST_PUBLISHED_AT,
+      },
+    },
+  };
+  let committedPayload = null;
+
+  const mockFetch = async (url, init = {}) => {
+    const method = (init.method ?? "GET").toUpperCase();
+    if (url === "https://api.github.com/app/installations/665544/access_tokens" && method === "POST") {
+      return new Response(JSON.stringify({ token: "ghs_install_tok", expires_at: "2026-10-05T09:30:00Z" }), {
+        status: 201,
+      });
+    }
+    if (
+      url ===
+        "https://api.github.com/repos/turboism/turboism-plugin-directory/contents/catalog/v2/ownership.json?ref=main" &&
+      method === "GET"
+    ) {
+      return new Response(
+        JSON.stringify({
+          sha: "sha_ownership_1",
+          content: Buffer.from(JSON.stringify(remoteOwnership, null, 2), "utf8").toString("base64"),
+        }),
+        { status: 200 },
+      );
+    }
+    if (
+      url ===
+        "https://api.github.com/repos/turboism/turboism-plugin-directory/contents/catalog/v2/ownership.json" &&
+      method === "PUT"
+    ) {
+      committedPayload = JSON.parse(init.body);
+      remoteOwnership = JSON.parse(Buffer.from(committedPayload.content, "base64").toString("utf8"));
+      return new Response(
+        JSON.stringify({
+          commit: {
+            sha: "commit_vis_1",
+            html_url: "https://github.com/turboism/turboism-plugin-directory/commit/commit_vis_1",
+          },
+        }),
+        { status: 200 },
+      );
+    }
+    if (url.startsWith("https://api.github.com/repos/turboism/turboism-plugin-directory/issues?state=all")) {
+      return new Response(JSON.stringify([]), { status: 200 });
+    }
+    throw new Error(`Unexpected visibility fetch: ${method} ${url}`);
+  };
+
+  const forbiddenOwnerRes = await handleSubmissionsVisibility(
+    new Request(`${PUBLIC_ORIGIN}/plugins/api/submissions/visibility`, {
+      method: "POST",
+      headers: {
+        origin: PUBLIC_ORIGIN,
+        cookie: `${SESSION_COOKIE_NAME}=${otherToken}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ pluginId: "com.acme.mesh-helper", hidden: true }),
+    }),
+    { env, catalog: makeBaseCatalog(), ownership: remoteOwnership, fetchImpl: mockFetch },
+  );
+  assert.equal(forbiddenOwnerRes.status, 403);
+  assert.equal((await forbiddenOwnerRes.json()).error.code, "not_plugin_owner");
+
+  const hideRes = await handleSubmissionsVisibility(
+    new Request(`${PUBLIC_ORIGIN}/plugins/api/submissions/visibility`, {
+      method: "POST",
+      headers: {
+        origin: PUBLIC_ORIGIN,
+        cookie: `${SESSION_COOKIE_NAME}=${ownerToken}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ pluginId: "com.acme.mesh-helper", hidden: true }),
+    }),
+    { env, catalog: makeBaseCatalog(), ownership: remoteOwnership, fetchImpl: mockFetch },
+  );
+  assert.equal(hideRes.status, 200);
+  const hideJson = await hideRes.json();
+  assert.equal(hideJson.ok, true);
+  assert.equal(hideJson.hidden, true);
+  assert.equal(hideJson.changed, true);
+  assert.equal(remoteOwnership.claims["com.acme.mesh-helper"].hidden, true);
+  assert.ok(committedPayload.message.includes("hide com.acme.mesh-helper"));
+
+  const mineRes = await handleSubmissionsMine(
+    new Request(`${PUBLIC_ORIGIN}/plugins/api/submissions/mine`, {
+      headers: { cookie: `${SESSION_COOKIE_NAME}=${ownerToken}` },
+    }),
+    { env, catalog: makeBaseCatalog(), ownership: makeBaseOwnership(), fetchImpl: mockFetch },
+  );
+  assert.equal(mineRes.status, 200);
+  const mineJson = await mineRes.json();
+  assert.equal(mineJson.catalogedPlugins.length, 1);
+  assert.equal(mineJson.catalogedPlugins[0].hidden, true);
 });

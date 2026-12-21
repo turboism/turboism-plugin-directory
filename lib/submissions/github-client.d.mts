@@ -47,6 +47,9 @@ export interface SubmissionRuntimeConfig {
   discordClientId: string;
   discordClientSecret: string;
   discordOauthConfigured: boolean;
+  googleClientId: string;
+  googleClientSecret: string;
+  googleOauthConfigured: boolean;
   submissionBotConfigured: boolean;
 }
 

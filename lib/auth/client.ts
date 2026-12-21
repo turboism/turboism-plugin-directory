@@ -21,12 +21,13 @@ export interface SessionUser {
   login: string;
   name: string;
   avatarUrl: string;
-  provider?: "github" | "discord";
+  provider?: "github" | "discord" | "google";
 }
 
 export interface SessionCapabilities {
   oauthConfigured: boolean;
   discordOauthConfigured?: boolean;
+  googleOauthConfigured?: boolean;
   devMockEnabled: boolean;
   submissionBotConfigured: boolean;
 }
@@ -222,4 +223,8 @@ export type { PublicRepositorySummary, EligibleRepositoryRelease, PreflightIssue
 
 export function buildDiscordLoginHref(returnTo = "/plugins"): string {
   return `${withBasePath("/api/auth/discord/login")}?returnTo=${encodeURIComponent(returnTo)}`;
+}
+
+export function buildGoogleLoginHref(returnTo = "/plugins"): string {
+  return `${withBasePath("/api/auth/google/login")}?returnTo=${encodeURIComponent(returnTo)}`;
 }

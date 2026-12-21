@@ -64,13 +64,14 @@ test("normalizes sample-py-hello-plugin.zip (py-quick-hello/plugin.json + main.p
     repository: {
       id: 99999,
       url: "https://github.com/turboism/turboism-plugin-directory",
+      releaseTag: "third-party-tan-pyhello-v1.0.0",
     },
     overrides: {
       category: "modeling",
       tags: ["hello", "demo"],
     },
     catalog: { plugins: [] },
-    ownership: { entries: [] },
+    ownership: { format: "turboism.plugin.ownership", schemaVersion: 1, claims: {} },
   });
 
   assert.equal(preflight.ok, true, JSON.stringify(preflight.errors));
@@ -90,7 +91,7 @@ test("normalizes sample-py-hello-plugin.zip (py-quick-hello/plugin.json + main.p
   }
 
   const catalogDoc = {
-    format: "turboism-plugin-catalog",
+    format: "turboism.plugin.catalog",
     schemaVersion: 2,
     catalogVersion: 1,
     publishedAt: "2026-12-20T00:00:00Z",
@@ -115,9 +116,9 @@ test("rejects Python plugin.json with unknown fields or missing entry file", () 
     channel: "stable",
     slug: "tan-bad",
     submitter: { githubId: 12345, login: "Tan", verificationReason: "direct_package_upload" },
-    repository: { id: 99999, url: "https://github.com/a/b" },
+    repository: { id: 99999, url: "https://github.com/a/b", releaseTag: "v1.0.0" },
     catalog: { plugins: [] },
-    ownership: { entries: [] },
+    ownership: { format: "turboism.plugin.ownership", schemaVersion: 1, claims: {} },
   });
   assert.equal(res1.ok, false);
   assert.ok(res1.errors.some((e) => e.message.includes("Unknown Python plugin.json field: category")));
@@ -135,9 +136,9 @@ test("rejects Python plugin.json with unknown fields or missing entry file", () 
     channel: "stable",
     slug: "tan-missing",
     submitter: { githubId: 12345, login: "Tan", verificationReason: "direct_package_upload" },
-    repository: { id: 99999, url: "https://github.com/a/b" },
+    repository: { id: 99999, url: "https://github.com/a/b", releaseTag: "v1.0.0" },
     catalog: { plugins: [] },
-    ownership: { entries: [] },
+    ownership: { format: "turboism.plugin.ownership", schemaVersion: 1, claims: {} },
   });
   assert.equal(res2.ok, false);
   assert.ok(res2.errors.some((e) => e.message.includes("missing in archive")));

@@ -1,0 +1,204 @@
+{
+  "format": "turboism.plugin.submission",
+  "schemaVersion": 1,
+  "submittedAt": "2026-12-21T16:51:36Z",
+  "submitter": {
+    "githubId": 134304874,
+    "login": "Murasamesamauwu",
+    "name": "",
+    "verificationReason": "direct_package_upload"
+  },
+  "repository": {
+    "id": 1309015710,
+    "fullName": "turboism/turboism-plugin-directory",
+    "url": "https://github.com/turboism/turboism-plugin-directory",
+    "defaultBranch": "main",
+    "releaseTag": "third-party-w94c2j5k-v1.2.5",
+    "releaseUrl": "https://github.com/turboism/turboism-plugin-directory/releases/tag/third-party-w94c2j5k-v1.2.5",
+    "sourceRevision": "99af76ea8180efed6299bc9f202d2f6cafce83ce",
+    "publishedAt": "2026-12-21T16:51:36Z"
+  },
+  "overrides": {
+    "author": "HoshimiMuyu（星见Muyu）",
+    "summaryOverrides": {
+      "zh-Hans": "一个可以让你的物理界面显示当前物理组的输入输出参数，并且支持上下游溯源显示"
+    }
+  },
+  "plugin": {
+    "id": "local.physics-links",
+    "slug": "w94c2j5k",
+    "name": "Physics Links",
+    "summary": "平铺当前物理组参数，可在内嵌上下游列表拖动关联参数检查物理效果",
+    "trust": "reviewed-third-party",
+    "author": "HoshimiMuyu（星见Muyu）",
+    "license": "AGPL-3.0-only",
+    "repository": "https://turboism.dev/sdk/index.html",
+    "support": "https://turboism.dev/sdk/index.html",
+    "localizations": {
+      "zh-Hans": {
+        "name": "物理参数联动",
+        "summary": "一个可以让你的物理界面显示当前物理组的输入输出参数，并且支持上下游溯源显示"
+      }
+    },
+    "releases": [
+      {
+        "version": "1.2.5",
+        "channel": "stable",
+        "status": "active",
+        "publishedAt": "2026-12-21T16:51:36Z",
+        "category": "modeling",
+        "tags": [
+          "physics"
+        ],
+        "turboismApi": "[0.70.16,1.0.0)",
+        "requiresCubism": true,
+        "cubismVersions": [
+          "5.3.05"
+        ],
+        "platforms": [
+          "windows-x64"
+        ],
+        "dependencies": [],
+        "permissions": [
+          {
+            "id": "turboism.cubism.model.read",
+            "scope": "application",
+            "reason": "在物理参数栏显示当前组和上下游参数"
+          },
+          {
+            "id": "turboism.ui.panel.contribute",
+            "scope": "application",
+            "reason": "在物理参数栏显示当前组和上下游参数"
+          },
+          {
+            "id": "turboism.cubism.parameter.read",
+            "scope": "application",
+            "reason": "在物理参数栏显示当前组和上下游参数"
+          }
+        ],
+        "hotReload": true,
+        "releaseUrl": "https://github.com/turboism/turboism-plugin-directory/releases/tag/third-party-w94c2j5k-v1.2.5",
+        "sourceRevision": "99af76ea8180efed6299bc9f202d2f6cafce83ce",
+        "artifact": {
+          "mediaType": "application/java-archive",
+          "fileName": "physics-links-1.2.5.jar",
+          "url": "https://github.com/turboism/turboism-plugin-directory/releases/download/third-party-w94c2j5k-v1.2.5/physics-links-1.2.5.jar",
+          "sha256": "e46dbedbf9dcd19bd27f4419b02ab98441a6c938488c361a638766005601dd50",
+          "descriptorSha256": "7a7fe3c1a97c59d615bc2c813def5fa7db8651b5c6a732e605915c8d6ef3be04",
+          "size": 36300
+        }
+      }
+    ]
+  },
+  "release": {
+    "version": "1.2.5",
+    "channel": "stable",
+    "status": "active",
+    "publishedAt": "2026-12-21T16:51:36Z",
+    "category": "modeling",
+    "tags": [
+      "physics"
+    ],
+    "turboismApi": "[0.70.16,1.0.0)",
+    "requiresCubism": true,
+    "cubismVersions": [
+      "5.3.05"
+    ],
+    "platforms": [
+      "windows-x64"
+    ],
+    "dependencies": [],
+    "permissions": [
+      {
+        "id": "turboism.cubism.model.read",
+        "scope": "application",
+        "reason": "在物理参数栏显示当前组和上下游参数"
+      },
+      {
+        "id": "turboism.ui.panel.contribute",
+        "scope": "application",
+        "reason": "在物理参数栏显示当前组和上下游参数"
+      },
+      {
+        "id": "turboism.cubism.parameter.read",
+        "scope": "application",
+        "reason": "在物理参数栏显示当前组和上下游参数"
+      }
+    ],
+    "hotReload": true,
+    "releaseUrl": "https://github.com/turboism/turboism-plugin-directory/releases/tag/third-party-w94c2j5k-v1.2.5",
+    "sourceRevision": "99af76ea8180efed6299bc9f202d2f6cafce83ce",
+    "artifact": {
+      "mediaType": "application/java-archive",
+      "fileName": "physics-links-1.2.5.jar",
+      "url": "https://github.com/turboism/turboism-plugin-directory/releases/download/third-party-w94c2j5k-v1.2.5/physics-links-1.2.5.jar",
+      "sha256": "e46dbedbf9dcd19bd27f4419b02ab98441a6c938488c361a638766005601dd50",
+      "descriptorSha256": "7a7fe3c1a97c59d615bc2c813def5fa7db8651b5c6a732e605915c8d6ef3be04",
+      "size": 36300
+    }
+  },
+  "bytecodeAudit": {
+    "scannedClassCount": 13,
+    "riskLevel": "high",
+    "undeclaredCapabilities": [
+      "dynamic_loading_or_reflection"
+    ],
+    "findings": [
+      {
+        "category": "dynamic_loading_or_reflection",
+        "className": "local/physicslinks/LinkedPanel",
+        "symbol": "java/lang/invoke/MethodHandles$Lookup",
+        "declaredPermissionMatched": false
+      },
+      {
+        "category": "dynamic_loading_or_reflection",
+        "className": "local/physicslinks/PhysicsLinks",
+        "symbol": "java/lang/invoke/MethodHandles$Lookup",
+        "declaredPermissionMatched": false
+      },
+      {
+        "category": "dynamic_loading_or_reflection",
+        "className": "local/physicslinks/PhysicsLinks$Session",
+        "symbol": "java/lang/invoke/MethodHandles$Lookup",
+        "declaredPermissionMatched": false
+      },
+      {
+        "category": "dynamic_loading_or_reflection",
+        "className": "local/physicslinks/PhysicsRelated",
+        "symbol": "java/lang/invoke/MethodHandles$Lookup",
+        "declaredPermissionMatched": false
+      },
+      {
+        "category": "dynamic_loading_or_reflection",
+        "className": "local/physicslinks/PhysicsRelated$Arrow",
+        "symbol": "java/lang/invoke/MethodHandles$Lookup",
+        "declaredPermissionMatched": false
+      },
+      {
+        "category": "dynamic_loading_or_reflection",
+        "className": "local/physicslinks/PhysicsRelated$Dock",
+        "symbol": "java/lang/invoke/MethodHandles$Lookup",
+        "declaredPermissionMatched": false
+      },
+      {
+        "category": "dynamic_loading_or_reflection",
+        "className": "local/physicslinks/PhysicsRelated$Link",
+        "symbol": "java/lang/invoke/MethodHandles$Lookup",
+        "declaredPermissionMatched": false
+      },
+      {
+        "category": "dynamic_loading_or_reflection",
+        "className": "local/physicslinks/PhysicsRelated$Param",
+        "symbol": "java/lang/invoke/MethodHandles$Lookup",
+        "declaredPermissionMatched": false
+      },
+      {
+        "category": "dynamic_loading_or_reflection",
+        "className": "local/physicslinks/PhysicsRelated$Row",
+        "symbol": "java/lang/invoke/MethodHandles$Lookup",
+        "declaredPermissionMatched": false
+      }
+    ]
+  },
+  "readmes": {}
+}

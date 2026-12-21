@@ -98,7 +98,7 @@ Within one catalog:
 - SHA-256 values MUST be lowercase hexadecimal;
 - `artifact.fileName` MUST end in `.jar`;
 - `artifact.mediaType` MUST equal `application/java-archive`;
-- `artifact.size` MUST be between 1 byte and 16 MiB inclusive.
+- `artifact.size` MUST be between 1 byte and 100 MiB inclusive.
 
 ### 4.3 Signature envelope
 

@@ -4,7 +4,7 @@
 
 export const CHUNK_UPLOAD_THRESHOLD_BYTES = 3 * 1024 * 1024; // 3 MiB
 export const CHUNK_BYTE_SIZE = 3 * 1024 * 1024; // 3 MiB per chunk
-export const MAX_TOTAL_UPLOAD_BYTES = 32 * 1024 * 1024; // 32 MiB raw archive cap (normalized JAR remains capped at 16 MiB)
+export const MAX_TOTAL_UPLOAD_BYTES = 128 * 1024 * 1024; // 128 MiB raw archive cap (normalized JAR remains capped at 100 MiB)
 
 const ZIP_LOCAL_SIG = 0x04034b50;
 const ZIP_CENTRAL_SIG = 0x02014b50;

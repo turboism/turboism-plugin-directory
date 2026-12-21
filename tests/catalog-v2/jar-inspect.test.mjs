@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { closeSync, ftruncateSync, mkdirSync, mkdtempSync, openSync, rmSync, symlinkSync, writeFileSync, writeSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { checkJarBinding, inspectJarFile, sha256Hex } from "../../lib/catalog-v2/catalog.mjs";
+import { MAX_ARTIFACT_SIZE, checkJarBinding, inspectJarFile, sha256Hex } from "../../lib/catalog-v2/catalog.mjs";
 import { makeDescriptor, makeRelease, makeZip } from "./fixtures.mjs";
 
 const DESCRIPTOR_ENTRY = "META-INF/turboism/plugin.json";
@@ -324,15 +324,15 @@ test("symlink and non-regular JAR paths fail inspection", () => {
   }
 });
 
-test("size cap is enforced before reading via fstat (a >16 MiB file is rejected)", () => {
+test("size cap is enforced before reading via fstat (a >100 MiB file is rejected)", () => {
   const dir = tempDir();
   try {
     const jarPath = path.join(dir, "big.jar");
     const fd = openSync(jarPath, "w");
     writeSync(fd, Buffer.alloc(1024));
-    ftruncateSync(fd, 16 * 1024 * 1024 + 1);
+    ftruncateSync(fd, MAX_ARTIFACT_SIZE + 1);
     closeSync(fd);
-    const inspected = inspectJarFile(jarPath, { sha256: "0".repeat(64), descriptorSha256: "0".repeat(64), size: 16 * 1024 * 1024 + 1 });
+    const inspected = inspectJarFile(jarPath, { sha256: "0".repeat(64), descriptorSha256: "0".repeat(64), size: MAX_ARTIFACT_SIZE + 1 });
     assert.ok(!inspected.ok);
     assert.ok(inspected.errors.some((issue) => issue.message.includes("at most")));
   } finally {

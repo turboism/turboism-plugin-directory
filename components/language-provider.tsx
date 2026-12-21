@@ -71,11 +71,16 @@ export type SubmitWizardCopy = {
   optionalFieldsTitle: string;
   slugOverrideLabel: string;
   slugOverrideHint: string;
+  categorySelectLabel: string;
+  categoryFromManifestOption: string;
+  tagsInputLabel: string;
+  tagsInputPlaceholder: string;
   supportUrlLabel: string;
   supportUrlHint: string;
   summaryOverridesLabel: string;
   summaryOverridePlaceholder: string;
   summaryLocaleLabels: Record<"en" | "zh" | "ja" | "ko", string>;
+  summaryLocalePlaceholders: Record<"en" | "zh" | "ja" | "ko", string>;
   runPreflightButton: string;
   runningPreflight: string;
   packingDirectoryProgress: string;
@@ -267,10 +272,10 @@ const copy: Record<Language, Copy> = {
       "디렉터리는 공개되어 있으며 등록 조건을 충족하는 첫 릴리스를 기다리고 있습니다. 계획 중이거나 사용할 수 없는 플러그인을 임시로 등록하지 않습니다.",
     nominateQualifying: "조건을 충족하는 서드파티 플러그인 제출하기",
     official: "공식",
-    reviewed: "검토된 서드파티",
-    thirdPartyNoticeTitle: "검토된 서드파티 플러그인 안내",
+    reviewed: "서드파티",
+    thirdPartyNoticeTitle: "서드파티 플러그인 면책 안내",
     thirdPartyNoticeBody:
-      "이 항목은 커뮤니티 개발자가 유지 관리하며 구조, 매니페스트, 바이트코드 권한 검토를 거쳐 큐레이션 디렉터리에 등재되었습니다. 등재는 Turboism의 공식 보안 인증이나 지속적인 버전 호환성 보증을 의미하지 않습니다. 설치 전 선언된 권한과 상세 정보를 확인하세요.",
+      "이 항목은 커뮤니티 개발자가 제출하여 자동 게시된 서드파티 플러그인입니다. Turboism은 서드파티 플러그인의 보안성, 안정성 또는 호환성을 보증하지 않습니다. 설치 전 선언된 권한과 프로젝트 정보를 직접 확인하세요.",
     toggleNavigation: "탐색 메뉴 열기 및 닫기",
     selectLanguage: "언어 선택",
     latestVersionLabel: "최신 버전",
@@ -338,9 +343,9 @@ const copy: Record<Language, Copy> = {
     submit: {
       pageTitle: "서드파티 플러그인 제출",
       pageSubtitle:
-        "Git 없이 .jar / .zip / 빌드된 폴더를 직접 업로드하거나 GitHub 릴리스를 가져와 온라인 사전 검사 후 검토용 Pull Request를 생성합니다.",
+        "Git 없이 .jar / .zip / 폴더를 직접 업로드하거나 GitHub 릴리스를 가져오면 매니페스트 검증 후 App Bot이 자동으로 병합 및 게시합니다.",
       step1Label: "1단계 · 패키지 업로드 또는 릴리스 선택",
-      step2Label: "2단계 · 사전 검사 리포트 및 PR 제출",
+      step2Label: "2단계 · 사전 검사 리포트 및 자동 게시",
       modeSwitchLabel: "제출 방식 선택",
       modeDirectUploadTitle: "패키지 직접 업로드 (.jar / .zip / 폴더)",
       modeDirectUploadSubtitle: "Git 저장소나 Release 태그를 만들 필요 없이 빌드된 파일을 바로 업로드합니다.",
@@ -348,8 +353,7 @@ const copy: Record<Language, Copy> = {
       modeGitHubReleaseTitle: "GitHub Release에서 가져오기",
       modeGitHubReleaseSubtitle: "공개 GitHub 저장소의 기존 Release 태그와 JAR 자산을 연결합니다.",
       directDropzoneTitle: ".jar, .zip 파일 또는 빌드된 플러그인 폴더를 여기에 끌어다 놓으세요",
-      directDropzoneHint:
-        "단일 .jar, .jar가 들어 있는 .zip, 또는 압축 해제된 플러그인 폴더(16 MiB 이하)를 자동으로 정규화합니다. (.rar 파일은 .zip 또는 폴더로 업로드해 주세요)",
+      directDropzoneHint: "파일 총 크기는 16MiB 이하여야 합니다",
       selectArchiveButton: ".jar / .zip 파일 선택",
       selectFolderButton: "폴더 선택",
       selectedPackageLabel: "선택된 패키지",
@@ -404,12 +408,22 @@ const copy: Record<Language, Copy> = {
       selectAssetLabel: "JAR 자산",
       optionalFieldsTitle: "플러그인 라우팅 및 표시 정보",
       slugOverrideLabel: "디렉터리 슬러그 (필수)",
+      categorySelectLabel: "플러그인 분류",
+      categoryFromManifestOption: "plugin.json 기본값 유지",
+      tagsInputLabel: "커스텀 태그 (선택, 쉼표 구분)",
+      tagsInputPlaceholder: "예: rigging, symmetry, helper (최대 12개)",
       slugOverrideHint: "소문자 kebab-case. 비워 두면 플러그인 ID 또는 저장소 이름에서 자동 생성됩니다.",
       supportUrlLabel: "지원 / 피드백 URL (선택)",
       supportUrlHint: "HTTPS URL만 허용됩니다 (예: 피드백 폼, 커뮤니티, Issues 링크).",
-      summaryOverridesLabel: "다국어 한 줄 요약 설정 (선택, 실제 카탈로그에 반영됨)",
-      summaryOverridePlaceholder: "선택 사항: 해당 언어의 한 줄 요약 덮어쓰기",
+      summaryOverridesLabel: "I18N 한 줄 소개",
+      summaryOverridePlaceholder: "이것은 제 첫 번째 플러그인으로, Hello World 기능을 제공합니다.",
       summaryLocaleLabels: { zh: "중국어", en: "영어", ja: "일본어", ko: "한국어" },
+      summaryLocalePlaceholders: {
+        zh: "这是我的第一个插件, 提供了Hello World功能",
+        en: "This is my first plugin, providing Hello World functionality.",
+        ja: "これは私の最初のプラグインで、Hello World 機能を提供します。",
+        ko: "이것은 제 첫 번째 플러그인으로, Hello World 기능을 제공합니다.",
+      },
       runPreflightButton: "온라인 사전 검사 실행",
       runningPreflight: "패키지 정규화 및 바이트코드 정적 분석 중...",
       packingDirectoryProgress: "로컬에서 폴더를 ZIP으로 정리 중...",
@@ -448,16 +462,17 @@ const copy: Record<Language, Copy> = {
       noReadmeAvailable: "추출된 README 문서가 없습니다.",
       acknowledgementTitle: "제출 확인 및 약관 동의",
       acknowledgementText:
-        "본인은 이 저장소의 합법적 게시 권한을 보유하고 있으며, 디렉터리 등재가 공식 보안 인증이나 장기 호환성 보증이 아닌 '검토된 서드파티' 등재임을 이해하고, 게시된 릴리스의 동일 이름 .jar 자산을 임의로 교체하지 않을 것을 약속합니다.",
+        "본인은 이 저장소의 합법적 게시 권한을 보유하고 있으며, Turboism이 서드파티 플러그인의 보안성이나 문제를 보증하지 않음을 이해하고, 게시된 릴리스의 .jar 자산을 교체하지 않을 것을 확인합니다.",
       acknowledgementDirectUploadText:
-        "본인은 업로드한 플러그인 패키지의 합법적 배포 권한을 보유하고 있으며, 디렉터리 등재가 공식 보안 인증이나 장기 호환성 보증이 아닌 '검토된 서드파티' 등재임을 이해하고 디렉터리 호스팅 Release를 통한 배포에 동의합니다.",
-      submitPrButton: "검토 Pull Request 제출",
-      submittingPr: "패키지 스테이징 및 검토 PR 생성 중...",
-      submitSuccessTitle: "제출이 완료되었습니다",
+        "본인은 업로드한 플러그인 패키지의 합법적 배포 권한을 보유하고 있으며, Turboism이 서드파티 플러그인의 보안성이나 문제를 보증하지 않음을 이해하고 자동 호스팅 및 게시에 동의합니다.",
+      submitPrButton: "자동 병합 및 게시하기",
+      submittingPr: "패키지 호스팅 및 App Bot 자동 병합 중...",
+      submitSuccessTitle: "자동 병합 및 게시가 트리거되었습니다",
       submitSuccessPrLink: "GitHub에서 Pull Request 보기",
       submitActionLabels: {
         created: "새 PR 생성됨",
         updated: "기존 PR 업데이트됨",
+        merged: "App Bot 자동 병합 완료",
       },
       simulatedPrBannerTitle: "Dev Mock 시뮬레이션 결과",
       simulatedPrBannerBody:
@@ -532,6 +547,7 @@ const copy: Record<Language, Copy> = {
       invalid_chunked_upload: "분할 업로드 메타데이터가 올바르지 않습니다.",
       invalid_chunk_receipt: "분할 업로드 토큰이 만료되었거나 유효하지 않습니다. 다시 검증해 주세요.",
       chunk_integrity_failed: "분할 업로드 SHA-256 무결성 검증에 실패했습니다. 다시 시도해 주세요.",
+      slug_collision: "해당 디렉터리 슬러그는 이미 다른 작성자가 사용 중입니다. 다른 슬러그를 입력해 주세요.",
       unknown: "요청을 처리하는 중 예기치 않은 오류가 발생했습니다.",
     },
   },
@@ -569,10 +585,10 @@ const copy: Record<Language, Copy> = {
       "The directory is live before its first qualifying release. We will not fill it with planned or unavailable placeholders.",
     nominateQualifying: "Submit a qualifying third-party plugin",
     official: "Official",
-    reviewed: "Reviewed third-party",
-    thirdPartyNoticeTitle: "Reviewed third-party listing notice",
+    reviewed: "Third-party",
+    thirdPartyNoticeTitle: "Third-party plugin disclaimer",
     thirdPartyNoticeBody:
-      "This entry is maintained by a community developer and listed after structure, manifest, and bytecode capability review. Listing does not imply official Turboism security certification or ongoing compatibility support. Inspect declared permissions and project details before installing.",
+      "This third-party plugin is contributed by a community developer and published automatically via the directory bot. Turboism does not guarantee the security, stability, or compatibility of third-party plugins. Inspect declared permissions and details before installing.",
     toggleNavigation: "Toggle navigation",
     selectLanguage: "Select language",
     latestVersionLabel: "Latest version",
@@ -640,9 +656,9 @@ const copy: Record<Language, Copy> = {
     submit: {
       pageTitle: "Submit a Third-Party Plugin",
       pageSubtitle:
-        "Upload a built .jar, .zip, or unpacked plugin folder directly—no Git commands required—or import from an existing GitHub Release to open a GitOps review pull request.",
+        "Upload a .jar, .zip, or plugin folder directly—no Git commands required—or import from a GitHub Release. Validated packages are automatically merged and published by the App Bot.",
       step1Label: "Step 1 · Upload Package or Pick Release",
-      step2Label: "Step 2 · Preflight Report & PR",
+      step2Label: "Step 2 · Preflight & Auto-Publish",
       modeSwitchLabel: "Submission method",
       modeDirectUploadTitle: "Direct Package Upload (.jar / .zip / Folder)",
       modeDirectUploadSubtitle: "No Git repository or Release tag needed. Drop your built package directly.",
@@ -650,8 +666,7 @@ const copy: Record<Language, Copy> = {
       modeGitHubReleaseTitle: "Import from GitHub Release",
       modeGitHubReleaseSubtitle: "Link an existing tag and .jar asset from your public GitHub repository.",
       directDropzoneTitle: "Drop a .jar file, .zip archive, or unpacked plugin folder here",
-      directDropzoneHint:
-        "Automatically unwraps zipped folders, extracts nested .jar builds, strips OS metadata, and normalizes into a verified plugin JAR (<= 16 MiB). For .rar archives, please repack as .zip or drop the unpacked folder.",
+      directDropzoneHint: "Total file size must be <= 16MiB",
       selectArchiveButton: "Choose .jar / .zip",
       selectFolderButton: "Choose Folder",
       selectedPackageLabel: "Selected package",
@@ -706,12 +721,22 @@ const copy: Record<Language, Copy> = {
       selectAssetLabel: "JAR asset",
       optionalFieldsTitle: "Plugin routing & creator profile",
       slugOverrideLabel: "Directory slug (required)",
+      categorySelectLabel: "Plugin category",
+      categoryFromManifestOption: "Use category from plugin.json",
+      tagsInputLabel: "Custom tags (optional, comma-separated)",
+      tagsInputPlaceholder: "e.g. rigging, symmetry, helper (up to 12)",
       slugOverrideHint: "Lowercase kebab-case. Derived automatically from plugin ID or repo name if left blank.",
       supportUrlLabel: "Custom support / feedback URL (optional)",
       supportUrlHint: "Public HTTPS URL (e.g. feedback page, community link, or GitHub Issues).",
-      summaryOverridesLabel: "Localized short summary overrides (optional, saved to catalog)",
-      summaryOverridePlaceholder: "Optional: override short listing summary for this locale",
+      summaryOverridesLabel: "I18N single-sentence summary",
+      summaryOverridePlaceholder: "This is my first plugin, providing Hello World functionality.",
       summaryLocaleLabels: { zh: "Chinese", en: "English", ja: "Japanese", ko: "Korean" },
+      summaryLocalePlaceholders: {
+        zh: "这是我的第一个插件, 提供了Hello World功能",
+        en: "This is my first plugin, providing Hello World functionality.",
+        ja: "これは私の最初のプラグインで、Hello World 機能を提供します。",
+        ko: "이것은 제 첫 번째 플러그인으로, Hello World 기능을 제공합니다.",
+      },
       runPreflightButton: "Run preflight inspection",
       runningPreflight: "Normalizing package and auditing bytecode...",
       packingDirectoryProgress: "Packing folder locally into a clean archive...",
@@ -750,16 +775,17 @@ const copy: Record<Language, Copy> = {
       noReadmeAvailable: "No README documentation found for this release.",
       acknowledgementTitle: "Publisher declaration",
       acknowledgementText:
-        "I confirm that I hold lawful publishing authority for this repository, understand that directory listing is a Reviewed third-party entry (not official security certification or ongoing compatibility support), and commit not to replace the .jar asset on the published GitHub Release.",
+        "I confirm that I hold lawful publishing authority for this repository, understand that Turboism provides no guarantee regarding the security or issues of third-party plugins, and commit not to replace the published .jar asset.",
       acknowledgementDirectUploadText:
-        "I confirm that I hold lawful distribution rights for this uploaded plugin package, understand that directory listing is a Reviewed third-party entry (not official security certification or ongoing compatibility support), and authorize immutable GitHub Release hosting through the directory repository.",
-      submitPrButton: "Submit review pull request",
-      submittingPr: "Staging release & opening review pull request...",
-      submitSuccessTitle: "Submission completed",
+        "I confirm that I hold lawful distribution rights for this plugin package, understand that Turboism provides no guarantee regarding the security or issues of third-party plugins, and authorize automated hosting and publication.",
+      submitPrButton: "Publish plugin automatically",
+      submittingPr: "Staging package & auto-merging via App Bot...",
+      submitSuccessTitle: "Plugin auto-merged & queued for publication",
       submitSuccessPrLink: "View pull request on GitHub",
       submitActionLabels: {
         created: "Created",
         updated: "Updated",
+        merged: "Auto-merged by App Bot",
       },
       simulatedPrBannerTitle: "Dev Mock Simulated Pull Request",
       simulatedPrBannerBody:
@@ -834,6 +860,7 @@ const copy: Record<Language, Copy> = {
       invalid_chunked_upload: "Chunked upload manifest is invalid.",
       invalid_chunk_receipt: "Staged upload receipt expired or is invalid. Please re-run verification.",
       chunk_integrity_failed: "Chunk SHA-256 integrity check failed during transfer. Please retry.",
+      slug_collision: "This directory slug is already claimed by another author. Please choose a unique slug.",
       unknown: "An unexpected error occurred while processing your request.",
     },
   },
@@ -871,10 +898,10 @@ const copy: Record<Language, Copy> = {
       "目录已上线，正在等待首个符合收录条件的正式版本。我们不会用计划中或尚不可用的占位插件填充目录。",
     nominateQualifying: "提交符合条件的第三方插件",
     official: "官方",
-    reviewed: "已审第三方",
-    thirdPartyNoticeTitle: "已审第三方插件收录声明",
+    reviewed: "第三方",
+    thirdPartyNoticeTitle: "第三方插件免责声明",
     thirdPartyNoticeBody:
-      "本条目由社区开发者维护，经目录结构、清单规范与字节码静态能力审查后收录。目录收录不代表 Turboism 官方安全认证，亦不提供长期版本兼容担保；安装前请核查插件声明权限与项目说明。",
+      "本插件由社区第三方开发者提交并通过机器人自动合入发布。Turboism 官方不保证第三方插件的安全性、稳定性及兼容性问题，安装前请自行核查插件声明的权限与来源信息。",
     toggleNavigation: "切换导航",
     selectLanguage: "选择语言",
     latestVersionLabel: "最新版本",
@@ -942,9 +969,9 @@ const copy: Record<Language, Copy> = {
     submit: {
       pageTitle: "提交第三方插件",
       pageSubtitle:
-        "不懂 Git 也能轻松发布：直接拖入打包好的 .jar / .zip / 文件夹即可自动校验并由机器人代提审核 PR；同时也支持从现有 GitHub Release 导入。",
+        "直接拖入包含插件清单的 .jar / .zip / 文件夹（或从 GitHub Release 导入），通过清单预检后将由 App 机器人自动合入并签名发布。",
       step1Label: "第一步 · 直接上传插件包或选择 Release",
-      step2Label: "第二步 · 预检报告与提交 PR",
+      step2Label: "第二步 · 预检报告与自动发布",
       modeSwitchLabel: "选择提交方式",
       modeDirectUploadTitle: "直接上传插件包（.jar / .zip / 文件夹）",
       modeDirectUploadSubtitle: "无需自己建 GitHub 仓库或打 Release 标签，拖入本地构建包即可一键提交。",
@@ -952,8 +979,7 @@ const copy: Record<Language, Copy> = {
       modeGitHubReleaseTitle: "从 GitHub Release 导入",
       modeGitHubReleaseSubtitle: "关联您公开 GitHub 仓库中已发布的 Release 标签与 .jar 资产。",
       directDropzoneTitle: "将 .jar、.zip 压缩包或打包好的插件文件夹拖拽到此处",
-      directDropzoneHint:
-        "自动识别套壳文件夹、自动提取压缩包内的 .jar、清理系统垃圾文件并标准化封装（<= 16 MiB）。若您手头是 .rar 压缩包，请先解压后直接拖入文件夹或改压为 .zip。",
+      directDropzoneHint: "文件总大小需要小于等于 16MiB",
       selectArchiveButton: "选择 .jar / .zip 文件",
       selectFolderButton: "直接选择文件夹",
       selectedPackageLabel: "已选插件包",
@@ -1008,12 +1034,22 @@ const copy: Record<Language, Copy> = {
       selectAssetLabel: "JAR 构建产物",
       optionalFieldsTitle: "目录路由与展示信息配置",
       slugOverrideLabel: "目录路由 Slug（必填）",
+      categorySelectLabel: "插件分类",
+      categoryFromManifestOption: "保持 plugin.json 中的分类",
+      tagsInputLabel: "自定义 Tags（可选，英文逗号分隔）",
+      tagsInputPlaceholder: "例如: rigging, symmetry, helper（最多 12 个小写标签）",
       slugOverrideHint: "小写 kebab-case；留空则根据插件 ID 或仓库名自动推导。",
       supportUrlLabel: "自定义反馈 / 支持 URL（可选）",
       supportUrlHint: "支持任意公开 HTTPS 链接（如问答贴、社区主页、反馈表单或 Issues）。",
-      summaryOverridesLabel: "多语言一句话简介覆盖（可选，将正式写入目录清单）",
-      summaryOverridePlaceholder: "可选：覆盖该语种在插件市场展示的一句话简介",
+      summaryOverridesLabel: "I18N 单句介绍",
+      summaryOverridePlaceholder: "这是我的第一个插件, 提供了Hello World功能",
       summaryLocaleLabels: { zh: "中文", en: "英文", ja: "日文", ko: "韩文" },
+      summaryLocalePlaceholders: {
+        zh: "这是我的第一个插件, 提供了Hello World功能",
+        en: "This is my first plugin, providing Hello World functionality.",
+        ja: "これは私の最初のプラグインで、Hello World 機能を提供します。",
+        ko: "이것은 제 첫 번째 플러그인으로, Hello World 기능을 제공합니다.",
+      },
       runPreflightButton: "运行在线预检",
       runningPreflight: "正在标准化包结构并执行契约与字节码审计...",
       packingDirectoryProgress: "正在本地过滤无关文件并打包文件夹...",
@@ -1052,16 +1088,17 @@ const copy: Record<Language, Copy> = {
       noReadmeAvailable: "该版本未附带 README 文档。",
       acknowledgementTitle: "发布者声明与确认",
       acknowledgementText:
-        "本人确认拥有该仓库的合法发布权，知悉目录收录属于「已审第三方（Reviewed third-party）」（不构成 Turboism 官方安全认证或长期兼容担保），并承诺不替换已发布 GitHub Release 中的同名 .jar 资产。",
+        "本人确认拥有该插件的合法发布权，知悉第三方插件由机器人自动合入发布（Turboism 不保证插件的安全性及任何潜在问题），并承诺不替换已发布 Release 中的同名 .jar 资产。",
       acknowledgementDirectUploadText:
-        "本人确认拥有所上传插件包的合法分发权，知悉目录收录属于「已审第三方（Reviewed third-party）」（不构成 Turboism 官方安全认证或长期兼容担保），并授权通过插件目录仓库进行不可变 Release 分发托管。",
-      submitPrButton: "提交审核 PR",
-      submittingPr: "正在托管构建包并提交审核 Pull Request...",
-      submitSuccessTitle: "审核 PR 提交成功",
+        "本人确认拥有所上传插件包的合法分发权，知悉第三方插件由机器人自动合入发布（Turboism 不保证插件的安全性及任何潜在问题），并授权通过插件目录仓库进行不可变 Release 托管分发。",
+      submitPrButton: "确认并自动合入发布",
+      submittingPr: "正在托管插件包并由 App Bot 自动合入发布...",
+      submitSuccessTitle: "已由 App Bot 自动合入并触发签名发布",
       submitSuccessPrLink: "前往 GitHub 查看 Pull Request",
       submitActionLabels: {
         created: "已新建",
         updated: "已更新",
+        merged: "App Bot 已自动合入",
       },
       simulatedPrBannerTitle: "Dev Mock 本地模拟 PR 预览",
       simulatedPrBannerBody:
@@ -1136,6 +1173,7 @@ const copy: Record<Language, Copy> = {
       invalid_chunked_upload: "分片上传清单格式无效。",
       invalid_chunk_receipt: "分片上传凭据已过期或校验失败，请重新点击预检上传。",
       chunk_integrity_failed: "分片传输 SHA-256 完整性校验不一致，请重试。",
+      slug_collision: "该目录路由 Slug 已被其他作者占用，请更换一个不冲突的 Slug。",
       unknown: "处理请求时发生未知错误，请稍后重试。",
     },
   },
@@ -1173,10 +1211,10 @@ const copy: Record<Language, Copy> = {
       "ディレクトリは公開されていますが、掲載条件を満たす最初のリリースを待っています。予定段階または利用できないプラグインで埋めることはありません。",
     nominateQualifying: "条件を満たすサードパーティプラグインを提出",
     official: "公式",
-    reviewed: "審査済みサードパーティ",
-    thirdPartyNoticeTitle: "審査済みサードパーティ掲載に関する注記",
+    reviewed: "サードパーティ",
+    thirdPartyNoticeTitle: "サードパーティプラグイン免責事項",
     thirdPartyNoticeBody:
-      "このエントリはコミュニティ開発者によって保守され、構造・マニフェスト・バイトコード権限の事前審査を経て掲載されています。掲載は Turboism 公式のセキュリティ認証や継続的な互換性保証を意味するものではありません。導入前に宣言された権限と詳細情報を確認してください。",
+      "このプラグインはコミュニティ開発者によって提出され、ボットにより自動公開されたサードパーティ製プラグインです。Turboism はサードパーティ製プラグインの安全性・動作・互換性を保証しません。導入前に権限と詳細を確認してください。",
     toggleNavigation: "ナビゲーションを切り替える",
     selectLanguage: "言語を選択",
     latestVersionLabel: "最新バージョン",
@@ -1244,9 +1282,9 @@ const copy: Record<Language, Copy> = {
     submit: {
       pageTitle: "サードパーティプラグインを提出",
       pageSubtitle:
-        "Git 操作不要で .jar / .zip / ビルド済みフォルダを直接アップロードするか、公開 GitHub リリースからインポートして審査用 Pull Request を作成できます。",
+        "Git 操作不要で .jar / .zip / フォルダを直接アップロードするか、GitHub リリースからインポートすると、検証後に App Bot が自動でマージ・公開します。",
       step1Label: "ステップ 1 · パッケージアップロードまたはリリース選択",
-      step2Label: "ステップ 2 · 事前検査レポートと PR 提出",
+      step2Label: "ステップ 2 · 事前検査レポートと自動公開",
       modeSwitchLabel: "提出方法を選択",
       modeDirectUploadTitle: "パッケージを直接アップロード（.jar / .zip / フォルダ）",
       modeDirectUploadSubtitle: "GitHub リポジトリやリリースタグの作成は不要。ビルド済みファイルをそのままドロップできます。",
@@ -1254,8 +1292,7 @@ const copy: Record<Language, Copy> = {
       modeGitHubReleaseTitle: "GitHub リリースからインポート",
       modeGitHubReleaseSubtitle: "公開 GitHub リポジトリの既存リリースタグと .jar アセットを連携します。",
       directDropzoneTitle: ".jar、.zip ファイル、またはパッケージ済みフォルダをここにドロップ",
-      directDropzoneHint:
-        "外側のフォルダや .zip 内の .jar を自動検出し、OS の不要ファイルを除外して正規化します（16 MiB 以下）。.rar の場合は解凍したフォルダをドロップするか .zip に圧縮してください。",
+      directDropzoneHint: "ファイル合計サイズは 16MiB 以下である必要があります",
       selectArchiveButton: ".jar / .zip を選択",
       selectFolderButton: "フォルダを選択",
       selectedPackageLabel: "選択中のパッケージ",
@@ -1276,7 +1313,7 @@ const copy: Record<Language, Copy> = {
       homepageUrlHint: "任意の公開 HTTPS URL を指定できます。GitHub リポジトリを使わない直接アップロード時に便利です。",
       loginRequiredTitle: "続行するには GitHub でサインインしてください",
       loginRequiredIntro:
-        "本サイトは審査済みプラグインディレクトリです。サインインで本人確認を行えば、Git の知識がなくても .jar / .zip / フォルダを直接アップロードして審査 PR を自動作成できます。",
+        "GitHub でサインインして本人確認を行えば、Git の知識がなくても .jar / .zip / フォルダを直接アップロードして App Bot 経由で自動公開できます。",
       eligibilityTitle: "掲載要件",
       eligibilityItems: [
         "直接パッケージアップロード（.jar / .zip / フォルダ）または公開 GitHub リリースのいずれかで提出できます。",
@@ -1310,12 +1347,22 @@ const copy: Record<Language, Copy> = {
       selectAssetLabel: "JAR アセット",
       optionalFieldsTitle: "ディレクトリスラッグ・表示情報の設定",
       slugOverrideLabel: "ディレクトリスラッグ（必須）",
+      categorySelectLabel: "プラグイン分類",
+      categoryFromManifestOption: "plugin.json の分類を使用",
+      tagsInputLabel: "カスタムタグ（任意・カンマ区切り）",
+      tagsInputPlaceholder: "例: rigging, symmetry, helper（最大 12 個）",
       slugOverrideHint: "小文字の kebab-case。空欄の場合はプラグイン ID またはリポジトリ名から自動生成されます。",
       supportUrlLabel: "カスタムサポート / フィードバック URL（任意）",
       supportUrlHint: "公開 HTTPS URL のみ有効です（フィードバックフォーム、コミュニティ、Issues など）。",
-      summaryOverridesLabel: "多言語サマリー上書き（任意・カタログに保存されます）",
-      summaryOverridePlaceholder: "任意：この言語の短い説明文を上書き",
+      summaryOverridesLabel: "I18N 一文紹介",
+      summaryOverridePlaceholder: "これは私の最初のプラグインで、Hello World 機能を提供します。",
       summaryLocaleLabels: { zh: "中国語", en: "英語", ja: "日本語", ko: "韓国語" },
+      summaryLocalePlaceholders: {
+        zh: "这是我的第一个插件, 提供了Hello World功能",
+        en: "This is my first plugin, providing Hello World functionality.",
+        ja: "これは私の最初のプラグインで、Hello World 機能を提供します。",
+        ko: "이것은 제 첫 번째 플러그인으로, Hello World 기능을 제공합니다.",
+      },
       runPreflightButton: "オンライン事前検査を実行",
       runningPreflight: "パッケージを正規化して静的解析を実行中...",
       packingDirectoryProgress: "ローカルでフォルダをクリーンなアーカイブに圧縮中...",
@@ -1354,16 +1401,17 @@ const copy: Record<Language, Copy> = {
       noReadmeAvailable: "このリリースには README が含まれていません。",
       acknowledgementTitle: "提出者の同意事項",
       acknowledgementText:
-        "私はこのリポジトリの正当な公開権限を保持していること、掲載が公式セキュリティ認証や継続的互換性保証を伴わない「審査済みサードパーティ」掲載であることを理解し、公開済みリリースの同名 .jar アセットを差し替えないことを約束します。",
+        "私はこのプラグインの正当な公開権限を保持していること、Turboism がサードパーティ製プラグインの安全性や不具合を保証しないことを理解し、公開済み .jar アセットを差し替えないことを約束します。",
       acknowledgementDirectUploadText:
-        "私はアップロードしたプラグインパッケージの正当な配布権限を保持していること、掲載が公式セキュリティ認証や継続的互換性保証を伴わない「審査済みサードパーティ」掲載であることを理解し、ディレクトリリポジトリでの不변 Release ホスティングに同意します。",
-      submitPrButton: "審査 Pull Request を提出",
-      submittingPr: "パッケージをステージングして審査 PR を作成中...",
-      submitSuccessTitle: "提出が完了しました",
+        "私はアップロードしたプラグインパッケージの正当な配布権限を保持していること、Turboism がサードパーティ製プラグインの安全性や不具合を保証しないことを理解し、自動ホスティングおよび公開に同意します。",
+      submitPrButton: "自動マージして公開する",
+      submittingPr: "パッケージをステージングし App Bot で自動マージ中...",
+      submitSuccessTitle: "App Bot による自動マージと公開が開始されました",
       submitSuccessPrLink: "GitHub で Pull Request を開く",
       submitActionLabels: {
         created: "新規作成",
         updated: "更新済み",
+        merged: "App Bot 自動マージ完了",
       },
       simulatedPrBannerTitle: "Dev Mock シミュレーションプレビュー",
       simulatedPrBannerBody:
@@ -1438,6 +1486,7 @@ const copy: Record<Language, Copy> = {
       invalid_chunked_upload: "分割アップロードのマニフェストが無効です。",
       invalid_chunk_receipt: "分割アップロードのトークンの有効期限が切れました。再度検証を実行してください。",
       chunk_integrity_failed: "チャンク転送中の SHA-256 整合性チェックに失敗しました。再試行してください。",
+      slug_collision: "このディレクトリスラッグは既に他の作成者に使用されています。別のスラッグを指定してください。",
       unknown: "リクエストの処理中に予期しないエラーが発生しました。",
     },
   },

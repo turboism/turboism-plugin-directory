@@ -15,9 +15,6 @@ import {
   logoutAuthSession,
 } from "@/lib/auth/client";
 
-const PLUGIN_REQUEST_URL =
-  "https://github.com/turboism/turboism-plugin-directory/issues/new?template=plugin-request.md";
-
 /**
  * Renders the global Directory Publisher Bar with live GitHub OAuth session status,
  * quick navigation to /submit and /dashboard, and sign-out support.
@@ -80,15 +77,6 @@ export function PublisherAuthBar() {
 
   return (
     <div className="tb-page-tools" role="region" aria-label={copy.auth.submitPluginAction}>
-      <a
-        className="tb-action"
-        href={PLUGIN_REQUEST_URL}
-        target="_blank"
-        rel="noopener noreferrer"
-      >
-        {copy.request}
-      </a>
-
       {loading ? (
         <div
           className="inline-flex min-h-[42px] min-w-[220px] items-center justify-center rounded-[5px] border border-[var(--tb-border)] bg-[var(--tb-soft)] px-3 text-xs text-[var(--tb-muted)]"

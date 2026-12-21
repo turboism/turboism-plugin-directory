@@ -610,6 +610,12 @@ test("preflight and submit routes verify JAR on server, block CSRF, and open sub
       appliedLabels = JSON.parse(init.body);
       return new Response(JSON.stringify([]), { status: 200 });
     }
+    if (url === "https://api.github.com/repos/turboism/turboism-plugin-directory/pulls/42/merge" && method === "PUT") {
+      return new Response(JSON.stringify({ sha: "a".repeat(40), merged: true }), { status: 200 });
+    }
+    if (url.startsWith("https://api.github.com/repos/turboism/turboism-plugin-directory/git/refs/heads/submission/") && method === "DELETE") {
+      return new Response(null, { status: 204 });
+    }
     if (url.startsWith("https://api.github.com/repos/turboism/turboism-plugin-directory/issues?state=all")) {
       return new Response(
         JSON.stringify([
@@ -670,7 +676,7 @@ test("preflight and submit routes verify JAR on server, block CSRF, and open sub
   assert.equal(preflightRes.status, 200);
   const preflightJson = await preflightRes.json();
   assert.equal(preflightJson.ok, true);
-  assert.equal(preflightJson.manifest.plugin.slug, "mesh-helper");
+  assert.equal(preflightJson.manifest.plugin.slug, "acme-maintainer-mesh-helper");
   assert.ok(preflightJson.preview.readmesHtml.en.includes("<h1>Mesh Helper</h1>"));
 
   const submitRes = await handleSubmissionsSubmit(
@@ -693,14 +699,16 @@ test("preflight and submit routes verify JAR on server, block CSRF, and open sub
   assert.equal(submitRes.status, 201);
   const submitJson = await submitRes.json();
   assert.equal(submitJson.pr.prNumber, 42);
-  assert.equal(createdBranch.ref, "refs/heads/submission/mesh-helper-v1.0.0");
+  assert.equal(createdBranch.ref, "refs/heads/submission/acme-maintainer-mesh-helper-v1.0.0");
   assert.ok(committedFile.content);
-  assert.ok(createdPr.body.includes("Reviewed third-party"));
+  assert.ok(createdPr.body.includes("Turboism Directory App Bot"));
+  assert.equal(submitJson.pr.action, "merged");
+  assert.equal(submitJson.pr.autoMerged, true);
   assert.ok(createdPr.body.includes("### Bytecode Static Audit"));
   assert.deepEqual(appliedLabels.labels, [
     "plugin-submission",
     `author-id:${TEST_USER.githubId}`,
-    "slug:mesh-helper",
+    "slug:acme-maintainer-mesh-helper",
   ]);
 
   const mineRes = await handleSubmissionsMine(
@@ -774,8 +782,8 @@ test("dev mock mode completes login, preflight, and simulated PR without GitHub 
   assert.equal(submitRes.status, 200);
   const submitJson = await submitRes.json();
   assert.equal(submitJson.simulated, true);
-  assert.equal(submitJson.mockSimulatedPr.slug, "mesh-inspector");
-  assert.equal(submitJson.mockSimulatedPr.branchName, "submission/mesh-inspector-v1.0.0");
+  assert.equal(submitJson.mockSimulatedPr.slug, "demo-plugin-author-mesh-inspector");
+  assert.equal(submitJson.mockSimulatedPr.branchName, "submission/demo-plugin-author-mesh-inspector-v1.0.0");
 });
 
 test("ingest-submission --dry-run and sync-merged-submissions verify remote JAR and merge idempotently", async () => {

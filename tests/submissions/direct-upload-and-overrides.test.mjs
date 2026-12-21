@@ -230,7 +230,7 @@ test("archive-normalizer: preserves clean JAR bytes, unwraps nested JAR inside Z
   ]);
   const rawSourceRes = normalizeUploadedArchive({ bytes: rawSourceZip, fileName: "my-src.zip" });
   assert.equal(rawSourceRes.ok, false);
-  assert.equal(rawSourceRes.code, ARCHIVE_ERROR_CODES.UNCOMPILED_JAVA_SOURCE);
+  assert.equal(rawSourceRes.code, ARCHIVE_ERROR_CODES.MISSING_PLUGIN_DESCRIPTOR);
 });
 
 test("anti-impersonation & custom HTTPS URL validation enforce brand boundaries and public HTTPS rules", () => {
@@ -443,6 +443,8 @@ test("multipart Direct Package Upload preflight & submit stage immutable hosted 
       "payload",
       JSON.stringify({
         slug: "rig-helper",
+        category: "workflow",
+        tags: ["rigging", "auto-symmetry", "live2d-helper"],
         channel: "stable",
         authorOverride: "星光工坊",
         homepageUrl: "https://starlight.booth.pm/items/12000",
@@ -488,7 +490,7 @@ test("multipart Direct Package Upload preflight & submit stage immutable hosted 
   assert.equal(preflightJson.preview.card.support, "https://space.bilibili.com/123456");
   assert.ok(preflightJson.preview.readmesHtml.en.includes("Zero-Git direct upload!"));
 
-  // Step 2: Multipart submit stages hosted GitHub Release `third-party-rig-helper-v1.2.0`, uploads JAR, and opens PR
+  // Step 2: Multipart submit stages hosted GitHub Release `third-party-starlight-creator-rig-helper-v1.2.0`, uploads JAR, and opens PR
   let createdReleaseBody = null;
   let uploadedAssetBytes = null;
   let committedManifest = null;
@@ -514,7 +516,7 @@ test("multipart Direct Package Upload preflight & submit stage immutable hosted 
     if (url === "https://api.github.com/repos/turboism/turboism-plugin-directory/git/ref/heads/main") {
       return new Response(JSON.stringify({ object: { sha: "e".repeat(40) } }), { status: 200 });
     }
-    if (url === "https://api.github.com/repos/turboism/turboism-plugin-directory/releases/tags/third-party-rig-helper-v1.2.0" && method === "GET") {
+    if (url === "https://api.github.com/repos/turboism/turboism-plugin-directory/releases/tags/third-party-starlight-creator-rig-helper-v1.2.0" && method === "GET") {
       return new Response(JSON.stringify({ message: "Not Found" }), { status: 404 });
     }
     if (url === "https://api.github.com/repos/turboism/turboism-plugin-directory/releases" && method === "POST") {
@@ -538,19 +540,19 @@ test("multipart Direct Package Upload preflight & submit stage immutable hosted 
           id: 902,
           name: assetName,
           size: uploadedAssetBytes.byteLength,
-          browser_download_url: `${DIRECTORY_HOSTED_REPO_URL}/releases/download/third-party-rig-helper-v1.2.0/${assetName}`,
+          browser_download_url: `${DIRECTORY_HOSTED_REPO_URL}/releases/download/third-party-starlight-creator-rig-helper-v1.2.0/${assetName}`,
         }),
         { status: 201 },
       );
     }
-    if (url === "https://api.github.com/repos/turboism/turboism-plugin-directory/git/ref/tags/third-party-rig-helper-v1.2.0") {
+    if (url === "https://api.github.com/repos/turboism/turboism-plugin-directory/git/ref/tags/third-party-starlight-creator-rig-helper-v1.2.0") {
       return new Response(JSON.stringify({ object: { type: "commit", sha: "e".repeat(40) } }), { status: 200 });
     }
     if (url.startsWith("https://api.github.com/repos/turboism/turboism-plugin-directory/git/ref/heads/submission/")) {
       return new Response(JSON.stringify({ message: "Not Found" }), { status: 404 });
     }
     if (url === "https://api.github.com/repos/turboism/turboism-plugin-directory/git/refs" && method === "POST") {
-      return new Response(JSON.stringify({ ref: "refs/heads/submission/rig-helper-v1.2.0" }), { status: 201 });
+      return new Response(JSON.stringify({ ref: "refs/heads/submission/starlight-creator-rig-helper-v1.2.0" }), { status: 201 });
     }
     if (url.startsWith("https://api.github.com/repos/turboism/turboism-plugin-directory/contents/catalog/v2/submissions/") && method === "GET") {
       return new Response(JSON.stringify({ message: "Not Found" }), { status: 404 });
@@ -570,6 +572,12 @@ test("multipart Direct Package Upload preflight & submit stage immutable hosted 
     if (url === "https://api.github.com/repos/turboism/turboism-plugin-directory/issues/77/labels" && method === "POST") {
       appliedLabels = JSON.parse(init.body);
       return new Response(JSON.stringify([]), { status: 200 });
+    }
+    if (url === "https://api.github.com/repos/turboism/turboism-plugin-directory/pulls/77/merge" && method === "PUT") {
+      return new Response(JSON.stringify({ sha: "e".repeat(40), merged: true }), { status: 200 });
+    }
+    if (url.startsWith("https://api.github.com/repos/turboism/turboism-plugin-directory/git/refs/heads/submission/") && method === "DELETE") {
+      return new Response(null, { status: 204 });
     }
     throw new Error(`Unhandled fetch ${method} ${url}`);
   };
@@ -595,14 +603,19 @@ test("multipart Direct Package Upload preflight & submit stage immutable hosted 
   const submitJson = await submitRes.json();
   assert.equal(submitJson.ok, true);
   assert.equal(submitJson.pr.prNumber, 77);
-  assert.equal(createdReleaseBody.tag_name, "third-party-rig-helper-v1.2.0");
+  assert.equal(submitJson.pr.action, "merged");
+  assert.equal(submitJson.pr.autoMerged, true);
+  assert.equal(committedManifest.plugin.slug, "starlight-creator-rig-helper");
+  assert.equal(committedManifest.release.category, "workflow");
+  assert.deepEqual(committedManifest.release.tags, ["rigging", "auto-symmetry", "live2d-helper"]);
+  assert.equal(createdReleaseBody.tag_name, "third-party-starlight-creator-rig-helper-v1.2.0");
   assert.equal(createdReleaseBody.prerelease, true);
   assert.equal(createdReleaseBody.make_latest, "false");
   assert.ok(uploadedAssetBytes && uploadedAssetBytes.byteLength > 100);
   assert.equal(committedManifest.release.artifact.sha256, sha256Hex(uploadedAssetBytes));
   assert.equal(
     committedManifest.release.artifact.url,
-    `${DIRECTORY_HOSTED_REPO_URL}/releases/download/third-party-rig-helper-v1.2.0/my-packaged-folder.jar`,
+    `${DIRECTORY_HOSTED_REPO_URL}/releases/download/third-party-starlight-creator-rig-helper-v1.2.0/my-packaged-folder.jar`,
   );
   assert.equal(committedManifest.plugin.author, "星光工坊");
   assert.equal(committedManifest.plugin.repository, "https://starlight.booth.pm/items/12000");
@@ -616,7 +629,7 @@ test("multipart Direct Package Upload preflight & submit stage immutable hosted 
     "plugin-submission",
     "direct-upload",
     `author-id:${TEST_USER.githubId}`,
-    "slug:rig-helper",
+    "slug:starlight-creator-rig-helper",
   ]);
 
   // Verify dashboard /api/submissions/mine flags direct-hosted plugins cleanly
@@ -652,4 +665,32 @@ test("multipart Direct Package Upload preflight & submit stage immutable hosted 
   assert.equal(mineJson.catalogedPlugins.length, 1);
   assert.equal(mineJson.catalogedPlugins[0].isDirectHosted, true);
   assert.equal(mineJson.catalogedPlugins[0].repository, "https://starlight.booth.pm/items/12000");
+});
+
+test("author-namespaced slugs allow authorA/plugin-x and authorB/plugin-x to coexist without colliding", async () => {
+  const { buildNamespacedThirdPartySlug, resolvePluginPublicRoutePath } = await import("../../lib/submissions/ownership.mjs");
+
+  const slugA = buildNamespacedThirdPartySlug("authorA", "pluginX");
+  const slugB = buildNamespacedThirdPartySlug("authorB", "pluginX");
+  assert.equal(slugA, "authora-pluginx");
+  assert.equal(slugB, "authorb-pluginx");
+  assert.notEqual(slugA, slugB);
+
+  // Idempotent if author already typed their prefix or slash
+  assert.equal(buildNamespacedThirdPartySlug("authorA", "authorA/pluginX"), "authora-pluginx");
+  assert.equal(buildNamespacedThirdPartySlug("authorA", "authora-pluginx"), "authora-pluginx");
+
+  // Public web route resolves back to /<ownerLogin>/<localSlug>
+  assert.equal(
+    resolvePluginPublicRoutePath({ slug: slugA, trust: "reviewed-third-party" }, "authorA"),
+    "/authorA/pluginx",
+  );
+  assert.equal(
+    resolvePluginPublicRoutePath({ slug: slugB, trust: "reviewed-third-party" }, "authorB"),
+    "/authorB/pluginx",
+  );
+  assert.equal(
+    resolvePluginPublicRoutePath({ slug: "mcp", trust: "official" }, null),
+    "/mcp",
+  );
 });

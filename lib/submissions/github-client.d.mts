@@ -22,6 +22,7 @@ export const ERROR_CODES: Readonly<{
   GITHUB_APP_CONFIG_MISSING: "github_app_config_missing";
   GITHUB_API_ERROR: "github_api_error";
   SUBMISSION_RATE_LIMITED: "submission_rate_limited";
+  SLUG_COLLISION: "slug_collision";
   UNTRUSTED_DOWNLOAD_HOST: "untrusted_download_host";
   REDIRECT_LIMIT_EXCEEDED: "redirect_limit_exceeded";
   ARTIFACT_SIZE_INVALID: "artifact_size_invalid";
@@ -144,7 +145,8 @@ export type StageDirectUploadReleaseResult =
 export type CreateOrUpdateSubmissionPrResult =
   | {
       ok: true;
-      action: "created" | "updated";
+      action: "created" | "updated" | "merged";
+      autoMerged?: boolean;
       prNumber: number;
       prUrl: string;
       branchName: string;

@@ -16,6 +16,7 @@ import {
 import { useCallback, useEffect, useState } from "react";
 import { trustBadgeClassName } from "@/components/directory-browser";
 import { useLanguage } from "@/components/language-provider";
+import { resolvePluginPublicRoutePath } from "@/lib/submissions/slug-namespace.mjs";
 import {
   AUTH_CHANGED_EVENT,
   type AuthSessionState,
@@ -420,7 +421,7 @@ export function PublisherDashboard() {
                           {copy.dashboard.submitNewReleaseButton}
                         </Link>
                         <Link
-                          href={`/${plugin.slug}`}
+                          href={resolvePluginPublicRoutePath({ slug: plugin.slug, trust: plugin.trust }, data?.user?.login)}
                           className="inline-flex items-center gap-1.5 rounded-full border border-[var(--tb-border)] bg-white px-4 py-2 text-xs font-medium text-[var(--tb-ink)] hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)] transition-colors"
                         >
                           {copy.dashboard.viewListingButton}

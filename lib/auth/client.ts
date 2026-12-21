@@ -107,7 +107,8 @@ export type SubmitPrSuccessResponse =
       simulated: false;
       pr: {
         ok: true;
-        action: "created" | "updated";
+        action: "created" | "updated" | "merged";
+        autoMerged?: boolean;
         prNumber: number;
         prUrl: string;
         branchName: string;

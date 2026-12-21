@@ -29,6 +29,8 @@ import {
 } from "../../lib/catalog-v2/catalog.mjs";
 import { downloadGitHubReleaseJar } from "../../lib/submissions/github-client.mjs";
 import {
+  DIRECTORY_HOSTED_REPO_ID,
+  DIRECTORY_HOSTED_REPO_URL,
   parseOwnershipRegistry,
   serializeOwnershipRegistry,
 } from "../../lib/submissions/ownership.mjs";
@@ -46,6 +48,13 @@ const TEMP_SYNC_DIR_PREFIX = "turboism-sync-";
 
 function isPlainObject(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isHostedRepo(repoId, repoUrl) {
+  return (
+    repoId === DIRECTORY_HOSTED_REPO_ID ||
+    (typeof repoUrl === "string" && repoUrl.toLowerCase() === DIRECTORY_HOSTED_REPO_URL.toLowerCase())
+  );
 }
 
 function readBoundedRegularFile(filePath, maxBytes, label) {
@@ -132,7 +141,14 @@ function verifyAlreadyIngestedMatch(manifest, existingPlugin, existingRelease, o
   if (!claim) {
     return `missing ownership claim for already-cataloged plugin "${manifest.plugin.id}"`;
   }
-  if (claim.ownerGithubId !== manifest.submitter.githubId || claim.repoId !== manifest.repository.id) {
+  if (claim.ownerGithubId !== manifest.submitter.githubId) {
+    return `ownership claim for "${manifest.plugin.id}" conflicts with submission manifest`;
+  }
+  if (
+    claim.repoId !== manifest.repository.id &&
+    !isHostedRepo(claim.repoId, claim.repository) &&
+    !isHostedRepo(manifest.repository.id, manifest.repository.url)
+  ) {
     return `ownership claim for "${manifest.plugin.id}" conflicts with submission manifest`;
   }
   return null;

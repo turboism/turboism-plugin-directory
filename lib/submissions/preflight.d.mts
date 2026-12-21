@@ -10,11 +10,17 @@ export interface PreflightIssue {
   message: string;
 }
 
+export type SubmissionVerificationReason =
+  | "repo_owner"
+  | "org_public_member"
+  | "publishers_manifest"
+  | "direct_package_upload";
+
 export interface SubmissionSubmitterInput {
   githubId: number;
   login: string;
   name?: string;
-  verificationReason?: "repo_owner" | "org_public_member" | "publishers_manifest";
+  verificationReason?: SubmissionVerificationReason;
 }
 
 export interface SubmissionRepositoryInput {
@@ -23,6 +29,13 @@ export interface SubmissionRepositoryInput {
   releaseTag: string;
   fullName?: string;
   defaultBranch?: string;
+}
+
+export interface SubmissionOverridesInput {
+  author?: string;
+  homepageUrl?: string;
+  supportUrl?: string;
+  summaryOverrides?: Partial<Record<"en" | "zh" | "zh-Hans" | "zh-Hant" | "ja" | "ko", string>>;
 }
 
 export interface SubmissionPreflightInput {
@@ -40,6 +53,7 @@ export interface SubmissionPreflightInput {
   ownership: OwnershipRegistry;
   repoReadmes?: Partial<Record<"en" | "zh" | "ja" | "ko", string>>;
   submittedAt?: string;
+  overrides?: SubmissionOverridesInput;
 }
 
 export interface SubmissionManifest {
@@ -62,6 +76,12 @@ export interface SubmissionManifest {
     sourceRevision: string;
     publishedAt: string;
   };
+  overrides?: {
+    author?: string;
+    homepageUrl?: string;
+    supportUrl?: string;
+    summaryOverrides?: Record<string, string>;
+  };
   plugin: Record<string, unknown>;
   release: Record<string, unknown>;
   bytecodeAudit: BytecodeAuditReport;
@@ -76,6 +96,19 @@ export type ValidateSubmissionManifestResult =
   | { ok: true; manifest: SubmissionManifest }
   | { ok: false; errors: PreflightIssue[] };
 
+export type NormalizeOverridesResult =
+  | {
+      ok: true;
+      overrides: {
+        author?: string;
+        homepageUrl?: string;
+        supportUrl?: string;
+        summaryOverrides?: Record<string, string>;
+      };
+    }
+  | { ok: false; errors: PreflightIssue[] };
+
+export function normalizeSubmissionOverrides(rawOverrides: unknown): NormalizeOverridesResult;
 export function parseJavaProperties(content: string): Record<string, string>;
 export function validateSubmissionManifest(manifest: unknown): ValidateSubmissionManifestResult;
 export function runSubmissionPreflight(input: SubmissionPreflightInput): SubmissionPreflightResult;

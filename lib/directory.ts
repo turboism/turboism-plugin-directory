@@ -1,3 +1,4 @@
+import { lstatSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { deploymentBasePath } from "./base-path.mjs";
 import { defaultProductionDir } from "./catalog-v2/catalog.mjs";
@@ -28,6 +29,7 @@ import {
   type RawCatalogV2,
   type VerificationState,
 } from "./directory-view.mjs";
+import { parseOwnershipRegistry, type OwnershipClaim } from "./submissions/ownership.mjs";
 
 export {
   CATALOG_LOCALES,
@@ -58,17 +60,42 @@ export {
 export interface DirectoryStorageOptions {
   dir?: string;
   trustedKeysFile?: string;
+  ownershipFile?: string;
 }
+
+const MAX_OWNERSHIP_SIDE_BYTES = 2 * 1024 * 1024;
 
 function defaultTrustedKeysFile(): string {
   return path.join(process.cwd(), "lib", "catalog-v2", "trusted-keys.json");
 }
 
-function resolveStoragePaths(storage?: DirectoryStorageOptions): { dir: string; trustedKeysFile: string } {
+function defaultOwnershipFile(): string {
+  return path.join(process.cwd(), "catalog", "v2", "ownership.json");
+}
+
+function resolveStoragePaths(storage?: DirectoryStorageOptions): {
+  dir: string;
+  trustedKeysFile: string;
+  ownershipFile: string;
+} {
   return {
     dir: storage?.dir ?? defaultProductionDir(),
     trustedKeysFile: storage?.trustedKeysFile ?? defaultTrustedKeysFile(),
+    ownershipFile: storage?.ownershipFile ?? defaultOwnershipFile(),
   };
+}
+
+function loadOwnershipClaimsById(ownershipFile: string): Record<string, OwnershipClaim> {
+  try {
+    const stats = lstatSync(ownershipFile);
+    if (stats.isSymbolicLink() || !stats.isFile() || stats.size > MAX_OWNERSHIP_SIDE_BYTES) {
+      return {};
+    }
+    const parsed = parseOwnershipRegistry(readFileSync(ownershipFile));
+    return parsed.ok ? parsed.registry.claims : {};
+  } catch {
+    return {};
+  }
 }
 
 export function loadDirectorySnapshot(storage?: DirectoryStorageOptions): DirectorySnapshot {
@@ -133,8 +160,8 @@ export interface DependencyPluginTarget {
 }
 
 /**
- * Reads one plugin together with the generation that owns its README files, so a
- * detail page can serve per-version documentation without a second catalog load.
+ * Reads one plugin together with the generation that owns its README files and optional
+ * verified GitHub submitter provenance (`ownerLogin`) from `catalog/v2/ownership.json`.
  */
 export function getPluginDetail(
   slug: string,
@@ -144,11 +171,16 @@ export function getPluginDetail(
       plugin: PluginEntry;
       readmeBasePath: string;
       dependencyPlugins: Record<string, DependencyPluginTarget>;
+      verifiedOwnerLogin: string | null;
     }
   | undefined {
+  const { ownershipFile } = resolveStoragePaths(storage);
   const snapshot = loadDirectorySnapshot(storage);
   const plugin = snapshot.plugins.find((entry) => entry.slug === slug);
   if (!plugin) return undefined;
+
+  const claims = loadOwnershipClaimsById(ownershipFile);
+  const verifiedOwnerLogin = claims[plugin.id]?.ownerLogin ?? null;
 
   const byId = new Map(snapshot.plugins.map((entry) => [entry.id, entry]));
   const dependencyPlugins: Record<string, DependencyPluginTarget> = {};
@@ -167,6 +199,7 @@ export function getPluginDetail(
     plugin,
     readmeBasePath: `${deploymentBasePath()}/api/v2/generations/${snapshot.generationId}/readmes/${plugin.id}`,
     dependencyPlugins,
+    verifiedOwnerLogin,
   };
 }
 

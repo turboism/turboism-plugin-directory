@@ -8,10 +8,12 @@ export const MAX_RELEASE_REDIRECTS: number;
 export const ALLOWED_RELEASE_DOWNLOAD_HOSTS: readonly string[];
 
 export const LABEL_PLUGIN_SUBMISSION: string;
+export const LABEL_DIRECT_UPLOAD: string;
 export const LABEL_AUTHOR_ID_PREFIX: string;
 export const LABEL_SLUG_PREFIX: string;
 export const SUBMISSION_BRANCH_PREFIX: string;
 export const SUBMISSION_DIR_PREFIX: string;
+export const HOSTED_SUBMISSION_TAG_PREFIX: string;
 
 export const ERROR_CODES: Readonly<{
   GITHUB_OAUTH_CONFIG_MISSING: "github_oauth_config_missing";
@@ -23,6 +25,7 @@ export const ERROR_CODES: Readonly<{
   UNTRUSTED_DOWNLOAD_HOST: "untrusted_download_host";
   REDIRECT_LIMIT_EXCEEDED: "redirect_limit_exceeded";
   ARTIFACT_SIZE_INVALID: "artifact_size_invalid";
+  ARTIFACT_HASH_CONFLICT: "artifact_hash_conflict";
   TAG_RESOLUTION_FAILED: "tag_resolution_failed";
   INVALID_MANIFEST: "invalid_manifest";
 }>;
@@ -116,6 +119,28 @@ export interface SubmissionPrPayload {
   contentText: string;
 }
 
+export type StageDirectUploadReleaseResult =
+  | {
+      ok: true;
+      repoId: number;
+      repoFullName: string;
+      repoUrl: string;
+      defaultBranch: string;
+      releaseTag: string;
+      releaseUrl: string;
+      artifactUrl: string;
+      publishedAt: string;
+      sourceRevision: string;
+      sha256: string;
+      size: number;
+    }
+  | {
+      ok: false;
+      code: "submission_rate_limited";
+      message: string;
+      details?: Record<string, unknown>;
+    };
+
 export type CreateOrUpdateSubmissionPrResult =
   | {
       ok: true;
@@ -137,8 +162,11 @@ export interface AuthorCatalogedPlugin {
   pluginId: string;
   slug: string;
   name: string;
+  author?: string;
   trust: string;
   repository: string;
+  releaseHostRepository?: string;
+  isDirectHosted?: boolean;
   claimedAt: string;
   latestVersion: string | null;
   releasesCount: number;
@@ -236,6 +264,24 @@ export function downloadGitHubReleaseJar(params: {
   destPath: string;
   fetchImpl?: typeof fetch;
 }): Promise<{ path: string; size: number; sha256: string }>;
+
+export function buildHostedSubmissionReleaseTag(slug: string, version: string): string;
+
+export function stageDirectUploadReleaseAsset(params: {
+  slug: string;
+  pluginId: string;
+  pluginName: string;
+  version: string;
+  channel: "stable" | "preview";
+  assetFileName: string;
+  jarBytes: Buffer | Uint8Array;
+  submitter: { githubId: number; login: string };
+  installationToken: string;
+  directoryRepo?: string;
+  baseBranch?: string;
+  catalog?: { plugins?: Array<Record<string, unknown>> };
+  fetchImpl?: typeof fetch;
+}): Promise<StageDirectUploadReleaseResult>;
 
 export function buildSubmissionPrPayload(manifest: SubmissionManifest): SubmissionPrPayload;
 

@@ -6,6 +6,7 @@ import {
   AlertTriangle,
   ArrowLeft,
   ArrowUpRight,
+  CheckCircle2,
   ChevronDown,
   Download,
   PlusCircle,
@@ -53,6 +54,19 @@ function normalizeTrustParam(rawTrust: string | null): PluginTrust | null {
     return rawTrust;
   }
   return null;
+}
+
+function isGitHubRepositoryUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== "https:" || parsed.hostname.toLowerCase() !== "github.com") {
+      return false;
+    }
+    const parts = parsed.pathname.split("/").filter(Boolean);
+    return parts.length >= 2;
+  } catch {
+    return false;
+  }
 }
 
 export function trustBadgeClassName(trust: PluginTrust): string {
@@ -523,11 +537,17 @@ function PluginCard({
         </span>
       </div>
 
-      <h2 className="text-xl font-bold text-[var(--tb-ink)] group-hover:text-[var(--tb-violet)] transition-colors mb-2 leading-snug">
+      <h2 className="text-xl font-bold text-[var(--tb-ink)] group-hover:text-[var(--tb-violet)] transition-colors mb-1.5 leading-snug">
         <Link href={`/${plugin.slug}`} className="focus-visible:outline-none focus-visible:underline">
           {localized.name}
         </Link>
       </h2>
+
+      {!isOfficial && plugin.author && (
+        <p className="text-xs font-medium text-[var(--tb-muted)] mb-2 truncate">
+          {copy.authorFilterLabel}: <span className="text-[var(--tb-ink)]">{plugin.author}</span>
+        </p>
+      )}
 
       <p className="text-[var(--tb-muted)] text-sm leading-relaxed mb-6 flex-1 line-clamp-3">
         {localized.summary}
@@ -571,18 +591,21 @@ export function PluginDetailView({
   frameworkChannels = {},
   readmeBasePath,
   dependencyPlugins = {},
+  verifiedOwnerLogin = null,
 }: {
   plugin: PluginEntry;
   readmes?: Record<string, string>;
   frameworkChannels?: FrameworkChannelHeads;
   readmeBasePath?: string;
   dependencyPlugins?: Record<string, DependencyPluginTarget>;
+  verifiedOwnerLogin?: string | null;
 }) {
   const { copy, catalogLocale } = useLanguage();
   const isOfficial = plugin.trust === "official";
   const localized = resolveLocalizedPlugin(plugin, catalogLocale);
   const categoryLabel = copy.categoryNames[plugin.category] ?? plugin.category;
   const requirement = formatFrameworkRequirement(plugin.frameworkFloor, frameworkChannels);
+  const isGitHubSource = isGitHubRepositoryUrl(plugin.repository);
 
   const [selectedVersion, setSelectedVersion] = useState(plugin.recommendedVersion);
   const [versionHistoryOpen, setVersionHistoryOpen] = useState(false);
@@ -715,13 +738,25 @@ export function PluginDetailView({
             <dt className="text-xs font-mono font-bold text-[var(--tb-muted)] uppercase tracking-widest mb-1.5">
               {copy.maintainerLabel}
             </dt>
-            <dd>
+            <dd className="flex flex-wrap items-center gap-2">
               <Link
                 href={`/?author=${encodeURIComponent(plugin.author)}`}
                 className="text-[var(--tb-violet)] font-medium hover:text-[var(--tb-deep)] hover:underline transition-colors"
               >
                 {plugin.author}
               </Link>
+              {!isOfficial && verifiedOwnerLogin && (
+                <a
+                  href={`https://github.com/${encodeURIComponent(verifiedOwnerLogin)}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  title={copy.verifiedGitHubAccountLabel}
+                  className="inline-flex items-center gap-1 rounded-full border border-emerald-300 bg-emerald-50 px-2.5 py-0.5 font-mono text-xs font-medium text-emerald-800 hover:bg-emerald-100 transition-colors"
+                >
+                  <CheckCircle2 size={12} />
+                  @{verifiedOwnerLogin}
+                </a>
+              )}
             </dd>
           </div>
           <div>
@@ -798,7 +833,7 @@ export function PluginDetailView({
           </div>
           <div>
             <dt className="text-xs font-mono font-bold text-[var(--tb-muted)] uppercase tracking-widest mb-1.5">
-              {copy.sourceLabel}
+              {isGitHubSource ? copy.sourceLabel : copy.projectHomepageLabel}
             </dt>
             <dd>
               <a
@@ -807,7 +842,8 @@ export function PluginDetailView({
                 rel="noreferrer"
                 className="inline-flex items-center gap-1.5 text-[var(--tb-violet)] font-medium hover:text-[var(--tb-deep)] transition-colors"
               >
-                {copy.openRepository} <ArrowUpRight size={16} />
+                {isGitHubSource ? copy.openRepository : copy.openProjectHomepage}{" "}
+                <ArrowUpRight size={16} />
               </a>
             </dd>
           </div>

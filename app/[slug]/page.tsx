@@ -25,7 +25,7 @@ export default async function PluginDetailPage({ params }: { params: Promise<{ s
   const detail = getPluginDetail(slug);
   if (!detail) notFound();
 
-  const { plugin, readmeBasePath, dependencyPlugins } = detail;
+  const { plugin, readmeBasePath, dependencyPlugins, verifiedOwnerLogin } = detail;
   const frameworkChannels = await loadFrameworkChannelHeads();
   const readmes = getPluginReadmes(plugin.id, plugin.recommendedVersion);
 
@@ -36,6 +36,7 @@ export default async function PluginDetailPage({ params }: { params: Promise<{ s
       frameworkChannels={frameworkChannels}
       readmeBasePath={readmeBasePath}
       dependencyPlugins={dependencyPlugins}
+      verifiedOwnerLogin={verifiedOwnerLogin}
     />
   );
 }

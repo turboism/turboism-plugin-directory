@@ -1,15 +1,15 @@
 import type { NextRequest } from "next/server";
-import { serveCatalog } from "@/lib/catalog-v2/http.mjs";
+import { serveLiveCatalog } from "@/lib/catalog-v2/http.mjs";
 
-// Read-only complete catalog endpoint (contract 3). Fails closed with
-// 503 catalog_unavailable until a verified production catalog/signature pair
-// is provisioned under public/api/v2/. Never signs, mutates, or uploads.
+// Read-only complete catalog endpoint (contract 3). Prefers the verified Neon
+// snapshot when configured and falls back to public/api/v2/, failing closed
+// with 503 catalog_unavailable if neither is available.
 export const dynamic = "force-dynamic";
 
-export function GET(request: NextRequest): Response {
-  return serveCatalog(request, {}, false);
+export function GET(request: NextRequest): Promise<Response> {
+  return serveLiveCatalog(request, {}, false);
 }
 
-export function HEAD(request: NextRequest): Response {
-  return serveCatalog(request, {}, true);
+export function HEAD(request: NextRequest): Promise<Response> {
+  return serveLiveCatalog(request, {}, true);
 }

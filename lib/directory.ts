@@ -30,6 +30,11 @@ import {
   type VerificationState,
 } from "./directory-view.mjs";
 import {
+  isNeonStoreConfigured,
+  loadNeonOwnershipClaims,
+  loadNeonSignedCatalog,
+} from "./storage/neon-store.mjs";
+import {
   createInstallationAccessToken,
   fetchRemoteOwnershipRegistry,
   resolveSubmissionRuntimeConfig,
@@ -197,14 +202,37 @@ export function resetLiveOwnershipStateForTest(): void {
 }
 
 /**
- * Loads the freshest ownership claims by querying GitHub when submission bot credentials
- * are configured, falling back to the bundled ownership sidecar on disk.
+ * Loads the freshest ownership claims from Neon Postgres when configured, otherwise
+ * querying GitHub when submission bot credentials are present, falling back to disk.
  */
 export async function loadLiveOwnershipClaims(
   storage?: DirectoryStorageOptions,
 ): Promise<Record<string, OwnershipClaim>> {
-  const { ownershipFile } = resolveStoragePaths(storage);
+  const { ownershipFile, dir, trustedKeysFile } = resolveStoragePaths(storage);
   const env = storage?.env ?? process.env;
+
+  if (isNeonStoreConfigured(env)) {
+    try {
+      const neonClaims = await loadNeonOwnershipClaims({
+        env,
+        dir,
+        trustedKeysFile,
+        ownershipFile,
+      });
+      if (neonClaims !== null) {
+        for (const [pluginId, expectedHidden] of localVisibilityOverrides.entries()) {
+          const remoteHidden = Boolean(neonClaims[pluginId]?.hidden);
+          if (remoteHidden === expectedHidden) {
+            localVisibilityOverrides.delete(pluginId);
+          }
+        }
+        return mergeVisibilityOverrides(neonClaims);
+      }
+    } catch {
+      // Fall through to GitHub or bundled ownership sidecar on transient DB error.
+    }
+  }
+
   const config = resolveSubmissionRuntimeConfig(env);
 
   if (config.submissionBotConfigured) {
@@ -329,13 +357,40 @@ export function getDirectoryListingPlugins(storage?: DirectoryStorageOptions): D
     .map((plugin) => mapDirectoryListingEntry(plugin, claims));
 }
 
+/** Loads the freshest verified directory snapshot, preferring Neon Postgres when configured. */
+export async function loadLiveDirectorySnapshot(
+  storage?: DirectoryStorageOptions,
+): Promise<DirectorySnapshot> {
+  const { dir, trustedKeysFile, ownershipFile } = resolveStoragePaths(storage);
+  const env = storage?.env ?? process.env;
+  if (isNeonStoreConfigured(env)) {
+    try {
+      const neonPair = await loadNeonSignedCatalog({
+        env,
+        dir,
+        trustedKeysFile,
+        ownershipFile,
+      });
+      if (neonPair !== null) {
+        return projectCatalogToDirectory(neonPair.catalog, neonPair.generationId);
+      }
+    } catch {
+      // Fall back to the verified bundled snapshot on disk.
+    }
+  }
+  return loadDirectorySnapshot(storage);
+}
+
 /** Projects public listing cards using live ownership visibility state. */
 export async function getLiveDirectoryListingPlugins(
   storage?: DirectoryStorageOptions,
 ): Promise<DirectoryListingEntry[]> {
-  const claims = await loadLiveOwnershipClaims(storage);
-  return loadDirectorySnapshot(storage)
-    .plugins.filter((plugin) => claims[plugin.id]?.hidden !== true)
+  const [claims, snapshot] = await Promise.all([
+    loadLiveOwnershipClaims(storage),
+    loadLiveDirectorySnapshot(storage),
+  ]);
+  return snapshot.plugins
+    .filter((plugin) => claims[plugin.id]?.hidden !== true)
     .map((plugin) => mapDirectoryListingEntry(plugin, claims));
 }
 
@@ -356,6 +411,7 @@ function buildPluginDetailWithClaims(
   slug: string,
   claims: Record<string, OwnershipClaim>,
   storage?: DirectoryStorageOptions,
+  preloadedSnapshot?: DirectorySnapshot,
 ):
   | {
       plugin: PluginEntry;
@@ -364,7 +420,7 @@ function buildPluginDetailWithClaims(
       verifiedOwnerLogin: string | null;
     }
   | undefined {
-  const snapshot = loadDirectorySnapshot(storage);
+  const snapshot = preloadedSnapshot ?? loadDirectorySnapshot(storage);
   const plugin = snapshot.plugins.find((entry) => entry.slug === slug);
   if (!plugin) return undefined;
 
@@ -417,8 +473,11 @@ export async function getLivePluginDetail(
   slug: string,
   storage?: DirectoryStorageOptions,
 ) {
-  const claims = await loadLiveOwnershipClaims(storage);
-  return buildPluginDetailWithClaims(slug, claims, storage);
+  const [claims, snapshot] = await Promise.all([
+    loadLiveOwnershipClaims(storage),
+    loadLiveDirectorySnapshot(storage),
+  ]);
+  return buildPluginDetailWithClaims(slug, claims, storage, snapshot);
 }
 
 
@@ -446,9 +505,10 @@ function resolvePluginDetailByOwnerAndSlugWithClaims(
   localSlug: string,
   claims: Record<string, OwnershipClaim>,
   storage?: DirectoryStorageOptions,
+  preloadedSnapshot?: DirectorySnapshot,
 ) {
   const namespacedCandidate = buildNamespacedThirdPartySlug(owner, localSlug);
-  const detail = buildPluginDetailWithClaims(namespacedCandidate, claims, storage);
+  const detail = buildPluginDetailWithClaims(namespacedCandidate, claims, storage, preloadedSnapshot);
   if (detail) {
     const claimOwner = claims[detail.plugin.id]?.ownerLogin;
     if (!claimOwner || claimOwner.toLowerCase() === owner.toLowerCase()) {
@@ -457,10 +517,10 @@ function resolvePluginDetailByOwnerAndSlugWithClaims(
   }
   for (const [pluginId, claim] of Object.entries(claims)) {
     if (claim.ownerLogin.toLowerCase() === owner.toLowerCase() && claim.slug === localSlug.toLowerCase()) {
-      const snapshot = loadDirectorySnapshot(storage);
+      const snapshot = preloadedSnapshot ?? loadDirectorySnapshot(storage);
       const matched = snapshot.plugins.find((p) => p.id === pluginId);
       if (matched) {
-        return buildPluginDetailWithClaims(matched.slug, claims, storage);
+        return buildPluginDetailWithClaims(matched.slug, claims, storage, snapshot);
       }
     }
   }
@@ -483,8 +543,11 @@ export async function getLivePluginDetailByOwnerAndSlug(
   localSlug: string,
   storage?: DirectoryStorageOptions,
 ) {
-  const claims = await loadLiveOwnershipClaims(storage);
-  return resolvePluginDetailByOwnerAndSlugWithClaims(owner, localSlug, claims, storage);
+  const [claims, snapshot] = await Promise.all([
+    loadLiveOwnershipClaims(storage),
+    loadLiveDirectorySnapshot(storage),
+  ]);
+  return resolvePluginDetailByOwnerAndSlugWithClaims(owner, localSlug, claims, storage, snapshot);
 }
 
 export function getPluginReadmes(
@@ -534,8 +597,18 @@ export function serveLegacyPlugins(storage?: DirectoryStorageOptions): Response 
 
 /** Serves the legacy plugin array endpoint filtered by live ownership visibility state. */
 export async function serveLiveLegacyPlugins(storage?: DirectoryStorageOptions): Promise<Response> {
-  const claims = await loadLiveOwnershipClaims(storage);
-  return buildLegacyPluginsResponse(claims, storage);
+  const [claims, snapshot] = await Promise.all([
+    loadLiveOwnershipClaims(storage),
+    loadLiveDirectorySnapshot(storage),
+  ]);
+  const visiblePlugins = snapshot.plugins.filter((plugin) => claims[plugin.id]?.hidden !== true);
+  return Response.json(visiblePlugins, {
+    headers: {
+      "Access-Control-Allow-Origin": "*",
+      "Cache-Control": CATALOG_CACHE_CONTROL,
+      "X-Content-Type-Options": "nosniff",
+    },
+  });
 }
 
 const initialSnapshot = loadDirectorySnapshot();

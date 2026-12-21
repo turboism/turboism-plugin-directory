@@ -1,15 +1,14 @@
 import type { NextRequest } from "next/server";
-import { serveSignature } from "@/lib/catalog-v2/http.mjs";
+import { serveLiveSignature } from "@/lib/catalog-v2/http.mjs";
 
-// Read-only detached-signature envelope endpoint (contract 3). Fails closed
-// until the deployed pair verifies against the committed trusted-key
-// allowlist. Never signs, mutates, or uploads.
+// Read-only detached-signature envelope endpoint (contract 3). Prefers the
+// verified Neon snapshot when configured and falls back to public/api/v2/.
 export const dynamic = "force-dynamic";
 
-export function GET(request: NextRequest): Response {
-  return serveSignature(request, {}, false);
+export function GET(request: NextRequest): Promise<Response> {
+  return serveLiveSignature(request, {}, false);
 }
 
-export function HEAD(request: NextRequest): Response {
-  return serveSignature(request, {}, true);
+export function HEAD(request: NextRequest): Promise<Response> {
+  return serveLiveSignature(request, {}, true);
 }

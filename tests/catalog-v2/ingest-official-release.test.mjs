@@ -579,7 +579,7 @@ test("verify-run fails on failed conclusion, missing artifact, ambiguity, and ti
     assert.match(result.stderr, /more than one non-expired artifact/);
 
     stub.artifacts.clear();
-    stub.artifacts.set("77", makeArtifact({ name: CONVENTIONAL_ARTIFACT, sizeInBytes: 2 * 1024 * 1024 * 1024 }));
+    stub.artifacts.set("77", makeArtifact({ name: CONVENTIONAL_ARTIFACT, sizeInBytes: 11 * 1024 * 1024 * 1024 }));
     result = await runIngest(verifyArgs(base), { env: { TURBOISM_RELEASE_ARTIFACT_READ_TOKEN: "t" }, expectFailure: true });
     assert.match(result.stderr, /exceeding the/);
 
@@ -681,7 +681,7 @@ test("verify-run rejects traversal, absolute-path, symlink, and oversize zip ent
       { name: "/evil.jar", data: "x" },
       { name: "a\\b.jar", data: "x" },
       { name: "link.jar", data: "x", externalAttrs: 0o120777 * 0x10000 },
-      { name: "big.jar", data: "small", declaredUncomp: 17 * 1024 * 1024 },
+      { name: "big.jar", data: "small", declaredUncomp: 101 * 1024 * 1024 },
     ];
     for (const entry of hostile) {
       stub.artifacts.clear();

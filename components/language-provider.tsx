@@ -227,6 +227,7 @@ export type Copy = {
   openProjectHomepage: string;
   supportLabel: string;
   supportChannel: string;
+  noneValue: string;
   hotReloadLabel: string;
   hotUpdateSupported: string;
   hotUpdateRequiredRestart: string;
@@ -313,6 +314,7 @@ const copy: Record<Language, Copy> = {
     openProjectHomepage: "홈페이지 열기",
     supportLabel: "지원",
     supportChannel: "지원 채널",
+    noneValue: "없음",
     hotReloadLabel: "핫 업데이트",
     hotUpdateSupported: "핫 업데이트 지원",
     hotUpdateRequiredRestart: "업데이트를 적용하려면 Cubism 재시작 필요",
@@ -644,6 +646,7 @@ const copy: Record<Language, Copy> = {
     openProjectHomepage: "Visit homepage",
     supportLabel: "Support",
     supportChannel: "Support channel",
+    noneValue: "None",
     hotReloadLabel: "Hot update",
     hotUpdateSupported: "Hot update supported",
     hotUpdateRequiredRestart: "Restart Cubism to apply updates",
@@ -975,6 +978,7 @@ const copy: Record<Language, Copy> = {
     openProjectHomepage: "访问项目主页",
     supportLabel: "支持渠道",
     supportChannel: "问题与支持",
+    noneValue: "无",
     hotReloadLabel: "热更新",
     hotUpdateSupported: "支持热更新",
     hotUpdateRequiredRestart: "更新后需重启 Cubism",
@@ -1306,6 +1310,7 @@ const copy: Record<Language, Copy> = {
     openProjectHomepage: "ホームページを開く",
     supportLabel: "サポート",
     supportChannel: "サポートチャンネル",
+    noneValue: "なし",
     hotReloadLabel: "ホットアップデート",
     hotUpdateSupported: "ホットアップデート対応",
     hotUpdateRequiredRestart: "更新の適用には Cubism の再起動が必要",

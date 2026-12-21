@@ -159,3 +159,11 @@ export function filterPlugins<T extends Pick<PluginEntry,
   selectedLicense?: string | null,
   selectedTrust?: PluginTrust | null,
 ): T[];
+
+export function resolveExternalPluginLink(
+  rawUrl: string | null | undefined,
+  options?: {
+    trust?: PluginTrust;
+    verifiedOwnerLogin?: string | null;
+  },
+): string | null;

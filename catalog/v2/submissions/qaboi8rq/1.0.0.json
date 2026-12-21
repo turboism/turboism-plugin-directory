@@ -1,0 +1,158 @@
+{
+  "format": "turboism.plugin.submission",
+  "schemaVersion": 1,
+  "submittedAt": "2026-12-21T11:43:53Z",
+  "submitter": {
+    "githubId": 30723848,
+    "login": "RainTrap341",
+    "name": "",
+    "verificationReason": "direct_package_upload"
+  },
+  "repository": {
+    "id": 1309015710,
+    "fullName": "turboism/turboism-plugin-directory",
+    "url": "https://github.com/turboism/turboism-plugin-directory",
+    "defaultBranch": "main",
+    "releaseTag": "third-party-qaboi8rq-v1.0.0",
+    "releaseUrl": "https://github.com/turboism/turboism-plugin-directory/releases/tag/third-party-qaboi8rq-v1.0.0",
+    "sourceRevision": "b69de6037bb68f4124f5ac9e668cd3a97ec1aa42",
+    "publishedAt": "2026-12-21T11:43:53Z"
+  },
+  "overrides": {
+    "author": "小冷",
+    "summaryOverrides": {
+      "zh-Hans": "测试插件上传",
+      "en": "test submit plugin"
+    },
+    "category": "development"
+  },
+  "plugin": {
+    "id": "com.example.quick-hello",
+    "slug": "qaboi8rq",
+    "name": "Python Quick Hello (ZIP Demo)",
+    "summary": "test submit plugin",
+    "trust": "reviewed-third-party",
+    "author": "小冷",
+    "license": "Unspecified",
+    "repository": "https://github.com/RainTrap341",
+    "support": "https://github.com/turboism/turboism-plugin-directory/issues",
+    "localizations": {
+      "zh-Hans": {
+        "name": "Python Quick Hello (ZIP Demo)",
+        "summary": "测试插件上传"
+      },
+      "zh-Hant": {
+        "name": "Python Quick Hello (ZIP Demo)",
+        "summary": "test submit plugin"
+      },
+      "ja": {
+        "name": "Python Quick Hello (ZIP Demo)",
+        "summary": "test submit plugin"
+      },
+      "ko": {
+        "name": "Python Quick Hello (ZIP Demo)",
+        "summary": "test submit plugin"
+      }
+    },
+    "releases": [
+      {
+        "version": "1.0.0",
+        "channel": "stable",
+        "status": "active",
+        "publishedAt": "2026-12-21T11:43:53Z",
+        "category": "development",
+        "tags": [
+          "python"
+        ],
+        "turboismApi": "[0.70.0,1.0.0)",
+        "requiresCubism": false,
+        "cubismVersions": [],
+        "platforms": [
+          "windows-x64"
+        ],
+        "dependencies": [],
+        "permissions": [
+          {
+            "id": "turboism.action.register",
+            "scope": "application",
+            "reason": "Declared by Python plugin manifest."
+          },
+          {
+            "id": "turboism.ui.menu.contribute",
+            "scope": "application",
+            "reason": "Declared by Python plugin manifest."
+          },
+          {
+            "id": "turboism.ui.canvas.hint",
+            "scope": "application",
+            "reason": "Declared by Python plugin manifest."
+          }
+        ],
+        "runtime": "python",
+        "releaseUrl": "https://github.com/turboism/turboism-plugin-directory/releases/tag/third-party-qaboi8rq-v1.0.0",
+        "sourceRevision": "b69de6037bb68f4124f5ac9e668cd3a97ec1aa42",
+        "artifact": {
+          "mediaType": "application/zip",
+          "fileName": "sample-py-hello-plugin.zip",
+          "url": "https://github.com/turboism/turboism-plugin-directory/releases/download/third-party-qaboi8rq-v1.0.0/sample-py-hello-plugin.zip",
+          "sha256": "9b61d1dea419b41329e214adea1bb86209b8309cdf9c667fa83c308f84f5f01c",
+          "descriptorSha256": "34f6f255af81e88435fcf5fc437ef24c6014dfb5b799ed56c51fcf5f7f37f929",
+          "size": 924
+        }
+      }
+    ]
+  },
+  "release": {
+    "version": "1.0.0",
+    "channel": "stable",
+    "status": "active",
+    "publishedAt": "2026-12-21T11:43:53Z",
+    "category": "development",
+    "tags": [
+      "python"
+    ],
+    "turboismApi": "[0.70.0,1.0.0)",
+    "requiresCubism": false,
+    "cubismVersions": [],
+    "platforms": [
+      "windows-x64"
+    ],
+    "dependencies": [],
+    "permissions": [
+      {
+        "id": "turboism.action.register",
+        "scope": "application",
+        "reason": "Declared by Python plugin manifest."
+      },
+      {
+        "id": "turboism.ui.menu.contribute",
+        "scope": "application",
+        "reason": "Declared by Python plugin manifest."
+      },
+      {
+        "id": "turboism.ui.canvas.hint",
+        "scope": "application",
+        "reason": "Declared by Python plugin manifest."
+      }
+    ],
+    "runtime": "python",
+    "releaseUrl": "https://github.com/turboism/turboism-plugin-directory/releases/tag/third-party-qaboi8rq-v1.0.0",
+    "sourceRevision": "b69de6037bb68f4124f5ac9e668cd3a97ec1aa42",
+    "artifact": {
+      "mediaType": "application/zip",
+      "fileName": "sample-py-hello-plugin.zip",
+      "url": "https://github.com/turboism/turboism-plugin-directory/releases/download/third-party-qaboi8rq-v1.0.0/sample-py-hello-plugin.zip",
+      "sha256": "9b61d1dea419b41329e214adea1bb86209b8309cdf9c667fa83c308f84f5f01c",
+      "descriptorSha256": "34f6f255af81e88435fcf5fc437ef24c6014dfb5b799ed56c51fcf5f7f37f929",
+      "size": 924
+    }
+  },
+  "bytecodeAudit": {
+    "status": "skipped-python",
+    "scannedClassCount": 0,
+    "riskLevel": "none",
+    "undeclaredCapabilities": [],
+    "findings": []
+  },
+  "readmes": {}
+}

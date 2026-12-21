@@ -23,6 +23,17 @@ import {
   downloadGitHubReleaseJar,
 } from "../../lib/submissions/github-client.mjs";
 import {
+  deployPair,
+  makeCatalog as makeV2Catalog,
+  makePlugin as makeV2Plugin,
+  makeRelease as makeV2Release,
+} from "../catalog-v2/fixtures.mjs";
+import {
+  loadNeonOwnershipClaims,
+  loadNeonSignedCatalog,
+  updateNeonPluginVisibility,
+} from "../../lib/storage/neon-store.mjs";
+import {
   handleAuthGitHubCallback,
   handleAuthGitHubLogin,
   handleAuthLogout,
@@ -1038,4 +1049,200 @@ test("handleSubmissionsVisibility enforces ownership and updates catalog/v2/owne
   const mineJson = await mineRes.json();
   assert.equal(mineJson.catalogedPlugins.length, 1);
   assert.equal(mineJson.catalogedPlugins[0].hidden, true);
+});
+
+test("Neon Postgres store updates visibility and re-signs Ed25519 catalog instantaneously", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "neon-store-test-"));
+  try {
+    const catalog = makeV2Catalog({
+      catalogVersion: 1,
+      plugins: [
+        makeV2Plugin({
+          id: "com.acme.mesh-helper",
+          slug: "mesh-helper",
+          name: "Mesh Helper",
+          summary: "Helper plugin for Neon instant visibility tests.",
+          trust: "reviewed-third-party",
+          author: "Acme Dev",
+          license: "MIT",
+          repository: "https://github.com/acme-dev/mesh-helper",
+          support: "https://github.com/acme-dev/mesh-helper/issues",
+          releases: [makeV2Release({ version: "1.0.0", channel: "stable", status: "active" })],
+        }),
+      ],
+    });
+    const provisioned = deployPair(dir, {
+      catalog,
+      keyId: "turboism-official-v1",
+      purpose: "production",
+      generationId: "00000001",
+    });
+    const trustedKeysFile = path.join(dir, "trusted-keys.json");
+    const privateKeyPem = provisioned.keys.privateKey;
+
+    const ownershipFile = path.join(dir, "ownership.json");
+    writeFileSync(
+      ownershipFile,
+      JSON.stringify({
+        format: "turboism.plugin.ownership",
+        schemaVersion: 1,
+        claims: {
+          "com.acme.mesh-helper": {
+            slug: "mesh-helper",
+            ownerGithubId: 5001,
+            ownerLogin: "acme-dev",
+            repoId: 8801,
+            repository: "https://github.com/acme-dev/mesh-helper",
+            claimedAt: "2026-10-01T12:00:00Z",
+          },
+        },
+      }),
+      "utf8",
+    );
+
+    const visibilityRows = new Map();
+    let snapshotRow = null;
+    const auditRows = [];
+    const mockSql = {
+      async query(statement, params = []) {
+        const sql = statement.trim();
+        if (sql.startsWith("CREATE TABLE") || sql.startsWith("CREATE INDEX")) {
+          return [];
+        }
+        if (sql.startsWith("INSERT INTO plugin_visibility")) {
+          const [pluginId, slug, ownerGithubId, ownerLogin, repoId, repository, claimedAt, hidden] = params;
+          if (!visibilityRows.has(pluginId)) {
+            visibilityRows.set(pluginId, {
+              plugin_id: pluginId,
+              slug,
+              owner_github_id: ownerGithubId,
+              owner_login: ownerLogin,
+              repo_id: repoId,
+              repository,
+              claimed_at: claimedAt,
+              hidden,
+            });
+          }
+          return [];
+        }
+        if (sql.startsWith("SELECT catalog_version FROM catalog_snapshots")) {
+          return snapshotRow ? [{ catalog_version: snapshotRow.catalog_version }] : [];
+        }
+        if (sql.startsWith("INSERT INTO catalog_snapshots")) {
+          const [, generationId, catalogVersion, catalogJson, signatureJson] = params;
+          snapshotRow = {
+            generation_id: generationId,
+            catalog_version: catalogVersion,
+            catalog_json: catalogJson,
+            signature_json: signatureJson,
+          };
+          return [];
+        }
+        if (sql.startsWith("SELECT plugin_id, owner_github_id, hidden")) {
+          const row = visibilityRows.get(params[0]);
+          return row ? [row] : [];
+        }
+        if (sql.startsWith("SELECT plugin_id, slug, owner_github_id")) {
+          return [...visibilityRows.values()];
+        }
+        if (sql.startsWith("SELECT generation_id, catalog_version")) {
+          return snapshotRow ? [snapshotRow] : [];
+        }
+        if (sql.startsWith("UPDATE plugin_visibility")) {
+          const row = visibilityRows.get(params[0]);
+          if (row) row.hidden = params[1];
+          return [];
+        }
+        if (sql.startsWith("INSERT INTO store_audit_log")) {
+          auditRows.push(params);
+          return [];
+        }
+        throw new Error(`Unexpected SQL in test: ${sql}`);
+      },
+    };
+
+    const env = {
+      DATABASE_URL: "postgres://mock@localhost/test",
+      PLUGIN_CATALOG_ED25519_PRIVATE_KEY_PEM: privateKeyPem,
+    };
+
+    await assert.rejects(
+      () =>
+        updateNeonPluginVisibility({
+          pluginId: "com.acme.mesh-helper",
+          hidden: true,
+          ownerGithubId: 9999,
+          env,
+          sqlImpl: mockSql,
+          dir,
+          trustedKeysFile,
+          ownershipFile,
+        }),
+      (err) => err?.code === "not_plugin_owner",
+    );
+
+    const hideResult = await updateNeonPluginVisibility({
+      pluginId: "com.acme.mesh-helper",
+      hidden: true,
+      ownerGithubId: 5001,
+      env,
+      sqlImpl: mockSql,
+      dir,
+      trustedKeysFile,
+      ownershipFile,
+    });
+    assert.equal(hideResult.ok, true);
+    assert.equal(hideResult.changed, true);
+    assert.equal(hideResult.hidden, true);
+    assert.equal(hideResult.signed, true);
+    assert.equal(hideResult.catalogVersion, 2);
+    assert.equal(auditRows.length, 1);
+
+    const claimsAfterHide = await loadNeonOwnershipClaims({
+      env,
+      sqlImpl: mockSql,
+      dir,
+      trustedKeysFile,
+      ownershipFile,
+    });
+    assert.equal(claimsAfterHide["com.acme.mesh-helper"].hidden, true);
+
+    const signedAfterHide = await loadNeonSignedCatalog({
+      env,
+      sqlImpl: mockSql,
+      dir,
+      trustedKeysFile,
+      ownershipFile,
+    });
+    assert.equal(signedAfterHide.catalogVersion, 2);
+    assert.equal(signedAfterHide.catalog.plugins[0].releases[0].status, "yanked");
+
+    const showResult = await updateNeonPluginVisibility({
+      pluginId: "com.acme.mesh-helper",
+      hidden: false,
+      ownerGithubId: 5001,
+      env,
+      sqlImpl: mockSql,
+      dir,
+      trustedKeysFile,
+      ownershipFile,
+    });
+    assert.equal(showResult.ok, true);
+    assert.equal(showResult.changed, true);
+    assert.equal(showResult.hidden, false);
+    assert.equal(showResult.signed, true);
+    assert.equal(showResult.catalogVersion, 3);
+
+    const signedAfterShow = await loadNeonSignedCatalog({
+      env,
+      sqlImpl: mockSql,
+      dir,
+      trustedKeysFile,
+      ownershipFile,
+    });
+    assert.equal(signedAfterShow.catalogVersion, 3);
+    assert.equal(signedAfterShow.catalog.plugins[0].releases[0].status, "active");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

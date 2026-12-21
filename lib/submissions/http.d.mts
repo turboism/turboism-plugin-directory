@@ -28,6 +28,26 @@ export function handleAuthGitHubCallback(
   options?: Pick<SubmissionRouteOptions, "env" | "fetchImpl">,
 ): Promise<Response>;
 
+export function handleAuthDiscordLogin(
+  request: Request,
+  options?: Pick<SubmissionRouteOptions, "env">,
+): Promise<Response>;
+
+export function handleAuthDiscordCallback(
+  request: Request,
+  options?: Pick<SubmissionRouteOptions, "env" | "fetchImpl">,
+): Promise<Response>;
+
+export function handleAuthGoogleLogin(
+  request: Request,
+  options?: Pick<SubmissionRouteOptions, "env">,
+): Promise<Response>;
+
+export function handleAuthGoogleCallback(
+  request: Request,
+  options?: Pick<SubmissionRouteOptions, "env" | "fetchImpl">,
+): Promise<Response>;
+
 export function handleAuthSession(
   request: Request,
   options?: Pick<SubmissionRouteOptions, "env">,

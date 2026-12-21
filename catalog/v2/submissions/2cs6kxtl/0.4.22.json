@@ -1,0 +1,666 @@
+{
+  "format": "turboism.plugin.submission",
+  "schemaVersion": 1,
+  "submittedAt": "2026-12-21T16:58:13Z",
+  "submitter": {
+    "githubId": 134304874,
+    "login": "Murasamesamauwu",
+    "name": "",
+    "verificationReason": "direct_package_upload"
+  },
+  "repository": {
+    "id": 1309015710,
+    "fullName": "turboism/turboism-plugin-directory",
+    "url": "https://github.com/turboism/turboism-plugin-directory",
+    "defaultBranch": "main",
+    "releaseTag": "third-party-2cs6kxtl-v0.4.22",
+    "releaseUrl": "https://github.com/turboism/turboism-plugin-directory/releases/tag/third-party-2cs6kxtl-v0.4.22",
+    "sourceRevision": "407759f0ec764b56e7f944374d8f6bd332f852c9",
+    "publishedAt": "2026-12-21T16:58:13Z"
+  },
+  "overrides": {
+    "summaryOverrides": {
+      "zh-Hans": "基于茶籽qnq（Teaseedw）开发的开源项目「织点」改编而成的 Live2D Cubism 自动布点插件，通过 Turboism 集成至原生自动网格生成界面，帮助建模师提高布点效率，减少重复的手动调整工作。",
+      "en": "A Live2D Cubism automatic mesh generation plugin adapted from the open-source project Zhidian by Teaseedw (茶籽qnq). Integrated into Cubism’s native Auto Mesh Generation interface through Turboism, it helps Live2D modelers streamline mesh creation and reduce repetitive manual adjustments."
+    }
+  },
+  "plugin": {
+    "id": "local.zhidian-automesh",
+    "slug": "2cs6kxtl",
+    "name": "Zhidian Auto Points",
+    "summary": "A Live2D Cubism automatic mesh generation plugin adapted from the open-source project Zhidian by Teaseedw (茶籽qnq). Integrated into Cubism’s native Auto Mesh Generation interface through Turboism, it helps Live2D modelers streamline mesh creation and reduce repetitive manual adjustments.",
+    "trust": "reviewed-third-party",
+    "author": "HoshimiMuyu（星见Muyu）",
+    "license": "MIT",
+    "repository": "https://turboism.dev/",
+    "support": "https://turboism.dev/",
+    "localizations": {
+      "zh-Hans": {
+        "name": "织点自动布点",
+        "summary": "基于茶籽qnq（Teaseedw）开发的开源项目「织点」改编而成的 Live2D Cubism 自动布点插件，通过 Turboism 集成至原生自动网格生成界面，帮助建模师提高布点效率，减少重复的手动调整工作。"
+      }
+    },
+    "releases": [
+      {
+        "version": "0.4.22",
+        "channel": "stable",
+        "status": "active",
+        "publishedAt": "2026-12-21T16:58:13Z",
+        "category": "modeling",
+        "tags": [
+          "mesh",
+          "artmesh",
+          "automesh",
+          "point-placement"
+        ],
+        "turboismApi": "[0.70.17,1.0.0)",
+        "requiresCubism": true,
+        "cubismVersions": [
+          "5.2.00",
+          "5.2.01",
+          "5.2.02",
+          "5.2.03",
+          "5.3.00",
+          "5.3.01",
+          "5.3.02",
+          "5.3.03",
+          "5.3.04",
+          "5.3.05"
+        ],
+        "platforms": [
+          "windows-x64"
+        ],
+        "dependencies": [],
+        "permissions": [
+          {
+            "id": "turboism.cubism.mesh.automesh.contribute",
+            "scope": "application",
+            "reason": "Register the Zhidian point-placement algorithm in Cubism's native Auto Mesh Generate entry."
+          },
+          {
+            "id": "turboism.cubism.model.observe",
+            "scope": "application",
+            "reason": "Refresh layer names and canvas dimensions when a model is opened, created or closed."
+          },
+          {
+            "id": "turboism.cubism.model.read",
+            "scope": "application",
+            "reason": "Read layer names and canvas dimensions for placement and existing meshes for user-invoked local learning."
+          },
+          {
+            "id": "turboism.event.subscribe",
+            "scope": "application",
+            "reason": "Refresh the active layer context when the selection changes."
+          },
+          {
+            "id": "turboism.action.register",
+            "scope": "application",
+            "reason": "Register menu actions that select the Zhidian algorithm, restore Cubism's native generator, import personal profiles or run local learning."
+          },
+          {
+            "id": "turboism.ui.menu.contribute",
+            "scope": "application",
+            "reason": "Add the Zhidian selection, profile import and local learning commands to the Turboism menu."
+          },
+          {
+            "id": "turboism.ui.status.notify",
+            "scope": "application",
+            "reason": "Report AutoMesh algorithm selection, profile import and local learning progress or errors."
+          },
+          {
+            "id": "turboism.ui.file-chooser.request",
+            "scope": "application",
+            "reason": "Let the user choose a Zhidian personal profile JSON file to import."
+          },
+          {
+            "id": "turboism.file.read",
+            "scope": "application",
+            "reason": "Read the user-selected Zhidian personal profile JSON file."
+          },
+          {
+            "id": "turboism.ui.canvas.hint",
+            "scope": "application",
+            "reason": "Show a non-modal canvas hint when Zhidian point placement succeeds or fails."
+          }
+        ],
+        "hotReload": true,
+        "releaseUrl": "https://github.com/turboism/turboism-plugin-directory/releases/tag/third-party-2cs6kxtl-v0.4.22",
+        "sourceRevision": "407759f0ec764b56e7f944374d8f6bd332f852c9",
+        "artifact": {
+          "mediaType": "application/java-archive",
+          "fileName": "zhidian-automesh-0.4.22.jar",
+          "url": "https://github.com/turboism/turboism-plugin-directory/releases/download/third-party-2cs6kxtl-v0.4.22/zhidian-automesh-0.4.22.jar",
+          "sha256": "fa9b7144524f3c10d5291bcbdace7aea37657ccfd991e506a1fe6acea1c7e849",
+          "descriptorSha256": "b50dbe4fce0ab9abee44bea97ce2cc7fca717b8f051195614aa38f510dad973c",
+          "size": 14969469
+        }
+      }
+    ]
+  },
+  "release": {
+    "version": "0.4.22",
+    "channel": "stable",
+    "status": "active",
+    "publishedAt": "2026-12-21T16:58:13Z",
+    "category": "modeling",
+    "tags": [
+      "mesh",
+      "artmesh",
+      "automesh",
+      "point-placement"
+    ],
+    "turboismApi": "[0.70.17,1.0.0)",
+    "requiresCubism": true,
+    "cubismVersions": [
+      "5.2.00",
+      "5.2.01",
+      "5.2.02",
+      "5.2.03",
+      "5.3.00",
+      "5.3.01",
+      "5.3.02",
+      "5.3.03",
+      "5.3.04",
+      "5.3.05"
+    ],
+    "platforms": [
+      "windows-x64"
+    ],
+    "dependencies": [],
+    "permissions": [
+      {
+        "id": "turboism.cubism.mesh.automesh.contribute",
+        "scope": "application",
+        "reason": "Register the Zhidian point-placement algorithm in Cubism's native Auto Mesh Generate entry."
+      },
+      {
+        "id": "turboism.cubism.model.observe",
+        "scope": "application",
+        "reason": "Refresh layer names and canvas dimensions when a model is opened, created or closed."
+      },
+      {
+        "id": "turboism.cubism.model.read",
+        "scope": "application",
+        "reason": "Read layer names and canvas dimensions for placement and existing meshes for user-invoked local learning."
+      },
+      {
+        "id": "turboism.event.subscribe",
+        "scope": "application",
+        "reason": "Refresh the active layer context when the selection changes."
+      },
+      {
+        "id": "turboism.action.register",
+        "scope": "application",
+        "reason": "Register menu actions that select the Zhidian algorithm, restore Cubism's native generator, import personal profiles or run local learning."
+      },
+      {
+        "id": "turboism.ui.menu.contribute",
+        "scope": "application",
+        "reason": "Add the Zhidian selection, profile import and local learning commands to the Turboism menu."
+      },
+      {
+        "id": "turboism.ui.status.notify",
+        "scope": "application",
+        "reason": "Report AutoMesh algorithm selection, profile import and local learning progress or errors."
+      },
+      {
+        "id": "turboism.ui.file-chooser.request",
+        "scope": "application",
+        "reason": "Let the user choose a Zhidian personal profile JSON file to import."
+      },
+      {
+        "id": "turboism.file.read",
+        "scope": "application",
+        "reason": "Read the user-selected Zhidian personal profile JSON file."
+      },
+      {
+        "id": "turboism.ui.canvas.hint",
+        "scope": "application",
+        "reason": "Show a non-modal canvas hint when Zhidian point placement succeeds or fails."
+      }
+    ],
+    "hotReload": true,
+    "releaseUrl": "https://github.com/turboism/turboism-plugin-directory/releases/tag/third-party-2cs6kxtl-v0.4.22",
+    "sourceRevision": "407759f0ec764b56e7f944374d8f6bd332f852c9",
+    "artifact": {
+      "mediaType": "application/java-archive",
+      "fileName": "zhidian-automesh-0.4.22.jar",
+      "url": "https://github.com/turboism/turboism-plugin-directory/releases/download/third-party-2cs6kxtl-v0.4.22/zhidian-automesh-0.4.22.jar",
+      "sha256": "fa9b7144524f3c10d5291bcbdace7aea37657ccfd991e506a1fe6acea1c7e849",
+      "descriptorSha256": "b50dbe4fce0ab9abee44bea97ce2cc7fca717b8f051195614aa38f510dad973c",
+      "size": 14969469
+    }
+  },
+  "bytecodeAudit": {
+    "scannedClassCount": 146,
+    "riskLevel": "high",
+    "undeclaredCapabilities": [
+      "dynamic_loading_or_reflection",
+      "filesystem_io",
+      "process_execution"
+    ],
+    "findings": [
+      {
+        "category": "dynamic_loading_or_reflection",
+        "className": "local/zhidian/automesh/ConvexPolygon",
+        "symbol": "java/lang/invoke/MethodHandles$Lookup",
+        "declaredPermissionMatched": false
+      },
+      {
+        "category": "dynamic_loading_or_reflection",
+        "className": "local/zhidian/automesh/MiniJson",
+        "symbol": "java/lang/invoke/MethodHandles$Lookup",
+        "declaredPermissionMatched": false
+      },
+      {
+        "category": "dynamic_loading_or_reflection",
+        "className": "local/zhidian/automesh/MiniJson$Number",
+        "symbol": "java/lang/invoke/MethodHandles$Lookup",
+        "declaredPermissionMatched": false
+      },
+      {
+        "category": "dynamic_loading_or_reflection",
+        "className": "local/zhidian/automesh/NativeProfiles",
+        "symbol": "java/lang/invoke/MethodHandles$Lookup",
+        "declaredPermissionMatched": false
+      },
+      {
+        "category": "dynamic_loading_or_reflection",
+        "className": "local/zhidian/automesh/ZhidianAlgorithm",
+        "symbol": "java/lang/invoke/MethodHandles$Lookup",
+        "declaredPermissionMatched": false
+      },
+      {
+        "category": "dynamic_loading_or_reflection",
+        "className": "local/zhidian/automesh/ZhidianCompute",
+        "symbol": "java/lang/invoke/MethodHandles$Lookup",
+        "declaredPermissionMatched": false
+      },
+      {
+        "category": "dynamic_loading_or_reflection",
+        "className": "local/zhidian/automesh/ZhidianCompute$PixelJob",
+        "symbol": "java/lang/invoke/MethodHandles$Lookup",
+        "declaredPermissionMatched": false
+      },
+      {
+        "category": "dynamic_loading_or_reflection",
+        "className": "local/zhidian/automesh/ZhidianCompute$WorkerClient",
+        "symbol": "java/lang/invoke/MethodHandles$Lookup",
+        "declaredPermissionMatched": false
+      },
+      {
+        "category": "dynamic_loading_or_reflection",
+        "className": "local/zhidian/automesh/ZhidianCompute$WorkerRun",
+        "symbol": "java/lang/invoke/MethodHandles$Lookup",
+        "declaredPermissionMatched": false
+      },
+      {
+        "category": "dynamic_loading_or_reflection",
+        "className": "local/zhidian/automesh/ZhidianLearning",
+        "symbol": "java/lang/invoke/MethodHandles$Lookup",
+        "declaredPermissionMatched": false
+      },
+      {
+        "category": "dynamic_loading_or_reflection",
+        "className": "local/zhidian/automesh/ZhidianPlugin",
+        "symbol": "java/lang/invoke/MethodHandles$Lookup",
+        "declaredPermissionMatched": false
+      },
+      {
+        "category": "dynamic_loading_or_reflection",
+        "className": "local/zhidian/automesh/ZhidianProfile",
+        "symbol": "java/lang/invoke/MethodHandles$Lookup",
+        "declaredPermissionMatched": false
+      },
+      {
+        "category": "dynamic_loading_or_reflection",
+        "className": "local/zhidian/automesh/ZhidianProfileStore",
+        "symbol": "java/lang/invoke/MethodHandles$Lookup",
+        "declaredPermissionMatched": false
+      },
+      {
+        "category": "dynamic_loading_or_reflection",
+        "className": "org/tukaani/xz/ArrayCache",
+        "symbol": "java/lang/invoke/MethodHandles$Lookup",
+        "declaredPermissionMatched": false
+      },
+      {
+        "category": "dynamic_loading_or_reflection",
+        "className": "org/tukaani/xz/BlockInputStream",
+        "symbol": "java/lang/invoke/MethodHandles$Lookup",
+        "declaredPermissionMatched": false
+      },
+      {
+        "category": "dynamic_loading_or_reflection",
+        "className": "org/tukaani/xz/DeltaOptions",
+        "symbol": "java/lang/invoke/MethodHandles$Lookup",
+        "declaredPermissionMatched": false
+      },
+      {
+        "category": "dynamic_loading_or_reflection",
+        "className": "org/tukaani/xz/LZMA2InputStream",
+        "symbol": "java/lang/invoke/MethodHandles$Lookup",
+        "declaredPermissionMatched": false
+      },
+      {
+        "category": "dynamic_loading_or_reflection",
+        "className": "org/tukaani/xz/LZMA2Options",
+        "symbol": "java/lang/invoke/MethodHandles$Lookup",
+        "declaredPermissionMatched": false
+      },
+      {
+        "category": "dynamic_loading_or_reflection",
+        "className": "org/tukaani/xz/LZMAOutputStream",
+        "symbol": "java/lang/invoke/MethodHandles$Lookup",
+        "declaredPermissionMatched": false
+      },
+      {
+        "category": "dynamic_loading_or_reflection",
+        "className": "org/tukaani/xz/MemoryLimitException",
+        "symbol": "java/lang/invoke/MethodHandles$Lookup",
+        "declaredPermissionMatched": false
+      },
+      {
+        "category": "dynamic_loading_or_reflection",
+        "className": "org/tukaani/xz/SeekableXZInputStream",
+        "symbol": "java/lang/invoke/MethodHandles$Lookup",
+        "declaredPermissionMatched": false
+      },
+      {
+        "category": "dynamic_loading_or_reflection",
+        "className": "org/tukaani/xz/check/Check",
+        "symbol": "java/lang/invoke/MethodHandles$Lookup",
+        "declaredPermissionMatched": false
+      },
+      {
+        "category": "dynamic_loading_or_reflection",
+        "className": "org/tukaani/xz/delta/DeltaCoder",
+        "symbol": "java/lang/invoke/MethodHandles$Lookup",
+        "declaredPermissionMatched": false
+      },
+      {
+        "category": "dynamic_loading_or_reflection",
+        "className": "org/tukaani/xz/simple/SimpleFilter",
+        "symbol": "java/lang/invoke/MethodHandles$Lookup",
+        "declaredPermissionMatched": false
+      },
+      {
+        "category": "filesystem_io",
+        "className": "local/zhidian/automesh/NativeProfiles",
+        "symbol": "java/nio/file/Files.createDirectories",
+        "declaredPermissionMatched": false
+      },
+      {
+        "category": "filesystem_io",
+        "className": "local/zhidian/automesh/NativeProfiles",
+        "symbol": "java/nio/file/Files.exists",
+        "declaredPermissionMatched": true
+      },
+      {
+        "category": "filesystem_io",
+        "className": "local/zhidian/automesh/NativeProfiles",
+        "symbol": "java/nio/file/Files.move",
+        "declaredPermissionMatched": false
+      },
+      {
+        "category": "filesystem_io",
+        "className": "local/zhidian/automesh/NativeProfiles",
+        "symbol": "java/nio/file/Files.newInputStream",
+        "declaredPermissionMatched": true
+      },
+      {
+        "category": "filesystem_io",
+        "className": "local/zhidian/automesh/NativeProfiles",
+        "symbol": "java/nio/file/Files.newOutputStream",
+        "declaredPermissionMatched": false
+      },
+      {
+        "category": "filesystem_io",
+        "className": "local/zhidian/automesh/ZhidianCompute",
+        "symbol": "java/nio/file/Files.createDirectories",
+        "declaredPermissionMatched": false
+      },
+      {
+        "category": "filesystem_io",
+        "className": "local/zhidian/automesh/ZhidianCompute",
+        "symbol": "java/nio/file/Files.deleteIfExists",
+        "declaredPermissionMatched": false
+      },
+      {
+        "category": "filesystem_io",
+        "className": "local/zhidian/automesh/ZhidianCompute",
+        "symbol": "java/nio/file/Files.exists",
+        "declaredPermissionMatched": true
+      },
+      {
+        "category": "filesystem_io",
+        "className": "local/zhidian/automesh/ZhidianCompute",
+        "symbol": "java/nio/file/Files.isRegularFile",
+        "declaredPermissionMatched": true
+      },
+      {
+        "category": "filesystem_io",
+        "className": "local/zhidian/automesh/ZhidianCompute",
+        "symbol": "java/nio/file/Files.newOutputStream",
+        "declaredPermissionMatched": false
+      },
+      {
+        "category": "filesystem_io",
+        "className": "local/zhidian/automesh/ZhidianCompute",
+        "symbol": "java/nio/file/Files.readAllBytes",
+        "declaredPermissionMatched": true
+      },
+      {
+        "category": "filesystem_io",
+        "className": "local/zhidian/automesh/ZhidianCompute",
+        "symbol": "java/nio/file/Files.walk",
+        "declaredPermissionMatched": true
+      },
+      {
+        "category": "filesystem_io",
+        "className": "local/zhidian/automesh/ZhidianLearning",
+        "symbol": "java/nio/file/Files.createDirectories",
+        "declaredPermissionMatched": false
+      },
+      {
+        "category": "filesystem_io",
+        "className": "local/zhidian/automesh/ZhidianLearning",
+        "symbol": "java/nio/file/Files.createTempDirectory",
+        "declaredPermissionMatched": false
+      },
+      {
+        "category": "filesystem_io",
+        "className": "local/zhidian/automesh/ZhidianLearning",
+        "symbol": "java/nio/file/Files.isRegularFile",
+        "declaredPermissionMatched": true
+      },
+      {
+        "category": "filesystem_io",
+        "className": "local/zhidian/automesh/ZhidianLearning",
+        "symbol": "java/nio/file/Files.newOutputStream",
+        "declaredPermissionMatched": false
+      },
+      {
+        "category": "filesystem_io",
+        "className": "local/zhidian/automesh/ZhidianLearning",
+        "symbol": "java/nio/file/Files.readString",
+        "declaredPermissionMatched": true
+      },
+      {
+        "category": "filesystem_io",
+        "className": "local/zhidian/automesh/ZhidianLearning",
+        "symbol": "java/nio/file/Files.write",
+        "declaredPermissionMatched": false
+      },
+      {
+        "category": "filesystem_io",
+        "className": "local/zhidian/automesh/ZhidianLearning",
+        "symbol": "java/nio/file/Files.writeString",
+        "declaredPermissionMatched": false
+      },
+      {
+        "category": "filesystem_io",
+        "className": "local/zhidian/automesh/ZhidianProfileStore",
+        "symbol": "java/nio/file/Files.createDirectories",
+        "declaredPermissionMatched": false
+      },
+      {
+        "category": "filesystem_io",
+        "className": "local/zhidian/automesh/ZhidianProfileStore",
+        "symbol": "java/nio/file/Files.getLastModifiedTime",
+        "declaredPermissionMatched": true
+      },
+      {
+        "category": "filesystem_io",
+        "className": "local/zhidian/automesh/ZhidianProfileStore",
+        "symbol": "java/nio/file/Files.isDirectory",
+        "declaredPermissionMatched": true
+      },
+      {
+        "category": "filesystem_io",
+        "className": "local/zhidian/automesh/ZhidianProfileStore",
+        "symbol": "java/nio/file/Files.isRegularFile",
+        "declaredPermissionMatched": true
+      },
+      {
+        "category": "filesystem_io",
+        "className": "local/zhidian/automesh/ZhidianProfileStore",
+        "symbol": "java/nio/file/Files.list",
+        "declaredPermissionMatched": true
+      },
+      {
+        "category": "filesystem_io",
+        "className": "local/zhidian/automesh/ZhidianProfileStore",
+        "symbol": "java/nio/file/Files.move",
+        "declaredPermissionMatched": false
+      },
+      {
+        "category": "filesystem_io",
+        "className": "local/zhidian/automesh/ZhidianProfileStore",
+        "symbol": "java/nio/file/Files.readString",
+        "declaredPermissionMatched": true
+      },
+      {
+        "category": "filesystem_io",
+        "className": "local/zhidian/automesh/ZhidianProfileStore",
+        "symbol": "java/nio/file/Files.size",
+        "declaredPermissionMatched": true
+      },
+      {
+        "category": "filesystem_io",
+        "className": "local/zhidian/automesh/ZhidianProfileStore",
+        "symbol": "java/nio/file/Files.writeString",
+        "declaredPermissionMatched": false
+      },
+      {
+        "category": "filesystem_io",
+        "className": "org/tukaani/xz/SeekableFileInputStream",
+        "symbol": "java/io/RandomAccessFile.<init>",
+        "declaredPermissionMatched": false
+      },
+      {
+        "category": "filesystem_io",
+        "className": "org/tukaani/xz/SeekableFileInputStream",
+        "symbol": "java/io/RandomAccessFile.close",
+        "declaredPermissionMatched": false
+      },
+      {
+        "category": "filesystem_io",
+        "className": "org/tukaani/xz/SeekableFileInputStream",
+        "symbol": "java/io/RandomAccessFile.getFilePointer",
+        "declaredPermissionMatched": false
+      },
+      {
+        "category": "filesystem_io",
+        "className": "org/tukaani/xz/SeekableFileInputStream",
+        "symbol": "java/io/RandomAccessFile.length",
+        "declaredPermissionMatched": false
+      },
+      {
+        "category": "filesystem_io",
+        "className": "org/tukaani/xz/SeekableFileInputStream",
+        "symbol": "java/io/RandomAccessFile.read",
+        "declaredPermissionMatched": false
+      },
+      {
+        "category": "filesystem_io",
+        "className": "org/tukaani/xz/SeekableFileInputStream",
+        "symbol": "java/io/RandomAccessFile.seek",
+        "declaredPermissionMatched": false
+      },
+      {
+        "category": "process_execution",
+        "className": "local/zhidian/automesh/ZhidianCompute$WorkerClient",
+        "symbol": "java/lang/ProcessBuilder.<init>",
+        "declaredPermissionMatched": false
+      },
+      {
+        "category": "process_execution",
+        "className": "local/zhidian/automesh/ZhidianCompute$WorkerClient",
+        "symbol": "java/lang/ProcessBuilder.directory",
+        "declaredPermissionMatched": false
+      },
+      {
+        "category": "process_execution",
+        "className": "local/zhidian/automesh/ZhidianCompute$WorkerClient",
+        "symbol": "java/lang/ProcessBuilder.environment",
+        "declaredPermissionMatched": false
+      },
+      {
+        "category": "process_execution",
+        "className": "local/zhidian/automesh/ZhidianCompute$WorkerClient",
+        "symbol": "java/lang/ProcessBuilder.redirectError",
+        "declaredPermissionMatched": false
+      },
+      {
+        "category": "process_execution",
+        "className": "local/zhidian/automesh/ZhidianCompute$WorkerClient",
+        "symbol": "java/lang/ProcessBuilder.redirectErrorStream",
+        "declaredPermissionMatched": false
+      },
+      {
+        "category": "process_execution",
+        "className": "local/zhidian/automesh/ZhidianCompute$WorkerClient",
+        "symbol": "java/lang/ProcessBuilder.start",
+        "declaredPermissionMatched": false
+      },
+      {
+        "category": "process_execution",
+        "className": "local/zhidian/automesh/ZhidianLearning",
+        "symbol": "java/lang/ProcessBuilder.<init>",
+        "declaredPermissionMatched": false
+      },
+      {
+        "category": "process_execution",
+        "className": "local/zhidian/automesh/ZhidianLearning",
+        "symbol": "java/lang/ProcessBuilder.directory",
+        "declaredPermissionMatched": false
+      },
+      {
+        "category": "process_execution",
+        "className": "local/zhidian/automesh/ZhidianLearning",
+        "symbol": "java/lang/ProcessBuilder.environment",
+        "declaredPermissionMatched": false
+      },
+      {
+        "category": "process_execution",
+        "className": "local/zhidian/automesh/ZhidianLearning",
+        "symbol": "java/lang/ProcessBuilder.redirectErrorStream",
+        "declaredPermissionMatched": false
+      },
+      {
+        "category": "process_execution",
+        "className": "local/zhidian/automesh/ZhidianLearning",
+        "symbol": "java/lang/ProcessBuilder.redirectOutput",
+        "declaredPermissionMatched": false
+      },
+      {
+        "category": "process_execution",
+        "className": "local/zhidian/automesh/ZhidianLearning",
+        "symbol": "java/lang/ProcessBuilder.start",
+        "declaredPermissionMatched": false
+      }
+    ]
+  },
+  "readmes": {}
+}

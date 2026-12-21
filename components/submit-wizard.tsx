@@ -52,7 +52,7 @@ import {
 } from "@/lib/submissions/client-chunk-packer";
 import type { ChunkedUploadDescriptor } from "@/lib/submissions/chunk-staging.d.mts";
 
-const SUMMARY_OVERRIDE_LOCALES = ["en", "zh", "ja", "ko"] as const;
+const SUMMARY_OVERRIDE_LOCALES = ["zh", "en", "ja", "ko"] as const;
 type SummaryOverrideLocale = (typeof SUMMARY_OVERRIDE_LOCALES)[number];
 type SubmissionMode = "upload" | "github";
 
@@ -209,7 +209,6 @@ export function SubmitWizard() {
   const [uploadTarget, setUploadTarget] = useState<SelectedUploadTarget | null>(null);
   const [stagedChunkedUpload, setStagedChunkedUpload] = useState<ChunkedUploadDescriptor | null>(null);
   const [uploadProgressText, setUploadProgressText] = useState<string | null>(null);
-  const [uploadChannel, setUploadChannel] = useState<"stable" | "preview">("stable");
   const [dragActive, setDragActive] = useState(false);
   const archiveInputRef = useRef<HTMLInputElement | null>(null);
   const folderInputRef = useRef<HTMLInputElement | null>(null);
@@ -518,7 +517,7 @@ export function SubmitWizard() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             ...sharedOverrides,
-            channel: uploadChannel,
+            channel: "stable",
             folderName: uploadTarget.kind === "directory" ? uploadTarget.folderName : undefined,
             chunkedUpload: stagedChunkedUpload,
           }),
@@ -551,7 +550,7 @@ export function SubmitWizard() {
           "payload",
           JSON.stringify({
             ...sharedOverrides,
-            channel: uploadChannel,
+            channel: "stable",
             folderName: uploadTarget.kind === "directory" ? uploadTarget.folderName : undefined,
           }),
         );
@@ -633,7 +632,7 @@ export function SubmitWizard() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           ...sharedOverrides,
-          channel: uploadChannel,
+          channel: "stable",
           folderName: uploadTarget.kind === "directory" ? uploadTarget.folderName : undefined,
           chunkedUpload: descriptor,
         }),
@@ -655,6 +654,7 @@ export function SubmitWizard() {
 
   const handleRunPreflight = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (!slugOverride.trim()) return;
     if (mode === "github" && (!selectedTag || !selectedAssetName)) return;
     if (mode === "upload" && !uploadTarget) return;
 
@@ -1022,24 +1022,6 @@ export function SubmitWizard() {
                     </div>
                   )}
 
-                  <div className="max-w-xs">
-                    <label className="block space-y-1.5">
-                      <span className="text-xs font-mono font-semibold uppercase tracking-wider text-[var(--tb-muted)]">
-                        {copy.submit.channelSelectLabel}
-                      </span>
-                      <select
-                        value={uploadChannel}
-                        onChange={(event) =>
-                          setUploadChannel(event.target.value === "preview" ? "preview" : "stable")
-                        }
-                        className="w-full rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] px-3.5 py-2 text-sm text-[var(--tb-ink)] focus:border-[var(--tb-violet)] focus:outline-none"
-                      >
-                        <option value="stable">{copy.submit.channelStableOption}</option>
-                        <option value="preview">{copy.submit.channelPreviewOption}</option>
-                      </select>
-                    </label>
-                  </div>
-
                   <OptionalOverridesPanel
                     copy={copy}
                     slugOverride={slugOverride}
@@ -1062,7 +1044,7 @@ export function SubmitWizard() {
                   <div className="flex justify-end">
                     <button
                       type="submit"
-                      disabled={preflightLoading || !uploadTarget}
+                      disabled={preflightLoading || !uploadTarget || !slugOverride.trim()}
                       className="inline-flex items-center gap-2 rounded-full bg-[var(--tb-violet)] px-6 py-3 text-sm font-medium text-white shadow-sm hover:bg-[var(--tb-deep)] disabled:opacity-50 cursor-pointer"
                     >
                       {preflightLoading ? (
@@ -1272,7 +1254,7 @@ export function SubmitWizard() {
                           <div className="flex justify-end">
                             <button
                               type="submit"
-                              disabled={preflightLoading || !selectedTag || !selectedAssetName}
+                              disabled={preflightLoading || !selectedTag || !selectedAssetName || !slugOverride.trim()}
                               className="inline-flex items-center gap-2 rounded-full bg-[var(--tb-violet)] px-6 py-3 text-sm font-medium text-white shadow-sm hover:bg-[var(--tb-deep)] disabled:opacity-50 cursor-pointer"
                             >
                               {preflightLoading ? (
@@ -1352,7 +1334,22 @@ function OptionalOverridesPanel({
       </h3>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <label className="block space-y-1">
+        <label className="block space-y-1.5">
+          <span className="text-xs font-medium text-[var(--tb-ink)]">
+            {copy.submit.slugOverrideLabel} <span className="text-rose-600">*</span>
+          </span>
+          <input
+            type="text"
+            required
+            value={slugOverride}
+            onChange={(event) => onSlugChange(event.target.value)}
+            disabled={slugLocked}
+            placeholder="my-plugin"
+            className="w-full rounded-xl border border-[var(--tb-border)] bg-white px-3 py-2 text-sm font-mono text-[var(--tb-ink)] disabled:bg-[var(--tb-soft)] disabled:text-[var(--tb-muted)] focus:border-[var(--tb-violet)] focus:outline-none"
+          />
+        </label>
+
+        <label className="block space-y-1.5">
           <span className="text-xs font-medium text-[var(--tb-ink)]">
             {copy.submit.authorOverrideLabel}
           </span>
@@ -1364,29 +1361,9 @@ function OptionalOverridesPanel({
             placeholder={copy.submit.authorOverridePlaceholder}
             className="w-full rounded-xl border border-[var(--tb-border)] bg-white px-3 py-2 text-sm text-[var(--tb-ink)] focus:border-[var(--tb-violet)] focus:outline-none"
           />
-          <span className="block text-[11px] text-[var(--tb-muted)]">
-            {copy.submit.authorOverrideHint}
-          </span>
         </label>
 
-        <label className="block space-y-1">
-          <span className="text-xs font-medium text-[var(--tb-ink)]">
-            {copy.submit.slugOverrideLabel}
-          </span>
-          <input
-            type="text"
-            value={slugOverride}
-            onChange={(event) => onSlugChange(event.target.value)}
-            disabled={slugLocked}
-            placeholder="my-plugin"
-            className="w-full rounded-xl border border-[var(--tb-border)] bg-white px-3 py-2 text-sm font-mono text-[var(--tb-ink)] disabled:bg-[var(--tb-soft)] disabled:text-[var(--tb-muted)] focus:border-[var(--tb-violet)] focus:outline-none"
-          />
-          <span className="block text-[11px] text-[var(--tb-muted)]">
-            {copy.submit.slugOverrideHint}
-          </span>
-        </label>
-
-        <label className="block space-y-1">
+        <label className="block space-y-1.5">
           <span className="text-xs font-medium text-[var(--tb-ink)]">
             {copy.submit.homepageUrlLabel}
           </span>
@@ -1397,12 +1374,9 @@ function OptionalOverridesPanel({
             placeholder={copy.submit.homepageUrlPlaceholder}
             className="w-full rounded-xl border border-[var(--tb-border)] bg-white px-3 py-2 text-sm font-mono text-[var(--tb-ink)] focus:border-[var(--tb-violet)] focus:outline-none"
           />
-          <span className="block text-[11px] text-[var(--tb-muted)]">
-            {copy.submit.homepageUrlHint}
-          </span>
         </label>
 
-        <label className="block space-y-1">
+        <label className="block space-y-1.5">
           <span className="text-xs font-medium text-[var(--tb-ink)]">
             {copy.submit.supportUrlLabel}
           </span>
@@ -1413,21 +1387,18 @@ function OptionalOverridesPanel({
             placeholder="https://..."
             className="w-full rounded-xl border border-[var(--tb-border)] bg-white px-3 py-2 text-sm font-mono text-[var(--tb-ink)] focus:border-[var(--tb-violet)] focus:outline-none"
           />
-          <span className="block text-[11px] text-[var(--tb-muted)]">
-            {copy.submit.supportUrlHint}
-          </span>
         </label>
       </div>
 
-      <div className="space-y-2">
+      <div className="space-y-2.5">
         <span className="block text-xs font-medium text-[var(--tb-ink)]">
           {copy.submit.summaryOverridesLabel}
         </span>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <div className="space-y-2.5">
           {SUMMARY_OVERRIDE_LOCALES.map((loc) => (
-            <label key={loc} className="flex items-center gap-2">
-              <span className="w-8 font-mono text-xs font-semibold uppercase text-[var(--tb-muted)]">
-                {loc}
+            <label key={loc} className="flex items-center gap-3">
+              <span className="w-16 shrink-0 text-xs font-medium text-[var(--tb-ink)]">
+                {copy.submit.summaryLocaleLabels[loc]}
               </span>
               <input
                 type="text"
@@ -1440,7 +1411,7 @@ function OptionalOverridesPanel({
                   }))
                 }
                 placeholder={copy.submit.summaryOverridePlaceholder}
-                className="flex-1 rounded-lg border border-[var(--tb-border)] bg-white px-3 py-1.5 text-xs text-[var(--tb-ink)] focus:border-[var(--tb-violet)] focus:outline-none"
+                className="flex-1 rounded-xl border border-[var(--tb-border)] bg-white px-3 py-2 text-sm text-[var(--tb-ink)] focus:border-[var(--tb-violet)] focus:outline-none"
               />
             </label>
           ))}

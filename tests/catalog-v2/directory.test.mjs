@@ -4,6 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
+  applyLocalVisibilityOverride,
   collectAvailableCategories,
   collectAvailableTags,
   filterPlugins,
@@ -13,11 +14,15 @@ import {
   getDirectoryPluginBySlug,
   getDirectoryPlugins,
   getDirectoryListingPlugins,
+  getLiveDirectoryListingPlugins,
+  getLivePluginDetail,
   loadDirectorySnapshot,
   normalizeCatalogLocale,
   projectCatalogToDirectory,
+  resetLiveOwnershipStateForTest,
   resolveLocalizedPlugin,
   serveLegacyPlugins,
+  serveLiveLegacyPlugins,
 } from "../../lib/directory.ts";
 import { withBasePath } from "../../lib/base-path.mjs";
 import { deployPair, makeCatalog, makePlugin, makePopulatedDirectoryCatalog, makeRelease } from "./fixtures.mjs";
@@ -279,5 +284,71 @@ test("directory view preserves reviewed-third-party trust, forwards permissions,
     } else {
       process.env.__NEXT_ROUTER_BASEPATH = prevBasePath;
     }
+  }
+});
+
+test("live visibility overrides hide and restore third-party plugins immediately across listing, detail, and legacy API", async () => {
+  const dir = tempDir();
+  try {
+    const catalog = makeCatalog({
+      plugins: [
+        makePlugin({
+          id: "com.example.mesh-sync",
+          slug: "mesh-sync",
+          name: "Mesh Sync",
+          trust: "reviewed-third-party",
+          releases: [makeRelease({ version: "0.4.0", channel: "stable" })],
+        }),
+      ],
+    });
+    deployPair(dir, {
+      catalog,
+      keyId: "turboism-official-v1",
+      purpose: "production",
+      generationId: "00000001",
+    });
+    const ownershipFile = path.join(dir, "ownership.json");
+    writeFileSync(
+      ownershipFile,
+      JSON.stringify({
+        format: "turboism.plugin.ownership",
+        schemaVersion: 1,
+        claims: {
+          "com.example.mesh-sync": {
+            slug: "mesh-sync",
+            ownerGithubId: 42,
+            ownerLogin: "demo-owner",
+            repoId: 1001,
+            repository: "https://github.com/demo-owner/mesh-sync",
+            claimedAt: "2026-12-21T00:00:00Z",
+          },
+        },
+      }),
+      "utf8",
+    );
+    const storage = {
+      dir,
+      trustedKeysFile: path.join(dir, "trusted-keys.json"),
+      ownershipFile,
+      env: {},
+    };
+
+    assert.equal((await getLiveDirectoryListingPlugins(storage)).length, 1);
+    assert.ok(await getLivePluginDetail("mesh-sync", storage));
+
+    applyLocalVisibilityOverride("com.example.mesh-sync", true);
+    assert.equal((await getLiveDirectoryListingPlugins(storage)).length, 0);
+    assert.equal(await getLivePluginDetail("mesh-sync", storage), undefined);
+    const hiddenApiBody = await (await serveLiveLegacyPlugins(storage)).json();
+    assert.equal(hiddenApiBody.length, 0);
+
+    applyLocalVisibilityOverride("com.example.mesh-sync", false);
+    assert.equal((await getLiveDirectoryListingPlugins(storage)).length, 1);
+    assert.ok(await getLivePluginDetail("mesh-sync", storage));
+    const visibleApiBody = await (await serveLiveLegacyPlugins(storage)).json();
+    assert.equal(visibleApiBody.length, 1);
+  } finally {
+    resetLiveOwnershipStateForTest();
+    rmSync(dir, { recursive: true, force: true });
   }
 });

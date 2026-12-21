@@ -30,6 +30,11 @@ import {
   type VerificationState,
 } from "./directory-view.mjs";
 import {
+  createInstallationAccessToken,
+  fetchRemoteOwnershipRegistry,
+  resolveSubmissionRuntimeConfig,
+} from "./submissions/github-client.mjs";
+import {
   buildNamespacedThirdPartySlug,
   parseOwnershipRegistry,
   resolvePluginPublicRoutePath,
@@ -66,10 +71,15 @@ export interface DirectoryStorageOptions {
   dir?: string;
   trustedKeysFile?: string;
   ownershipFile?: string;
+  env?: Record<string, string | undefined>;
+  fetchImpl?: typeof fetch;
 }
+
+export const PLUGIN_VISIBILITY_CACHE_TAG = "plugin-visibility";
 
 const MAX_OWNERSHIP_SIDE_BYTES = 2 * 1024 * 1024;
 const MAX_SNAPSHOT_CACHE_ENTRIES = 8;
+const LIVE_OWNERSHIP_CACHE_TTL_MS = 30_000;
 const CURRENT_POINTER_FILENAME = "current";
 const GENERATIONS_DIR_NAME = "generations";
 const CATALOG_FILENAME = "catalog.json";
@@ -81,7 +91,14 @@ interface CachedSnapshotEntry {
   snapshot: DirectorySnapshot;
 }
 
+interface CachedLiveOwnershipEntry {
+  claims: Record<string, OwnershipClaim>;
+  expiresAtMs: number;
+}
+
 const snapshotCache = new Map<string, CachedSnapshotEntry>();
+let liveOwnershipCache: CachedLiveOwnershipEntry | null = null;
+const localVisibilityOverrides = new Map<string, boolean>();
 
 function readRegularFileStamp(filePath: string): string | null {
   try {
@@ -146,6 +163,90 @@ function loadOwnershipClaimsById(ownershipFile: string): Record<string, Ownershi
   }
 }
 
+function mergeVisibilityOverrides(
+  baseClaims: Record<string, OwnershipClaim>,
+): Record<string, OwnershipClaim> {
+  if (localVisibilityOverrides.size === 0) {
+    return baseClaims;
+  }
+  const merged: Record<string, OwnershipClaim> = { ...baseClaims };
+  for (const [pluginId, hidden] of localVisibilityOverrides.entries()) {
+    const existing = merged[pluginId];
+    if (!existing) continue;
+    merged[pluginId] = hidden ? { ...existing, hidden: true } : { ...existing, hidden: false };
+  }
+  return merged;
+}
+
+/** Clears the cached remote ownership registry so the next read fetches fresh state. */
+export function invalidateLiveOwnershipCache(): void {
+  liveOwnershipCache = null;
+}
+
+/** Records an immediate in-process visibility change and drops stale remote ownership cache. */
+export function applyLocalVisibilityOverride(pluginId: string, hidden: boolean): void {
+  if (typeof pluginId !== "string" || pluginId.trim().length === 0) return;
+  localVisibilityOverrides.set(pluginId.trim(), hidden);
+  liveOwnershipCache = null;
+}
+
+/** Clears all in-process visibility overrides and cached remote ownership data. */
+export function resetLiveOwnershipStateForTest(): void {
+  localVisibilityOverrides.clear();
+  liveOwnershipCache = null;
+}
+
+/**
+ * Loads the freshest ownership claims by querying GitHub when submission bot credentials
+ * are configured, falling back to the bundled ownership sidecar on disk.
+ */
+export async function loadLiveOwnershipClaims(
+  storage?: DirectoryStorageOptions,
+): Promise<Record<string, OwnershipClaim>> {
+  const { ownershipFile } = resolveStoragePaths(storage);
+  const env = storage?.env ?? process.env;
+  const config = resolveSubmissionRuntimeConfig(env);
+
+  if (config.submissionBotConfigured) {
+    const now = Date.now();
+    if (liveOwnershipCache !== null && now < liveOwnershipCache.expiresAtMs && !storage?.fetchImpl) {
+      return mergeVisibilityOverrides(liveOwnershipCache.claims);
+    }
+    try {
+      const fetchImpl = storage?.fetchImpl ?? fetch;
+      const tokenResult = await createInstallationAccessToken({
+        appId: config.githubSubmissionAppId,
+        installationId: config.githubSubmissionInstallationId,
+        privateKeyPem: config.githubSubmissionPrivateKeyPem,
+        fetchImpl,
+      });
+      const remote = await fetchRemoteOwnershipRegistry({
+        installationToken: tokenResult.token,
+        directoryRepo: config.directoryRepo,
+        baseBranch: config.directoryBaseBranch,
+        fetchImpl,
+      });
+      for (const [pluginId, expectedHidden] of localVisibilityOverrides.entries()) {
+        const remoteHidden = Boolean(remote.registry.claims[pluginId]?.hidden);
+        if (remoteHidden === expectedHidden) {
+          localVisibilityOverrides.delete(pluginId);
+        }
+      }
+      if (!storage?.fetchImpl) {
+        liveOwnershipCache = {
+          claims: remote.registry.claims,
+          expiresAtMs: now + LIVE_OWNERSHIP_CACHE_TTL_MS,
+        };
+      }
+      return mergeVisibilityOverrides(remote.registry.claims);
+    } catch {
+      // Fall back to the bundled ownership sidecar when remote lookup fails.
+    }
+  }
+
+  return mergeVisibilityOverrides(loadOwnershipClaimsById(ownershipFile));
+}
+
 export function loadDirectorySnapshot(storage?: DirectoryStorageOptions): DirectorySnapshot {
   const { dir, trustedKeysFile } = resolveStoragePaths(storage);
   const cacheKey = `${dir}\0${trustedKeysFile}`;
@@ -192,12 +293,12 @@ export type DirectoryListingEntry = Pick<PluginEntry,
   routePath?: string;
 };
 
-export function getDirectoryListingPlugins(storage?: DirectoryStorageOptions): DirectoryListingEntry[] {
-  const { ownershipFile } = resolveStoragePaths(storage);
-  const claims = loadOwnershipClaimsById(ownershipFile);
-  return getDirectoryPlugins(storage).map((plugin) => {
-    const ownerLogin = claims[plugin.id]?.ownerLogin ?? null;
-    return {
+function mapDirectoryListingEntry(
+  plugin: PluginEntry,
+  claims: Record<string, OwnershipClaim>,
+): DirectoryListingEntry {
+  const ownerLogin = claims[plugin.id]?.ownerLogin ?? null;
+  return {
     id: plugin.id,
     slug: plugin.slug,
     routePath: resolvePluginPublicRoutePath(plugin, ownerLogin),
@@ -218,7 +319,24 @@ export function getDirectoryListingPlugins(storage?: DirectoryStorageOptions): D
     recommendedDownloadUrl: plugin.recommendedDownloadUrl,
     frameworkFloor: plugin.frameworkFloor,
   };
-  });
+}
+
+export function getDirectoryListingPlugins(storage?: DirectoryStorageOptions): DirectoryListingEntry[] {
+  const { ownershipFile } = resolveStoragePaths(storage);
+  const claims = mergeVisibilityOverrides(loadOwnershipClaimsById(ownershipFile));
+  return loadDirectorySnapshot(storage)
+    .plugins.filter((plugin) => claims[plugin.id]?.hidden !== true)
+    .map((plugin) => mapDirectoryListingEntry(plugin, claims));
+}
+
+/** Projects public listing cards using live ownership visibility state. */
+export async function getLiveDirectoryListingPlugins(
+  storage?: DirectoryStorageOptions,
+): Promise<DirectoryListingEntry[]> {
+  const claims = await loadLiveOwnershipClaims(storage);
+  return loadDirectorySnapshot(storage)
+    .plugins.filter((plugin) => claims[plugin.id]?.hidden !== true)
+    .map((plugin) => mapDirectoryListingEntry(plugin, claims));
 }
 
 export function getDirectoryPluginBySlug(
@@ -234,12 +352,9 @@ export interface DependencyPluginTarget {
   localizations: PluginLocalizations;
 }
 
-/**
- * Reads one plugin together with the generation that owns its README files and optional
- * verified GitHub submitter provenance (`ownerLogin`) from `catalog/v2/ownership.json`.
- */
-export function getPluginDetail(
+function buildPluginDetailWithClaims(
   slug: string,
+  claims: Record<string, OwnershipClaim>,
   storage?: DirectoryStorageOptions,
 ):
   | {
@@ -249,12 +364,10 @@ export function getPluginDetail(
       verifiedOwnerLogin: string | null;
     }
   | undefined {
-  const { ownershipFile } = resolveStoragePaths(storage);
   const snapshot = loadDirectorySnapshot(storage);
   const plugin = snapshot.plugins.find((entry) => entry.slug === slug);
   if (!plugin) return undefined;
 
-  const claims = loadOwnershipClaimsById(ownershipFile);
   if (claims[plugin.id]?.hidden === true) return undefined;
   const verifiedOwnerLogin = claims[plugin.id]?.ownerLogin ?? null;
 
@@ -279,6 +392,35 @@ export function getPluginDetail(
   };
 }
 
+/**
+ * Reads one plugin together with the generation that owns its README files and optional
+ * verified GitHub submitter provenance (`ownerLogin`) from `catalog/v2/ownership.json`.
+ */
+export function getPluginDetail(
+  slug: string,
+  storage?: DirectoryStorageOptions,
+):
+  | {
+      plugin: PluginEntry;
+      readmeBasePath: string;
+      dependencyPlugins: Record<string, DependencyPluginTarget>;
+      verifiedOwnerLogin: string | null;
+    }
+  | undefined {
+  const { ownershipFile } = resolveStoragePaths(storage);
+  const claims = mergeVisibilityOverrides(loadOwnershipClaimsById(ownershipFile));
+  return buildPluginDetailWithClaims(slug, claims, storage);
+}
+
+/** Reads one plugin detail view using live ownership visibility state. */
+export async function getLivePluginDetail(
+  slug: string,
+  storage?: DirectoryStorageOptions,
+) {
+  const claims = await loadLiveOwnershipClaims(storage);
+  return buildPluginDetailWithClaims(slug, claims, storage);
+}
+
 
 export function getThirdPartyOwnerSlugParams(
   storage?: DirectoryStorageOptions,
@@ -299,32 +441,50 @@ export function getThirdPartyOwnerSlugParams(
   return params;
 }
 
-export function getPluginDetailByOwnerAndSlug(
+function resolvePluginDetailByOwnerAndSlugWithClaims(
   owner: string,
   localSlug: string,
+  claims: Record<string, OwnershipClaim>,
   storage?: DirectoryStorageOptions,
 ) {
-  const { ownershipFile } = resolveStoragePaths(storage);
-  const claims = loadOwnershipClaimsById(ownershipFile);
   const namespacedCandidate = buildNamespacedThirdPartySlug(owner, localSlug);
-  const detail = getPluginDetail(namespacedCandidate, storage);
+  const detail = buildPluginDetailWithClaims(namespacedCandidate, claims, storage);
   if (detail) {
     const claimOwner = claims[detail.plugin.id]?.ownerLogin;
     if (!claimOwner || claimOwner.toLowerCase() === owner.toLowerCase()) {
       return detail;
     }
   }
-  // Fallback lookup if a legacy claim stored an unprefixed slug owned by `owner`
   for (const [pluginId, claim] of Object.entries(claims)) {
     if (claim.ownerLogin.toLowerCase() === owner.toLowerCase() && claim.slug === localSlug.toLowerCase()) {
       const snapshot = loadDirectorySnapshot(storage);
       const matched = snapshot.plugins.find((p) => p.id === pluginId);
       if (matched) {
-        return getPluginDetail(matched.slug, storage);
+        return buildPluginDetailWithClaims(matched.slug, claims, storage);
       }
     }
   }
   return undefined;
+}
+
+export function getPluginDetailByOwnerAndSlug(
+  owner: string,
+  localSlug: string,
+  storage?: DirectoryStorageOptions,
+) {
+  const { ownershipFile } = resolveStoragePaths(storage);
+  const claims = mergeVisibilityOverrides(loadOwnershipClaimsById(ownershipFile));
+  return resolvePluginDetailByOwnerAndSlugWithClaims(owner, localSlug, claims, storage);
+}
+
+/** Resolves a third-party owner/slug detail view using live ownership visibility state. */
+export async function getLivePluginDetailByOwnerAndSlug(
+  owner: string,
+  localSlug: string,
+  storage?: DirectoryStorageOptions,
+) {
+  const claims = await loadLiveOwnershipClaims(storage);
+  return resolvePluginDetailByOwnerAndSlugWithClaims(owner, localSlug, claims, storage);
 }
 
 export function getPluginReadmes(
@@ -336,7 +496,10 @@ export function getPluginReadmes(
   return loadPluginReadmesFromStorage(pluginId, version, { dir });
 }
 
-export function serveLegacyPlugins(storage?: DirectoryStorageOptions): Response {
+function buildLegacyPluginsResponse(
+  claims: Record<string, OwnershipClaim>,
+  storage?: DirectoryStorageOptions,
+): Response {
   const { dir, trustedKeysFile } = resolveStoragePaths(storage);
   const verified = loadVerifiedCurrentGeneration(dir, trustedKeysFile);
   if (!verified.ok) {
@@ -353,13 +516,26 @@ export function serveLegacyPlugins(storage?: DirectoryStorageOptions): Response 
     );
   }
   const snapshot = projectCatalogToDirectory(verified.catalog as RawCatalogV2, verified.generationId);
-  return Response.json(snapshot.plugins, {
+  const visiblePlugins = snapshot.plugins.filter((plugin) => claims[plugin.id]?.hidden !== true);
+  return Response.json(visiblePlugins, {
     headers: {
       "Access-Control-Allow-Origin": "*",
       "Cache-Control": CATALOG_CACHE_CONTROL,
       "X-Content-Type-Options": "nosniff",
     },
   });
+}
+
+export function serveLegacyPlugins(storage?: DirectoryStorageOptions): Response {
+  const { ownershipFile } = resolveStoragePaths(storage);
+  const claims = mergeVisibilityOverrides(loadOwnershipClaimsById(ownershipFile));
+  return buildLegacyPluginsResponse(claims, storage);
+}
+
+/** Serves the legacy plugin array endpoint filtered by live ownership visibility state. */
+export async function serveLiveLegacyPlugins(storage?: DirectoryStorageOptions): Promise<Response> {
+  const claims = await loadLiveOwnershipClaims(storage);
+  return buildLegacyPluginsResponse(claims, storage);
 }
 
 const initialSnapshot = loadDirectorySnapshot();

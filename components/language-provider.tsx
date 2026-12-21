@@ -77,6 +77,9 @@ export type SubmitWizardCopy = {
   summaryOverridePlaceholder: string;
   runPreflightButton: string;
   runningPreflight: string;
+  packingDirectoryProgress: string;
+  uploadingChunksProgress: string;
+  verifyingChunksProgress: string;
   preflightIssuesTitle: string;
   backToStep1: string;
   l1ContractTitle: string;
@@ -407,6 +410,9 @@ const copy: Record<Language, Copy> = {
       summaryOverridePlaceholder: "선택 사항: 해당 언어의 한 줄 요약 덮어쓰기",
       runPreflightButton: "온라인 사전 검사 실행",
       runningPreflight: "패키지 정규화 및 바이트코드 정적 분석 중...",
+      packingDirectoryProgress: "로컬에서 폴더를 ZIP으로 정리 중...",
+      uploadingChunksProgress: "대용량 패키지 분할 업로드 중 ({current}/{total} 조각)...",
+      verifyingChunksProgress: "조각 병합 및 바이트코드 사전 검사 중...",
       preflightIssuesTitle: "사전 검사 항목을 통과하지 못했습니다",
       backToStep1: "1단계로 돌아가기",
       l1ContractTitle: "L1 계약 및 소유권 잠금 검증",
@@ -520,6 +526,10 @@ const copy: Record<Language, Copy> = {
       python_script_not_standalone_plugin: "독립 플러그인 매니페스트(META-INF/turboism/plugin.json)가 없는 스크립트 파일입니다.",
       missing_plugin_descriptor: "패키지 내부에서 META-INF/turboism/plugin.json을 찾을 수 없습니다.",
       unsafe_entry_path: "아카이브 내부에 허용되지 않는 상대 경로가 포함되어 있습니다.",
+      invalid_chunk_upload: "분할 업로드 요청 매개변수가 올바르지 않습니다.",
+      invalid_chunked_upload: "분할 업로드 메타데이터가 올바르지 않습니다.",
+      invalid_chunk_receipt: "분할 업로드 토큰이 만료되었거나 유효하지 않습니다. 다시 검증해 주세요.",
+      chunk_integrity_failed: "분할 업로드 SHA-256 무결성 검증에 실패했습니다. 다시 시도해 주세요.",
       unknown: "요청을 처리하는 중 예기치 않은 오류가 발생했습니다.",
     },
   },
@@ -701,6 +711,9 @@ const copy: Record<Language, Copy> = {
       summaryOverridePlaceholder: "Optional: override short listing summary for this locale",
       runPreflightButton: "Run preflight inspection",
       runningPreflight: "Normalizing package and auditing bytecode...",
+      packingDirectoryProgress: "Packing folder locally into a clean archive...",
+      uploadingChunksProgress: "Uploading package in chunks ({current}/{total})...",
+      verifyingChunksProgress: "Reassembling chunks & auditing bytecode...",
       preflightIssuesTitle: "Preflight inspection failed",
       backToStep1: "Back to Step 1",
       l1ContractTitle: "L1 Contract & Ownership Lock",
@@ -814,6 +827,10 @@ const copy: Record<Language, Copy> = {
       python_script_not_standalone_plugin: "Detected script files without META-INF/turboism/plugin.json. Standalone directory plugins require a valid plugin descriptor and entrypoint.",
       missing_plugin_descriptor: "Missing required META-INF/turboism/plugin.json inside the uploaded package.",
       unsafe_entry_path: "Archive or folder contains an unsafe relative file path.",
+      invalid_chunk_upload: "Chunk upload parameters are invalid or out of bounds.",
+      invalid_chunked_upload: "Chunked upload manifest is invalid.",
+      invalid_chunk_receipt: "Staged upload receipt expired or is invalid. Please re-run verification.",
+      chunk_integrity_failed: "Chunk SHA-256 integrity check failed during transfer. Please retry.",
       unknown: "An unexpected error occurred while processing your request.",
     },
   },
@@ -995,6 +1012,9 @@ const copy: Record<Language, Copy> = {
       summaryOverridePlaceholder: "可选：覆盖该语种在插件市场展示的一句话简介",
       runPreflightButton: "运行在线预检",
       runningPreflight: "正在标准化包结构并执行契约与字节码审计...",
+      packingDirectoryProgress: "正在本地过滤无关文件并打包文件夹...",
+      uploadingChunksProgress: "正在分片上传大体积插件包（第 {current}/{total} 片）...",
+      verifyingChunksProgress: "正在服务端重组分片并执行字节码安全预检...",
       preflightIssuesTitle: "预检未通过",
       backToStep1: "返回上一步",
       l1ContractTitle: "L1 契约与归属锁定校验",
@@ -1108,6 +1128,10 @@ const copy: Record<Language, Copy> = {
       python_script_not_standalone_plugin: "检测到脚本文件但缺少独立插件清单 META-INF/turboism/plugin.json。",
       missing_plugin_descriptor: "在上传的包或文件夹中未找到必需的 META-INF/turboism/plugin.json。",
       unsafe_entry_path: "压缩包或文件夹中包含不安全的相对路径条目。",
+      invalid_chunk_upload: "分片上传参数无效或超出分片大小上限。",
+      invalid_chunked_upload: "分片上传清单格式无效。",
+      invalid_chunk_receipt: "分片上传凭据已过期或校验失败，请重新点击预检上传。",
+      chunk_integrity_failed: "分片传输 SHA-256 完整性校验不一致，请重试。",
       unknown: "处理请求时发生未知错误，请稍后重试。",
     },
   },
@@ -1289,6 +1313,9 @@ const copy: Record<Language, Copy> = {
       summaryOverridePlaceholder: "任意：この言語の短い説明文を上書き",
       runPreflightButton: "オンライン事前検査を実行",
       runningPreflight: "パッケージを正規化して静的解析を実行中...",
+      packingDirectoryProgress: "ローカルでフォルダをクリーンなアーカイブに圧縮中...",
+      uploadingChunksProgress: "大容量パッケージを分割アップロード中 ({current}/{total})...",
+      verifyingChunksProgress: "チャンクを再結合してバイトコード事前検査を実行中...",
       preflightIssuesTitle: "事前検査で問題が検出されました",
       backToStep1: "ステップ 1 に戻る",
       l1ContractTitle: "L1 契約・所有権ロック検証",
@@ -1402,6 +1429,10 @@ const copy: Record<Language, Copy> = {
       python_script_not_standalone_plugin: "META-INF/turboism/plugin.json を持たないスクリプトファイルが検出されました。",
       missing_plugin_descriptor: "パッケージ内に必須の META-INF/turboism/plugin.json が見つかりません。",
       unsafe_entry_path: "アーカイブまたはフォルダ内に安全でない相対パスが含まれています。",
+      invalid_chunk_upload: "分割アップロードのパラメータが無効です。",
+      invalid_chunked_upload: "分割アップロードのマニフェストが無効です。",
+      invalid_chunk_receipt: "分割アップロードのトークンの有効期限が切れました。再度検証を実行してください。",
+      chunk_integrity_failed: "チャンク転送中の SHA-256 整合性チェックに失敗しました。再試行してください。",
       unknown: "リクエストの処理中に予期しないエラーが発生しました。",
     },
   },

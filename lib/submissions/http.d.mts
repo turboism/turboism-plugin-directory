@@ -48,6 +48,11 @@ export function handleSubmissionsReleases(
   options?: SubmissionRouteOptions,
 ): Promise<Response>;
 
+export function handleSubmissionsUploadChunk(
+  request: Request,
+  options?: Pick<SubmissionRouteOptions, "env" | "fetchImpl">,
+): Promise<Response>;
+
 export function handleSubmissionsPreflight(
   request: Request,
   options?: SubmissionRouteOptions,

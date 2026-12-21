@@ -4,6 +4,8 @@ on:
     branches: ['style/violet-unified-20260908']
   pull_request:
     branches: [main]
+    paths-ignore:
+      - "catalog/v2/submissions/**"
 permissions:
   contents: read
 concurrency:

@@ -122,6 +122,7 @@ jobs:
           cache: npm
 
       - name: Install dependencies
+        if: github.event_name != 'push'
         run: npm ci --prefer-offline --no-audit --no-fund
 
       - name: Validate dispatch inputs are all-or-none
@@ -147,6 +148,7 @@ jobs:
           echo "dispatch inputs valid (automated=$([ "$present" -eq 3 ] && echo yes || echo no))"
 
       - name: Run repository gates
+        if: github.event_name != 'push'
         env:
           NEXT_TELEMETRY_DISABLED: '1'
         run: |

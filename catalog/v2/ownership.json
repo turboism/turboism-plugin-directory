@@ -2,15 +2,6 @@
   "format": "turboism.plugin.ownership",
   "schemaVersion": 1,
   "claims": {
-    "com.example.quick-hello": {
-      "slug": "qaboi8rq",
-      "ownerGithubId": 30723848,
-      "ownerLogin": "RainTrap341",
-      "repoId": 1309015710,
-      "repository": "https://github.com/turboism/turboism-plugin-directory",
-      "claimedAt": "2026-12-21T11:43:53Z",
-      "hidden": true
-    },
     "local.physics-links": {
       "slug": "w94c2j5k",
       "ownerGithubId": 134304874,

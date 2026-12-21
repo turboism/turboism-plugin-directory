@@ -9,6 +9,7 @@ import {
   getThirdPartyOwnerSlugParams,
 } from "@/lib/directory";
 import { loadFrameworkChannelHeads } from "@/lib/framework-channels.mjs";
+import { loadPluginMetricsMap } from "@/lib/storage/neon-store.mjs";
 import { resolvePluginPublicRoutePath } from "@/lib/submissions/slug-namespace.mjs";
 
 type PluginRouteParams = { slug: string[] };
@@ -60,8 +61,12 @@ export default async function PluginDetailPage({
   if (!detail) notFound();
 
   const { plugin, readmeBasePath, dependencyPlugins, verifiedOwnerLogin } = detail;
-  const frameworkChannels = await loadFrameworkChannelHeads();
+  const [frameworkChannels, metricsMap] = await Promise.all([
+    loadFrameworkChannelHeads(),
+    loadPluginMetricsMap().catch(() => ({} as Record<string, { downloads: number; likes: number }>)),
+  ]);
   const readmes = getPluginReadmes(plugin.id, plugin.recommendedVersion);
+  const initialMetric = metricsMap[plugin.id] ?? { downloads: 0, likes: 0 };
 
   return (
     <PluginDetailView
@@ -71,6 +76,7 @@ export default async function PluginDetailPage({
       readmeBasePath={readmeBasePath}
       dependencyPlugins={dependencyPlugins}
       verifiedOwnerLogin={verifiedOwnerLogin}
+      initialMetric={initialMetric}
     />
   );
 }

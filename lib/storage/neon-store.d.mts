@@ -45,6 +45,31 @@ export function loadNeonOwnershipClaims(
 export function loadNeonSignedCatalog(
   options?: NeonStoreOptions,
 ): Promise<SignedCatalogSnapshot | null>;
+export interface PluginMetricCounts {
+  downloads: number;
+  likes: number;
+}
+
+export function resetMemoryMetricsForTest(): void;
+export function loadPluginMetricsMap(
+  options?: NeonStoreOptions,
+): Promise<Record<string, PluginMetricCounts>>;
+export function loadActorLikedPluginIds(
+  actorKey: string,
+  options?: NeonStoreOptions,
+): Promise<string[]>;
+export function recordPluginDownload(params: {
+  pluginId: string;
+  env?: Record<string, string | undefined>;
+  sqlImpl?: NeonStoreOptions["sqlImpl"];
+}): Promise<{ pluginId: string; downloads: number; likes: number }>;
+export function togglePluginLike(params: {
+  pluginId: string;
+  actorKey: string;
+  env?: Record<string, string | undefined>;
+  sqlImpl?: NeonStoreOptions["sqlImpl"];
+}): Promise<{ pluginId: string; liked: boolean; downloads: number; likes: number }>;
+
 export function updateNeonPluginVisibility(params: {
   pluginId: string;
   hidden: boolean;

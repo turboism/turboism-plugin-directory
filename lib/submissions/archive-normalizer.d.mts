@@ -46,12 +46,19 @@ export function buildDeterministicJarBytes(
     | Array<{ name: string; data: Buffer | Uint8Array | string }>,
 ): Buffer;
 
+export interface DescriptorClassificationOverrides {
+  category?: string;
+  tags?: string[];
+}
+
 export function normalizeUploadedArchive(input: {
   bytes: Buffer | Uint8Array;
   fileName?: string;
+  descriptorOverrides?: DescriptorClassificationOverrides;
 }): ArchiveNormalizationResult;
 
 export function normalizeUploadedDirectoryEntries(input: {
   entries: Array<{ path: string; bytes: Buffer | Uint8Array }>;
   folderName?: string;
+  descriptorOverrides?: DescriptorClassificationOverrides;
 }): ArchiveNormalizationResult;

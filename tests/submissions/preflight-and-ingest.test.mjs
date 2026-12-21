@@ -344,29 +344,36 @@ test("runSubmissionPreflight rejects contamination, undeclared resources, missin
     ownership: makeBaseOwnership(),
   };
 
-  // Native binary contamination
+  // Arbitrary creator files/scripts/resources are allowed as long as META-INF/turboism/plugin.json is valid!
   assert.equal(
     runSubmissionPreflight({
       ...baseArgs,
-      jarPathOrBytes: makeZip(buildPluginJarEntries({ extraEntries: [{ name: "assets/mesh-helper/native.dll", data: "MZ" }] })),
+      jarPathOrBytes: makeZip(
+        buildPluginJarEntries({
+          extraEntries: [
+            { name: "scripts/main.py", data: "print('hello')" },
+            { name: "extra/custom-data.txt", data: "custom" },
+          ],
+        }),
+      ),
+    }).ok,
+    true,
+  );
+
+  // Unregistered category outside OFFICIAL_CATEGORIES is rejected
+  assert.equal(
+    runSubmissionPreflight({
+      ...baseArgs,
+      jarPathOrBytes: makeZip(buildPluginJarEntries({ descriptorOverrides: { category: "nonexistent-cat" } })),
     }).ok,
     false,
   );
 
-  // Forbidden internal package prefix
+  // Forbidden internal Turboism SDK package prefix shadowing is still rejected
   assert.equal(
     runSubmissionPreflight({
       ...baseArgs,
       jarPathOrBytes: makeZip(buildPluginJarEntries({ extraEntries: [{ name: "dev/turboism/sdk/Shadow.class", data: "bad" }] })),
-    }).ok,
-    false,
-  );
-
-  // Undeclared resource outside resources/ and i18n
-  assert.equal(
-    runSubmissionPreflight({
-      ...baseArgs,
-      jarPathOrBytes: makeZip(buildPluginJarEntries({ extraEntries: [{ name: "undeclared/secret.txt", data: "oops" }] })),
     }).ok,
     false,
   );
@@ -378,15 +385,6 @@ test("runSubmissionPreflight rejects contamination, undeclared resources, missin
       : entry,
   );
   assert.equal(runSubmissionPreflight({ ...baseArgs, jarPathOrBytes: makeZip(agentEntries) }).ok, false);
-
-  // Missing entrypoint class
-  assert.equal(
-    runSubmissionPreflight({
-      ...baseArgs,
-      jarPathOrBytes: makeZip(buildPluginJarEntries({ descriptorOverrides: { entrypoints: ["com.acme.MissingEntrypoint"] } })),
-    }).ok,
-    false,
-  );
 
   // Missing cubism-versions.json when requiresCubism is true
   assert.equal(

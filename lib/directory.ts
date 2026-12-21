@@ -29,7 +29,12 @@ import {
   type RawCatalogV2,
   type VerificationState,
 } from "./directory-view.mjs";
-import { parseOwnershipRegistry, type OwnershipClaim } from "./submissions/ownership.mjs";
+import {
+  buildNamespacedThirdPartySlug,
+  parseOwnershipRegistry,
+  resolvePluginPublicRoutePath,
+  type OwnershipClaim,
+} from "./submissions/ownership.mjs";
 
 export {
   CATALOG_LOCALES,
@@ -121,12 +126,19 @@ export type DirectoryListingEntry = Pick<PluginEntry,
   "author" | "license" | "category" | "tags" | "latestVersion" |
   "channel" | "downloadUrl" | "cubismVersions" |
   "recommendedVersion" | "recommendedChannel" | "recommendedDownloadUrl" | "frameworkFloor"
->;
+> & {
+  routePath?: string;
+};
 
 export function getDirectoryListingPlugins(storage?: DirectoryStorageOptions): DirectoryListingEntry[] {
-  return getDirectoryPlugins(storage).map((plugin) => ({
+  const { ownershipFile } = resolveStoragePaths(storage);
+  const claims = loadOwnershipClaimsById(ownershipFile);
+  return getDirectoryPlugins(storage).map((plugin) => {
+    const ownerLogin = claims[plugin.id]?.ownerLogin ?? null;
+    return {
     id: plugin.id,
     slug: plugin.slug,
+    routePath: resolvePluginPublicRoutePath(plugin, ownerLogin),
     name: plugin.name,
     summary: plugin.summary,
     localizations: plugin.localizations,
@@ -143,7 +155,8 @@ export function getDirectoryListingPlugins(storage?: DirectoryStorageOptions): D
     recommendedChannel: plugin.recommendedChannel,
     recommendedDownloadUrl: plugin.recommendedDownloadUrl,
     frameworkFloor: plugin.frameworkFloor,
-  }));
+  };
+  });
 }
 
 export function getDirectoryPluginBySlug(
@@ -201,6 +214,54 @@ export function getPluginDetail(
     dependencyPlugins,
     verifiedOwnerLogin,
   };
+}
+
+
+export function getThirdPartyOwnerSlugParams(
+  storage?: DirectoryStorageOptions,
+): Array<{ owner: string; slug: string }> {
+  const { ownershipFile } = resolveStoragePaths(storage);
+  const claims = loadOwnershipClaimsById(ownershipFile);
+  const params: Array<{ owner: string; slug: string }> = [];
+  for (const plugin of getDirectoryPlugins(storage)) {
+    if (plugin.trust === "official") continue;
+    const ownerLogin = claims[plugin.id]?.ownerLogin;
+    if (!ownerLogin) continue;
+    const routePath = resolvePluginPublicRoutePath(plugin, ownerLogin);
+    const segments = routePath.replace(/^\/+/, "").split("/");
+    if (segments.length === 2 && segments[0] && segments[1]) {
+      params.push({ owner: segments[0], slug: segments[1] });
+    }
+  }
+  return params;
+}
+
+export function getPluginDetailByOwnerAndSlug(
+  owner: string,
+  localSlug: string,
+  storage?: DirectoryStorageOptions,
+) {
+  const { ownershipFile } = resolveStoragePaths(storage);
+  const claims = loadOwnershipClaimsById(ownershipFile);
+  const namespacedCandidate = buildNamespacedThirdPartySlug(owner, localSlug);
+  const detail = getPluginDetail(namespacedCandidate, storage);
+  if (detail) {
+    const claimOwner = claims[detail.plugin.id]?.ownerLogin;
+    if (!claimOwner || claimOwner.toLowerCase() === owner.toLowerCase()) {
+      return detail;
+    }
+  }
+  // Fallback lookup if a legacy claim stored an unprefixed slug owned by `owner`
+  for (const [pluginId, claim] of Object.entries(claims)) {
+    if (claim.ownerLogin.toLowerCase() === owner.toLowerCase() && claim.slug === localSlug.toLowerCase()) {
+      const snapshot = loadDirectorySnapshot(storage);
+      const matched = snapshot.plugins.find((p) => p.id === pluginId);
+      if (matched) {
+        return getPluginDetail(matched.slug, storage);
+      }
+    }
+  }
+  return undefined;
 }
 
 export function getPluginReadmes(

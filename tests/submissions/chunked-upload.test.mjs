@@ -105,7 +105,7 @@ function buildLargePluginArchiveZip() {
     permissions: [],
     environment: { requiresCubism: false, ui: "swing" },
     lifecycle: { hotReload: true },
-    category: "texture",
+    category: "appearance",
     tags: ["atlas", "texture"],
   };
 
@@ -174,7 +174,7 @@ test("client-chunk-packer: filters .git/node_modules/OS junk and packs directory
     dependencies: [],
     permissions: [],
     environment: { requiresCubism: false },
-    category: "utility",
+    category: "development",
     tags: ["test"],
   };
 
@@ -300,7 +300,7 @@ test("end-to-end multi-request >5 MiB chunked upload: stages 3 MiB Git Blobs, re
     if (url === "https://api.github.com/repos/turboism/turboism-plugin-directory/git/ref/heads/main") {
       return new Response(JSON.stringify({ object: { sha: "f".repeat(40) } }), { status: 200 });
     }
-    if (url === "https://api.github.com/repos/turboism/turboism-plugin-directory/releases/tags/third-party-atlas-packer-v2.1.0" && method === "GET") {
+    if (url === "https://api.github.com/repos/turboism/turboism-plugin-directory/releases/tags/third-party-heavy-asset-creator-atlas-packer-v2.1.0" && method === "GET") {
       return new Response(JSON.stringify({ message: "Not Found" }), { status: 404 });
     }
     if (url === "https://api.github.com/repos/turboism/turboism-plugin-directory/releases" && method === "POST") {
@@ -324,19 +324,19 @@ test("end-to-end multi-request >5 MiB chunked upload: stages 3 MiB Git Blobs, re
           id: 956,
           name: assetName,
           size: uploadedReleaseJar.byteLength,
-          browser_download_url: `${DIRECTORY_HOSTED_REPO_URL}/releases/download/third-party-atlas-packer-v2.1.0/${assetName}`,
+          browser_download_url: `${DIRECTORY_HOSTED_REPO_URL}/releases/download/third-party-heavy-asset-creator-atlas-packer-v2.1.0/${assetName}`,
         }),
         { status: 201 },
       );
     }
-    if (url === "https://api.github.com/repos/turboism/turboism-plugin-directory/git/ref/tags/third-party-atlas-packer-v2.1.0") {
+    if (url === "https://api.github.com/repos/turboism/turboism-plugin-directory/git/ref/tags/third-party-heavy-asset-creator-atlas-packer-v2.1.0") {
       return new Response(JSON.stringify({ object: { type: "commit", sha: "f".repeat(40) } }), { status: 200 });
     }
     if (url.startsWith("https://api.github.com/repos/turboism/turboism-plugin-directory/git/ref/heads/submission/")) {
       return new Response(JSON.stringify({ message: "Not Found" }), { status: 404 });
     }
     if (url === "https://api.github.com/repos/turboism/turboism-plugin-directory/git/refs" && method === "POST") {
-      return new Response(JSON.stringify({ ref: "refs/heads/submission/atlas-packer-v2.1.0" }), { status: 201 });
+      return new Response(JSON.stringify({ ref: "refs/heads/submission/heavy-asset-creator-atlas-packer-v2.1.0" }), { status: 201 });
     }
     if (url.startsWith("https://api.github.com/repos/turboism/turboism-plugin-directory/contents/catalog/v2/submissions/") && method === "GET") {
       return new Response(JSON.stringify({ message: "Not Found" }), { status: 404 });
@@ -354,6 +354,12 @@ test("end-to-end multi-request >5 MiB chunked upload: stages 3 MiB Git Blobs, re
     }
     if (url === "https://api.github.com/repos/turboism/turboism-plugin-directory/issues/88/labels" && method === "POST") {
       return new Response(JSON.stringify([]), { status: 200 });
+    }
+    if (url === "https://api.github.com/repos/turboism/turboism-plugin-directory/pulls/88/merge" && method === "PUT") {
+      return new Response(JSON.stringify({ sha: "f".repeat(40), merged: true }), { status: 200 });
+    }
+    if (url.startsWith("https://api.github.com/repos/turboism/turboism-plugin-directory/git/refs/heads/submission/") && method === "DELETE") {
+      return new Response(null, { status: 204 });
     }
     throw new Error(`Unhandled mock fetch ${method} ${url}`);
   };
@@ -397,6 +403,8 @@ test("end-to-end multi-request >5 MiB chunked upload: stages 3 MiB Git Blobs, re
   // Phase 2: Lightweight JSON preflight (< 2 KB request body!) reassembles the 5.2 MiB archive & runs bytecode scan
   const preflightBody = JSON.stringify({
     slug: "atlas-packer",
+    category: "workflow",
+    tags: ["lut", "hd-atlas"],
     authorOverride: "重装贴图工坊",
     homepageUrl: "https://atlas.example.com/docs",
     chunkedUpload,
@@ -451,6 +459,10 @@ test("end-to-end multi-request >5 MiB chunked upload: stages 3 MiB Git Blobs, re
   const submitJson = await submitRes.json();
   assert.equal(submitJson.ok, true);
   assert.equal(submitJson.pr.prNumber, 88);
+  assert.equal(submitJson.pr.action, "merged");
+  assert.equal(committedManifest.plugin.slug, "heavy-asset-creator-atlas-packer");
+  assert.equal(committedManifest.release.category, "workflow");
+  assert.deepEqual(committedManifest.release.tags, ["lut", "hd-atlas"]);
   assert.equal(githubBlobs.size, blobsBeforeSubmit, "Submit must reuse staged chunk blobs without creating new blobs");
   assert.ok(uploadedReleaseJar && uploadedReleaseJar.byteLength > 5 * 1024 * 1024);
   assert.equal(committedManifest.release.artifact.sha256, sha256Hex(uploadedReleaseJar));

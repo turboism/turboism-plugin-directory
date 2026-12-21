@@ -42,6 +42,18 @@ import {
 } from "@/lib/auth/client";
 import { withBasePath } from "@/lib/base-path.mjs";
 import { resolveLocalizedPlugin } from "@/lib/directory-view.mjs";
+import { resolvePluginPublicRoutePath } from "@/lib/submissions/ownership.mjs";
+
+const FIXED_PLUGIN_CATEGORIES = [
+  "modeling",
+  "workflow",
+  "appearance",
+  "analysis",
+  "performance",
+  "integration",
+  "system",
+  "development",
+] as const;
 import {
   CHUNK_BYTE_SIZE,
   CHUNK_UPLOAD_THRESHOLD_BYTES,
@@ -215,6 +227,8 @@ export function SubmitWizard() {
 
   // Shared optional overrides (persisted in catalog!)
   const [slugOverride, setSlugOverride] = useState(slugQueryParam);
+  const [categoryOverride, setCategoryOverride] = useState("");
+  const [tagsInput, setTagsInput] = useState("");
   const [authorOverride, setAuthorOverride] = useState("");
   const [homepageUrl, setHomepageUrl] = useState("");
   const [supportUrl, setSupportUrl] = useState("");
@@ -493,8 +507,14 @@ export function SubmitWizard() {
         cleanSummaryOverrides[loc] = val;
       }
     }
+    const parsedTags = tagsInput
+      .split(/[,，\s]+/)
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean);
     return {
       slug: slugOverride.trim() || undefined,
+      category: mode === "upload" ? categoryOverride.trim() || undefined : undefined,
+      tags: mode === "upload" && parsedTags.length > 0 ? parsedTags : undefined,
       authorOverride: authorOverride.trim() || undefined,
       homepageUrl: homepageUrl.trim() || undefined,
       supportUrl: supportUrl.trim() || undefined,
@@ -896,13 +916,10 @@ export function SubmitWizard() {
                         : "border-[var(--tb-border)] bg-[var(--tb-paper)] hover:border-[var(--tb-violet)]/60"
                     }`}
                   >
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex items-center gap-2">
                       <Upload size={16} className="text-[var(--tb-violet)]" />
                       <span className="text-sm font-bold text-[var(--tb-ink)]">
                         {copy.submit.modeDirectUploadTitle}
-                      </span>
-                      <span className="rounded-full border border-[var(--tb-violet)]/30 bg-[#EEE8AA]/60 px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-[var(--tb-ink)]">
-                        {copy.submit.modeDirectUploadBadge}
                       </span>
                     </div>
                     <p className="text-xs text-[var(--tb-muted)] leading-relaxed">
@@ -1024,6 +1041,12 @@ export function SubmitWizard() {
 
                   <OptionalOverridesPanel
                     copy={copy}
+                    ownerLogin={session.user?.login ?? ""}
+                    showClassificationFields={true}
+                    categoryOverride={categoryOverride}
+                    onCategoryChange={setCategoryOverride}
+                    tagsInput={tagsInput}
+                    onTagsInputChange={setTagsInput}
                     slugOverride={slugOverride}
                     onSlugChange={setSlugOverride}
                     slugLocked={false}
@@ -1234,6 +1257,12 @@ export function SubmitWizard() {
 
                           <OptionalOverridesPanel
                             copy={copy}
+                            ownerLogin={session.user?.login ?? ""}
+                            showClassificationFields={false}
+                            categoryOverride={categoryOverride}
+                            onCategoryChange={setCategoryOverride}
+                            tagsInput={tagsInput}
+                            onTagsInputChange={setTagsInput}
                             slugOverride={slugOverride}
                             onSlugChange={setSlugOverride}
                             slugLocked={Boolean(releasesData.catalogedPlugin)}
@@ -1300,6 +1329,12 @@ export function SubmitWizard() {
 
 function OptionalOverridesPanel({
   copy,
+  ownerLogin,
+  showClassificationFields,
+  categoryOverride,
+  onCategoryChange,
+  tagsInput,
+  onTagsInputChange,
   slugOverride,
   onSlugChange,
   slugLocked,
@@ -1313,6 +1348,12 @@ function OptionalOverridesPanel({
   onSummaryOverridesChange,
 }: {
   copy: Copy;
+  ownerLogin: string;
+  showClassificationFields: boolean;
+  categoryOverride: string;
+  onCategoryChange: (val: string) => void;
+  tagsInput: string;
+  onTagsInputChange: (val: string) => void;
   slugOverride: string;
   onSlugChange: (val: string) => void;
   slugLocked: boolean;
@@ -1338,15 +1379,22 @@ function OptionalOverridesPanel({
           <span className="text-xs font-medium text-[var(--tb-ink)]">
             {copy.submit.slugOverrideLabel} <span className="text-rose-600">*</span>
           </span>
-          <input
-            type="text"
-            required
-            value={slugOverride}
-            onChange={(event) => onSlugChange(event.target.value)}
-            disabled={slugLocked}
-            placeholder="my-plugin"
-            className="w-full rounded-xl border border-[var(--tb-border)] bg-white px-3 py-2 text-sm font-mono text-[var(--tb-ink)] disabled:bg-[var(--tb-soft)] disabled:text-[var(--tb-muted)] focus:border-[var(--tb-violet)] focus:outline-none"
-          />
+          <div className="flex items-center rounded-xl border border-[var(--tb-border)] bg-white focus-within:border-[var(--tb-violet)] overflow-hidden">
+            {ownerLogin && !slugLocked && (
+              <span className="select-none border-r border-[var(--tb-border)] bg-[var(--tb-soft)]/60 px-2.5 py-2 font-mono text-xs text-[var(--tb-muted)]">
+                {ownerLogin}/
+              </span>
+            )}
+            <input
+              type="text"
+              required
+              value={slugOverride}
+              onChange={(event) => onSlugChange(event.target.value)}
+              disabled={slugLocked}
+              placeholder="my-plugin"
+              className="w-full min-w-0 bg-transparent px-3 py-2 text-sm font-mono text-[var(--tb-ink)] disabled:bg-[var(--tb-soft)] disabled:text-[var(--tb-muted)] focus:outline-none"
+            />
+          </div>
         </label>
 
         <label className="block space-y-1.5">
@@ -1362,6 +1410,41 @@ function OptionalOverridesPanel({
             className="w-full rounded-xl border border-[var(--tb-border)] bg-white px-3 py-2 text-sm text-[var(--tb-ink)] focus:border-[var(--tb-violet)] focus:outline-none"
           />
         </label>
+
+        {showClassificationFields && (
+          <>
+            <label className="block space-y-1.5">
+              <span className="text-xs font-medium text-[var(--tb-ink)]">
+                {copy.submit.categorySelectLabel}
+              </span>
+              <select
+                value={categoryOverride}
+                onChange={(event) => onCategoryChange(event.target.value)}
+                className="w-full rounded-xl border border-[var(--tb-border)] bg-white px-3 py-2 text-sm text-[var(--tb-ink)] focus:border-[var(--tb-violet)] focus:outline-none"
+              >
+                <option value="">{copy.submit.categoryFromManifestOption}</option>
+                {FIXED_PLUGIN_CATEGORIES.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {copy.categoryNames[cat] ?? cat} ({cat})
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="block space-y-1.5">
+              <span className="text-xs font-medium text-[var(--tb-ink)]">
+                {copy.submit.tagsInputLabel}
+              </span>
+              <input
+                type="text"
+                value={tagsInput}
+                onChange={(event) => onTagsInputChange(event.target.value)}
+                placeholder={copy.submit.tagsInputPlaceholder}
+                className="w-full rounded-xl border border-[var(--tb-border)] bg-white px-3 py-2 text-sm font-mono text-[var(--tb-ink)] focus:border-[var(--tb-violet)] focus:outline-none"
+              />
+            </label>
+          </>
+        )}
 
         <label className="block space-y-1.5">
           <span className="text-xs font-medium text-[var(--tb-ink)]">
@@ -1410,7 +1493,7 @@ function OptionalOverridesPanel({
                     [loc]: event.target.value,
                   }))
                 }
-                placeholder={copy.submit.summaryOverridePlaceholder}
+                placeholder={copy.submit.summaryLocalePlaceholders[loc]}
                 className="flex-1 rounded-xl border border-[var(--tb-border)] bg-white px-3 py-2 text-sm text-[var(--tb-ink)] focus:border-[var(--tb-violet)] focus:outline-none"
               />
             </label>
@@ -1655,7 +1738,7 @@ function Step2PreflightAndSubmit({
                   {copy.submit.slugLabel}
                 </dt>
                 <dd className="font-mono text-xs font-semibold text-[var(--tb-ink)]">
-                  /plugins/{preview.card.slug}
+                  /plugins{resolvePluginPublicRoutePath({ slug: preview.card.slug, trust: preview.card.trust }, manifest.submitter.login)}
                 </dd>
               </div>
 

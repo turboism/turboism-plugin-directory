@@ -538,7 +538,7 @@ function PluginCard({
       </div>
 
       <h2 className="text-xl font-bold text-[var(--tb-ink)] group-hover:text-[var(--tb-violet)] transition-colors mb-1.5 leading-snug">
-        <Link href={`/${plugin.slug}`} className="focus-visible:outline-none focus-visible:underline">
+        <Link href={plugin.routePath ?? `/${plugin.slug}`} className="focus-visible:outline-none focus-visible:underline">
           {localized.name}
         </Link>
       </h2>
@@ -566,7 +566,7 @@ function PluginCard({
 
       <div className="pt-4 border-t border-[var(--tb-border)] flex items-center justify-between gap-2">
         <Link
-          href={`/${plugin.slug}`}
+          href={plugin.routePath ?? `/${plugin.slug}`}
           className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--tb-muted)] hover:text-[var(--tb-violet)] transition-colors"
         >
           {copy.viewDetails}

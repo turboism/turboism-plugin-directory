@@ -1,10 +1,13 @@
-import test from "node:test";
 import assert from "node:assert/strict";
+import { generateKeyPairSync } from "node:crypto";
+import test from "node:test";
 import { makeZip } from "../catalog-v2/fixtures.mjs";
 import { SESSION_COOKIE_NAME, sealSession } from "../../lib/auth/session.mjs";
 import { normalizeUploadedArchive } from "../../lib/submissions/archive-normalizer.mjs";
-import { handleSubmissionsPreflight } from "../../lib/submissions/http.mjs";
+import { handleSubmissionsPreflight, handleSubmissionsSubmit } from "../../lib/submissions/http.mjs";
 import {
+  DIRECTORY_HOSTED_REPO_ID,
+  DIRECTORY_HOSTED_REPO_URL,
   OWNERSHIP_FORMAT,
   OWNERSHIP_SCHEMA_VERSION,
   parseOwnershipRegistry,
@@ -159,6 +162,15 @@ test("Python ZIP direct upload returns a canonical SubmissionManifest that inges
   assert.equal(body.preview.card.id, "com.example.quick-hello");
   assert.equal(body.preview.card.repository, "https://www.example.com/");
 
+  // The L2 audit panel renders these fields directly, so a skipped Python audit must carry them.
+  assert.deepEqual(body.preview.bytecodeAudit, {
+    status: "skipped-python",
+    scannedClassCount: 0,
+    riskLevel: "none",
+    undeclaredCapabilities: [],
+    findings: [],
+  });
+
   const normalized = normalizeUploadedArchive({ bytes: zipBytes, fileName: "py-quick-hello.zip" });
   const ingested = ingestSubmissionManifest({
     manifest: body.manifest,
@@ -174,4 +186,139 @@ test("Python ZIP direct upload returns a canonical SubmissionManifest that inges
   const registry = parseOwnershipRegistry(ingested.ownershipText);
   assert.equal(registry.ok, true);
   assert.equal(registry.registry.claims["com.example.quick-hello"].ownerGithubId, TEST_USER.githubId);
+});
+
+test("Python ZIP direct upload submit stages a hosted .zip release and commits a python manifest", async () => {
+  const { privateKey } = generateKeyPairSync("rsa", {
+    modulusLength: 2048,
+    publicKeyEncoding: { type: "spki", format: "pem" },
+    privateKeyEncoding: { type: "pkcs8", format: "pem" },
+  });
+  const env = {
+    ...ENV,
+    GITHUB_SUBMISSION_APP_ID: "98765",
+    GITHUB_SUBMISSION_INSTALLATION_ID: "54321",
+    GITHUB_SUBMISSION_PRIVATE_KEY_PEM: privateKey,
+  };
+  const api = `https://api.github.com/repos/${DIRECTORY_REPO}`;
+
+  let releaseTag = "";
+  let uploadedAssetName = "";
+  let uploadedAssetBytes = null;
+  let committedManifest = null;
+
+  const mockGitHubFetch = async (rawUrl, init = {}) => {
+    const url = String(rawUrl);
+    const method = (init.method ?? "GET").toUpperCase();
+    if (url === "https://api.github.com/app/installations/54321/access_tokens" && method === "POST") {
+      return new Response(JSON.stringify({ token: "ghs_python" }), { status: 201 });
+    }
+    if (url === api && method === "GET") {
+      return new Response(
+        JSON.stringify({ id: DIRECTORY_HOSTED_REPO_ID, full_name: DIRECTORY_REPO, default_branch: "main" }),
+        { status: 200 },
+      );
+    }
+    if (url === `${api}/git/ref/heads/main`) {
+      return new Response(JSON.stringify({ object: { sha: "c".repeat(40) } }), { status: 200 });
+    }
+    if (url.startsWith(`${api}/releases/tags/`)) {
+      return new Response(JSON.stringify({ message: "Not Found" }), { status: 404 });
+    }
+    if (url === `${api}/releases` && method === "POST") {
+      releaseTag = JSON.parse(init.body).tag_name;
+      return new Response(
+        JSON.stringify({
+          id: 901,
+          tag_name: releaseTag,
+          published_at: "2026-10-15T12:00:00Z",
+          upload_url: `https://uploads.github.com/repos/${DIRECTORY_REPO}/releases/901/assets{?name,label}`,
+          assets: [],
+        }),
+        { status: 201 },
+      );
+    }
+    if (url.startsWith(`https://uploads.github.com/repos/${DIRECTORY_REPO}/releases/901/assets?name=`)) {
+      uploadedAssetName = new URL(url).searchParams.get("name");
+      uploadedAssetBytes = Buffer.from(init.body);
+      return new Response(
+        JSON.stringify({
+          id: 902,
+          name: uploadedAssetName,
+          size: uploadedAssetBytes.byteLength,
+          browser_download_url: `${DIRECTORY_HOSTED_REPO_URL}/releases/download/${releaseTag}/${uploadedAssetName}`,
+        }),
+        { status: 201 },
+      );
+    }
+    if (url.startsWith(`${api}/git/ref/tags/`)) {
+      return new Response(JSON.stringify({ object: { type: "commit", sha: "d".repeat(40) } }), { status: 200 });
+    }
+    if (url.startsWith(`${api}/git/ref/heads/submission/`) && method === "GET") {
+      return new Response(JSON.stringify({ message: "Not Found" }), { status: 404 });
+    }
+    if (url === `${api}/git/refs` && method === "POST") {
+      return new Response(JSON.stringify({ ref: "refs/heads/submission/x" }), { status: 201 });
+    }
+    if (url.startsWith(`${api}/contents/catalog/v2/submissions/`) && method === "GET") {
+      return new Response(JSON.stringify({ message: "Not Found" }), { status: 404 });
+    }
+    if (url.startsWith(`${api}/contents/catalog/v2/submissions/`) && method === "PUT") {
+      const put = JSON.parse(init.body);
+      committedManifest = JSON.parse(Buffer.from(put.content, "base64").toString("utf8"));
+      return new Response(JSON.stringify({ content: { path: url } }), { status: 201 });
+    }
+    if (url.startsWith(`${api}/pulls?state=open`) || url.startsWith(`${api}/issues?state=open`)) {
+      return new Response(JSON.stringify([]), { status: 200 });
+    }
+    if (url === `${api}/pulls` && method === "POST") {
+      return new Response(
+        JSON.stringify({ number: 78, html_url: `${DIRECTORY_HOSTED_REPO_URL}/pull/78` }),
+        { status: 201 },
+      );
+    }
+    if (url === `${api}/issues/78/labels` && method === "POST") {
+      return new Response(JSON.stringify([]), { status: 200 });
+    }
+    if (url === `${api}/pulls/78/merge` && method === "PUT") {
+      return new Response(JSON.stringify({ sha: "e".repeat(40), merged: true }), { status: 200 });
+    }
+    if (url.startsWith(`${api}/git/refs/heads/submission/`) && method === "DELETE") {
+      return new Response(null, { status: 204 });
+    }
+    throw new Error(`Unhandled fetch ${method} ${url}`);
+  };
+
+  const zipBytes = makePythonPluginZip();
+  const response = await handleSubmissionsSubmit(
+    new Request(`${PUBLIC_ORIGIN}/plugins/api/submissions/submit`, {
+      method: "POST",
+      headers: {
+        origin: PUBLIC_ORIGIN,
+        cookie: `${SESSION_COOKIE_NAME}=${sealSession(TEST_USER, TEST_SESSION_SECRET)}`,
+      },
+      body: makeDirectUploadForm({ bytes: zipBytes, payload: { category: "development" } }),
+    }),
+    {
+      env,
+      catalog: makeBaseCatalog(),
+      ownership: makeBaseOwnership(),
+      fetchImpl: mockGitHubFetch,
+    },
+  );
+
+  assert.equal(response.status, 201, await response.clone().text());
+  const body = await response.json();
+  assert.equal(body.ok, true, JSON.stringify(body));
+  assert.equal(body.pr.autoMerged, true);
+
+  // A .zip asset must be staged and uploaded, not rejected by the JAR-only filename check.
+  assert.match(releaseTag, /^third-party-[a-z0-9]+-v1\.0\.0$/);
+  assert.match(uploadedAssetName, /\.zip$/);
+  assert.equal(uploadedAssetBytes.byteLength, normalizeUploadedArchive({ bytes: zipBytes, fileName: "py-quick-hello.zip" }).jarBytes.byteLength);
+  assert.equal(committedManifest.release.runtime, "python");
+  assert.equal(committedManifest.release.artifact.mediaType, "application/zip");
+  assert.match(committedManifest.release.artifact.fileName, /\.zip$/);
+  assert.equal(committedManifest.repository.sourceRevision, "d".repeat(40));
+  assert.equal(committedManifest.submittedAt, "2026-10-15T12:00:00Z");
 });

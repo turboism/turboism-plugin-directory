@@ -1542,7 +1542,13 @@ function Step2PreflightAndSubmit({
 
   const readmeLocales = Object.keys(preview.readmesHtml);
   const activeHtml = preview.readmesHtml[activeReadmeLocale] ?? "";
-  const { bytecodeAudit, packageNormalization } = preview;
+  const { bytecodeAudit: rawBytecodeAudit, packageNormalization } = preview;
+  const bytecodeAudit = {
+    scannedClassCount: rawBytecodeAudit?.scannedClassCount ?? 0,
+    riskLevel: rawBytecodeAudit?.riskLevel ?? "none",
+    undeclaredCapabilities: rawBytecodeAudit?.undeclaredCapabilities ?? [],
+    findings: rawBytecodeAudit?.findings ?? [],
+  };
 
   return (
     <div className="space-y-6">

@@ -743,6 +743,7 @@ export function PluginDetailView({
   const isGitHubSource = resolvedRepositoryUrl ? isGitHubRepositoryUrl(resolvedRepositoryUrl) : false;
 
   const [selectedVersion, setSelectedVersion] = useState(plugin.recommendedVersion);
+  const [permissionsOpen, setPermissionsOpen] = useState(false);
   const [versionHistoryOpen, setVersionHistoryOpen] = useState(false);
   const [versionReadmes, setVersionReadmes] = useState<Record<string, string> | null>(null);
   const [readmeFailed, setReadmeFailed] = useState(false);
@@ -1086,27 +1087,46 @@ export function PluginDetailView({
         </dl>
 
         {activePermissions.length > 0 && (
-          <div className="mb-10">
-            <h2 className="text-xs font-mono font-bold text-[var(--tb-muted)] uppercase tracking-widest mb-3">
-              {copy.permissionsLabel}
-            </h2>
-            <ul className="space-y-2">
-              {activePermissions.map((perm) => (
-                <li
-                  key={perm.id}
-                  className="text-sm bg-white rounded-xl border border-[var(--tb-border)] px-4 py-3 flex flex-col md:flex-row md:items-center md:justify-between gap-2"
-                >
-                  <div className="flex flex-wrap items-center gap-2">
-                    <code className="font-mono text-xs font-semibold text-[var(--tb-ink)]">{perm.id}</code>
-                    <span className="rounded-full border border-[var(--tb-border)] bg-[var(--tb-soft)] px-2 py-0.5 font-mono text-[11px] text-[var(--tb-violet)]">
-                      {copy.permissionScopeLabels[perm.scope] ?? perm.scope}
-                    </span>
-                  </div>
-                  <span className="text-[var(--tb-muted)] text-xs">{perm.reason}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
+          <section className="mb-10" aria-label={copy.permissionsLabel}>
+            <button
+              type="button"
+              aria-expanded={permissionsOpen}
+              aria-controls="plugin-declared-permissions"
+              onClick={() => setPermissionsOpen((open) => !open)}
+              className="w-full flex items-center justify-between gap-3 rounded-xl border border-[var(--tb-border)] bg-white px-4 py-3 text-left hover:border-[var(--tb-violet)]/60 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tb-violet)]/40 cursor-pointer"
+            >
+              <span className="flex items-center gap-2">
+                <span className="text-xs font-mono font-bold text-[var(--tb-muted)] uppercase tracking-widest">
+                  {copy.permissionsLabel}
+                </span>
+                <span className="rounded-full bg-[var(--tb-soft)] px-2 py-0.5 font-mono text-[11px] font-semibold text-[var(--tb-violet)]">
+                  {activePermissions.length}
+                </span>
+              </span>
+              <ChevronDown
+                size={16}
+                className={`transition-transform ${permissionsOpen ? "rotate-180" : ""}`}
+              />
+            </button>
+            {permissionsOpen && (
+              <ul id="plugin-declared-permissions" className="mt-3 space-y-2">
+                {activePermissions.map((perm) => (
+                  <li
+                    key={perm.id}
+                    className="text-sm bg-white rounded-xl border border-[var(--tb-border)] px-4 py-3 flex flex-col md:flex-row md:items-center md:justify-between gap-2"
+                  >
+                    <div className="flex flex-wrap items-center gap-2">
+                      <code className="font-mono text-xs font-semibold text-[var(--tb-ink)]">{perm.id}</code>
+                      <span className="rounded-full border border-[var(--tb-border)] bg-[var(--tb-soft)] px-2 py-0.5 font-mono text-[11px] text-[var(--tb-violet)]">
+                        {copy.permissionScopeLabels[perm.scope] ?? perm.scope}
+                      </span>
+                    </div>
+                    <span className="text-[var(--tb-muted)] text-xs">{perm.reason}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
         )}
 
         {plugin.releases.length > 0 && (

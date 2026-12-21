@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
   ArrowUpRight,
@@ -66,6 +67,7 @@ function extractTargetVersion(title: string): string | null {
  */
 export function PublisherDashboard() {
   const { copy } = useLanguage();
+  const router = useRouter();
   const [session, setSession] = useState<AuthSessionState | null>(null);
   const [sessionLoading, setSessionLoading] = useState(true);
   const [data, setData] = useState<SubmissionsMineResponse | null>(null);
@@ -160,13 +162,14 @@ export function PublisherDashboard() {
             ? `${baseMessage} ${copy.dashboard.visibilitySimulatedSuffix}`
             : baseMessage,
         );
+        router.refresh();
       } catch {
         setError(copy.submissionErrors.unknown);
       } finally {
         setTogglingPluginId(null);
       }
     },
-    [copy],
+    [copy, router],
   );
 
   useEffect(() => {
@@ -446,7 +449,7 @@ export function PublisherDashboard() {
                   </Link>
                 </div>
               ) : (
-                <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+                <div className="flex flex-col gap-3">
                   {catalogedPlugins.map((plugin) => {
                     const hostRepo = plugin.releaseHostRepository ?? plugin.repository;
                     const ownerRepo = extractRepoFullName(hostRepo);
@@ -464,14 +467,17 @@ export function PublisherDashboard() {
                     return (
                       <article
                         key={plugin.pluginId}
-                        className={`flex flex-col justify-between rounded-2xl border p-5 space-y-4 transition-colors ${
+                        className={`flex flex-col md:flex-row md:items-center md:justify-between gap-4 rounded-2xl border p-4 sm:p-5 transition-colors ${
                           isHidden
                             ? "border-dashed border-amber-300 bg-amber-50/40"
                             : "border-[var(--tb-border)] bg-[var(--tb-paper)]"
                         }`}
                       >
-                        <div className="space-y-2.5">
-                          <div className="flex flex-wrap items-center gap-1.5">
+                        <div className="min-w-0 flex-1 space-y-2">
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+                            <h3 className="text-base font-bold text-[var(--tb-ink)] leading-snug">
+                              {plugin.name}
+                            </h3>
                             <span
                               className={`inline-flex items-center rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-semibold uppercase tracking-wider ${trustBadgeClassName(trustValue)}`}
                             >
@@ -502,36 +508,29 @@ export function PublisherDashboard() {
                             </span>
                           </div>
 
-                          <div>
-                            <h3 className="text-lg font-bold text-[var(--tb-ink)] leading-snug">
-                              {plugin.name}
-                            </h3>
-                            <p className="font-mono text-xs text-[var(--tb-muted)] break-all mt-0.5">
-                              {plugin.pluginId}
-                            </p>
-                          </div>
-
-                          <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--tb-muted)]">
+                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--tb-muted)]">
+                            <span className="font-mono break-all">{plugin.pluginId}</span>
+                            <span aria-hidden="true">·</span>
                             <span>
                               {copy.dashboard.releasesCountLabel}: {plugin.releasesCount}
                             </span>
-                            <span>·</span>
+                            <span aria-hidden="true">·</span>
                             <span>
                               {copy.dashboard.claimedAtLabel}: {plugin.claimedAt.slice(0, 10)}
                             </span>
+                            <span aria-hidden="true">·</span>
+                            <a
+                              href={plugin.repository}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 font-mono text-xs text-[var(--tb-violet)] hover:underline break-all"
+                            >
+                              {plugin.repository.startsWith("https://github.com/")
+                                ? extractRepoFullName(plugin.repository)
+                                : plugin.repository}
+                              <ArrowUpRight size={13} className="shrink-0" />
+                            </a>
                           </div>
-
-                          <a
-                            href={plugin.repository}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-flex items-center gap-1 font-mono text-xs text-[var(--tb-violet)] hover:underline break-all"
-                          >
-                            {plugin.repository.startsWith("https://github.com/")
-                              ? extractRepoFullName(plugin.repository)
-                              : plugin.repository}
-                            <ArrowUpRight size={13} className="shrink-0" />
-                          </a>
 
                           {isHidden && (
                             <p className="text-xs text-amber-900 bg-amber-100/60 border border-amber-200 rounded-lg px-3 py-1.5">
@@ -540,33 +539,30 @@ export function PublisherDashboard() {
                           )}
                         </div>
 
-                        <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-[var(--tb-border)]">
-                          <div className="flex flex-wrap items-center gap-2">
+                        <div className="flex flex-wrap md:flex-nowrap items-center gap-2 shrink-0 pt-3 md:pt-0 border-t md:border-t-0 border-[var(--tb-border)]">
+                          <Link
+                            href={submitHref}
+                            className="inline-flex items-center gap-1.5 rounded-full bg-[var(--tb-violet)] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[var(--tb-deep)] transition-colors whitespace-nowrap"
+                          >
+                            <PlusCircle size={13} />
+                            {copy.dashboard.submitNewReleaseButton}
+                          </Link>
+                          {!isHidden && (
                             <Link
-                              href={submitHref}
-                              className="inline-flex items-center gap-1.5 rounded-full bg-[var(--tb-violet)] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[var(--tb-deep)] transition-colors"
+                              href={resolvePluginPublicRoutePath(
+                                { slug: plugin.slug, trust: plugin.trust },
+                                data?.user?.login,
+                              )}
+                              className="inline-flex items-center gap-1.5 rounded-full border border-[var(--tb-border)] bg-white px-3.5 py-1.5 text-xs font-medium text-[var(--tb-ink)] hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)] transition-colors whitespace-nowrap"
                             >
-                              <PlusCircle size={13} />
-                              {copy.dashboard.submitNewReleaseButton}
+                              {copy.dashboard.viewListingButton}
                             </Link>
-                            {!isHidden && (
-                              <Link
-                                href={resolvePluginPublicRoutePath(
-                                  { slug: plugin.slug, trust: plugin.trust },
-                                  data?.user?.login,
-                                )}
-                                className="inline-flex items-center gap-1.5 rounded-full border border-[var(--tb-border)] bg-white px-3.5 py-1.5 text-xs font-medium text-[var(--tb-ink)] hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)] transition-colors"
-                              >
-                                {copy.dashboard.viewListingButton}
-                              </Link>
-                            )}
-                          </div>
-
+                          )}
                           <button
                             type="button"
                             onClick={() => void handleToggleVisibility(plugin)}
                             disabled={isToggling || togglingPluginId !== null}
-                            className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-medium transition-colors disabled:opacity-50 cursor-pointer ${
+                            className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-medium transition-colors disabled:opacity-50 cursor-pointer whitespace-nowrap ${
                               isHidden
                                 ? "border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
                                 : "border-[var(--tb-border)] bg-white text-[var(--tb-muted)] hover:border-amber-400 hover:bg-amber-50 hover:text-amber-900"

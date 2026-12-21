@@ -3,8 +3,8 @@ import type { Metadata } from "next";
 import { PluginDetailView } from "@/components/directory-browser";
 import {
   getDirectoryPlugins,
-  getPluginDetail,
-  getPluginDetailByOwnerAndSlug,
+  getLivePluginDetail,
+  getLivePluginDetailByOwnerAndSlug,
   getPluginReadmes,
   getThirdPartyOwnerSlugParams,
 } from "@/lib/directory";
@@ -14,6 +14,7 @@ import { resolvePluginPublicRoutePath } from "@/lib/submissions/slug-namespace.m
 type PluginRouteParams = { slug: string[] };
 
 export const dynamicParams = true;
+export const revalidate = 60;
 
 export function generateStaticParams(): PluginRouteParams[] {
   return [
@@ -23,9 +24,9 @@ export function generateStaticParams(): PluginRouteParams[] {
 }
 
 function resolveDetail(segments: string[]) {
-  if (segments.length === 1) return getPluginDetail(segments[0]);
-  if (segments.length === 2) return getPluginDetailByOwnerAndSlug(segments[0], segments[1]);
-  return null;
+  if (segments.length === 1) return getLivePluginDetail(segments[0]);
+  if (segments.length === 2) return getLivePluginDetailByOwnerAndSlug(segments[0], segments[1]);
+  return Promise.resolve(null);
 }
 
 export async function generateMetadata({
@@ -35,7 +36,7 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { slug } = await params;
   const segments = Array.isArray(slug) ? slug : [];
-  const detail = resolveDetail(segments);
+  const detail = await resolveDetail(segments);
   if (!detail) return {};
   const canonicalPath =
     segments.length === 1
@@ -55,7 +56,7 @@ export default async function PluginDetailPage({
 }) {
   const { slug } = await params;
   const segments = Array.isArray(slug) ? slug : [];
-  const detail = resolveDetail(segments);
+  const detail = await resolveDetail(segments);
   if (!detail) notFound();
 
   const { plugin, readmeBasePath, dependencyPlugins, verifiedOwnerLogin } = detail;

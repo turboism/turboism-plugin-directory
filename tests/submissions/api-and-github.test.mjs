@@ -676,7 +676,7 @@ test("preflight and submit routes verify JAR on server, block CSRF, and open sub
   assert.equal(preflightRes.status, 200);
   const preflightJson = await preflightRes.json();
   assert.equal(preflightJson.ok, true);
-  assert.equal(preflightJson.manifest.plugin.slug, "acme-maintainer-mesh-helper");
+  assert.match(preflightJson.manifest.plugin.slug, /^[0-9a-z]{8}$/);
   assert.ok(preflightJson.preview.readmesHtml.en.includes("<h1>Mesh Helper</h1>"));
 
   const submitRes = await handleSubmissionsSubmit(
@@ -699,7 +699,8 @@ test("preflight and submit routes verify JAR on server, block CSRF, and open sub
   assert.equal(submitRes.status, 201);
   const submitJson = await submitRes.json();
   assert.equal(submitJson.pr.prNumber, 42);
-  assert.equal(createdBranch.ref, "refs/heads/submission/acme-maintainer-mesh-helper-v1.0.0");
+  assert.match(createdBranch.ref, /^refs\/heads\/submission\/[0-9a-z]{8}-v1\.0\.0$/);
+  const assignedSlug = createdBranch.ref.match(/^refs\/heads\/submission\/([0-9a-z]{8})-v1\.0\.0$/)[1];
   assert.ok(committedFile.content);
   assert.ok(createdPr.body.includes("Turboism Directory App Bot"));
   assert.equal(submitJson.pr.action, "merged");
@@ -708,7 +709,7 @@ test("preflight and submit routes verify JAR on server, block CSRF, and open sub
   assert.deepEqual(appliedLabels.labels, [
     "plugin-submission",
     `author-id:${TEST_USER.githubId}`,
-    "slug:acme-maintainer-mesh-helper",
+    `slug:${assignedSlug}`,
   ]);
 
   const mineRes = await handleSubmissionsMine(

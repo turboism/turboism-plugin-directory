@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import test from "node:test";
 import { buildDeterministicJarBytes, normalizeUploadedArchive } from "../../lib/submissions/archive-normalizer.mjs";
 import { runSubmissionPreflight } from "../../lib/submissions/preflight.mjs";
-import { checkJarBinding, validateCatalogDocument } from "../../lib/catalog-v2/catalog.mjs";
+import { checkJarBinding, validateParsedCatalog } from "../../lib/catalog-v2/catalog.mjs";
 
 const VALID_PY_MANIFEST = {
   schemaVersion: 2,
@@ -76,8 +79,15 @@ test("normalizes sample-py-hello-plugin.zip (py-quick-hello/plugin.json + main.p
   assert.equal(preflight.release.category, "modeling");
   assert.deepEqual(preflight.release.tags, ["python", "hello", "demo"]);
 
-  const binding = checkJarBinding(normalized.jarBytes, preflight.release, preflight.plugin.id);
-  assert.equal(binding.ok, true, JSON.stringify(binding.errors));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "turboism-py-plugin-"));
+  const zipPath = path.join(tmpDir, normalized.suggestedFileName);
+  try {
+    fs.writeFileSync(zipPath, normalized.jarBytes);
+    const binding = checkJarBinding(zipPath, preflight.release, preflight.plugin.id);
+    assert.equal(binding.ok, true, JSON.stringify(binding.errors));
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
 
   const catalogDoc = {
     format: "turboism-plugin-catalog",
@@ -86,7 +96,7 @@ test("normalizes sample-py-hello-plugin.zip (py-quick-hello/plugin.json + main.p
     publishedAt: "2026-12-20T00:00:00Z",
     plugins: [preflight.plugin],
   };
-  const catalogCheck = validateCatalogDocument(catalogDoc);
+  const catalogCheck = validateParsedCatalog(catalogDoc);
   assert.equal(catalogCheck.ok, true, JSON.stringify(catalogCheck.errors));
 });
 

@@ -4,6 +4,7 @@ import { createHash, createVerify, generateKeyPairSync } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { neonConfig } from "@neondatabase/serverless";
 import { makeZip } from "../catalog-v2/fixtures.mjs";
 import { validateCatalogBytes } from "../../lib/catalog-v2/catalog.mjs";
 import {
@@ -21,6 +22,7 @@ import {
   createGitHubAppJwt,
   createOrUpdateSubmissionPr,
   downloadGitHubReleaseJar,
+  verifyRemoteRepositoryPublisher,
 } from "../../lib/submissions/github-client.mjs";
 import {
   deployPair,
@@ -34,9 +36,14 @@ import {
   handleTogglePluginLike,
 } from "../../lib/metrics/http.mjs";
 import {
+  ensureNeonStoreInitialized,
   loadNeonOwnershipClaims,
   loadNeonSignedCatalog,
+  loadPluginMetrics,
+  loadPluginMetricsMap,
+  recordPluginDownload,
   resetMemoryMetricsForTest,
+  togglePluginLike,
   updateNeonPluginVisibility,
 } from "../../lib/storage/neon-store.mjs";
 import {
@@ -557,28 +564,33 @@ test("preflight and submit routes verify JAR on server, block CSRF, and open sub
         { status: 200 },
       );
     }
+    const mockRelease = {
+      id: 101,
+      tag_name: TEST_TAG,
+      name: "Mesh Helper 1.0.0",
+      html_url: `${TEST_REPO_URL}/releases/tag/${TEST_TAG}`,
+      draft: false,
+      prerelease: false,
+      published_at: TEST_PUBLISHED_AT,
+      assets: [
+        {
+          id: 202,
+          name: TEST_ASSET_NAME,
+          size: jarBytes.byteLength,
+          content_type: "application/java-archive",
+          browser_download_url: `${TEST_REPO_URL}/releases/download/${TEST_TAG}/${TEST_ASSET_NAME}`,
+        },
+      ],
+    };
+    if (url === `https://api.github.com/repos/${TEST_REPO_FULL_NAME}/releases/tags/${encodeURIComponent(TEST_TAG)}`) {
+      return new Response(JSON.stringify(mockRelease), { status: 200 });
+    }
     if (url.startsWith(`https://api.github.com/repos/${TEST_REPO_FULL_NAME}/releases`)) {
+      return new Response(JSON.stringify([mockRelease]), { status: 200 });
+    }
+    if (url.startsWith(`https://api.github.com/repos/${TEST_REPO_FULL_NAME}/tags`)) {
       return new Response(
-        JSON.stringify([
-          {
-            id: 101,
-            tag_name: TEST_TAG,
-            name: "Mesh Helper 1.0.0",
-            html_url: `${TEST_REPO_URL}/releases/tag/${TEST_TAG}`,
-            draft: false,
-            prerelease: false,
-            published_at: TEST_PUBLISHED_AT,
-            assets: [
-              {
-                id: 202,
-                name: TEST_ASSET_NAME,
-                size: jarBytes.byteLength,
-                content_type: "application/java-archive",
-                browser_download_url: `${TEST_REPO_URL}/releases/download/${TEST_TAG}/${TEST_ASSET_NAME}`,
-              },
-            ],
-          },
-        ]),
+        JSON.stringify([{ name: TEST_TAG, commit: { sha: TEST_SOURCE_SHA } }]),
         { status: 200 },
       );
     }
@@ -695,7 +707,7 @@ test("preflight and submit routes verify JAR on server, block CSRF, and open sub
   const preflightJson = await preflightRes.json();
   assert.equal(preflightJson.ok, true);
   assert.match(preflightJson.manifest.plugin.slug, /^[0-9a-z]{8}$/);
-  assert.ok(preflightJson.preview.readmesHtml.en.includes("<h1>Mesh Helper</h1>"));
+  assert.ok(preflightJson.preview.readmesHtml.en.includes("<h2>Mesh Helper</h2>"));
 
   const submitRes = await handleSubmissionsSubmit(
     new Request(`${PUBLIC_ORIGIN}/plugins/api/submissions/submit`, {
@@ -1116,18 +1128,21 @@ test("Neon Postgres store updates visibility and re-signs Ed25519 catalog instan
           return [];
         }
         if (sql.startsWith("INSERT INTO plugin_visibility")) {
-          const [pluginId, slug, ownerGithubId, ownerLogin, repoId, repository, claimedAt, hidden] = params;
-          if (!visibilityRows.has(pluginId)) {
-            visibilityRows.set(pluginId, {
-              plugin_id: pluginId,
-              slug,
-              owner_github_id: ownerGithubId,
-              owner_login: ownerLogin,
-              repo_id: repoId,
-              repository,
-              claimed_at: claimedAt,
-              hidden,
-            });
+          for (let i = 0; i < params.length; i += 8) {
+            const [pluginId, slug, ownerGithubId, ownerLogin, repoId, repository, claimedAt, hidden] =
+              params.slice(i, i + 8);
+            if (!visibilityRows.has(pluginId)) {
+              visibilityRows.set(pluginId, {
+                plugin_id: pluginId,
+                slug,
+                owner_github_id: ownerGithubId,
+                owner_login: ownerLogin,
+                repo_id: repoId,
+                repository,
+                claimed_at: claimedAt,
+                hidden,
+              });
+            }
           }
           return [];
         }
@@ -1136,12 +1151,17 @@ test("Neon Postgres store updates visibility and re-signs Ed25519 catalog instan
         }
         if (sql.startsWith("INSERT INTO catalog_snapshots")) {
           const [, generationId, catalogVersion, catalogJson, signatureJson] = params;
-          snapshotRow = {
-            generation_id: generationId,
-            catalog_version: catalogVersion,
-            catalog_json: catalogJson,
-            signature_json: signatureJson,
-          };
+          const conditionalUpdate = sql.includes(
+            "WHERE catalog_snapshots.catalog_version < EXCLUDED.catalog_version",
+          );
+          if (!conditionalUpdate || !snapshotRow || snapshotRow.catalog_version < catalogVersion) {
+            snapshotRow = {
+              generation_id: generationId,
+              catalog_version: catalogVersion,
+              catalog_json: catalogJson,
+              signature_json: signatureJson,
+            };
+          }
           return [];
         }
         if (sql.startsWith("SELECT plugin_id, owner_github_id, hidden")) {
@@ -1334,4 +1354,759 @@ test("plugin metrics endpoints track downloads and toggle likes across web and d
   } finally {
     resetMemoryMetricsForTest();
   }
+});
+
+test("loadPluginMetrics queries a single plugin_id row in Neon and reads memory fallback without mutation", async () => {
+  resetMemoryMetricsForTest();
+  try {
+    // Empty, whitespace, or non-string IDs return zero counts without touching SQL or memory.
+    let sqlCalls = 0;
+    const guardSql = {
+      async query() {
+        sqlCalls += 1;
+        return [];
+      },
+    };
+    assert.deepEqual(await loadPluginMetrics("", { sqlImpl: guardSql }), { downloads: 0, likes: 0 });
+    assert.deepEqual(await loadPluginMetrics("   ", { sqlImpl: guardSql }), { downloads: 0, likes: 0 });
+    assert.deepEqual(await loadPluginMetrics(null, { sqlImpl: guardSql }), { downloads: 0, likes: 0 });
+    assert.equal(sqlCalls, 0);
+
+    // Memory fallback: missing plugin returns zeros without inserting into memoryMetrics.
+    assert.deepEqual(await loadPluginMetrics("com.acme.missing", { env: {} }), { downloads: 0, likes: 0 });
+    assert.deepEqual(await loadPluginMetricsMap({ env: {} }), {});
+
+    await recordPluginDownload({ pluginId: "com.acme.mesh-helper", env: {} });
+    await recordPluginDownload({ pluginId: "com.acme.mesh-helper", env: {} });
+    await togglePluginLike({ pluginId: "com.acme.mesh-helper", actorKey: "u:1", env: {} });
+
+    const memMetric = await loadPluginMetrics("com.acme.mesh-helper", { env: {} });
+    assert.deepEqual(memMetric, { downloads: 2, likes: 1 });
+    // Returned object must be a copy so caller mutation cannot corrupt memoryMetrics.
+    memMetric.downloads = 999;
+    assert.deepEqual(await loadPluginMetrics("com.acme.mesh-helper", { env: {} }), { downloads: 2, likes: 1 });
+    assert.deepEqual(await loadPluginMetrics("com.acme.other", { env: {} }), { downloads: 0, likes: 0 });
+    assert.deepEqual(Object.keys(await loadPluginMetricsMap({ env: {} })), ["com.acme.mesh-helper"]);
+
+    // Neon mock sqlImpl: executes parameterized single-row primary-key query.
+    const metricRows = new Map([
+      ["com.acme.mesh-helper", { downloads: "42", likes: "7" }],
+      ["com.acme.other", { downloads: "100", likes: "25" }],
+    ]);
+    const metricQueries = [];
+    const mockSql = {
+      async query(statement, params = []) {
+        const sql = statement.trim();
+        if (
+          sql.startsWith("CREATE TABLE") ||
+          sql.startsWith("CREATE INDEX") ||
+          sql.startsWith("INSERT INTO plugin_visibility") ||
+          sql.startsWith("SELECT catalog_version FROM catalog_snapshots") ||
+          sql.startsWith("INSERT INTO catalog_snapshots")
+        ) {
+          return [];
+        }
+        if (sql.startsWith("SELECT downloads, likes FROM plugin_metrics WHERE plugin_id = $1")) {
+          metricQueries.push({ sql, params });
+          const row = metricRows.get(params[0]);
+          return row ? [row] : [];
+        }
+        throw new Error(`Unexpected SQL in loadPluginMetrics test: ${sql}`);
+      },
+    };
+
+    const existing = await loadPluginMetrics("com.acme.mesh-helper", {
+      env: { DATABASE_URL: "postgres://mock@localhost/test" },
+      sqlImpl: mockSql,
+    });
+    assert.deepEqual(existing, { downloads: 42, likes: 7 });
+
+    const missing = await loadPluginMetrics("com.acme.does-not-exist", {
+      env: { DATABASE_URL: "postgres://mock@localhost/test" },
+      sqlImpl: mockSql,
+    });
+    assert.deepEqual(missing, { downloads: 0, likes: 0 });
+
+    assert.equal(metricQueries.length, 2);
+    assert.deepEqual(metricQueries[0].params, ["com.acme.mesh-helper"]);
+    assert.deepEqual(metricQueries[1].params, ["com.acme.does-not-exist"]);
+  } finally {
+    resetMemoryMetricsForTest();
+  }
+});
+
+test("detail page caches primitive-argument lookups per request and queries single-row plugin metrics", async () => {
+  // Static contract check on app/[...slug]/page.tsx:
+  // ensures React.cache wraps primitive string params (not the segments array) and uses loadPluginMetrics.
+  const pageSource = readFileSync(path.join(process.cwd(), "app", "[...slug]", "page.tsx"), "utf8");
+  assert.match(pageSource, /import\s+\{\s*cache\s*\}\s+from\s+"react"/);
+  assert.match(pageSource, /loadPluginMetrics\b/);
+  assert.doesNotMatch(pageSource, /loadPluginMetricsMap\b/);
+  assert.match(pageSource, /cache\(\(slug:\s*string\)\s*=>\s*getLivePluginDetail\(slug\)\)/);
+  assert.match(
+    pageSource,
+    /cache\(\(owner:\s*string,\s*slug:\s*string\)\s*=>[\s\S]*?getLivePluginDetailByOwnerAndSlug\(owner,\s*slug\)/,
+  );
+  assert.doesNotMatch(pageSource, /cache\(\s*\(?\s*segments/);
+
+  // Behavioral regression test: simulate generateMetadata + PluginDetailPage within one request
+  // using React.cache-equivalent Object.is positional argument memoization against a Neon mock.
+  const dir = mkdtempSync(path.join(tmpdir(), "detail-cache-regression-"));
+  try {
+    const catalog = makeV2Catalog({
+      catalogVersion: 1,
+      plugins: [
+        makeV2Plugin({
+          id: "com.acme.mesh-helper",
+          slug: "mesh-helper",
+          name: "Mesh Helper",
+          summary: "Detail lookup regression test plugin.",
+          trust: "reviewed-third-party",
+          author: "Acme Dev",
+          license: "MIT",
+          repository: "https://github.com/acme-dev/mesh-helper",
+          support: "https://github.com/acme-dev/mesh-helper/issues",
+          releases: [makeV2Release({ version: "1.0.0", channel: "stable", status: "active" })],
+        }),
+      ],
+    });
+    deployPair(dir, {
+      catalog,
+      keyId: "turboism-official-v1",
+      purpose: "production",
+      generationId: "00000001",
+    });
+    const trustedKeysFile = path.join(dir, "trusted-keys.json");
+    const ownershipFile = path.join(dir, "ownership.json");
+    writeFileSync(
+      ownershipFile,
+      JSON.stringify({
+        format: "turboism.plugin.ownership",
+        schemaVersion: 1,
+        claims: {
+          "com.acme.mesh-helper": {
+            slug: "mesh-helper",
+            ownerGithubId: 5001,
+            ownerLogin: "acme-dev",
+            repoId: 8801,
+            repository: "https://github.com/acme-dev/mesh-helper",
+            claimedAt: "2026-10-01T12:00:00Z",
+          },
+        },
+      }),
+      "utf8",
+    );
+
+    const visibilityRows = new Map();
+    let snapshotRow = null;
+    const metricsRows = new Map([
+      ["com.acme.mesh-helper", { downloads: 15, likes: 4 }],
+      ["com.acme.other-1", { downloads: 9, likes: 2 }],
+      ["com.acme.other-2", { downloads: 30, likes: 8 }],
+    ]);
+    const queryCounts = {
+      catalogSnapshots: 0,
+      pluginVisibility: 0,
+      pluginMetricsSingle: 0,
+      pluginMetricsFullScan: 0,
+    };
+    const mockSql = {
+      async query(statement, params = []) {
+        const sql = statement.trim();
+        if (sql.startsWith("CREATE TABLE") || sql.startsWith("CREATE INDEX")) {
+          return [];
+        }
+        if (sql.startsWith("INSERT INTO plugin_visibility")) {
+          const [pluginId, slug, ownerGithubId, ownerLogin, repoId, repository, claimedAt, hidden] = params;
+          if (!visibilityRows.has(pluginId)) {
+            visibilityRows.set(pluginId, {
+              plugin_id: pluginId,
+              slug,
+              owner_github_id: ownerGithubId,
+              owner_login: ownerLogin,
+              repo_id: repoId,
+              repository,
+              claimed_at: claimedAt,
+              hidden,
+            });
+          }
+          return [];
+        }
+        if (sql.startsWith("SELECT catalog_version FROM catalog_snapshots")) {
+          return snapshotRow ? [{ catalog_version: snapshotRow.catalog_version }] : [];
+        }
+        if (sql.startsWith("INSERT INTO catalog_snapshots")) {
+          const [, generationId, catalogVersion, catalogJson, signatureJson] = params;
+          snapshotRow = {
+            generation_id: generationId,
+            catalog_version: catalogVersion,
+            catalog_json: catalogJson,
+            signature_json: signatureJson,
+          };
+          return [];
+        }
+        if (sql.startsWith("SELECT plugin_id, slug, owner_github_id")) {
+          queryCounts.pluginVisibility += 1;
+          return [...visibilityRows.values()];
+        }
+        if (sql.startsWith("SELECT generation_id, catalog_version")) {
+          queryCounts.catalogSnapshots += 1;
+          return snapshotRow ? [snapshotRow] : [];
+        }
+        if (sql.startsWith("SELECT downloads, likes FROM plugin_metrics WHERE plugin_id = $1")) {
+          queryCounts.pluginMetricsSingle += 1;
+          const row = metricsRows.get(params[0]);
+          return row ? [row] : [];
+        }
+        if (sql.startsWith("SELECT plugin_id, downloads, likes FROM plugin_metrics")) {
+          queryCounts.pluginMetricsFullScan += 1;
+          return [...metricsRows.entries()].map(([plugin_id, counts]) => ({ plugin_id, ...counts }));
+        }
+        throw new Error(`Unexpected SQL in detail regression test: ${sql}`);
+      },
+    };
+
+    const neonOptions = {
+      env: { DATABASE_URL: "postgres://mock@localhost/test" },
+      sqlImpl: mockSql,
+      dir,
+      trustedKeysFile,
+      ownershipFile,
+    };
+
+    // React.cache()-equivalent positional Object.is memoizer scoped to a single SSR request.
+    const createRequestCache = (fn) => {
+      const root = new Map();
+      return (...args) => {
+        let node = root;
+        for (const arg of args) {
+          let next = node.get(arg);
+          if (!next) {
+            next = new Map();
+            node.set(arg, next);
+          }
+          node = next;
+        }
+        if (!node.has("__result__")) {
+          node.set("__result__", fn(...args));
+        }
+        return node.get("__result__");
+      };
+    };
+
+    const loadDetailUncached = async (slug) => {
+      const [claims, signed] = await Promise.all([
+        loadNeonOwnershipClaims(neonOptions),
+        loadNeonSignedCatalog(neonOptions),
+      ]);
+      const plugin = signed?.catalog.plugins.find((p) => p.slug === slug);
+      if (!plugin || claims?.[plugin.id]?.hidden === true) return null;
+      return { plugin, verifiedOwnerLogin: claims?.[plugin.id]?.ownerLogin ?? null };
+    };
+
+    const cachedSingle = createRequestCache((slug) => loadDetailUncached(slug));
+    const resolveDetail = (segments) => {
+      if (segments.length === 1) return cachedSingle(segments[0]);
+      return Promise.resolve(null);
+    };
+
+    // Pass two distinct array instances with identical segment values (as Next.js does
+    // across generateMetadata and PluginDetailPage).
+    const metadataDetail = await resolveDetail(["mesh-helper"]);
+    const pageDetail = await resolveDetail(["mesh-helper"]);
+    assert.ok(metadataDetail);
+    assert.strictEqual(metadataDetail, pageDetail);
+
+    const metric = await loadPluginMetrics(pageDetail.plugin.id, neonOptions);
+    assert.deepEqual(metric, { downloads: 15, likes: 4 });
+
+    assert.equal(queryCounts.catalogSnapshots, 1);
+    assert.equal(queryCounts.pluginVisibility, 1);
+    assert.equal(queryCounts.pluginMetricsSingle, 1);
+    assert.equal(queryCounts.pluginMetricsFullScan, 0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+function writeBundledOwnershipFixture(ownershipFile, count) {
+  const claims = {};
+  for (let i = 0; i < count; i += 1) {
+    const id = `com.acme.plugin-${String(i + 1).padStart(4, "0")}`;
+    claims[id] = {
+      slug: `plugin-${String(i + 1).padStart(4, "0")}`,
+      ownerGithubId: 5000 + i + 1,
+      ownerLogin: `acme-dev-${i + 1}`,
+      repoId: 8000 + i + 1,
+      repository: `https://github.com/acme-dev/plugin-${i + 1}`,
+      claimedAt: "2026-10-01T12:00:00Z",
+    };
+  }
+  writeFileSync(
+    ownershipFile,
+    JSON.stringify({
+      format: OWNERSHIP_FORMAT,
+      schemaVersion: OWNERSHIP_SCHEMA_VERSION,
+      claims,
+    }),
+    "utf8",
+  );
+}
+
+function provisionNeonColdStartFixture(dir, claimCount) {
+  const catalog = makeV2Catalog({
+    catalogVersion: 1,
+    plugins: [
+      makeV2Plugin({
+        id: "com.acme.plugin-0001",
+        slug: "plugin-0001",
+        name: "Plugin 0001",
+        summary: "Fixture plugin for Neon cold-start batching tests.",
+        trust: "reviewed-third-party",
+        author: "Acme Dev",
+        license: "MIT",
+        repository: "https://github.com/acme-dev/plugin-1",
+        support: "https://github.com/acme-dev/plugin-1/issues",
+        releases: [makeV2Release({ version: "1.0.0", channel: "stable", status: "active" })],
+      }),
+    ],
+  });
+  deployPair(dir, {
+    catalog,
+    keyId: "turboism-official-v1",
+    purpose: "production",
+    generationId: "00000001",
+  });
+  const trustedKeysFile = path.join(dir, "trusted-keys.json");
+  const ownershipFile = path.join(dir, `ownership-${claimCount}.json`);
+  writeBundledOwnershipFixture(ownershipFile, claimCount);
+  return { dir, trustedKeysFile, ownershipFile };
+}
+
+test("Neon cold-start initialization coalesces concurrent callers and batches queries into one HTTP round trip", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "neon-cold-start-bench-"));
+  const previousFetch = neonConfig.fetchFunction;
+  try {
+    const fixture2 = provisionNeonColdStartFixture(dir, 2);
+    const ownershipFile25 = path.join(dir, "ownership-25.json");
+    writeBundledOwnershipFixture(ownershipFile25, 25);
+
+    const runConcurrentBenchmark = async ({ claimCount, ownershipFile, callers, connSuffix }) => {
+      const httpRequests = [];
+      neonConfig.fetchFunction = async (_url, init) => {
+        const body = JSON.parse(String(init.body));
+        httpRequests.push(body);
+        const queryCount = Array.isArray(body.queries) ? body.queries.length : 1;
+        const payload = Array.isArray(body.queries)
+          ? {
+              results: Array.from({ length: queryCount }, () => ({
+                command: "INSERT",
+                rowCount: 0,
+                rows: [],
+                fields: [],
+              })),
+            }
+          : { command: "SELECT", rowCount: 0, rows: [], fields: [] };
+        return new Response(JSON.stringify(payload), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      };
+
+      const env = {
+        DATABASE_URL: `postgres://user:pass@ep-bench-${connSuffix}-${Date.now()}.us-east-1.aws.neon.tech/neondb`,
+      };
+      const results = await Promise.all(
+        Array.from({ length: callers }, () =>
+          ensureNeonStoreInitialized({
+            env,
+            dir: fixture2.dir,
+            trustedKeysFile: fixture2.trustedKeysFile,
+            ownershipFile,
+          }),
+        ),
+      );
+      assert.deepEqual(
+        results,
+        Array.from({ length: callers }, () => true),
+      );
+
+      // Baseline sequential formula was C * (8 + N) to C * (9 + N) HTTP requests.
+      const baselineMinHttpRequests = callers * (8 + claimCount);
+      assert.equal(httpRequests.length, 1);
+      assert.ok(httpRequests.length < baselineMinHttpRequests);
+
+      const batchQueries = httpRequests[0].queries;
+      assert.ok(Array.isArray(batchQueries), "expected sql.transaction HTTP batch payload");
+      const ddlQueries = batchQueries.filter(
+        (q) => q.query.trim().startsWith("CREATE TABLE") || q.query.trim().startsWith("CREATE INDEX"),
+      );
+      const ownershipInserts = batchQueries.filter((q) =>
+        q.query.trim().startsWith("INSERT INTO plugin_visibility"),
+      );
+      const catalogUpserts = batchQueries.filter((q) =>
+        q.query.trim().startsWith("INSERT INTO catalog_snapshots"),
+      );
+      const catalogSelects = batchQueries.filter((q) =>
+        q.query.trim().startsWith("SELECT catalog_version FROM catalog_snapshots"),
+      );
+
+      assert.equal(ddlQueries.length, 7);
+      assert.equal(ownershipInserts.length, 1);
+      assert.equal(ownershipInserts[0].params.length, claimCount * 8);
+      assert.equal(catalogSelects.length, 0);
+      assert.equal(catalogUpserts.length, 1);
+      assert.match(
+        catalogUpserts[0].query,
+        /WHERE catalog_snapshots\.catalog_version < EXCLUDED\.catalog_version/,
+      );
+      assert.equal(batchQueries.length, 9);
+
+      // Subsequent call on the same connection string reuses the cached promise.
+      const repeat = await ensureNeonStoreInitialized({
+        env,
+        dir: fixture2.dir,
+        trustedKeysFile: fixture2.trustedKeysFile,
+        ownershipFile,
+      });
+      assert.equal(repeat, true);
+      assert.equal(httpRequests.length, 1);
+
+      // Forced reseed still executes initialization in 1 HTTP round trip.
+      const forced = await ensureNeonStoreInitialized({
+        env,
+        dir: fixture2.dir,
+        trustedKeysFile: fixture2.trustedKeysFile,
+        ownershipFile,
+        force: true,
+      });
+      assert.equal(forced, true);
+      assert.equal(httpRequests.length, 2);
+
+      return {
+        callers,
+        claimCount,
+        baselineMinHttpRequests,
+        postFixHttpRequests: 1,
+        statementsInBatch: batchQueries.length,
+      };
+    };
+
+    const benchN2 = await runConcurrentBenchmark({
+      claimCount: 2,
+      ownershipFile: fixture2.ownershipFile,
+      callers: 3,
+      connSuffix: "n2",
+    });
+    assert.equal(benchN2.baselineMinHttpRequests, 30);
+    assert.equal(benchN2.postFixHttpRequests, 1);
+
+    const benchN25 = await runConcurrentBenchmark({
+      claimCount: 25,
+      ownershipFile: ownershipFile25,
+      callers: 3,
+      connSuffix: "n25",
+    });
+    assert.equal(benchN25.baselineMinHttpRequests, 99);
+    assert.equal(benchN25.postFixHttpRequests, 1);
+  } finally {
+    neonConfig.fetchFunction = previousFetch;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("Neon cold-start initialization clears rejected promise cache and recovers on retry", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "neon-cold-start-retry-"));
+  const previousFetch = neonConfig.fetchFunction;
+  try {
+    const fixture = provisionNeonColdStartFixture(dir, 2);
+    let attempt = 0;
+    neonConfig.fetchFunction = async (_url, init) => {
+      attempt += 1;
+      if (attempt === 1) {
+        throw new Error("Simulated transient Neon network error");
+      }
+      const body = JSON.parse(String(init.body));
+      const queryCount = Array.isArray(body.queries) ? body.queries.length : 1;
+      return new Response(
+        JSON.stringify({
+          results: Array.from({ length: queryCount }, () => ({
+            command: "INSERT",
+            rowCount: 0,
+            rows: [],
+            fields: [],
+          })),
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    };
+
+    const env = {
+      DATABASE_URL: `postgres://user:pass@ep-retry-${Date.now()}.us-east-1.aws.neon.tech/neondb`,
+    };
+    const options = {
+      env,
+      dir: fixture.dir,
+      trustedKeysFile: fixture.trustedKeysFile,
+      ownershipFile: fixture.ownershipFile,
+    };
+
+    const firstRound = await Promise.allSettled([
+      ensureNeonStoreInitialized(options),
+      ensureNeonStoreInitialized(options),
+      ensureNeonStoreInitialized(options),
+    ]);
+    assert.equal(attempt, 1);
+    for (const outcome of firstRound) {
+      assert.equal(outcome.status, "rejected");
+    }
+
+    // Next call retries cleanly after the transient error clears.
+    const recovered = await ensureNeonStoreInitialized(options);
+    assert.equal(recovered, true);
+    assert.equal(attempt, 2);
+
+    // Subsequent call after recovery reuses the resolved promise.
+    const cached = await ensureNeonStoreInitialized(options);
+    assert.equal(cached, true);
+    assert.equal(attempt, 2);
+  } finally {
+    neonConfig.fetchFunction = previousFetch;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("Neon cold-start initialization chunks ownership inserts over 1000 rows and supports query-only sqlImpl fallback", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "neon-cold-start-chunk-"));
+  try {
+    const fixture = provisionNeonColdStartFixture(dir, 25);
+    const ownershipFile1001 = path.join(dir, "ownership-1001.json");
+    writeBundledOwnershipFixture(ownershipFile1001, 1001);
+
+    // 1) sqlImpl with only query() falls back cleanly and still batches ownership + catalog upsert.
+    const queryLog = [];
+    const queryOnlyMock = {
+      async query(statement, params = []) {
+        queryLog.push({ statement: statement.trim(), params });
+        return [];
+      },
+    };
+    const fallbackOk = await ensureNeonStoreInitialized({
+      sqlImpl: queryOnlyMock,
+      dir: fixture.dir,
+      trustedKeysFile: fixture.trustedKeysFile,
+      ownershipFile: fixture.ownershipFile,
+    });
+    assert.equal(fallbackOk, true);
+    assert.equal(queryLog.length, 9);
+    const fallbackOwnership = queryLog.filter((q) =>
+      q.statement.startsWith("INSERT INTO plugin_visibility"),
+    );
+    assert.equal(fallbackOwnership.length, 1);
+    assert.equal(fallbackOwnership[0].params.length, 25 * 8);
+    assert.equal(
+      queryLog.filter((q) => q.statement.startsWith("SELECT catalog_version")).length,
+      0,
+    );
+
+    // 2) >1000 bundled claims chunk into multiple parameterized INSERT statements within 1 transaction.
+    let transactionCalls = 0;
+    let transactionStatements = [];
+    const txMock = {
+      async query() {
+        throw new Error("Expected sql.transaction to be used when available");
+      },
+      async transaction(fn) {
+        transactionCalls += 1;
+        const captured = [];
+        const txn = {
+          query(statement, params = []) {
+            const entry = { statement: statement.trim(), params };
+            captured.push(entry);
+            return entry;
+          },
+        };
+        fn(txn);
+        transactionStatements = captured;
+        return captured.map(() => []);
+      },
+    };
+    const chunkedOk = await ensureNeonStoreInitialized({
+      sqlImpl: txMock,
+      dir: fixture.dir,
+      trustedKeysFile: fixture.trustedKeysFile,
+      ownershipFile: ownershipFile1001,
+    });
+    assert.equal(chunkedOk, true);
+    assert.equal(transactionCalls, 1);
+    const chunkedOwnership = transactionStatements.filter((q) =>
+      q.statement.startsWith("INSERT INTO plugin_visibility"),
+    );
+    assert.equal(chunkedOwnership.length, 2);
+    assert.equal(chunkedOwnership[0].params.length, 1000 * 8);
+    assert.equal(chunkedOwnership[1].params.length, 1 * 8);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("GitHub repository endpoints and verifyRemoteRepositoryPublisher reject Google and Discord sessions", async () => {
+  const env = {
+    NODE_ENV: "production",
+    PUBLIC_APP_ORIGIN: PUBLIC_ORIGIN,
+    AUTH_SESSION_SECRET: TEST_SESSION_SECRET,
+  };
+  const emptyCatalog = { plugins: [] };
+  const emptyOwnership = {
+    format: OWNERSHIP_FORMAT,
+    schemaVersion: OWNERSHIP_SCHEMA_VERSION,
+    claims: {},
+  };
+
+  const googleSessionCookie = sealSession(
+    {
+      githubId: 9001001,
+      login: "g-alice",
+      name: "Alice",
+      avatarUrl: "",
+      provider: "google",
+      googleId: "google-sub-1",
+    },
+    TEST_SESSION_SECRET,
+  );
+  const discordSessionCookie = sealSession(
+    {
+      githubId: 9002002,
+      login: "dc-bob",
+      name: "Bob",
+      avatarUrl: "",
+      provider: "discord",
+      discordId: "discord-id-1",
+    },
+    TEST_SESSION_SECRET,
+  );
+
+  let fetchCalls = 0;
+  const mockGitHubFetch = async (url) => {
+    fetchCalls += 1;
+    if (url.endsWith("/repos/acme-org/target-plugin")) {
+      return new Response(
+        JSON.stringify({
+          id: 5001,
+          full_name: "acme-org/target-plugin",
+          private: false,
+          archived: false,
+          disabled: false,
+          default_branch: "main",
+          owner: { id: 8001, login: "acme-org", type: "Organization" },
+        }),
+        { status: 200 },
+      );
+    }
+    if (url.endsWith("/orgs/acme-org/public_members/g-alice")) {
+      return new Response(null, { status: 204 });
+    }
+    if (url.endsWith("/repos/victim-user/target-plugin")) {
+      return new Response(
+        JSON.stringify({
+          id: 5002,
+          full_name: "victim-user/target-plugin",
+          private: false,
+          archived: false,
+          disabled: false,
+          default_branch: "main",
+          owner: { id: 8002, login: "victim-user", type: "User" },
+        }),
+        { status: 200 },
+      );
+    }
+    if (url.includes("/contents/.github/turboism-publishers.json")) {
+      return new Response(JSON.stringify({ publishers: ["dc-bob"] }), { status: 200 });
+    }
+    throw new Error(`Unexpected fetch URL: ${url}`);
+  };
+
+  const remoteGoogle = await verifyRemoteRepositoryPublisher({
+    owner: "acme-org",
+    repo: "target-plugin",
+    submitter: { githubId: 9001001, login: "g-alice", provider: "google" },
+    fetchImpl: mockGitHubFetch,
+  });
+  assert.equal(remoteGoogle.ok, false);
+
+  const remoteDiscord = await verifyRemoteRepositoryPublisher({
+    owner: "victim-user",
+    repo: "target-plugin",
+    submitter: { githubId: 9002002, login: "dc-bob", provider: "discord" },
+    fetchImpl: mockGitHubFetch,
+  });
+  assert.equal(remoteDiscord.ok, false);
+
+  const googleReposRes = await handleSubmissionsRepos(
+    new Request(`${PUBLIC_ORIGIN}/plugins/api/submissions/repos`, {
+      headers: { cookie: `${SESSION_COOKIE_NAME}=${googleSessionCookie}` },
+    }),
+    { env, fetchImpl: mockGitHubFetch },
+  );
+  assert.equal(googleReposRes.status, 403);
+  assert.equal((await googleReposRes.json()).error.code, "github_auth_required");
+
+  const discordReposRes = await handleSubmissionsRepos(
+    new Request(`${PUBLIC_ORIGIN}/plugins/api/submissions/repos`, {
+      headers: { cookie: `${SESSION_COOKIE_NAME}=${discordSessionCookie}` },
+    }),
+    { env, fetchImpl: mockGitHubFetch },
+  );
+  assert.equal(discordReposRes.status, 403);
+  assert.equal((await discordReposRes.json()).error.code, "github_auth_required");
+
+  const orgReleasesRes = await handleSubmissionsReleases(
+    new Request(`${PUBLIC_ORIGIN}/plugins/api/submissions/releases?repo=acme-org/target-plugin`, {
+      headers: { cookie: `${SESSION_COOKIE_NAME}=${googleSessionCookie}` },
+    }),
+    { env, fetchImpl: mockGitHubFetch, catalog: emptyCatalog, ownership: emptyOwnership },
+  );
+  assert.equal(orgReleasesRes.status, 403);
+  assert.equal((await orgReleasesRes.json()).error.code, "github_auth_required");
+
+  const manifestReleasesRes = await handleSubmissionsReleases(
+    new Request(`${PUBLIC_ORIGIN}/plugins/api/submissions/releases?repo=victim-user/target-plugin`, {
+      headers: { cookie: `${SESSION_COOKIE_NAME}=${discordSessionCookie}` },
+    }),
+    { env, fetchImpl: mockGitHubFetch, catalog: emptyCatalog, ownership: emptyOwnership },
+  );
+  assert.equal(manifestReleasesRes.status, 403);
+  assert.equal((await manifestReleasesRes.json()).error.code, "github_auth_required");
+
+  const googlePreflightRes = await handleSubmissionsPreflight(
+    new Request(`${PUBLIC_ORIGIN}/plugins/api/submissions/preflight`, {
+      method: "POST",
+      headers: {
+        origin: PUBLIC_ORIGIN,
+        "content-type": "application/json",
+        cookie: `${SESSION_COOKIE_NAME}=${googleSessionCookie}`,
+      },
+      body: JSON.stringify({ repository: "acme-org/target-plugin", tag: "v1.0.0" }),
+    }),
+    { env, fetchImpl: mockGitHubFetch, catalog: emptyCatalog, ownership: emptyOwnership },
+  );
+  assert.equal(googlePreflightRes.status, 403);
+  assert.equal((await googlePreflightRes.json()).error.code, "github_auth_required");
+
+  const discordSubmitRes = await handleSubmissionsSubmit(
+    new Request(`${PUBLIC_ORIGIN}/plugins/api/submissions/submit`, {
+      method: "POST",
+      headers: {
+        origin: PUBLIC_ORIGIN,
+        "content-type": "application/json",
+        cookie: `${SESSION_COOKIE_NAME}=${discordSessionCookie}`,
+      },
+      body: JSON.stringify({ repository: "victim-user/target-plugin", tag: "v1.0.0" }),
+    }),
+    { env, fetchImpl: mockGitHubFetch, catalog: emptyCatalog, ownership: emptyOwnership },
+  );
+  assert.equal(discordSubmitRes.status, 403);
+  assert.equal((await discordSubmitRes.json()).error.code, "github_auth_required");
+
+  assert.equal(fetchCalls, 0, "Non-GitHub sessions must be rejected before any outbound GitHub API calls");
 });

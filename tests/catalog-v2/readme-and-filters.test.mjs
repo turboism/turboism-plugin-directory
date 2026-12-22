@@ -78,6 +78,34 @@ test("renderSafeReadmeMarkdown prevents XSS and strips raw HTML", () => {
   assert.match(rendered, /rel="noreferrer noopener"/);
 });
 
+test("renderSafeReadmeMarkdown neutralizes nested-tag link bypasses and preserves inline link formatting", () => {
+  const inertMarkdown =
+    '# Demo Plugin\n\n[<<a >span data-xss-marker="injected">click](https://example.com)\n';
+  const html = renderSafeReadmeMarkdown(inertMarkdown, "https://github.com/example/demo");
+  assert.equal(html.includes('<span data-xss-marker="injected">'), false);
+  assert.match(html, /<h2>Demo Plugin<\/h2>/);
+  assert.match(html, /<a href="https:\/\/example\.com"/);
+
+  const nestedPayloads = [
+    "[<<script>alert(1)</script>](https://example.com)",
+    "[<img src=x onerror=alert(1)>click](https://example.com)",
+    "[<svg onload=alert(1)>click](https://example.com)",
+    '<<a >img src="https://raw.githubusercontent.com/example/demo/main/x.png" onerror="alert(1)">',
+  ];
+  for (const payload of nestedPayloads) {
+    const out = renderSafeReadmeMarkdown(payload, "https://github.com/example/demo");
+    assert.equal(out.includes("<script"), false, `raw script tag leaked for: ${payload}`);
+    assert.equal(out.includes("<img"), false, `raw img tag leaked for: ${payload}`);
+    assert.equal(out.includes("<svg"), false, `raw svg tag leaked for: ${payload}`);
+  }
+
+  const formattedLink = renderSafeReadmeMarkdown(
+    "[**Bold** and `inline` and *em*](https://turboism.dev/docs)",
+    "https://github.com/example/demo",
+  );
+  assert.match(formattedLink, /<a href="https:\/\/turboism\.dev\/docs"[^>]*><strong>Bold<\/strong> and <code>inline<\/code> and <em>em<\/em><\/a>/);
+});
+
 test("resolveLinkHref resolves relative links against GitHub repo and neutralizes unknown", () => {
   const repo = "https://github.com/turboism/Turboism";
   assert.equal(
@@ -107,6 +135,88 @@ test("renderSafeReadmeMarkdown allows images only from approved hosts", () => {
   assert.match(rendered, /<img src="https:\/\/turboism\.dev\/logo\.png"/);
   assert.equal(rendered.includes("attacker.example.com"), false, "unapproved image host must be dropped");
   assert.equal(rendered.includes("http://raw.githubusercontent.com"), false, "insecure http image must be dropped");
+});
+
+test("renderSafeReadmeMarkdown wraps tables in focusable scroll regions with captions and scope=col", () => {
+  const input = `
+### Tools
+
+| Tool | Purpose | |
+| --- | --- | --- |
+| \`turboism.mcp.apply\` | Applies operations | ok |
+`;
+  const rendered = renderSafeReadmeMarkdown(input);
+  assert.match(
+    rendered,
+    /<div class="[^"]*overflow-x-auto[^"]*focus-visible:ring-2[^"]*" tabindex="0" role="region" aria-label="Tools table">/,
+  );
+  assert.match(rendered, /<caption class="sr-only">Tools table<\/caption>/);
+  assert.match(rendered, /<th scope="col">Tool<\/th>/);
+  assert.match(rendered, /<th scope="col">Purpose<\/th>/);
+  assert.match(rendered, /<th scope="col"><span class="sr-only">Column<\/span><\/th>/);
+
+  // Table with no preceding heading uses fallback caption/label
+  const headless = renderSafeReadmeMarkdown("| A | B |\n|---|---|\n| 1 | 2 |");
+  assert.match(headless, /aria-label="Data table"/);
+  assert.match(headless, /<caption class="sr-only">Data table<\/caption>/);
+});
+
+test("renderSafeReadmeMarkdown adds keyboard focus and region labels to code blocks", () => {
+  const input = `
+\`\`\`json
+{"hello": "world"}
+\`\`\`
+
+\`\`\`
+plain code
+\`\`\`
+`;
+  const rendered = renderSafeReadmeMarkdown(input);
+  assert.match(
+    rendered,
+    /<pre tabindex="0" role="region" aria-label="json code block"><code class="language-json">/,
+  );
+  assert.match(
+    rendered,
+    /<pre tabindex="0" role="region" aria-label="Code block"><code>plain code\n<\/code><\/pre>/,
+  );
+});
+
+test("renderSafeReadmeMarkdown demotes headings from h1 to h2, caps at h6, and normalizes skipped levels", () => {
+  const input = `
+# Plugin Title
+
+## Section A
+
+#### Skipped to H4
+
+##### Deeper H5
+
+###### Deepest H6
+
+####### Still H6 text
+
+### Back to H3
+
+## Section B
+`;
+  const rendered = renderSafeReadmeMarkdown(input);
+  assert.equal(rendered.includes("<h1"), false, "README must never emit <h1>");
+  const levels = [...rendered.matchAll(/<h([1-6])>/g)].map((match) => Number(match[1]));
+  assert.deepEqual(levels, [2, 3, 4, 5, 6, 4, 3]);
+
+  // Verify no skipped heading levels (each step increases by at most 1 from previous)
+  let prev = 1; // page <h1>
+  for (const level of levels) {
+    assert.ok(level >= 2 && level <= 6, `heading level ${level} must be in 2..6`);
+    assert.ok(level <= prev + 1, `heading level ${level} skipped from ${prev}`);
+    prev = level;
+  }
+
+  // Verify README starting at ## still starts at h2 and preserves sibling levels
+  const noH1 = renderSafeReadmeMarkdown("## First\n\n### Child\n\n## Second");
+  const noH1Levels = [...noH1.matchAll(/<h([1-6])>/g)].map((match) => Number(match[1]));
+  assert.deepEqual(noH1Levels, [2, 3, 2]);
 });
 
 test("selectLocalizedReadme selects active locale and falls back to English", () => {

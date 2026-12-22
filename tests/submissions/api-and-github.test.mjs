@@ -557,28 +557,33 @@ test("preflight and submit routes verify JAR on server, block CSRF, and open sub
         { status: 200 },
       );
     }
+    const mockRelease = {
+      id: 101,
+      tag_name: TEST_TAG,
+      name: "Mesh Helper 1.0.0",
+      html_url: `${TEST_REPO_URL}/releases/tag/${TEST_TAG}`,
+      draft: false,
+      prerelease: false,
+      published_at: TEST_PUBLISHED_AT,
+      assets: [
+        {
+          id: 202,
+          name: TEST_ASSET_NAME,
+          size: jarBytes.byteLength,
+          content_type: "application/java-archive",
+          browser_download_url: `${TEST_REPO_URL}/releases/download/${TEST_TAG}/${TEST_ASSET_NAME}`,
+        },
+      ],
+    };
+    if (url === `https://api.github.com/repos/${TEST_REPO_FULL_NAME}/releases/tags/${encodeURIComponent(TEST_TAG)}`) {
+      return new Response(JSON.stringify(mockRelease), { status: 200 });
+    }
     if (url.startsWith(`https://api.github.com/repos/${TEST_REPO_FULL_NAME}/releases`)) {
+      return new Response(JSON.stringify([mockRelease]), { status: 200 });
+    }
+    if (url.startsWith(`https://api.github.com/repos/${TEST_REPO_FULL_NAME}/tags`)) {
       return new Response(
-        JSON.stringify([
-          {
-            id: 101,
-            tag_name: TEST_TAG,
-            name: "Mesh Helper 1.0.0",
-            html_url: `${TEST_REPO_URL}/releases/tag/${TEST_TAG}`,
-            draft: false,
-            prerelease: false,
-            published_at: TEST_PUBLISHED_AT,
-            assets: [
-              {
-                id: 202,
-                name: TEST_ASSET_NAME,
-                size: jarBytes.byteLength,
-                content_type: "application/java-archive",
-                browser_download_url: `${TEST_REPO_URL}/releases/download/${TEST_TAG}/${TEST_ASSET_NAME}`,
-              },
-            ],
-          },
-        ]),
+        JSON.stringify([{ name: TEST_TAG, commit: { sha: TEST_SOURCE_SHA } }]),
         { status: 200 },
       );
     }

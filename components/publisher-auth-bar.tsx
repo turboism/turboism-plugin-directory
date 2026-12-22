@@ -167,19 +167,30 @@ export function PublisherAuthBar() {
             </DialogTitle>
             <DialogClose
               className="rounded-md p-1 text-[var(--tb-muted)] hover:bg-[var(--tb-soft)] hover:text-[var(--tb-ink)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--tb-violet)]"
-              aria-label="Close"
+              aria-label={copy.auth.closeModal}
             >
               <X size={16} />
             </DialogClose>
           </div>
           <div className="flex flex-col gap-2.5">
-            <a
-              href={githubHref}
-              className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-[var(--tb-violet)] bg-[var(--tb-violet)] px-4 text-sm font-medium text-white transition-colors hover:bg-[var(--tb-deep)]"
-            >
-              <LogIn size={15} />
-              {copy.auth.signInWithGitHub}
-            </a>
+            {session?.capabilities.oauthConfigured ? (
+              <a
+                href={githubHref}
+                className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-[var(--tb-violet)] bg-[var(--tb-violet)] px-4 text-sm font-medium text-white transition-colors hover:bg-[var(--tb-deep)]"
+              >
+                <LogIn size={15} />
+                {copy.auth.signInWithGitHub}
+              </a>
+            ) : (
+              <button
+                type="button"
+                disabled
+                className="inline-flex min-h-[44px] w-full cursor-not-allowed items-center justify-center gap-2 rounded-xl border border-[var(--tb-violet)] bg-[var(--tb-violet)] px-4 text-sm font-medium text-white opacity-50"
+              >
+                <LogIn size={15} />
+                {copy.auth.signInWithGitHub}
+              </button>
+            )}
             {session?.capabilities.discordOauthConfigured ? (
               <a
                 href={discordHref}

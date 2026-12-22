@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { PluginDetailView } from "@/components/directory-browser";
@@ -9,7 +10,7 @@ import {
   getThirdPartyOwnerSlugParams,
 } from "@/lib/directory";
 import { loadFrameworkChannelHeads } from "@/lib/framework-channels.mjs";
-import { loadPluginMetricsMap } from "@/lib/storage/neon-store.mjs";
+import { loadPluginMetrics } from "@/lib/storage/neon-store.mjs";
 import { resolvePluginPublicRoutePath } from "@/lib/submissions/slug-namespace.mjs";
 
 type PluginRouteParams = { slug: string[] };
@@ -24,9 +25,15 @@ export function generateStaticParams(): PluginRouteParams[] {
   ];
 }
 
+const getCachedLivePluginDetail = cache((slug: string) => getLivePluginDetail(slug));
+
+const getCachedLivePluginDetailByOwnerAndSlug = cache((owner: string, slug: string) =>
+  getLivePluginDetailByOwnerAndSlug(owner, slug),
+);
+
 function resolveDetail(segments: string[]) {
-  if (segments.length === 1) return getLivePluginDetail(segments[0]);
-  if (segments.length === 2) return getLivePluginDetailByOwnerAndSlug(segments[0], segments[1]);
+  if (segments.length === 1) return getCachedLivePluginDetail(segments[0]);
+  if (segments.length === 2) return getCachedLivePluginDetailByOwnerAndSlug(segments[0], segments[1]);
   return Promise.resolve(null);
 }
 
@@ -61,12 +68,11 @@ export default async function PluginDetailPage({
   if (!detail) notFound();
 
   const { plugin, readmeBasePath, dependencyPlugins, verifiedOwnerLogin } = detail;
-  const [frameworkChannels, metricsMap] = await Promise.all([
+  const [frameworkChannels, initialMetric] = await Promise.all([
     loadFrameworkChannelHeads(),
-    loadPluginMetricsMap().catch(() => ({} as Record<string, { downloads: number; likes: number }>)),
+    loadPluginMetrics(plugin.id).catch(() => ({ downloads: 0, likes: 0 })),
   ]);
   const readmes = getPluginReadmes(plugin.id, plugin.recommendedVersion);
-  const initialMetric = metricsMap[plugin.id] ?? { downloads: 0, likes: 0 };
 
   return (
     <PluginDetailView

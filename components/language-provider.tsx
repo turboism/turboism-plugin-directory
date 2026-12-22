@@ -246,6 +246,8 @@ export type Copy = {
   downloadColumnLabel: string;
   recommendedLabel: string;
   readmeUnavailable: string;
+  likeToggleFailed: string;
+  retryAction: string;
   categoryNames: Record<string, string>;
   auth: AuthCopy;
   submit: SubmitWizardCopy;
@@ -336,6 +338,8 @@ const copy: Record<Language, Copy> = {
     downloadColumnLabel: "다운로드",
     recommendedLabel: "최신",
     readmeUnavailable: "이 버전의 문서를 불러올 수 없습니다.",
+    likeToggleFailed: "좋아요 상태를 업데이트하지 못했습니다. 다시 시도해 주세요.",
+    retryAction: "다시 시도",
     categoryNames: {
       modeling: "모델링",
       workflow: "워크플로",
@@ -669,6 +673,8 @@ const copy: Record<Language, Copy> = {
     downloadColumnLabel: "Download",
     recommendedLabel: "Latest",
     readmeUnavailable: "Documentation is unavailable for this version.",
+    likeToggleFailed: "Couldn't update like. Please try again.",
+    retryAction: "Retry",
     categoryNames: {
       modeling: "Modeling",
       workflow: "Workflow",
@@ -1002,6 +1008,8 @@ const copy: Record<Language, Copy> = {
     downloadColumnLabel: "下载",
     recommendedLabel: "最新",
     readmeUnavailable: "此版本文档暂不可用。",
+    likeToggleFailed: "点赞状态更新失败，请重试。",
+    retryAction: "重试",
     categoryNames: {
       modeling: "建模",
       workflow: "工作流",
@@ -1335,6 +1343,8 @@ const copy: Record<Language, Copy> = {
     downloadColumnLabel: "ダウンロード",
     recommendedLabel: "最新",
     readmeUnavailable: "このバージョンのドキュメントは利用できません。",
+    likeToggleFailed: "いいねの更新に失敗しました。もう一度お試しください。",
+    retryAction: "再試行",
     categoryNames: {
       modeling: "モデリング",
       workflow: "ワークフロー",

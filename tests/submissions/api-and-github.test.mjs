@@ -22,6 +22,7 @@ import {
   createGitHubAppJwt,
   createOrUpdateSubmissionPr,
   downloadGitHubReleaseJar,
+  verifyRemoteRepositoryPublisher,
 } from "../../lib/submissions/github-client.mjs";
 import {
   deployPair,
@@ -1670,4 +1671,165 @@ test("Neon cold-start initialization chunks ownership inserts over 1000 rows and
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("GitHub repository endpoints and verifyRemoteRepositoryPublisher reject Google and Discord sessions", async () => {
+  const env = {
+    NODE_ENV: "production",
+    PUBLIC_APP_ORIGIN: PUBLIC_ORIGIN,
+    AUTH_SESSION_SECRET: TEST_SESSION_SECRET,
+  };
+  const emptyCatalog = { plugins: [] };
+  const emptyOwnership = {
+    format: OWNERSHIP_FORMAT,
+    schemaVersion: OWNERSHIP_SCHEMA_VERSION,
+    claims: {},
+  };
+
+  const googleSessionCookie = sealSession(
+    {
+      githubId: 9001001,
+      login: "g-alice",
+      name: "Alice",
+      avatarUrl: "",
+      provider: "google",
+      googleId: "google-sub-1",
+    },
+    TEST_SESSION_SECRET,
+  );
+  const discordSessionCookie = sealSession(
+    {
+      githubId: 9002002,
+      login: "dc-bob",
+      name: "Bob",
+      avatarUrl: "",
+      provider: "discord",
+      discordId: "discord-id-1",
+    },
+    TEST_SESSION_SECRET,
+  );
+
+  let fetchCalls = 0;
+  const mockGitHubFetch = async (url) => {
+    fetchCalls += 1;
+    if (url.endsWith("/repos/acme-org/target-plugin")) {
+      return new Response(
+        JSON.stringify({
+          id: 5001,
+          full_name: "acme-org/target-plugin",
+          private: false,
+          archived: false,
+          disabled: false,
+          default_branch: "main",
+          owner: { id: 8001, login: "acme-org", type: "Organization" },
+        }),
+        { status: 200 },
+      );
+    }
+    if (url.endsWith("/orgs/acme-org/public_members/g-alice")) {
+      return new Response(null, { status: 204 });
+    }
+    if (url.endsWith("/repos/victim-user/target-plugin")) {
+      return new Response(
+        JSON.stringify({
+          id: 5002,
+          full_name: "victim-user/target-plugin",
+          private: false,
+          archived: false,
+          disabled: false,
+          default_branch: "main",
+          owner: { id: 8002, login: "victim-user", type: "User" },
+        }),
+        { status: 200 },
+      );
+    }
+    if (url.includes("/contents/.github/turboism-publishers.json")) {
+      return new Response(JSON.stringify({ publishers: ["dc-bob"] }), { status: 200 });
+    }
+    throw new Error(`Unexpected fetch URL: ${url}`);
+  };
+
+  const remoteGoogle = await verifyRemoteRepositoryPublisher({
+    owner: "acme-org",
+    repo: "target-plugin",
+    submitter: { githubId: 9001001, login: "g-alice", provider: "google" },
+    fetchImpl: mockGitHubFetch,
+  });
+  assert.equal(remoteGoogle.ok, false);
+
+  const remoteDiscord = await verifyRemoteRepositoryPublisher({
+    owner: "victim-user",
+    repo: "target-plugin",
+    submitter: { githubId: 9002002, login: "dc-bob", provider: "discord" },
+    fetchImpl: mockGitHubFetch,
+  });
+  assert.equal(remoteDiscord.ok, false);
+
+  const googleReposRes = await handleSubmissionsRepos(
+    new Request(`${PUBLIC_ORIGIN}/plugins/api/submissions/repos`, {
+      headers: { cookie: `${SESSION_COOKIE_NAME}=${googleSessionCookie}` },
+    }),
+    { env, fetchImpl: mockGitHubFetch },
+  );
+  assert.equal(googleReposRes.status, 403);
+  assert.equal((await googleReposRes.json()).error.code, "github_auth_required");
+
+  const discordReposRes = await handleSubmissionsRepos(
+    new Request(`${PUBLIC_ORIGIN}/plugins/api/submissions/repos`, {
+      headers: { cookie: `${SESSION_COOKIE_NAME}=${discordSessionCookie}` },
+    }),
+    { env, fetchImpl: mockGitHubFetch },
+  );
+  assert.equal(discordReposRes.status, 403);
+  assert.equal((await discordReposRes.json()).error.code, "github_auth_required");
+
+  const orgReleasesRes = await handleSubmissionsReleases(
+    new Request(`${PUBLIC_ORIGIN}/plugins/api/submissions/releases?repo=acme-org/target-plugin`, {
+      headers: { cookie: `${SESSION_COOKIE_NAME}=${googleSessionCookie}` },
+    }),
+    { env, fetchImpl: mockGitHubFetch, catalog: emptyCatalog, ownership: emptyOwnership },
+  );
+  assert.equal(orgReleasesRes.status, 403);
+  assert.equal((await orgReleasesRes.json()).error.code, "github_auth_required");
+
+  const manifestReleasesRes = await handleSubmissionsReleases(
+    new Request(`${PUBLIC_ORIGIN}/plugins/api/submissions/releases?repo=victim-user/target-plugin`, {
+      headers: { cookie: `${SESSION_COOKIE_NAME}=${discordSessionCookie}` },
+    }),
+    { env, fetchImpl: mockGitHubFetch, catalog: emptyCatalog, ownership: emptyOwnership },
+  );
+  assert.equal(manifestReleasesRes.status, 403);
+  assert.equal((await manifestReleasesRes.json()).error.code, "github_auth_required");
+
+  const googlePreflightRes = await handleSubmissionsPreflight(
+    new Request(`${PUBLIC_ORIGIN}/plugins/api/submissions/preflight`, {
+      method: "POST",
+      headers: {
+        origin: PUBLIC_ORIGIN,
+        "content-type": "application/json",
+        cookie: `${SESSION_COOKIE_NAME}=${googleSessionCookie}`,
+      },
+      body: JSON.stringify({ repository: "acme-org/target-plugin", tag: "v1.0.0" }),
+    }),
+    { env, fetchImpl: mockGitHubFetch, catalog: emptyCatalog, ownership: emptyOwnership },
+  );
+  assert.equal(googlePreflightRes.status, 403);
+  assert.equal((await googlePreflightRes.json()).error.code, "github_auth_required");
+
+  const discordSubmitRes = await handleSubmissionsSubmit(
+    new Request(`${PUBLIC_ORIGIN}/plugins/api/submissions/submit`, {
+      method: "POST",
+      headers: {
+        origin: PUBLIC_ORIGIN,
+        "content-type": "application/json",
+        cookie: `${SESSION_COOKIE_NAME}=${discordSessionCookie}`,
+      },
+      body: JSON.stringify({ repository: "victim-user/target-plugin", tag: "v1.0.0" }),
+    }),
+    { env, fetchImpl: mockGitHubFetch, catalog: emptyCatalog, ownership: emptyOwnership },
+  );
+  assert.equal(discordSubmitRes.status, 403);
+  assert.equal((await discordSubmitRes.json()).error.code, "github_auth_required");
+
+  assert.equal(fetchCalls, 0, "Non-GitHub sessions must be rejected before any outbound GitHub API calls");
 });

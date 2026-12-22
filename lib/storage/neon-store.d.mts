@@ -55,7 +55,12 @@ export interface PluginMetricCounts {
   likes: number;
 }
 
+export function resetNeonSnapshotCacheForTest(): void;
 export function resetMemoryMetricsForTest(): void;
+export function loadPluginMetrics(
+  pluginId: string,
+  options?: NeonStoreOptions,
+): Promise<PluginMetricCounts>;
 export function loadPluginMetricsMap(
   options?: NeonStoreOptions,
 ): Promise<Record<string, PluginMetricCounts>>;

@@ -2101,3 +2101,132 @@ test("verify-run approves GitHub artifact result-storage redirects by exact host
   assert.match(source, /GITHUB_ARTIFACT_BLOB_SHARD_COUNT = 100/);
   assert.match(source, /GITHUB_API_REDIRECT_HOSTS = \["pipelines\.actions\.githubusercontent\.com", \.\.\.GITHUB_ARTIFACT_BLOB_HOSTS\]/);
 });
+
+test("official release ingestion accepts a valid Python .zip artifact with application/zip mediaType", async () => {
+  const dir = tempDir();
+  try {
+    const bundleDir = path.join(dir, "py-bundle");
+    mkdirSync(bundleDir, { recursive: true });
+    const embeddedDescriptor = {
+      schemaVersion: 2,
+      id: "dev.turboism.plugin.pydemo",
+      name: "Python Demo Plugin",
+      version: "0.1.0",
+      description: "Official Python demo plugin.",
+      language: "py",
+      entry: "main.py",
+      turboismApi: "[0.70.0,1.0.0)",
+      authors: [{ name: "Turboism" }],
+      license: "MIT",
+      environment: { requiresCubism: false, ui: "none" },
+      dependencies: [],
+      permissions: [{ id: "turboism.config.plugin.read", scope: "application", reason: "Reads plugin config." }],
+      hotReload: true,
+    };
+    const embeddedJson = JSON.stringify(embeddedDescriptor);
+    const zipBytes = makeZip([
+      { name: "pydemo/plugin.json", data: embeddedJson },
+      { name: "pydemo/main.py", data: "def enable():\n    pass\n" },
+      { name: "pydemo/README.md", data: "# Python Demo Plugin\n" },
+    ]);
+    const asset = "pydemo-0.1.0.zip";
+    writeFileSync(path.join(bundleDir, asset), zipBytes);
+
+    const sidecar = {
+      format: "turboism.market-release",
+      schemaVersion: 1,
+      source: { revision: SOURCE_SHA },
+      artifacts: [
+        {
+          project: ":plugins:pydemo",
+          module: "pydemo",
+          asset,
+          sha256: sha256Hex(zipBytes),
+          size: zipBytes.byteLength,
+          descriptorSha256: sha256Hex(Buffer.from(embeddedJson, "utf8")),
+          policy: makePolicy({ cubismVersions: [] }),
+          descriptor: {
+            id: "dev.turboism.plugin.pydemo",
+            version: "0.1.0",
+            name: "Python Demo Plugin",
+            description: "Official Python demo plugin.",
+            author: "Turboism",
+            license: "MIT",
+            category: "workflow",
+            tags: ["python", "demo"],
+            turboismApi: "[0.70.0,1.0.0)",
+            environment: { requiresCubism: false, ui: "none" },
+            dependencies: [],
+            permissions: [{ id: "turboism.config.plugin.read", scope: "application", reason: "Reads plugin config." }],
+            lifecycle: { hotReload: true },
+          },
+          localizations: makeLocalizations("Python Demo Plugin", "demo"),
+        },
+      ],
+    };
+    const sidecarPath = path.join(bundleDir, "market-release.json");
+    writeFileSync(sidecarPath, JSON.stringify(sidecar));
+
+    const normalized = path.join(dir, "normalized.json");
+    const validated = await runIngest([
+      "validate-bundle",
+      "--expected-revision",
+      SOURCE_SHA,
+      "--sidecar",
+      sidecarPath,
+      "--bundle-dir",
+      bundleDir,
+      "--out",
+      normalized,
+    ]);
+    assert.ok(validated.ok, validated.stderr);
+
+    const sourceCatalog = path.join(dir, "catalog.json");
+    writeFileSync(sourceCatalog, stringifyCanonical(emptyCatalog(1), "catalog"));
+    const releasesFile = path.join(dir, "releases.json");
+    writeFileSync(
+      releasesFile,
+      JSON.stringify({
+        format: "turboism.market-release.meta",
+        schemaVersion: 1,
+        releases: {
+          "pydemo@0.1.0": {
+            module: "pydemo",
+            version: "0.1.0",
+            tag: "plugin-pydemo-v0.1.0",
+            releaseUrl: `https://github.com/${PUBLIC_REPO}/releases/tag/plugin-pydemo-v0.1.0`,
+            publishedAt: PUBLISHED_AT,
+            artifactUrl: `https://github.com/${PUBLIC_REPO}/releases/download/plugin-pydemo-v0.1.0/${asset}`,
+            assetName: asset,
+            sha256: sha256Hex(zipBytes),
+            size: zipBytes.byteLength,
+          },
+        },
+      }),
+    );
+
+    const outCatalog = path.join(dir, "out-catalog.json");
+    const ingested = await runIngest([
+      "ingest",
+      "--catalog",
+      sourceCatalog,
+      "--bundle",
+      normalized,
+      "--releases",
+      releasesFile,
+      "--out",
+      outCatalog,
+    ]);
+    assert.ok(ingested.ok, ingested.stderr);
+
+    const catalogBytes = readFileSync(outCatalog);
+    const catalogCheck = validateCatalogBytes(catalogBytes);
+    assert.ok(catalogCheck.ok, JSON.stringify(catalogCheck.errors));
+    const parsedCatalog = JSON.parse(catalogBytes.toString("utf8"));
+    assert.equal(parsedCatalog.plugins.length, 1);
+    assert.equal(parsedCatalog.plugins[0].releases[0].artifact.fileName, asset);
+    assert.equal(parsedCatalog.plugins[0].releases[0].artifact.mediaType, "application/zip");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

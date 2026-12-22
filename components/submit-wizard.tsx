@@ -25,6 +25,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { trustBadgeClassName } from "@/components/directory-browser";
 import { useLanguage, type Copy } from "@/components/language-provider";
+import { StatusBanner } from "@/components/ui/status-banner";
 import {
   AUTH_CHANGED_EVENT,
   type AuthSessionState,
@@ -801,10 +802,14 @@ export function SubmitWizard() {
       </div>
 
       {sessionLoading ? (
-        <div className="rounded-2xl border border-[var(--tb-border)] bg-white p-8 flex items-center gap-3 text-sm text-[var(--tb-muted)]">
+        <StatusBanner
+          tone="loading"
+          layout="custom"
+          className="rounded-2xl border border-[var(--tb-border)] bg-white p-8 flex items-center gap-3 text-sm text-[var(--tb-muted)]"
+        >
           <Loader2 size={18} className="animate-spin text-[var(--tb-violet)]" />
           {copy.auth.loadingSession}
-        </div>
+        </StatusBanner>
       ) : !session?.authenticated ? (
         <div className="space-y-6">
           <div className="rounded-2xl border border-[var(--tb-border)] bg-white p-6 md:p-8 shadow-sm">
@@ -840,9 +845,9 @@ export function SubmitWizard() {
             </div>
 
             {!session?.capabilities.oauthConfigured && !session?.capabilities.devMockEnabled ? (
-              <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+              <StatusBanner tone="warning">
                 {copy.auth.oauthUnavailable}
-              </div>
+              </StatusBanner>
             ) : (
               <div className="flex flex-wrap items-center gap-3">
                 <a
@@ -1095,9 +1100,9 @@ export function SubmitWizard() {
                     </div>
 
                     {reposError && (
-                      <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+                      <StatusBanner tone="error" className="border-rose-200 text-rose-800">
                         {reposError}
-                      </div>
+                      </StatusBanner>
                     )}
 
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -1116,7 +1121,7 @@ export function SubmitWizard() {
                             void loadReleasesForRepo(val);
                           }}
                           disabled={reposLoading}
-                          className="w-full rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] px-3.5 py-2.5 text-sm text-[var(--tb-ink)] focus:border-[var(--tb-violet)] focus:outline-none"
+                          className="tb-focus-ring w-full rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] px-3.5 py-2.5 text-sm text-[var(--tb-ink)] focus:border-[var(--tb-violet)]"
                         >
                           <option value="">
                             {reposLoading ? copy.submit.loadingRepos : copy.submit.repoDropdownPlaceholder}
@@ -1140,7 +1145,7 @@ export function SubmitWizard() {
                             value={repoInput}
                             onChange={(event) => setRepoInput(event.target.value)}
                             placeholder={copy.submit.manualRepoPlaceholder}
-                            className="flex-1 min-w-0 rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] px-3.5 py-2.5 text-sm font-mono text-[var(--tb-ink)] focus:border-[var(--tb-violet)] focus:outline-none"
+                            className="tb-focus-ring flex-1 min-w-0 rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] px-3.5 py-2.5 text-sm font-mono text-[var(--tb-ink)] focus:border-[var(--tb-violet)]"
                           />
                           <button
                             type="button"
@@ -1157,14 +1162,14 @@ export function SubmitWizard() {
                   </div>
 
                   {releasesLoading && (
-                    <div className="rounded-xl border border-[var(--tb-border)] bg-[var(--tb-soft)]/50 px-4 py-3 text-sm text-[var(--tb-muted)] flex items-center gap-2">
+                    <StatusBanner tone="loading">
                       <Loader2 size={16} className="animate-spin text-[var(--tb-violet)]" />
                       {copy.submit.loadingReleases}
-                    </div>
+                    </StatusBanner>
                   )}
 
                   {releasesError && (
-                    <div className="rounded-xl border border-rose-300 bg-rose-50 p-4 space-y-2">
+                    <StatusBanner tone="error" className="p-4 space-y-2">
                       <div className="flex items-start gap-2.5 text-sm font-medium text-rose-900">
                         <AlertTriangle size={18} className="text-rose-600 shrink-0 mt-0.5" />
                         <span>{releasesError.message}</span>
@@ -1177,7 +1182,7 @@ export function SubmitWizard() {
                           </p>
                         </div>
                       )}
-                    </div>
+                    </StatusBanner>
                   )}
 
                   {releasesData && (
@@ -1201,17 +1206,17 @@ export function SubmitWizard() {
                       </div>
 
                       {releasesData.catalogedPlugin && (
-                        <div className="rounded-xl border border-[var(--tb-border)] bg-[var(--tb-soft)]/60 px-4 py-3 text-sm text-[var(--tb-ink)]">
+                        <StatusBanner tone="info">
                           {copy.submit.existingPluginNotice
                             .replace("{pluginId}", releasesData.catalogedPlugin.pluginId)
                             .replace("{slug}", releasesData.catalogedPlugin.slug)}
-                        </div>
+                        </StatusBanner>
                       )}
 
                       {releasesData.releases.length === 0 ? (
-                        <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                        <StatusBanner tone="warning">
                           {copy.submit.noEligibleReleases}
-                        </div>
+                        </StatusBanner>
                       ) : (
                         <>
                           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -1222,7 +1227,7 @@ export function SubmitWizard() {
                               <select
                                 value={selectedTag}
                                 onChange={(event) => handleReleaseChange(event.target.value)}
-                                className="w-full rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] px-3.5 py-2.5 text-sm font-mono text-[var(--tb-ink)] focus:border-[var(--tb-violet)] focus:outline-none"
+                                className="tb-focus-ring w-full rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] px-3.5 py-2.5 text-sm font-mono text-[var(--tb-ink)] focus:border-[var(--tb-violet)]"
                               >
                                 {releasesData.releases.map((rel) => (
                                   <option key={rel.id} value={rel.tagName}>
@@ -1239,7 +1244,7 @@ export function SubmitWizard() {
                               <select
                                 value={selectedAssetName}
                                 onChange={(event) => setSelectedAssetName(event.target.value)}
-                                className="w-full rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] px-3.5 py-2.5 text-sm font-mono text-[var(--tb-ink)] focus:border-[var(--tb-violet)] focus:outline-none"
+                                className="tb-focus-ring w-full rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] px-3.5 py-2.5 text-sm font-mono text-[var(--tb-ink)] focus:border-[var(--tb-violet)]"
                               >
                                 {(selectedRelease?.assets ?? []).map((asset) => (
                                   <option key={asset.id} value={asset.name}>
@@ -1368,7 +1373,7 @@ function OptionalOverridesPanel({
             value={authorOverride}
             onChange={(event) => onAuthorChange(event.target.value)}
             placeholder={copy.submit.authorOverridePlaceholder}
-            className="w-full rounded-xl border border-[var(--tb-border)] bg-white px-3 py-2 text-sm text-[var(--tb-ink)] focus:border-[var(--tb-violet)] focus:outline-none"
+            className="tb-focus-ring w-full rounded-xl border border-[var(--tb-border)] bg-white px-3 py-2 text-sm text-[var(--tb-ink)] focus:border-[var(--tb-violet)]"
           />
         </label>
 
@@ -1381,7 +1386,7 @@ function OptionalOverridesPanel({
               <select
                 value={categoryOverride}
                 onChange={(event) => onCategoryChange(event.target.value)}
-                className="w-full rounded-xl border border-[var(--tb-border)] bg-white px-3 py-2 text-sm text-[var(--tb-ink)] focus:border-[var(--tb-violet)] focus:outline-none"
+                className="tb-focus-ring w-full rounded-xl border border-[var(--tb-border)] bg-white px-3 py-2 text-sm text-[var(--tb-ink)] focus:border-[var(--tb-violet)]"
               >
                 <option value="">{copy.submit.categoryFromManifestOption}</option>
                 {FIXED_PLUGIN_CATEGORIES.map((cat) => (
@@ -1401,7 +1406,7 @@ function OptionalOverridesPanel({
                 value={tagsInput}
                 onChange={(event) => onTagsInputChange(event.target.value)}
                 placeholder={copy.submit.tagsInputPlaceholder}
-                className="w-full rounded-xl border border-[var(--tb-border)] bg-white px-3 py-2 text-sm font-mono text-[var(--tb-ink)] focus:border-[var(--tb-violet)] focus:outline-none"
+                className="tb-focus-ring w-full rounded-xl border border-[var(--tb-border)] bg-white px-3 py-2 text-sm font-mono text-[var(--tb-ink)] focus:border-[var(--tb-violet)]"
               />
             </label>
           </>
@@ -1416,7 +1421,7 @@ function OptionalOverridesPanel({
             value={homepageUrl}
             onChange={(event) => onHomepageUrlChange(event.target.value)}
             placeholder={copy.submit.homepageUrlPlaceholder}
-            className="w-full rounded-xl border border-[var(--tb-border)] bg-white px-3 py-2 text-sm font-mono text-[var(--tb-ink)] focus:border-[var(--tb-violet)] focus:outline-none"
+            className="tb-focus-ring w-full rounded-xl border border-[var(--tb-border)] bg-white px-3 py-2 text-sm font-mono text-[var(--tb-ink)] focus:border-[var(--tb-violet)]"
           />
         </label>
 
@@ -1429,7 +1434,7 @@ function OptionalOverridesPanel({
             value={supportUrl}
             onChange={(event) => onSupportUrlChange(event.target.value)}
             placeholder="https://..."
-            className="w-full rounded-xl border border-[var(--tb-border)] bg-white px-3 py-2 text-sm font-mono text-[var(--tb-ink)] focus:border-[var(--tb-violet)] focus:outline-none"
+            className="tb-focus-ring w-full rounded-xl border border-[var(--tb-border)] bg-white px-3 py-2 text-sm font-mono text-[var(--tb-ink)] focus:border-[var(--tb-violet)]"
           />
         </label>
       </div>
@@ -1455,7 +1460,7 @@ function OptionalOverridesPanel({
                   }))
                 }
                 placeholder={copy.submit.summaryLocalePlaceholders[loc]}
-                className="flex-1 rounded-xl border border-[var(--tb-border)] bg-white px-3 py-2 text-sm text-[var(--tb-ink)] focus:border-[var(--tb-violet)] focus:outline-none"
+                className="tb-focus-ring flex-1 rounded-xl border border-[var(--tb-border)] bg-white px-3 py-2 text-sm text-[var(--tb-ink)] focus:border-[var(--tb-violet)]"
               />
             </label>
           ))}
@@ -1473,7 +1478,7 @@ function PreflightErrorAlert({
   preflightError: { message: string; issues: PreflightIssue[] };
 }) {
   return (
-    <div className="rounded-xl border border-rose-300 bg-rose-50 p-4 space-y-2">
+    <StatusBanner tone="error" className="p-4 space-y-2">
       <div className="flex items-start gap-2 text-sm font-semibold text-rose-900">
         <ShieldAlert size={18} className="text-rose-600 shrink-0 mt-0.5" />
         <span>
@@ -1489,7 +1494,7 @@ function PreflightErrorAlert({
           ))}
         </ul>
       )}
-    </div>
+    </StatusBanner>
   );
 }
 
@@ -1566,7 +1571,11 @@ function Step2PreflightAndSubmit({
       )}
 
       {submitResult ? (
-        <div className="rounded-2xl border border-emerald-300 bg-white p-6 md:p-8 shadow-sm space-y-6">
+        <StatusBanner
+          tone="success"
+          layout="custom"
+          className="rounded-2xl border border-emerald-300 bg-white p-6 md:p-8 shadow-sm space-y-6"
+        >
           <div className="flex items-start gap-3">
             <CheckCircle2 size={24} className="text-emerald-600 shrink-0 mt-0.5" />
             <div>
@@ -1670,7 +1679,7 @@ function Step2PreflightAndSubmit({
               </div>
             </div>
           )}
-        </div>
+        </StatusBanner>
       ) : (
         <>
           <div className="rounded-2xl border border-[var(--tb-border)] bg-white p-6 md:p-8 shadow-sm space-y-5">
@@ -1995,9 +2004,9 @@ function Step2PreflightAndSubmit({
             </label>
 
             {submitError && (
-              <div className="rounded-xl border border-rose-300 bg-rose-50 px-4 py-3 text-sm text-rose-900">
+              <StatusBanner tone="error">
                 {submitError}
-              </div>
+              </StatusBanner>
             )}
 
             <div className="flex justify-end">

@@ -68,6 +68,7 @@ try{
   await page.locator('header.tb-header details.tb-menu > summary').click();
   assert.notEqual(await page.locator('header.tb-header details.tb-menu').getAttribute('open'),null);
   await page.setViewportSize({width:1280,height:900});
+  await page.waitForFunction(() => !document.querySelector('header.tb-header details.tb-menu')?.open);
   assert.equal(await page.locator('header.tb-header details.tb-menu').getAttribute('open'),null,`${site}: resize across 1200px should close menu`);
   await page.close();
  }

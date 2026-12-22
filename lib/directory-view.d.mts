@@ -121,8 +121,63 @@ export function resolveLocalizedPlugin(
   browserHint?: string | null,
 ): LocalizedPluginText & { locale: CatalogLocale };
 
+export interface CategoryCountEntry {
+  category: string;
+  count: number;
+}
+
+export interface TagCountEntry {
+  tag: string;
+  count: number;
+}
+
+export interface ReleaseComparisonResult {
+  frameworkFloor: {
+    selected: string;
+    latest: string;
+    selectedApi: string;
+    latestApi: string;
+    changed: boolean;
+  };
+  cubism: {
+    selectedRange: string | null;
+    latestRange: string | null;
+    selectedVersions: string[];
+    latestVersions: string[];
+    changed: boolean;
+  };
+  permissions: {
+    selected: PluginPermissionEntry[];
+    latest: PluginPermissionEntry[];
+    addedInLatest: PluginPermissionEntry[];
+    removedInLatest: PluginPermissionEntry[];
+    changed: boolean;
+  };
+  dependencies: {
+    selected: PluginDependencyEntry[];
+    latest: PluginDependencyEntry[];
+    addedInLatest: PluginDependencyEntry[];
+    removedInLatest: PluginDependencyEntry[];
+    changed: boolean;
+  };
+  sha256: {
+    selected: string;
+    latest: string;
+    selectedFileName: string;
+    latestFileName: string;
+    changed: boolean;
+  };
+}
+
 export function collectAvailableTags(entries: readonly Pick<PluginEntry, "tags">[]): string[];
 export function collectAvailableCategories(entries: readonly Pick<PluginEntry, "category">[]): string[];
+export function collectCategoryCounts(entries: readonly Pick<PluginEntry, "category">[]): CategoryCountEntry[];
+export function collectTagCounts(entries: readonly Pick<PluginEntry, "tags">[]): TagCountEntry[];
+export function comparePluginReleases(
+  selectedRelease: PluginReleaseEntry,
+  latestRelease: PluginReleaseEntry,
+  channelHeads?: FrameworkChannelHeads,
+): ReleaseComparisonResult;
 export function projectCatalogToDirectory(
   catalog: RawCatalogV2,
   generationId?: string,

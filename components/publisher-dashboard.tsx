@@ -337,7 +337,7 @@ export function PublisherDashboard() {
             <StatusBanner
               tone="success"
               onDismiss={() => setVisibilityNotice(null)}
-              dismissLabel="Dismiss"
+              dismissLabel={copy.auth.closeModal}
             >
               <div className="flex items-start gap-2.5">
                 <CheckCircle2 size={17} className="mt-0.5 shrink-0 text-emerald-700" />

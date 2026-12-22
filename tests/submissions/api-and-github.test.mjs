@@ -707,7 +707,7 @@ test("preflight and submit routes verify JAR on server, block CSRF, and open sub
   const preflightJson = await preflightRes.json();
   assert.equal(preflightJson.ok, true);
   assert.match(preflightJson.manifest.plugin.slug, /^[0-9a-z]{8}$/);
-  assert.ok(preflightJson.preview.readmesHtml.en.includes("<h1>Mesh Helper</h1>"));
+  assert.ok(preflightJson.preview.readmesHtml.en.includes("<h2>Mesh Helper</h2>"));
 
   const submitRes = await handleSubmissionsSubmit(
     new Request(`${PUBLIC_ORIGIN}/plugins/api/submissions/submit`, {

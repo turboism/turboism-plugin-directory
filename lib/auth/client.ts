@@ -1,4 +1,4 @@
-import { withBasePath } from "@/lib/base-path.mjs";
+import { withBasePath } from "../base-path.mjs";
 import type { Copy } from "@/components/language-provider";
 import type { ArchiveNormalizationMode } from "@/lib/submissions/archive-normalizer.d.mts";
 import type { BytecodeAuditReport } from "@/lib/submissions/bytecode-scan.d.mts";
@@ -231,10 +231,20 @@ export function extractRepoFullName(repositoryUrl: string): string {
 
 export type { PublicRepositorySummary, EligibleRepositoryRelease, PreflightIssue, AuthorCatalogedPlugin, AuthorSubmissionPrItem };
 
-export function buildDiscordLoginHref(returnTo = "/plugins"): string {
-  return `${withBasePath("/api/auth/discord/login")}?returnTo=${encodeURIComponent(returnTo)}`;
+/**
+ * Builds the Discord login endpoint URL with a basePath-qualified return destination.
+ */
+export function buildDiscordLoginHref(returnPath = "/plugins"): string {
+  const resolvedReturnTo = withBasePath(returnPath);
+  const params = new URLSearchParams({ returnTo: resolvedReturnTo });
+  return withBasePath(`/api/auth/discord/login?${params.toString()}`);
 }
 
-export function buildGoogleLoginHref(returnTo = "/plugins"): string {
-  return `${withBasePath("/api/auth/google/login")}?returnTo=${encodeURIComponent(returnTo)}`;
+/**
+ * Builds the Google login endpoint URL with a basePath-qualified return destination.
+ */
+export function buildGoogleLoginHref(returnPath = "/plugins"): string {
+  const resolvedReturnTo = withBasePath(returnPath);
+  const params = new URLSearchParams({ returnTo: resolvedReturnTo });
+  return withBasePath(`/api/auth/google/login?${params.toString()}`);
 }

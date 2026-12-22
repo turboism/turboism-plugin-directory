@@ -694,3 +694,68 @@ test("author-namespaced slugs allow authorA/plugin-x and authorB/plugin-x to coe
     "/mcp",
   );
 });
+
+test("handleSubmissionsPreflight sanitizes nested-tag HTML payloads in README preview HTML", async () => {
+  const env = {
+    NODE_ENV: "production",
+    PUBLIC_APP_ORIGIN: PUBLIC_ORIGIN,
+    AUTH_SESSION_SECRET: TEST_SESSION_SECRET,
+    GITHUB_OAUTH_CLIENT_ID: "Iv23liTestClient",
+    GITHUB_OAUTH_CLIENT_SECRET: "secret",
+    GITHUB_DIRECTORY_REPO: "turboism/turboism-plugin-directory",
+    GITHUB_DIRECTORY_BASE_BRANCH: "main",
+  };
+  const sessionToken = sealSession(TEST_USER, TEST_SESSION_SECRET);
+
+  const entries = buildSamplePluginEntries("1.2.1");
+  const maliciousReadme =
+    '# Demo Plugin\n\n[<<a >span data-xss-marker="injected">click](https://example.com)\n\n[**Safe** `docs`](https://turboism.dev/docs)\n';
+  const folderZipBytes = makeZip([
+    ...entries.map((e) => ({ name: `my-packaged-folder/${e.name}`, data: e.data })),
+    { name: "my-packaged-folder/README.md", data: maliciousReadme },
+  ]);
+
+  const form = new FormData();
+  form.set(
+    "payload",
+    JSON.stringify({
+      slug: "rig-helper",
+      category: "workflow",
+      tags: ["rigging"],
+      channel: "stable",
+    }),
+  );
+  form.set(
+    "packageFile",
+    new Blob([folderZipBytes], { type: "application/zip" }),
+    "my-packaged-folder.zip",
+  );
+
+  const preflightRes = await handleSubmissionsPreflight(
+    new Request(`${PUBLIC_ORIGIN}/plugins/api/submissions/preflight`, {
+      method: "POST",
+      headers: {
+        origin: PUBLIC_ORIGIN,
+        cookie: `${SESSION_COOKIE_NAME}=${sessionToken}`,
+      },
+      body: form,
+    }),
+    {
+      env,
+      catalog: makeBaseCatalog(),
+      ownership: makeBaseOwnership(),
+      fetchImpl: () => {
+        throw new Error("Direct upload preflight must not depend on external GitHub repository calls");
+      },
+    },
+  );
+  assert.equal(preflightRes.status, 200);
+  const preflightJson = await preflightRes.json();
+  assert.equal(preflightJson.ok, true);
+  const renderedHtml = preflightJson.preview.readmesHtml.en;
+  assert.equal(typeof renderedHtml, "string");
+  assert.equal(renderedHtml.includes('<span data-xss-marker="injected">'), false);
+  assert.match(renderedHtml, /<h1>Demo Plugin<\/h1>/);
+  assert.match(renderedHtml, /<strong>Safe<\/strong> <code>docs<\/code>/);
+});
+

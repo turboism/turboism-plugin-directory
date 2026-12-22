@@ -1,0 +1,47 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+
+const REPO_ROOT = path.resolve(import.meta.dirname, "..");
+
+function readRepoFile(relPath) {
+  return readFileSync(path.join(REPO_ROOT, relPath), "utf8");
+}
+
+function countMatches(source, pattern) {
+  return [...source.matchAll(pattern)].length;
+}
+
+test("RootLayout owns the single main landmark and defines templated metadata title", () => {
+  const layout = readRepoFile("app/layout.tsx");
+  assert.equal(countMatches(layout, /<main\b/g), 1);
+  assert.equal(countMatches(layout, /<\/main>/g), 1);
+  assert.match(layout, /title:\{default:'Turboism Plugin Directory',template:'%s · Turboism Plugins'\}/);
+});
+
+test("DirectoryBrowser renders a visible localized h1 before h2 cards/empty states and PluginDetailView has no nested main", () => {
+  const browser = readRepoFile("components/directory-browser.tsx");
+  assert.equal(countMatches(browser, /<main\b/g), 0, "DirectoryBrowser and PluginDetailView must not render nested <main>");
+  assert.match(browser, /<h1[^>]*id="directory-heading"[^>]*>[\s\S]*\{copy\.directoryLabel\}[\s\S]*<\/h1>/);
+
+  const indexH1Pos = browser.indexOf('id="directory-heading"');
+  const emptyH2Pos = browser.indexOf("{hasFilter ? copy.noMatchTitle : copy.emptyTitle}");
+  const cardH2Pos = browser.indexOf("{localized.name}");
+  assert.ok(indexH1Pos !== -1, "DirectoryBrowser must render primary <h1>");
+  assert.ok(indexH1Pos < emptyH2Pos, "DirectoryBrowser <h1> must appear before empty state <h2>");
+  assert.ok(indexH1Pos < cardH2Pos, "DirectoryBrowser <h1> must appear before plugin card <h2>");
+});
+
+test("NotFound does not nest a second main landmark and renders an h1", () => {
+  const notFound = readRepoFile("app/not-found.tsx");
+  assert.equal(countMatches(notFound, /<main\b/g), 0);
+  assert.equal(countMatches(notFound, /<h1\b/g), 1);
+});
+
+test("LanguageProvider defines localized directoryLabel strings for all supported locales", () => {
+  const provider = readRepoFile("components/language-provider.tsx");
+  const matches = [...provider.matchAll(/directoryLabel:\s*"([^"]+)"/g)].map((m) => m[1]);
+  assert.equal(matches.length, 4, "Expected directoryLabel for ko, en, zh, and ja");
+  assert.ok(matches.every((label) => label.trim().length > 0));
+});

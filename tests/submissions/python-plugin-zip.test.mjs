@@ -162,11 +162,11 @@ test("Python ZIP direct upload returns a canonical SubmissionManifest that inges
   assert.equal(body.preview.card.id, "com.example.quick-hello");
   assert.equal(body.preview.card.repository, "https://www.example.com/");
 
-  // The L2 audit panel renders these fields directly, so a skipped Python audit must carry them.
+  // The L2 audit panel renders these fields directly from the Python AST static analyzer.
   assert.deepEqual(body.preview.bytecodeAudit, {
-    status: "skipped-python",
-    scannedClassCount: 0,
-    riskLevel: "none",
+    status: "python-ast",
+    scannedClassCount: 1,
+    riskLevel: "low",
     undeclaredCapabilities: [],
     findings: [],
   });

@@ -34,7 +34,7 @@ export interface ClassScanResult {
 }
 
 export interface BytecodeAuditReport {
-  status?: "skipped-python";
+  status?: "skipped-python" | "python-ast";
   scannedClassCount: number;
   riskLevel: BytecodeRiskLevel;
   undeclaredCapabilities: CapabilityCategory[];

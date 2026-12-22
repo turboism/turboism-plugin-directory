@@ -755,7 +755,7 @@ test("handleSubmissionsPreflight sanitizes nested-tag HTML payloads in README pr
   const renderedHtml = preflightJson.preview.readmesHtml.en;
   assert.equal(typeof renderedHtml, "string");
   assert.equal(renderedHtml.includes('<span data-xss-marker="injected">'), false);
-  assert.match(renderedHtml, /<h1>Demo Plugin<\/h1>/);
+  assert.match(renderedHtml, /<h2>Demo Plugin<\/h2>/);
   assert.match(renderedHtml, /<strong>Safe<\/strong> <code>docs<\/code>/);
 });
 

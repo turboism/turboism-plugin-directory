@@ -242,6 +242,7 @@ export type Copy = {
   versionHistoryLabel: string;
   versionColumnLabel: string;
   publishedColumnLabel: string;
+  downloadColumnLabel: string;
   recommendedLabel: string;
   readmeUnavailable: string;
   categoryNames: Record<string, string>;
@@ -331,6 +332,7 @@ const copy: Record<Language, Copy> = {
     versionHistoryLabel: "사용 가능한 버전 다운로드",
     versionColumnLabel: "버전",
     publishedColumnLabel: "배포일",
+    downloadColumnLabel: "다운로드",
     recommendedLabel: "최신",
     readmeUnavailable: "이 버전의 문서를 불러올 수 없습니다.",
     categoryNames: {
@@ -662,6 +664,7 @@ const copy: Record<Language, Copy> = {
     versionHistoryLabel: "Download available versions",
     versionColumnLabel: "Version",
     publishedColumnLabel: "Published",
+    downloadColumnLabel: "Download",
     recommendedLabel: "Latest",
     readmeUnavailable: "Documentation is unavailable for this version.",
     categoryNames: {
@@ -993,6 +996,7 @@ const copy: Record<Language, Copy> = {
     versionHistoryLabel: "下载可用版本",
     versionColumnLabel: "版本",
     publishedColumnLabel: "发布日期",
+    downloadColumnLabel: "下载",
     recommendedLabel: "最新",
     readmeUnavailable: "此版本文档暂不可用。",
     categoryNames: {
@@ -1324,6 +1328,7 @@ const copy: Record<Language, Copy> = {
     versionHistoryLabel: "利用可能なバージョンをダウンロード",
     versionColumnLabel: "バージョン",
     publishedColumnLabel: "公開日",
+    downloadColumnLabel: "ダウンロード",
     recommendedLabel: "最新",
     readmeUnavailable: "このバージョンのドキュメントは利用できません。",
     categoryNames: {

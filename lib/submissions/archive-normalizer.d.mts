@@ -39,7 +39,7 @@ export type ArchiveNormalizationResult =
 
 export function extractZipEntriesToMap(
   bytes: Buffer,
-): { ok: true; files: Map<string, Buffer> } | { ok: false; code: string; message: string };
+): { ok: true; files: Map<string, Buffer>; hasRawJunk: boolean } | { ok: false; code: string; message: string };
 
 export function buildDeterministicJarBytes(
   entriesInput:

@@ -85,9 +85,14 @@
 // public/ and nothing here touches the signing key.
 
 import { closeSync, copyFileSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { inflateRawSync } from "node:zlib";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import {
+  ZIP_METHOD_DEFLATE,
+  ZIP_METHOD_STORED,
+  parseZipCentralDirectory,
+  readZipEntryBytes,
+} from "../../lib/zip/archive-reader.mjs";
 import {
   MAX_ARTIFACT_SIZE,
   MAX_CATALOG_BYTES,
@@ -614,60 +619,25 @@ function checkSourceRun(run, expectedSha, runId) {
 
 /** Extract one GitHub Actions artifact zip into dir with strict entry rules. */
 function extractArtifactZip(zipBytes, dir) {
-  // End-of-central-directory scan with an exact endpoint (mirrors the JAR
-  // inspector in lib/catalog-v2/catalog.mjs; ZIP64 locator is rejected).
-  const size = zipBytes.byteLength;
-  const EOCD_SIZE = 22;
-  const EOCD_MAX_SEARCH = 65535 + EOCD_SIZE;
-  let eocd = -1;
-  for (let i = size - EOCD_SIZE; i >= Math.max(0, size - EOCD_MAX_SEARCH); i -= 1) {
-    if (zipBytes.readUInt32LE(i) !== 0x06054b50) continue;
-    const commentLen = zipBytes.readUInt16LE(i + 20);
-    if (i + EOCD_SIZE + commentLen !== size) continue;
-    if (i >= 20 && zipBytes.readUInt32LE(i - 20) === 0x07064b50) fail("artifact zip must not be ZIP64");
-    eocd = i;
-    break;
+  let entries;
+  try {
+    ({ entries } = parseZipCentralDirectory(zipBytes, { maxEntries: MAX_BUNDLE_ENTRIES }));
+  } catch (error) {
+    fail(`artifact zip ${error instanceof Error ? error.message : String(error)}`);
   }
-  if (eocd === -1) fail("artifact zip has no valid end-of-central-directory record");
-  const diskNumber = zipBytes.readUInt16LE(eocd + 4);
-  const cdStartDisk = zipBytes.readUInt16LE(eocd + 6);
-  const entriesOnDisk = zipBytes.readUInt16LE(eocd + 8);
-  const totalEntries = zipBytes.readUInt16LE(eocd + 10);
-  if (diskNumber !== 0 || cdStartDisk !== 0 || entriesOnDisk !== totalEntries) fail("artifact zip must be single-disk");
-  const cdSize = zipBytes.readUInt32LE(eocd + 12);
-  const cdOffset = zipBytes.readUInt32LE(eocd + 16);
-  if (cdOffset + cdSize !== eocd) fail("artifact zip central directory must end exactly at the EOCD");
-  if (totalEntries === 0xffff || cdSize === 0xffffffff || cdOffset === 0xffffffff) fail("artifact zip must not use ZIP64");
-  if (totalEntries > MAX_BUNDLE_ENTRIES) fail(`artifact zip has more than ${MAX_BUNDLE_ENTRIES} entries`);
 
-  let offset = cdOffset;
   const seen = new Set();
   let totalUncompressed = 0;
-  for (let i = 0; i < totalEntries; i += 1) {
-    if (offset + 46 > size || zipBytes.readUInt32LE(offset) !== 0x02014b50) fail("artifact zip central directory is malformed");
-    const flags = zipBytes.readUInt16LE(offset + 8);
-    const method = zipBytes.readUInt16LE(offset + 10);
-    const compressedSize = zipBytes.readUInt32LE(offset + 20);
-    const uncompressedSize = zipBytes.readUInt32LE(offset + 24);
-    const nameLen = zipBytes.readUInt16LE(offset + 28);
-    const extraLen = zipBytes.readUInt16LE(offset + 30);
-    const commentLen = zipBytes.readUInt16LE(offset + 32);
-    const externalAttrs = zipBytes.readUInt32LE(offset + 38);
-    const localOffset = zipBytes.readUInt32LE(offset + 42);
-    const nameStart = offset + 46;
-    if (nameStart + nameLen > size) fail("artifact zip entry name exceeds file bounds");
-    if ((flags & 0x0001) !== 0) fail("artifact zip must not contain encrypted entries");
-    if (method !== 0 && method !== 8) fail(`artifact zip entry uses unsupported method ${method}`);
-    if (compressedSize === 0xffffffff || uncompressedSize === 0xffffffff || localOffset === 0xffffffff) {
-      fail("artifact zip must not contain ZIP64 entries");
+  for (const entry of entries) {
+    const { name, method, uncompressedSize, externalAttrs } = entry;
+    if (method !== ZIP_METHOD_STORED && method !== ZIP_METHOD_DEFLATE) {
+      fail(`artifact zip entry uses unsupported method ${method}`);
     }
-    const name = zipBytes.toString("utf8", nameStart, nameStart + nameLen);
     if (name.length === 0 || name.startsWith("/") || name.includes("\\") || name.split("/").some((segment) => segment === "" || segment === "." || segment === "..")) {
       fail(`artifact zip entry name "${name}" is not a safe relative path`);
     }
     if (seen.has(name)) fail(`artifact zip contains duplicate entry "${name}"`);
     seen.add(name);
-    offset = nameStart + nameLen + extraLen + commentLen;
 
     const mode = (externalAttrs >>> 16) & 0xffff;
     const type = mode & 0xf000;
@@ -683,31 +653,18 @@ function extractArtifactZip(zipBytes, dir) {
     totalUncompressed += uncompressedSize;
     if (totalUncompressed > MAX_BUNDLE_ZIP_BYTES) fail("artifact zip total uncompressed size exceeds the cap");
 
-    // Local header: verify signature and locate the entry data.
-    if (localOffset + 30 > size || zipBytes.readUInt32LE(localOffset) !== 0x04034b50) fail(`artifact zip entry "${name}" local header is malformed`);
-    const localNameLen = zipBytes.readUInt16LE(localOffset + 26);
-    const localExtraLen = zipBytes.readUInt16LE(localOffset + 28);
-    const dataStart = localOffset + 30 + localNameLen + localExtraLen;
-    if (dataStart + compressedSize > size) fail(`artifact zip entry "${name}" data exceeds file bounds`);
-    const compressed = zipBytes.subarray(dataStart, dataStart + compressedSize);
     let data;
-    if (method === 0) {
-      data = Buffer.from(compressed);
-    } else {
-      try {
-        data = inflateRawSync(compressed, { maxOutputLength: uncompressedSize });
-      } catch {
-        fail(`artifact zip entry "${name}" is not valid deflate`);
-      }
+    try {
+      data = readZipEntryBytes(zipBytes, entry, { maxBytes: uncompressedSize });
+    } catch (error) {
+      fail(`artifact zip entry "${name}": ${error instanceof Error ? error.message : String(error)}`);
     }
-    if (data.byteLength !== uncompressedSize) fail(`artifact zip entry "${name}" size mismatch after inflation`);
     const target = path.join(dir, ...name.split("/"));
     const resolved = path.resolve(target);
     if (resolved !== path.join(path.resolve(dir), ...name.split("/"))) fail(`artifact zip entry "${name}" escapes the extraction root`);
     mkdirSync(path.dirname(resolved), { recursive: true });
     writeFileSync(resolved, data, { mode: 0o600 });
   }
-  if (offset !== cdOffset + cdSize) fail("artifact zip central directory length mismatch");
 }
 
 async function mainVerifyRun(argv) {

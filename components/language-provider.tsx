@@ -190,6 +190,12 @@ export type Copy = {
   clearSearch: string;
   directoryLabel: string;
   tagsLabel: string;
+  tagsSectionLabel: string;
+  filterTagsPlaceholder: string;
+  noMatchingTags: string;
+  doneLabel: string;
+  searchFilterLabel: string;
+  tagFilterLabel: string;
   showTags: string;
   hideTags: string;
   categoriesLabel: string;
@@ -245,6 +251,16 @@ export type Copy = {
   publishedColumnLabel: string;
   downloadColumnLabel: string;
   recommendedLabel: string;
+  selectVersionLabel: string;
+  selectedVersionLabel: string;
+  compareWithLatest: string;
+  hideComparison: string;
+  releaseDiffTitle: string;
+  releaseDiffFieldLabel: string;
+  releaseDiffSelectedLabel: string;
+  releaseDiffLatestLabel: string;
+  releaseDiffChanged: string;
+  releaseDiffUnchanged: string;
   readmeUnavailable: string;
   likeToggleFailed: string;
   retryAction: string;
@@ -277,6 +293,12 @@ const copy: Record<Language, Copy> = {
     clearSearch: "검색 지우기",
     directoryLabel: "플러그인 디렉터리",
     tagsLabel: "플러그인 태그",
+    tagsSectionLabel: "태그",
+    filterTagsPlaceholder: "태그 검색...",
+    noMatchingTags: "일치하는 태그가 없습니다.",
+    doneLabel: "완료",
+    searchFilterLabel: "검색",
+    tagFilterLabel: "태그",
     showTags: "태그 보기",
     hideTags: "태그 접기",
     categoriesLabel: "플러그인 카테고리",
@@ -337,6 +359,16 @@ const copy: Record<Language, Copy> = {
     publishedColumnLabel: "배포일",
     downloadColumnLabel: "다운로드",
     recommendedLabel: "최신",
+    selectVersionLabel: "버전 선택",
+    selectedVersionLabel: "선택한 버전",
+    compareWithLatest: "최신 버전과 비교",
+    hideComparison: "비교 닫기",
+    releaseDiffTitle: "릴리스 비교",
+    releaseDiffFieldLabel: "항목",
+    releaseDiffSelectedLabel: "선택됨",
+    releaseDiffLatestLabel: "최신",
+    releaseDiffChanged: "변경됨",
+    releaseDiffUnchanged: "동일",
     readmeUnavailable: "이 버전의 문서를 불러올 수 없습니다.",
     likeToggleFailed: "좋아요 상태를 업데이트하지 못했습니다. 다시 시도해 주세요.",
     retryAction: "다시 시도",
@@ -612,6 +644,12 @@ const copy: Record<Language, Copy> = {
     clearSearch: "Clear search",
     directoryLabel: "Plugin directory",
     tagsLabel: "Plugin tags",
+    tagsSectionLabel: "Tags",
+    filterTagsPlaceholder: "Filter tags...",
+    noMatchingTags: "No matching tags.",
+    doneLabel: "Done",
+    searchFilterLabel: "Search",
+    tagFilterLabel: "Tag",
     showTags: "Show tags",
     hideTags: "Hide tags",
     categoriesLabel: "Plugin categories",
@@ -672,6 +710,16 @@ const copy: Record<Language, Copy> = {
     publishedColumnLabel: "Published",
     downloadColumnLabel: "Download",
     recommendedLabel: "Latest",
+    selectVersionLabel: "Select version",
+    selectedVersionLabel: "Selected version",
+    compareWithLatest: "Compare with latest",
+    hideComparison: "Hide comparison",
+    releaseDiffTitle: "Release comparison",
+    releaseDiffFieldLabel: "Field",
+    releaseDiffSelectedLabel: "Selected",
+    releaseDiffLatestLabel: "Latest",
+    releaseDiffChanged: "Changed",
+    releaseDiffUnchanged: "Unchanged",
     readmeUnavailable: "Documentation is unavailable for this version.",
     likeToggleFailed: "Couldn't update like. Please try again.",
     retryAction: "Retry",
@@ -947,6 +995,12 @@ const copy: Record<Language, Copy> = {
     clearSearch: "清除搜索",
     directoryLabel: "插件目录",
     tagsLabel: "插件标签",
+    tagsSectionLabel: "标签",
+    filterTagsPlaceholder: "筛选标签...",
+    noMatchingTags: "没有匹配的标签。",
+    doneLabel: "完成",
+    searchFilterLabel: "搜索",
+    tagFilterLabel: "标签",
     showTags: "展开标签",
     hideTags: "收起标签",
     categoriesLabel: "插件分类",
@@ -1007,6 +1061,16 @@ const copy: Record<Language, Copy> = {
     publishedColumnLabel: "发布日期",
     downloadColumnLabel: "下载",
     recommendedLabel: "最新",
+    selectVersionLabel: "选择版本",
+    selectedVersionLabel: "当前所选版本",
+    compareWithLatest: "与最新版本对比",
+    hideComparison: "收起对比",
+    releaseDiffTitle: "版本对比",
+    releaseDiffFieldLabel: "项目",
+    releaseDiffSelectedLabel: "已选版本",
+    releaseDiffLatestLabel: "最新版本",
+    releaseDiffChanged: "有变化",
+    releaseDiffUnchanged: "无变化",
     readmeUnavailable: "此版本文档暂不可用。",
     likeToggleFailed: "点赞状态更新失败，请重试。",
     retryAction: "重试",
@@ -1282,6 +1346,12 @@ const copy: Record<Language, Copy> = {
     clearSearch: "検索をクリア",
     directoryLabel: "プラグインディレクトリ",
     tagsLabel: "プラグインタグ",
+    tagsSectionLabel: "タグ",
+    filterTagsPlaceholder: "タグを絞り込む...",
+    noMatchingTags: "一致するタグがありません。",
+    doneLabel: "完了",
+    searchFilterLabel: "検索",
+    tagFilterLabel: "タグ",
     showTags: "タグを表示",
     hideTags: "タグを閉じる",
     categoriesLabel: "プラグインカテゴリ",
@@ -1342,6 +1412,16 @@ const copy: Record<Language, Copy> = {
     publishedColumnLabel: "公開日",
     downloadColumnLabel: "ダウンロード",
     recommendedLabel: "最新",
+    selectVersionLabel: "バージョンを選択",
+    selectedVersionLabel: "選択中のバージョン",
+    compareWithLatest: "最新版と比較",
+    hideComparison: "比較を閉じる",
+    releaseDiffTitle: "リリース比較",
+    releaseDiffFieldLabel: "項目",
+    releaseDiffSelectedLabel: "選択中",
+    releaseDiffLatestLabel: "最新",
+    releaseDiffChanged: "変更あり",
+    releaseDiffUnchanged: "変更なし",
     readmeUnavailable: "このバージョンのドキュメントは利用できません。",
     likeToggleFailed: "いいねの更新に失敗しました。もう一度お試しください。",
     retryAction: "再試行",

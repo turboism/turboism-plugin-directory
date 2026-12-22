@@ -7,6 +7,9 @@ import {
   applyLocalVisibilityOverride,
   collectAvailableCategories,
   collectAvailableTags,
+  collectCategoryCounts,
+  collectTagCounts,
+  comparePluginReleases,
   filterPlugins,
   formatFrameworkRequirement,
   formatPluginVersionLabel,
@@ -380,4 +383,92 @@ test("resolveExternalPluginLink hides empty, brand-placeholder, and directory-ho
     resolveExternalPluginLink("https://github.com/turboism/Turboism", { trust: "official" }),
     "https://github.com/turboism/Turboism",
   );
+});
+
+test("collectCategoryCounts and collectTagCounts aggregate counts sorted descending with alphabetical tie-breakers", () => {
+  const entries = [
+    { category: "workflow", tags: ["mesh", "editing", "mesh"] },
+    { category: "modeling", tags: ["mesh", "symmetry"] },
+    { category: "modeling", tags: ["deformer", "editing"] },
+    { category: "analysis", tags: ["deformer"] },
+  ];
+
+  assert.deepEqual(collectCategoryCounts(entries), [
+    { category: "modeling", count: 2 },
+    { category: "analysis", count: 1 },
+    { category: "workflow", count: 1 },
+  ]);
+
+  assert.deepEqual(collectTagCounts(entries), [
+    { tag: "deformer", count: 2 },
+    { tag: "editing", count: 2 },
+    { tag: "mesh", count: 2 },
+    { tag: "symmetry", count: 1 },
+  ]);
+});
+
+test("comparePluginReleases reports side-by-side differences across framework floor, Cubism, permissions, dependencies, and SHA-256", () => {
+  const older = {
+    version: "0.1.0",
+    channel: "stable",
+    status: "active",
+    publishedAt: "2026-01-01T00:00:00Z",
+    category: "modeling",
+    tags: ["mesh"],
+    turboismApi: "[0.66.0,1.0.0)",
+    requiresCubism: true,
+    cubismVersions: ["5.0.00", "5.1.00"],
+    platforms: ["windows", "macos"],
+    dependencies: [{ id: "dev.turboism.core", version: "^0.1.0", type: "required", ordering: "none" }],
+    permissions: [{ id: "fs.read", scope: "user", reason: "Read model files" }],
+    releaseUrl: "https://example.com/v0.1.0",
+    downloadUrl: "https://example.com/plugin-0.1.0.jar",
+    fileName: "plugin-0.1.0.jar",
+    sha256: "aaaa".repeat(16),
+    descriptorSha256: "1111".repeat(16),
+    size: 1024,
+    hotReload: false,
+  };
+  const latest = {
+    ...older,
+    version: "0.2.0",
+    turboismApi: "[0.67.0,1.0.0)",
+    cubismVersions: ["5.0.00", "5.3.04"],
+    dependencies: [
+      { id: "dev.turboism.core", version: "^0.2.0", type: "required", ordering: "none" },
+      { id: "dev.turboism.ui", version: "^0.1.0", type: "optional", ordering: "after" },
+    ],
+    permissions: [
+      { id: "fs.read", scope: "user", reason: "Read model files" },
+      { id: "network.http", scope: "application", reason: "Check updates" },
+    ],
+    fileName: "plugin-0.2.0.jar",
+    sha256: "bbbb".repeat(16),
+    hotReload: true,
+  };
+
+  const diff = comparePluginReleases(older, latest, { stable: "0.67.4" });
+  assert.equal(diff.frameworkFloor.changed, true);
+  assert.equal(diff.frameworkFloor.selected, "0.66.0+");
+  assert.equal(diff.frameworkFloor.latest, "0.67.0+");
+  assert.equal(diff.cubism.changed, true);
+  assert.equal(diff.cubism.selectedRange, "5.0–5.1");
+  assert.equal(diff.cubism.latestRange, "5.0–5.3");
+  assert.equal(diff.permissions.changed, true);
+  assert.equal(diff.permissions.addedInLatest.length, 1);
+  assert.equal(diff.permissions.addedInLatest[0].id, "network.http");
+  assert.equal(diff.permissions.removedInLatest.length, 0);
+  assert.equal(diff.dependencies.changed, true);
+  assert.equal(diff.dependencies.addedInLatest.length, 2);
+  assert.equal(diff.dependencies.removedInLatest.length, 1);
+  assert.equal(diff.sha256.changed, true);
+  assert.equal(diff.sha256.selectedFileName, "plugin-0.1.0.jar");
+  assert.equal(diff.sha256.latestFileName, "plugin-0.2.0.jar");
+
+  const identical = comparePluginReleases(latest, latest, { stable: "0.67.4" });
+  assert.equal(identical.frameworkFloor.changed, false);
+  assert.equal(identical.cubism.changed, false);
+  assert.equal(identical.permissions.changed, false);
+  assert.equal(identical.dependencies.changed, false);
+  assert.equal(identical.sha256.changed, false);
 });

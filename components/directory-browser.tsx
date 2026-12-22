@@ -6,6 +6,7 @@ import {
   AlertTriangle,
   ArrowDown,
   ArrowLeft,
+  ArrowLeftRight,
   ArrowUpRight,
   CheckCircle2,
   ChevronDown,
@@ -17,7 +18,7 @@ import {
   SlidersHorizontal,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { DependencyPluginTarget, DirectoryListingEntry, PluginEntry, PluginTrust } from "@/lib/directory";
 import {
   type PluginMetricCounts,
@@ -27,8 +28,9 @@ import {
   trackPluginDownload,
 } from "@/lib/metrics/client";
 import {
-  collectAvailableCategories,
-  collectAvailableTags,
+  collectCategoryCounts,
+  collectTagCounts,
+  comparePluginReleases,
   filterPlugins,
   formatFrameworkRequirement,
   formatPluginVersionLabel,
@@ -216,9 +218,74 @@ export function DirectoryBrowser({
   const trustParam = normalizeTrustParam(searchParams.get("trust"));
   const qParam = searchParams.get("q") || "";
 
-  const [userQuery, setUserQuery] = useState<string | null>(null);
-  const [tagsOpen, setTagsOpen] = useState(false);
-  const query = userQuery ?? qParam;
+  const [query, setQuery] = useState(qParam);
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [tagSearch, setTagSearch] = useState("");
+  const filterAnchorRef = useRef<HTMLDivElement | null>(null);
+  const filterTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const prevQParamRef = useRef(qParam);
+  const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    if (qParam !== prevQParamRef.current) {
+      prevQParamRef.current = qParam;
+      setQuery(qParam);
+    }
+  }, [qParam]);
+
+  const replaceQueryInUrl = useCallback((nextTrimmed: string) => {
+    const params = new URLSearchParams(window.location.search);
+    const current = (params.get("q") || "").trim();
+    if (current === nextTrimmed) return;
+    if (nextTrimmed) {
+      params.set("q", nextTrimmed);
+    } else {
+      params.delete("q");
+    }
+    prevQParamRef.current = nextTrimmed;
+    const qs = params.toString();
+    const pathname = window.location.pathname;
+    window.history.replaceState(null, "", qs ? `${pathname}?${qs}` : pathname);
+  }, []);
+
+  useEffect(() => {
+    const trimmed = query.trim();
+    if (debounceTimerRef.current) {
+      clearTimeout(debounceTimerRef.current);
+    }
+    debounceTimerRef.current = setTimeout(() => {
+      replaceQueryInUrl(trimmed);
+    }, 200);
+    return () => {
+      if (debounceTimerRef.current) {
+        clearTimeout(debounceTimerRef.current);
+      }
+    };
+  }, [query, replaceQueryInUrl]);
+
+  useEffect(() => {
+    if (!filterOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setFilterOpen(false);
+        filterTriggerRef.current?.focus();
+      }
+    };
+    const handlePointerDown = (event: MouseEvent) => {
+      const target = event.target as Node | null;
+      if (!target) return;
+      if (filterAnchorRef.current && !filterAnchorRef.current.contains(target)) {
+        setFilterOpen(false);
+      }
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    document.addEventListener("mousedown", handlePointerDown);
+    return () => {
+      document.removeEventListener("keydown", handleKeyDown);
+      document.removeEventListener("mousedown", handlePointerDown);
+    };
+  }, [filterOpen]);
 
   const pushQueryParams = (params: URLSearchParams) => {
     const qs = params.toString();
@@ -228,17 +295,39 @@ export function DirectoryBrowser({
 
   const updateParam = (key: string, value: string | null) => {
     const params = new URLSearchParams(searchParams.toString());
+    const trimmed = query.trim();
+    if (trimmed) {
+      params.set("q", trimmed);
+    } else {
+      params.delete("q");
+    }
     if (value) {
       params.set(key, value);
     } else {
       params.delete(key);
     }
+    prevQParamRef.current = params.get("q") || "";
     pushQueryParams(params);
   };
 
+  const clearSearchQuery = useCallback(() => {
+    if (debounceTimerRef.current) {
+      clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
+    setQuery("");
+    replaceQueryInUrl("");
+  }, [replaceQueryInUrl]);
+
   const clearAllFilters = () => {
+    if (debounceTimerRef.current) {
+      clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
+    prevQParamRef.current = "";
+    setQuery("");
+    setTagSearch("");
     pushQueryParams(new URLSearchParams());
-    setUserQuery("");
   };
 
   const selectedCategory = categoryParam;
@@ -246,9 +335,16 @@ export function DirectoryBrowser({
   const selectedAuthor = authorParam;
   const selectedLicense = licenseParam;
   const selectedTrust = trustParam;
+  const trimmedQuery = query.trim();
 
-  const availableTags = useMemo(() => collectAvailableTags(plugins), [plugins]);
-  const availableCategories = useMemo(() => collectAvailableCategories(plugins), [plugins]);
+  const categoryCounts = useMemo(() => collectCategoryCounts(plugins), [plugins]);
+  const tagCounts = useMemo(() => collectTagCounts(plugins), [plugins]);
+  const visibleTagCounts = useMemo(() => {
+    const needle = tagSearch.normalize("NFKC").trim().toLowerCase();
+    if (!needle) return tagCounts;
+    return tagCounts.filter((item) => item.tag.toLowerCase().includes(needle));
+  }, [tagCounts, tagSearch]);
+
   const filteredPlugins = useMemo(
     () =>
       filterPlugins(
@@ -273,8 +369,16 @@ export function DirectoryBrowser({
     ],
   );
 
+  const activeFacetCount = [
+    selectedTrust,
+    selectedCategory,
+    selectedTag,
+    selectedAuthor,
+    selectedLicense,
+  ].filter(Boolean).length;
+
   const hasActiveFilters = Boolean(
-    selectedAuthor || selectedLicense || selectedCategory || selectedTag || selectedTrust,
+    trimmedQuery || selectedAuthor || selectedLicense || selectedCategory || selectedTag || selectedTrust,
   );
 
   return (
@@ -288,39 +392,223 @@ export function DirectoryBrowser({
       >
         {copy.directoryLabel}
       </h1>
-      <div className="flex flex-col md:flex-row items-center gap-3 md:gap-4 mb-4">
-        <label className="flex items-center gap-3 w-full flex-1 px-4 py-3 rounded-full border border-[var(--tb-border)] bg-white shadow-sm focus-within:border-[var(--tb-violet)] focus-within:ring-4 focus-within:ring-[var(--tb-violet)]/10 transition-all">
+      <div className="relative z-30 flex flex-col sm:flex-row items-stretch sm:items-center gap-3 mb-4">
+        <label className="flex items-center gap-3 w-full flex-1 h-11 px-4 rounded-full border border-[var(--tb-border)] bg-white shadow-sm focus-within:border-[var(--tb-violet)] focus-within:ring-4 focus-within:ring-[var(--tb-violet)]/10 transition-all">
           <Search size={18} className="text-[var(--tb-muted)] shrink-0" />
           <span className="sr-only">{copy.search}</span>
           <input
             value={query}
-            onChange={(event) => setUserQuery(event.target.value)}
+            onChange={(event) => setQuery(event.target.value)}
             placeholder={copy.search}
-            className="flex-1 min-w-0 bg-transparent border-0 outline-none text-[var(--tb-ink)] placeholder:text-[var(--tb-muted)] font-medium"
+            className="flex-1 min-w-0 bg-transparent border-0 outline-none text-sm text-[var(--tb-ink)] placeholder:text-[var(--tb-muted)] font-medium"
           />
           {query && (
             <button
               type="button"
-              onClick={() => {
-                setUserQuery("");
-                if (qParam) updateParam("q", null);
-              }}
+              onClick={clearSearchQuery}
               aria-label={copy.clearSearch}
-              className="inline-flex items-center justify-center min-h-11 min-w-11 p-1 text-[var(--tb-muted)] hover:text-[var(--tb-ink)] transition-colors rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tb-violet)]/50 cursor-pointer"
+              className="inline-flex items-center justify-center h-8 w-8 text-[var(--tb-muted)] hover:text-[var(--tb-ink)] hover:bg-[var(--tb-soft)]/70 transition-colors rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tb-violet)]/50 cursor-pointer shrink-0"
             >
               <X size={16} />
             </button>
           )}
         </label>
-        <div className="flex items-center justify-center gap-3 shrink-0">
-          <span className="hidden md:flex items-center gap-2 text-[var(--tb-muted)] font-mono text-xs uppercase font-semibold tracking-wider">
-            <SlidersHorizontal size={14} /> {copy.filter}
-          </span>
+
+        <div className="flex items-center justify-end gap-2.5 shrink-0">
+          <div ref={filterAnchorRef} className="relative">
+            <button
+              ref={filterTriggerRef}
+              type="button"
+              onClick={() => setFilterOpen((open) => !open)}
+              aria-expanded={filterOpen}
+              aria-haspopup="dialog"
+              aria-controls="directory-filter-popover"
+              className={`inline-flex items-center gap-2 h-11 px-4 rounded-full bg-white text-sm font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tb-violet)]/60 focus-visible:ring-offset-2 ${
+                activeFacetCount > 0 || filterOpen
+                  ? "border-2 border-[var(--tb-violet)] text-[var(--tb-violet)] shadow-sm"
+                  : "border border-[var(--tb-border)] text-[var(--tb-ink)] hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)]"
+              }`}
+            >
+              <SlidersHorizontal size={16} className="shrink-0" />
+              <span>{copy.filter}</span>
+              {activeFacetCount > 0 && (
+                <span className="inline-flex items-center justify-center min-w-5 px-1.5 py-0.5 rounded-full bg-[var(--tb-soft)] text-[var(--tb-violet)] font-mono text-xs font-semibold">
+                  {activeFacetCount}
+                </span>
+              )}
+            </button>
+
+            {filterOpen && (
+              <>
+                <div
+                  className="fixed inset-0 z-40 bg-[var(--tb-ink)]/25 md:hidden"
+                  aria-hidden="true"
+                  onClick={() => setFilterOpen(false)}
+                />
+                <div
+                  id="directory-filter-popover"
+                  role="dialog"
+                  aria-label={copy.filter}
+                  className="fixed inset-x-0 bottom-0 z-50 max-h-[85dvh] overflow-y-auto rounded-t-2xl border-t border-[var(--tb-border)] bg-white p-5 shadow-2xl md:absolute md:inset-x-auto md:bottom-auto md:right-0 md:top-full md:mt-2 md:w-[380px] md:max-h-none md:overflow-visible md:rounded-2xl md:border md:shadow-[0_12px_28px_rgba(48,41,75,0.12)]"
+                >
+                  <div className="mb-5">
+                    <div className="font-mono text-[11px] font-bold uppercase tracking-wider text-[var(--tb-muted)] mb-2.5">
+                      {copy.sourceFilterLabel}
+                    </div>
+                    <div
+                      role="group"
+                      aria-label={copy.sourceFilterLabel}
+                      className="grid grid-cols-3 gap-1 p-1 rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)]"
+                    >
+                      {(
+                        [
+                          { value: null, label: copy.allSources },
+                          { value: "official", label: copy.official },
+                          { value: "reviewed-third-party", label: copy.reviewed },
+                        ] as const
+                      ).map((option) => {
+                        const active = selectedTrust === option.value;
+                        return (
+                          <button
+                            key={option.value ?? "all"}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => updateParam("trust", option.value)}
+                            className={`py-1.5 px-2 rounded-lg text-xs font-medium text-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tb-violet)]/50 cursor-pointer ${
+                              active
+                                ? "bg-[var(--tb-soft)] text-[var(--tb-violet)] font-semibold shadow-xs"
+                                : "text-[var(--tb-muted)] hover:text-[var(--tb-ink)]"
+                            }`}
+                          >
+                            {option.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {categoryCounts.length > 0 && (
+                    <div className="mb-5">
+                      <div className="font-mono text-[11px] font-bold uppercase tracking-wider text-[var(--tb-muted)] mb-2.5">
+                        {copy.categoryLabel}
+                      </div>
+                      <div
+                        role="group"
+                        aria-label={copy.categoriesLabel}
+                        className="grid grid-cols-2 gap-2"
+                      >
+                        {categoryCounts.map(({ category, count }) => {
+                          const active = selectedCategory === category;
+                          return (
+                            <button
+                              key={category}
+                              type="button"
+                              aria-pressed={active}
+                              onClick={() => updateParam("category", active ? null : category)}
+                              className={`flex items-center justify-between gap-2 px-3 py-1.5 rounded-full text-xs border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tb-violet)]/50 cursor-pointer ${
+                                active
+                                  ? "bg-[var(--tb-soft)] border-[var(--tb-violet)] text-[var(--tb-violet)] font-semibold"
+                                  : "bg-white border-[var(--tb-border)] text-[var(--tb-ink)] hover:border-[var(--tb-violet)]/60"
+                              }`}
+                            >
+                              <span className="truncate">{copy.categoryNames[category] ?? category}</span>
+                              <span className="font-mono text-[11px] text-[var(--tb-muted)] shrink-0">
+                                {count}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="mb-4">
+                    <div className="flex items-center justify-between mb-2">
+                      <span className="font-mono text-[11px] font-bold uppercase tracking-wider text-[var(--tb-muted)]">
+                        {copy.tagsSectionLabel} ({tagCounts.length})
+                      </span>
+                    </div>
+                    <div className="relative mb-2.5">
+                      <input
+                        type="text"
+                        value={tagSearch}
+                        onChange={(event) => setTagSearch(event.target.value)}
+                        placeholder={copy.filterTagsPlaceholder}
+                        aria-label={copy.filterTagsPlaceholder}
+                        className="w-full h-9 pl-3.5 pr-8 rounded-full border border-[var(--tb-border)] bg-[var(--tb-paper)] text-xs text-[var(--tb-ink)] placeholder:text-[var(--tb-muted)] focus:outline-none focus:border-[var(--tb-violet)] focus:ring-2 focus:ring-[var(--tb-violet)]/20"
+                      />
+                      {tagSearch && (
+                        <button
+                          type="button"
+                          onClick={() => setTagSearch("")}
+                          aria-label={copy.clearSearch}
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--tb-muted)] hover:text-[var(--tb-ink)] p-0.5 rounded-full cursor-pointer"
+                        >
+                          <X size={13} />
+                        </button>
+                      )}
+                    </div>
+                    <div
+                      id="plugin-tag-list"
+                      role="group"
+                      aria-label={copy.tagsLabel}
+                      className="flex flex-wrap gap-1.5 max-h-36 overflow-y-auto pr-1"
+                    >
+                      {visibleTagCounts.length === 0 ? (
+                        <p className="text-xs text-[var(--tb-muted)] py-2">{copy.noMatchingTags}</p>
+                      ) : (
+                        visibleTagCounts.map(({ tag, count }) => {
+                          const active = selectedTag === tag;
+                          return (
+                            <button
+                              key={tag}
+                              type="button"
+                              aria-pressed={active}
+                              onClick={() => updateParam("tag", active ? null : tag)}
+                              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full font-mono text-[11px] border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tb-violet)]/50 cursor-pointer ${
+                                active
+                                  ? "bg-[var(--tb-soft)] border-[var(--tb-violet)] text-[var(--tb-violet)] font-semibold"
+                                  : "bg-white border-[var(--tb-border)] text-[var(--tb-muted)] hover:border-[var(--tb-violet)]/60 hover:text-[var(--tb-ink)]"
+                              }`}
+                            >
+                              <span>{tag}</span>
+                              <span className="opacity-75">{count}</span>
+                            </button>
+                          );
+                        })
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between pt-3 border-t border-[var(--tb-border)]">
+                    <button
+                      type="button"
+                      onClick={clearAllFilters}
+                      className="text-xs font-medium text-[var(--tb-muted)] hover:text-[var(--tb-violet)] underline underline-offset-2 transition-colors cursor-pointer"
+                    >
+                      {copy.clearAllFilters}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFilterOpen(false);
+                        filterTriggerRef.current?.focus();
+                      }}
+                      className="px-4 py-1.5 rounded-full bg-[var(--tb-violet)] text-white text-xs font-medium hover:bg-[var(--tb-deep)] transition-colors shadow-sm cursor-pointer"
+                    >
+                      {copy.doneLabel}
+                    </button>
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+
           <a
             href={REPORT_URL}
             target="_blank"
             rel="noreferrer"
-            className="inline-flex items-center gap-1.5 min-h-11 rounded-full border border-[var(--tb-border)] bg-white px-4 text-sm font-medium text-[var(--tb-ink)] transition-colors hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tb-violet)]/60 focus-visible:ring-offset-2"
+            className="inline-flex items-center gap-1.5 h-11 rounded-full border border-[var(--tb-border)] bg-white px-4 text-sm font-medium text-[var(--tb-ink)] transition-colors hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tb-violet)]/60 focus-visible:ring-offset-2 whitespace-nowrap"
           >
             {copy.report}
             <ArrowUpRight size={16} />
@@ -329,184 +617,115 @@ export function DirectoryBrowser({
       </div>
 
       {hasActiveFilters && (
-        <div className="flex flex-wrap items-center gap-2 mb-4" aria-label={copy.activeFiltersLabel}>
-          <span className="text-xs font-mono font-bold text-[var(--tb-muted)] uppercase tracking-wider">
-            {copy.activeFiltersLabel}
-          </span>
-          {selectedTrust && (
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-[var(--tb-soft)] text-[var(--tb-violet)] border border-[var(--tb-border)]">
-              <span>
-                {copy.sourceFilterLabel}:{" "}
-                {selectedTrust === "official" ? copy.official : copy.reviewed}
+        <div
+          className="flex flex-wrap items-center justify-between gap-2 mb-5"
+          aria-label={copy.activeFiltersLabel}
+        >
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-mono font-bold text-[var(--tb-muted)] uppercase tracking-wider">
+              {copy.activeFiltersLabel}
+            </span>
+            {trimmedQuery && (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-[var(--tb-soft)] text-[var(--tb-violet)] border border-[var(--tb-violet)]/40">
+                <span>
+                  {copy.searchFilterLabel}: {trimmedQuery}
+                </span>
+                <button
+                  type="button"
+                  onClick={clearSearchQuery}
+                  aria-label={`Remove ${copy.searchFilterLabel} filter`}
+                  className="hover:text-[var(--tb-deep)] transition-colors p-0.5 cursor-pointer"
+                >
+                  <X size={12} />
+                </button>
               </span>
-              <button
-                type="button"
-                onClick={() => updateParam("trust", null)}
-                aria-label={`Remove ${copy.sourceFilterLabel} filter`}
-                className="hover:text-[var(--tb-deep)] transition-colors p-0.5 cursor-pointer"
-              >
-                <X size={12} />
-              </button>
-            </span>
-          )}
-          {selectedAuthor && (
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-[var(--tb-soft)] text-[var(--tb-violet)] border border-[var(--tb-border)]">
-              <span>
-                {copy.authorFilterLabel}: {selectedAuthor}
+            )}
+            {selectedTrust && (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-[var(--tb-soft)] text-[var(--tb-violet)] border border-[var(--tb-violet)]/40">
+                <span>
+                  {copy.sourceFilterLabel}:{" "}
+                  {selectedTrust === "official" ? copy.official : copy.reviewed}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => updateParam("trust", null)}
+                  aria-label={`Remove ${copy.sourceFilterLabel} filter`}
+                  className="hover:text-[var(--tb-deep)] transition-colors p-0.5 cursor-pointer"
+                >
+                  <X size={12} />
+                </button>
               </span>
-              <button
-                type="button"
-                onClick={() => updateParam("author", null)}
-                aria-label={`Remove ${copy.authorFilterLabel} filter`}
-                className="hover:text-[var(--tb-deep)] transition-colors p-0.5 cursor-pointer"
-              >
-                <X size={12} />
-              </button>
-            </span>
-          )}
-          {selectedLicense && (
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-[var(--tb-soft)] text-[var(--tb-violet)] border border-[var(--tb-border)]">
-              <span>
-                {copy.licenseFilterLabel}: {selectedLicense}
+            )}
+            {selectedAuthor && (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-[var(--tb-soft)] text-[var(--tb-violet)] border border-[var(--tb-violet)]/40">
+                <span>
+                  {copy.authorFilterLabel}: {selectedAuthor}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => updateParam("author", null)}
+                  aria-label={`Remove ${copy.authorFilterLabel} filter`}
+                  className="hover:text-[var(--tb-deep)] transition-colors p-0.5 cursor-pointer"
+                >
+                  <X size={12} />
+                </button>
               </span>
-              <button
-                type="button"
-                onClick={() => updateParam("license", null)}
-                aria-label={`Remove ${copy.licenseFilterLabel} filter`}
-                className="hover:text-[var(--tb-deep)] transition-colors p-0.5 cursor-pointer"
-              >
-                <X size={12} />
-              </button>
-            </span>
-          )}
-          {selectedCategory && (
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-[var(--tb-soft)] text-[var(--tb-violet)] border border-[var(--tb-border)]">
-              <span>
-                {copy.categoryLabel}: {copy.categoryNames[selectedCategory] ?? selectedCategory}
+            )}
+            {selectedLicense && (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-[var(--tb-soft)] text-[var(--tb-violet)] border border-[var(--tb-violet)]/40">
+                <span>
+                  {copy.licenseFilterLabel}: {selectedLicense}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => updateParam("license", null)}
+                  aria-label={`Remove ${copy.licenseFilterLabel} filter`}
+                  className="hover:text-[var(--tb-deep)] transition-colors p-0.5 cursor-pointer"
+                >
+                  <X size={12} />
+                </button>
               </span>
-              <button
-                type="button"
-                onClick={() => updateParam("category", null)}
-                aria-label="Remove category filter"
-                className="hover:text-[var(--tb-deep)] transition-colors p-0.5 cursor-pointer"
-              >
-                <X size={12} />
-              </button>
-            </span>
-          )}
-          {selectedTag && (
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-[var(--tb-soft)] text-[var(--tb-violet)] border border-[var(--tb-border)]">
-              <span>Tag: {selectedTag}</span>
-              <button
-                type="button"
-                onClick={() => updateParam("tag", null)}
-                aria-label="Remove tag filter"
-                className="hover:text-[var(--tb-deep)] transition-colors p-0.5 cursor-pointer"
-              >
-                <X size={12} />
-              </button>
-            </span>
-          )}
+            )}
+            {selectedCategory && (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-[var(--tb-soft)] text-[var(--tb-violet)] border border-[var(--tb-violet)]/40">
+                <span>
+                  {copy.categoryLabel}: {copy.categoryNames[selectedCategory] ?? selectedCategory}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => updateParam("category", null)}
+                  aria-label="Remove category filter"
+                  className="hover:text-[var(--tb-deep)] transition-colors p-0.5 cursor-pointer"
+                >
+                  <X size={12} />
+                </button>
+              </span>
+            )}
+            {selectedTag && (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-[var(--tb-soft)] text-[var(--tb-violet)] border border-[var(--tb-violet)]/40">
+                <span>
+                  {copy.tagFilterLabel}: {selectedTag}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => updateParam("tag", null)}
+                  aria-label="Remove tag filter"
+                  className="hover:text-[var(--tb-deep)] transition-colors p-0.5 cursor-pointer"
+                >
+                  <X size={12} />
+                </button>
+              </span>
+            )}
+          </div>
           <button
             type="button"
             onClick={clearAllFilters}
-            className="text-xs text-[var(--tb-muted)] hover:text-[var(--tb-ink)] underline ml-2 cursor-pointer"
+            className="text-xs font-medium text-[var(--tb-muted)] hover:text-[var(--tb-violet)] underline underline-offset-2 transition-colors cursor-pointer"
           >
             {copy.clearAllFilters}
           </button>
         </div>
       )}
-
-      <div className="flex flex-wrap items-center gap-2 mb-3" role="group" aria-label={copy.sourceFilterLabel}>
-        <span className="text-xs font-mono font-bold uppercase tracking-wider text-[var(--tb-muted)] mr-1">
-          {copy.sourceFilterLabel}:
-        </span>
-        {(
-          [
-            { value: null, label: copy.allSources },
-            { value: "official", label: copy.official },
-            { value: "reviewed-third-party", label: copy.reviewed },
-          ] as const
-        ).map((option) => {
-          const active = selectedTrust === option.value;
-          return (
-            <button
-              key={option.value ?? "all"}
-              type="button"
-              aria-pressed={active}
-              onClick={() => updateParam("trust", option.value)}
-              className={`px-3.5 py-1.5 min-h-10 rounded-full text-xs font-medium border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tb-violet)]/40 cursor-pointer ${
-                active
-                  ? "bg-[var(--tb-soft)] text-[var(--tb-violet)] border-[var(--tb-violet)] shadow-sm font-semibold"
-                  : "bg-white border-[var(--tb-border)] text-[var(--tb-muted)] hover:border-[var(--tb-violet)]/60 hover:text-[var(--tb-ink)]"
-              }`}
-            >
-              {option.label}
-            </button>
-          );
-        })}
-      </div>
-
-      {availableCategories.length > 0 && (
-        <div className="flex flex-wrap gap-2 mb-3" aria-label={copy.categoriesLabel}>
-          <button
-            className={`px-4 py-1.5 min-h-11 min-w-11 rounded-full text-sm font-medium border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tb-violet)]/40 cursor-pointer ${!selectedCategory ? "bg-[var(--tb-soft)] text-[var(--tb-violet)] border-[var(--tb-violet)] shadow-sm font-semibold" : "bg-white border-[var(--tb-border)] text-[var(--tb-muted)] hover:border-[var(--tb-violet)]/60 hover:text-[var(--tb-ink)]"}`}
-            type="button"
-            aria-pressed={!selectedCategory}
-            onClick={() => updateParam("category", null)}
-          >
-            {copy.allCategories}
-          </button>
-          {availableCategories.map((category) => (
-            <button
-              className={`px-4 py-1.5 min-h-11 min-w-11 rounded-full text-sm font-medium border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tb-violet)]/40 cursor-pointer ${selectedCategory === category ? "bg-[var(--tb-soft)] text-[var(--tb-violet)] border-[var(--tb-violet)] shadow-sm font-semibold" : "bg-white border-[var(--tb-border)] text-[var(--tb-muted)] hover:border-[var(--tb-violet)]/60 hover:text-[var(--tb-ink)]"}`}
-              type="button"
-              aria-pressed={selectedCategory === category}
-              key={category}
-              onClick={() => updateParam("category", selectedCategory === category ? null : category)}
-            >
-              {copy.categoryNames[category] ?? category}
-            </button>
-          ))}
-        </div>
-      )}
-
-      <button
-        type="button"
-        className={`md:hidden inline-flex items-center gap-1.5 min-h-11 ${tagsOpen ? "mb-3" : "mb-8"} px-4 rounded-full border border-[var(--tb-border)] bg-white text-sm font-medium text-[var(--tb-muted)] hover:border-[var(--tb-violet)]/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tb-violet)]/40 cursor-pointer`}
-        aria-expanded={tagsOpen}
-        aria-controls="plugin-tag-list"
-        onClick={() => setTagsOpen((open) => !open)}
-      >
-        {tagsOpen ? copy.hideTags : copy.showTags} ({availableTags.length})
-        <ChevronDown size={16} className={`transition-transform ${tagsOpen ? "rotate-180" : ""}`} />
-      </button>
-
-      <div
-        id="plugin-tag-list"
-        className={`${tagsOpen ? "flex" : "hidden"} md:flex flex-wrap gap-2 mb-8`}
-        aria-label={copy.tagsLabel}
-      >
-        <button
-          className={`px-4 py-1.5 min-h-11 min-w-11 rounded-full text-sm font-medium border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tb-violet)]/40 cursor-pointer ${!selectedTag ? "bg-[var(--tb-soft)] text-[var(--tb-violet)] border-[var(--tb-violet)] shadow-sm font-semibold" : "bg-white border-[var(--tb-border)] text-[var(--tb-muted)] hover:border-[var(--tb-violet)]/60 hover:text-[var(--tb-ink)]"}`}
-          type="button"
-          aria-pressed={!selectedTag}
-          onClick={() => updateParam("tag", null)}
-        >
-          {copy.all}
-        </button>
-        {availableTags.map((tag) => (
-          <button
-            className={`px-4 py-1.5 min-h-11 min-w-11 rounded-full text-sm font-medium border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tb-violet)]/40 cursor-pointer ${selectedTag === tag ? "bg-[var(--tb-soft)] text-[var(--tb-violet)] border-[var(--tb-violet)] shadow-sm font-semibold" : "bg-white border-[var(--tb-border)] text-[var(--tb-muted)] hover:border-[var(--tb-violet)]/60 hover:text-[var(--tb-ink)]"}`}
-            type="button"
-            aria-pressed={selectedTag === tag}
-            key={tag}
-            onClick={() => updateParam("tag", selectedTag === tag ? null : tag)}
-          >
-            {tag}
-          </button>
-        ))}
-      </div>
 
       <div className="min-h-[calc(100vh-20rem)]">
         {filteredPlugins.length === 0 ? (
@@ -517,6 +736,7 @@ export function DirectoryBrowser({
             selectedTrust={selectedTrust}
             selectedAuthor={selectedAuthor}
             selectedLicense={selectedLicense}
+            onReset={clearAllFilters}
           />
         ) : (
           <div className="tb-plugin-grid-3d grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -569,6 +789,7 @@ function EmptyDirectory({
   selectedTrust,
   selectedAuthor,
   selectedLicense,
+  onReset,
 }: {
   query: string;
   selectedTag: string | null;
@@ -576,10 +797,11 @@ function EmptyDirectory({
   selectedTrust: PluginTrust | null;
   selectedAuthor: string | null;
   selectedLicense: string | null;
+  onReset?: () => void;
 }) {
   const { copy } = useLanguage();
   const hasFilter = Boolean(
-    query || selectedTag || selectedCategory || selectedTrust || selectedAuthor || selectedLicense,
+    query.trim() || selectedTag || selectedCategory || selectedTrust || selectedAuthor || selectedLicense,
   );
 
   return (
@@ -593,7 +815,15 @@ function EmptyDirectory({
       <p className="text-[var(--tb-muted)] text-sm max-w-md mb-6 leading-relaxed">
         {hasFilter ? copy.noMatchGuidance : copy.emptyExplanation}
       </p>
-      {!hasFilter && (
+      {hasFilter && onReset ? (
+        <button
+          type="button"
+          onClick={onReset}
+          className="inline-flex items-center gap-2 rounded-full bg-[var(--tb-violet)] text-white px-5 py-2.5 text-sm font-medium hover:bg-[var(--tb-deep)] transition-colors shadow-sm cursor-pointer"
+        >
+          {copy.clearAllFilters}
+        </button>
+      ) : (
         <Link
           href="/submit"
           className="inline-flex items-center gap-2 rounded-full bg-[var(--tb-violet)] text-white px-5 py-2.5 text-sm font-medium hover:bg-[var(--tb-deep)] transition-colors shadow-sm"
@@ -801,7 +1031,6 @@ export function PluginDetailView({
   const isOfficial = plugin.trust === "official";
   const localized = resolveLocalizedPlugin(plugin, catalogLocale);
   const categoryLabel = copy.categoryNames[plugin.category] ?? plugin.category;
-  const requirement = formatFrameworkRequirement(plugin.frameworkFloor, frameworkChannels);
   const resolvedRepositoryUrl = resolveExternalPluginLink(plugin.repository, {
     trust: plugin.trust,
     verifiedOwnerLogin,
@@ -813,6 +1042,7 @@ export function PluginDetailView({
   const isGitHubSource = resolvedRepositoryUrl ? isGitHubRepositoryUrl(resolvedRepositoryUrl) : false;
 
   const [selectedVersion, setSelectedVersion] = useState(plugin.recommendedVersion);
+  const [compareOpen, setCompareOpen] = useState(false);
   const [permissionsOpen, setPermissionsOpen] = useState(false);
   const [versionHistoryOpen, setVersionHistoryOpen] = useState(false);
   const [versionReadmes, setVersionReadmes] = useState<Record<string, string> | null>(null);
@@ -876,8 +1106,32 @@ export function PluginDetailView({
     () => plugin.releases.find((release) => release.version === selectedVersion),
     [plugin.releases, selectedVersion],
   );
+  const recommendedRelease = useMemo(
+    () => plugin.releases.find((release) => release.version === plugin.recommendedVersion) ?? plugin.releases[0],
+    [plugin.releases, plugin.recommendedVersion],
+  );
+  const activeVersion = activeRelease?.version ?? plugin.recommendedVersion;
+  const activeFrameworkFloor = activeRelease
+    ? frameworkFloorOf(activeRelease.turboismApi)
+    : plugin.frameworkFloor;
+  const requirement = formatFrameworkRequirement(activeFrameworkFloor, frameworkChannels);
+  const activeHotReload = activeRelease ? Boolean(activeRelease.hotReload) : plugin.hotReload;
+  const activeRequiresCubism = activeRelease ? activeRelease.requiresCubism : plugin.requiresCubism;
+  const activeCubismVersions = activeRelease ? activeRelease.cubismVersions : plugin.cubismVersions;
+  const activeFileName = activeRelease?.fileName ?? plugin.fileName;
+  const activeSha256 = activeRelease?.sha256 ?? plugin.sha256;
   const activePermissions = activeRelease?.permissions ?? plugin.permissions;
   const activeDependencies = activeRelease?.dependencies ?? plugin.dependencies;
+  const isComparingAvailable = Boolean(
+    selectedVersion !== plugin.recommendedVersion && activeRelease && recommendedRelease,
+  );
+  const releaseDiff = useMemo(
+    () =>
+      isComparingAvailable && activeRelease && recommendedRelease
+        ? comparePluginReleases(activeRelease, recommendedRelease, frameworkChannels)
+        : null,
+    [isComparingAvailable, activeRelease, recommendedRelease, frameworkChannels],
+  );
 
   const activeReadmes = versionReadmes ?? readmes;
   const { content: readmeContent } = selectLocalizedReadme(activeReadmes, catalogLocale);
@@ -889,6 +1143,9 @@ export function PluginDetailView({
   const selectVersion = async (version: string) => {
     if (version === selectedVersion) return;
     setSelectedVersion(version);
+    if (version === plugin.recommendedVersion) {
+      setCompareOpen(false);
+    }
     setReadmeFailed(false);
     if (version === plugin.recommendedVersion || !readmeBasePath) {
       setVersionReadmes(null);
@@ -949,7 +1206,7 @@ export function PluginDetailView({
             </span>
           )}
           <span className="font-mono text-xs font-semibold text-[var(--tb-ink)] bg-white px-2 py-0.5 rounded border border-[var(--tb-border)]">
-            {formatPluginVersionLabel(plugin.recommendedVersion)}
+            {formatPluginVersionLabel(activeVersion)}
           </span>
         </div>
 
@@ -984,6 +1241,48 @@ export function PluginDetailView({
             <Download size={15} />
             {copy.downloadJar}
           </a>
+          {plugin.releases.length > 0 && (
+            <div className="relative inline-flex items-center">
+              <label htmlFor="plugin-version-selector" className="sr-only">
+                {copy.selectVersionLabel}
+              </label>
+              <select
+                id="plugin-version-selector"
+                aria-label={copy.selectVersionLabel}
+                value={selectedVersion}
+                onChange={(event) => void selectVersion(event.target.value)}
+                className="appearance-none h-10 pl-3.5 pr-9 rounded-full border border-[var(--tb-border)] bg-white font-mono text-xs font-semibold text-[var(--tb-ink)] hover:border-[var(--tb-violet)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tb-violet)]/50 transition-colors cursor-pointer"
+              >
+                {plugin.releases.map((release) => (
+                  <option key={release.version} value={release.version}>
+                    v{release.version}
+                    {release.version === plugin.recommendedVersion ? ` (${copy.recommendedLabel})` : ""}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown
+                size={14}
+                aria-hidden="true"
+                className="pointer-events-none absolute right-3 text-[var(--tb-muted)]"
+              />
+            </div>
+          )}
+          {isComparingAvailable && (
+            <button
+              type="button"
+              onClick={() => setCompareOpen((open) => !open)}
+              aria-expanded={compareOpen}
+              aria-controls="plugin-release-diff"
+              className={`inline-flex items-center gap-1.5 h-10 rounded-full border px-3.5 text-xs font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tb-violet)]/50 ${
+                compareOpen
+                  ? "border-[var(--tb-violet)] bg-[var(--tb-soft)] text-[var(--tb-violet)] font-semibold"
+                  : "border-[var(--tb-border)] bg-white text-[var(--tb-ink)] hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)]"
+              }`}
+            >
+              <ArrowLeftRight size={14} className="shrink-0" />
+              <span>{compareOpen ? copy.hideComparison : copy.compareWithLatest}</span>
+            </button>
+          )}
           <span
             className="inline-flex items-center gap-1.5 rounded-full border border-[var(--tb-border)] bg-white px-3.5 py-2 font-mono text-xs font-semibold text-[var(--tb-muted)]"
             aria-label={`Downloads: ${metric.downloads}`}
@@ -1033,6 +1332,245 @@ export function PluginDetailView({
               </button>
             </div>
           </div>
+        )}
+
+        {compareOpen && releaseDiff && activeRelease && recommendedRelease && (
+          <section
+            id="plugin-release-diff"
+            aria-label={copy.releaseDiffTitle}
+            className="mb-8 rounded-2xl border border-[var(--tb-violet)]/40 bg-white overflow-hidden shadow-sm"
+          >
+            <div className="flex items-center justify-between gap-3 px-5 py-3.5 bg-[var(--tb-soft)]/70 border-b border-[var(--tb-border)]">
+              <div className="flex flex-wrap items-center gap-2">
+                <ArrowLeftRight size={15} className="text-[var(--tb-violet)] shrink-0" />
+                <h2 className="text-xs font-mono font-bold uppercase tracking-wider text-[var(--tb-ink)]">
+                  {copy.releaseDiffTitle}
+                </h2>
+                <span className="font-mono text-xs text-[var(--tb-muted)]">
+                  v{activeRelease.version} → v{recommendedRelease.version} ({copy.recommendedLabel})
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCompareOpen(false)}
+                aria-label={copy.hideComparison}
+                className="inline-flex items-center justify-center h-7 w-7 rounded-full text-[var(--tb-muted)] hover:text-[var(--tb-ink)] hover:bg-white/80 transition-colors cursor-pointer"
+              >
+                <X size={14} />
+              </button>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="border-b border-[var(--tb-border)] text-left font-mono text-[11px] uppercase tracking-wider text-[var(--tb-muted)] bg-[var(--tb-paper)]">
+                    <th className="px-4 py-2.5 w-44">{copy.releaseDiffFieldLabel}</th>
+                    <th className="px-4 py-2.5">
+                      {copy.releaseDiffSelectedLabel} (v{activeRelease.version})
+                    </th>
+                    <th className="px-4 py-2.5">
+                      {copy.releaseDiffLatestLabel} (v{recommendedRelease.version})
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--tb-border)]/70">
+                  <tr className={releaseDiff.frameworkFloor.changed ? "bg-amber-50/50" : ""}>
+                    <td className="px-4 py-3 font-medium text-[var(--tb-ink)] align-top">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span>{copy.frameworkRequirementLabel}</span>
+                        <span
+                          className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
+                            releaseDiff.frameworkFloor.changed
+                              ? "bg-amber-100 text-amber-900"
+                              : "bg-[var(--tb-paper)] text-[var(--tb-muted)]"
+                          }`}
+                        >
+                          {releaseDiff.frameworkFloor.changed
+                            ? copy.releaseDiffChanged
+                            : copy.releaseDiffUnchanged}
+                        </span>
+                      </div>
+                    </td>
+                    <td className="px-4 py-3 font-mono text-[var(--tb-ink)] align-top">
+                      <div>{releaseDiff.frameworkFloor.selected}</div>
+                      <div className="text-[11px] text-[var(--tb-muted)] mt-0.5">
+                        {releaseDiff.frameworkFloor.selectedApi}
+                      </div>
+                    </td>
+                    <td className="px-4 py-3 font-mono text-[var(--tb-ink)] align-top">
+                      <div>{releaseDiff.frameworkFloor.latest}</div>
+                      <div className="text-[11px] text-[var(--tb-muted)] mt-0.5">
+                        {releaseDiff.frameworkFloor.latestApi}
+                      </div>
+                    </td>
+                  </tr>
+
+                  <tr className={releaseDiff.cubism.changed ? "bg-amber-50/50" : ""}>
+                    <td className="px-4 py-3 font-medium text-[var(--tb-ink)] align-top">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span>{copy.cubismVersionsLabel}</span>
+                        <span
+                          className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
+                            releaseDiff.cubism.changed
+                              ? "bg-amber-100 text-amber-900"
+                              : "bg-[var(--tb-paper)] text-[var(--tb-muted)]"
+                          }`}
+                        >
+                          {releaseDiff.cubism.changed
+                            ? copy.releaseDiffChanged
+                            : copy.releaseDiffUnchanged}
+                        </span>
+                      </div>
+                    </td>
+                    <td className="px-4 py-3 font-mono text-[var(--tb-ink)] align-top">
+                      {releaseDiff.cubism.selectedRange ? (
+                        <>
+                          <div>Cubism {releaseDiff.cubism.selectedRange}</div>
+                          <div className="text-[11px] text-[var(--tb-muted)] mt-0.5">
+                            {releaseDiff.cubism.selectedVersions.join(", ")}
+                          </div>
+                        </>
+                      ) : (
+                        copy.cubismIndependent
+                      )}
+                    </td>
+                    <td className="px-4 py-3 font-mono text-[var(--tb-ink)] align-top">
+                      {releaseDiff.cubism.latestRange ? (
+                        <>
+                          <div>Cubism {releaseDiff.cubism.latestRange}</div>
+                          <div className="text-[11px] text-[var(--tb-muted)] mt-0.5">
+                            {releaseDiff.cubism.latestVersions.join(", ")}
+                          </div>
+                        </>
+                      ) : (
+                        copy.cubismIndependent
+                      )}
+                    </td>
+                  </tr>
+
+                  <tr className={releaseDiff.permissions.changed ? "bg-amber-50/50" : ""}>
+                    <td className="px-4 py-3 font-medium text-[var(--tb-ink)] align-top">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span>{copy.permissionsLabel}</span>
+                        <span
+                          className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
+                            releaseDiff.permissions.changed
+                              ? "bg-amber-100 text-amber-900"
+                              : "bg-[var(--tb-paper)] text-[var(--tb-muted)]"
+                          }`}
+                        >
+                          {releaseDiff.permissions.changed
+                            ? copy.releaseDiffChanged
+                            : copy.releaseDiffUnchanged}
+                        </span>
+                      </div>
+                    </td>
+                    <td className="px-4 py-3 font-mono text-[var(--tb-ink)] align-top">
+                      {releaseDiff.permissions.selected.length === 0 ? (
+                        <span className="text-[var(--tb-muted)]">{copy.noneValue}</span>
+                      ) : (
+                        <ul className="space-y-1">
+                          {releaseDiff.permissions.selected.map((perm) => (
+                            <li key={`${perm.id}-${perm.scope}`}>
+                              {perm.id} ({copy.permissionScopeLabels[perm.scope] ?? perm.scope})
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 font-mono text-[var(--tb-ink)] align-top">
+                      {releaseDiff.permissions.latest.length === 0 ? (
+                        <span className="text-[var(--tb-muted)]">{copy.noneValue}</span>
+                      ) : (
+                        <ul className="space-y-1">
+                          {releaseDiff.permissions.latest.map((perm) => (
+                            <li key={`${perm.id}-${perm.scope}`}>
+                              {perm.id} ({copy.permissionScopeLabels[perm.scope] ?? perm.scope})
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </td>
+                  </tr>
+
+                  <tr className={releaseDiff.dependencies.changed ? "bg-amber-50/50" : ""}>
+                    <td className="px-4 py-3 font-medium text-[var(--tb-ink)] align-top">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span>{copy.dependenciesLabel}</span>
+                        <span
+                          className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
+                            releaseDiff.dependencies.changed
+                              ? "bg-amber-100 text-amber-900"
+                              : "bg-[var(--tb-paper)] text-[var(--tb-muted)]"
+                          }`}
+                        >
+                          {releaseDiff.dependencies.changed
+                            ? copy.releaseDiffChanged
+                            : copy.releaseDiffUnchanged}
+                        </span>
+                      </div>
+                    </td>
+                    <td className="px-4 py-3 font-mono text-[var(--tb-ink)] align-top">
+                      {releaseDiff.dependencies.selected.length === 0 ? (
+                        <span className="text-[var(--tb-muted)]">{copy.noneValue}</span>
+                      ) : (
+                        <ul className="space-y-1">
+                          {releaseDiff.dependencies.selected.map((dep) => (
+                            <li key={`${dep.id}-${dep.version}-${dep.type}`}>
+                              {dep.id} {dep.version} ({dep.type})
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 font-mono text-[var(--tb-ink)] align-top">
+                      {releaseDiff.dependencies.latest.length === 0 ? (
+                        <span className="text-[var(--tb-muted)]">{copy.noneValue}</span>
+                      ) : (
+                        <ul className="space-y-1">
+                          {releaseDiff.dependencies.latest.map((dep) => (
+                            <li key={`${dep.id}-${dep.version}-${dep.type}`}>
+                              {dep.id} {dep.version} ({dep.type})
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </td>
+                  </tr>
+
+                  <tr className={releaseDiff.sha256.changed ? "bg-amber-50/50" : ""}>
+                    <td className="px-4 py-3 font-medium text-[var(--tb-ink)] align-top">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span>{copy.sha256Label}</span>
+                        <span
+                          className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
+                            releaseDiff.sha256.changed
+                              ? "bg-amber-100 text-amber-900"
+                              : "bg-[var(--tb-paper)] text-[var(--tb-muted)]"
+                          }`}
+                        >
+                          {releaseDiff.sha256.changed
+                            ? copy.releaseDiffChanged
+                            : copy.releaseDiffUnchanged}
+                        </span>
+                      </div>
+                    </td>
+                    <td className="px-4 py-3 font-mono text-[var(--tb-ink)] align-top">
+                      <div className="text-[11px] text-[var(--tb-muted)] mb-1">
+                        {releaseDiff.sha256.selectedFileName}
+                      </div>
+                      <div className="break-all text-[11px]">{releaseDiff.sha256.selected}</div>
+                    </td>
+                    <td className="px-4 py-3 font-mono text-[var(--tb-ink)] align-top">
+                      <div className="text-[11px] text-[var(--tb-muted)] mb-1">
+                        {releaseDiff.sha256.latestFileName}
+                      </div>
+                      <div className="break-all text-[11px]">{releaseDiff.sha256.latest}</div>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
         )}
 
         {!isOfficial && (
@@ -1096,10 +1634,12 @@ export function PluginDetailView({
           </div>
           <div>
             <dt className="text-xs font-mono font-bold text-[var(--tb-muted)] uppercase tracking-widest mb-1.5">
-              {copy.latestVersionLabel}
+              {selectedVersion === plugin.recommendedVersion
+                ? copy.latestVersionLabel
+                : copy.selectedVersionLabel}
             </dt>
             <dd className="text-[var(--tb-ink)] font-mono text-sm">
-              {formatPluginVersionLabel(plugin.recommendedVersion)}
+              {formatPluginVersionLabel(activeVersion)}
             </dd>
           </div>
           <div>
@@ -1129,10 +1669,10 @@ export function PluginDetailView({
             </dt>
             <dd className="text-[var(--tb-ink)] font-medium flex items-center gap-2">
               <span
-                className={`inline-block w-2.5 h-2.5 rounded-full ${plugin.hotReload ? "bg-emerald-500" : "bg-amber-500"}`}
+                className={`inline-block w-2.5 h-2.5 rounded-full ${activeHotReload ? "bg-emerald-500" : "bg-amber-500"}`}
                 aria-hidden="true"
               />
-              <span>{plugin.hotReload ? copy.hotUpdateSupported : copy.hotUpdateRequiredRestart}</span>
+              <span>{activeHotReload ? copy.hotUpdateSupported : copy.hotUpdateRequiredRestart}</span>
             </dd>
           </div>
           <div>
@@ -1140,17 +1680,17 @@ export function PluginDetailView({
               {copy.cubismVersionsLabel}
             </dt>
             <dd className="font-mono text-sm text-[var(--tb-ink)] bg-white px-3 py-2 rounded-xl border border-[var(--tb-border)]">
-              {plugin.requiresCubism && plugin.cubismVersions.length > 0
-                ? plugin.cubismVersions.join(", ")
+              {activeRequiresCubism && activeCubismVersions.length > 0
+                ? activeCubismVersions.join(", ")
                 : copy.cubismIndependent}
             </dd>
           </div>
           <div className="col-span-1 md:col-span-2 min-w-0">
             <dt className="text-xs font-mono font-bold text-[var(--tb-muted)] uppercase tracking-widest mb-1.5">
-              {copy.sha256Label} ({plugin.fileName})
+              {copy.sha256Label} ({activeFileName})
             </dt>
             <dd className="font-mono text-sm text-[var(--tb-ink)] bg-white px-3 py-2.5 rounded-xl border border-[var(--tb-border)] break-all">
-              {plugin.sha256}
+              {activeSha256}
             </dd>
           </div>
           <div>

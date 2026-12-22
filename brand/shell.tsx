@@ -2,6 +2,7 @@
 import { Fragment, useEffect, useMemo, useRef } from 'react';
 import type { ReactNode } from 'react';
 import navigation from './navigation.json';
+import { attachMenu } from './menu.mjs';
 import { attachQQ, qqMarkup } from './qq.mjs';
 export type BrandLocale = 'en' | 'zh' | 'ja' | 'ko';
 export type BrandSite = 'home' | 'features' | 'docs' | 'sdk' | 'plugins' | 'learn' | 'sponsor' | 'thanks' | 'download' | 'about';
@@ -21,9 +22,11 @@ export function BrandSocials({ locale = 'en' }: { locale?: BrandLocale } = {}) {
 }
 export function BrandHeader({ active, locale = 'en', languageControl }: { active?: BrandSite; locale?: BrandLocale; languageControl?: ReactNode }) {
   const text = navigation.labels[locale];
+  const menu = useRef<HTMLDetailsElement>(null);
   useEffect(() => { document.documentElement.lang = locale === 'zh' ? 'zh-CN' : locale; }, [locale]);
+  useEffect(() => { if (menu.current) return attachMenu(menu.current); }, []);
   const nav = <nav className="tb-nav" aria-label={text.nav}>{navigation.links.map(([key, href]) => <a key={key} href={href} aria-current={key === active ? 'page' : undefined}>{text[key as BrandSite]}</a>)}</nav>;
-  return <header className="tb-header" data-turboism-brand={navigation.version}><div className="tb-header-row"><a className="tb-logo" href="https://turboism.dev/" aria-label="Turboism">Turboism.</a>{nav}{languageControl && <div className="tb-language">{languageControl}</div>}<BrandSocials locale={locale}/><details className="tb-menu"><summary aria-label={text.menu}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></summary><div className="tb-menu-panel">{nav}{languageControl && <div className="tb-language">{languageControl}</div>}</div></details></div></header>;
+  return <header className="tb-header" data-turboism-brand={navigation.version}><div className="tb-header-row"><a className="tb-logo" href="https://turboism.dev/" aria-label="Turboism">Turboism.</a>{nav}{languageControl && <div className="tb-language">{languageControl}</div>}<BrandSocials locale={locale}/><details className="tb-menu" ref={menu}><summary aria-label={text.menu}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></summary><div className="tb-menu-panel">{nav}{languageControl && <div className="tb-language">{languageControl}</div>}</div></details></div></header>;
 }
 export function BrandFooter({ children }: { children?: ReactNode } = {}) {
   return <footer className="tb-footer"><div><span><a href={BRAND_HOME_HREF}>Turboism</a> © {new Date().getFullYear()}</span><a className="tb-footer-contact" href={CONTACT_EMAIL_HREF}>{CONTACT_EMAIL}</a>{children}</div></footer>;

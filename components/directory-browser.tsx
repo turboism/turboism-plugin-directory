@@ -39,6 +39,7 @@ import {
   resolveLocalizedPlugin,
 } from "@/lib/directory-view.mjs";
 import { useLanguage } from "@/components/language-provider";
+import { ScrollRegion } from "@/components/scroll-region";
 import { renderSafeReadmeMarkdown, selectLocalizedReadme } from "@/lib/readme-renderer";
 import { PLUGIN_CARD_MAX_TILT_DEG, applyTiltVariables, resetTiltVariables } from "@/lib/tilt-3d";
 
@@ -345,8 +346,14 @@ export function DirectoryBrowser({
   return (
     <section
       className="container mx-auto px-4 md:px-8 max-w-[1540px] pt-24"
-      aria-label={copy.directoryLabel}
+      aria-labelledby="directory-heading"
     >
+      <h1
+        id="directory-heading"
+        className="text-3xl md:text-4xl font-extrabold tracking-tight text-[var(--tb-ink)] mb-6"
+      >
+        {copy.directoryLabel}
+      </h1>
       <div className="relative z-30 flex flex-col sm:flex-row items-stretch sm:items-center gap-3 mb-4">
         <label className="flex items-center gap-3 w-full flex-1 h-11 px-4 rounded-full border border-[var(--tb-border)] bg-white shadow-sm focus-within:border-[var(--tb-violet)] focus-within:ring-4 focus-within:ring-[var(--tb-violet)]/10 transition-all">
           <Search size={18} className="text-[var(--tb-muted)] shrink-0" />
@@ -896,34 +903,26 @@ function PluginCard({
       </div>
 
       <div className="pt-4 border-t border-[var(--tb-border)] flex items-center justify-between gap-2">
-        <div className="flex items-center gap-3 min-w-0">
-          <Link
-            href={plugin.routePath ?? `/${plugin.slug}`}
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--tb-muted)] hover:text-[var(--tb-violet)] transition-colors whitespace-nowrap"
+        <div className="flex items-center gap-2 text-xs font-mono text-[var(--tb-muted)]">
+          <span className="inline-flex items-center gap-1" aria-label={`Downloads: ${metric.downloads}`}>
+            <ArrowDown size={13} className="shrink-0" />
+            <span>{formatMetricCount(metric.downloads)}</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => onToggleLike?.(plugin.id)}
+            disabled={liking}
+            aria-pressed={liked}
+            aria-label={`Likes: ${metric.likes}`}
+            className={`inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 transition-colors cursor-pointer disabled:opacity-60 ${
+              liked
+                ? "text-rose-600 bg-rose-50 hover:bg-rose-100"
+                : "text-[var(--tb-muted)] hover:text-rose-600 hover:bg-rose-50/70"
+            }`}
           >
-            {copy.viewDetails}
-          </Link>
-          <div className="flex items-center gap-2 text-xs font-mono text-[var(--tb-muted)]">
-            <span className="inline-flex items-center gap-1" aria-label={`Downloads: ${metric.downloads}`}>
-              <ArrowDown size={13} className="shrink-0" />
-              <span>{formatMetricCount(metric.downloads)}</span>
-            </span>
-            <button
-              type="button"
-              onClick={() => onToggleLike?.(plugin.id)}
-              disabled={liking}
-              aria-pressed={liked}
-              aria-label={`Likes: ${metric.likes}`}
-              className={`inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 transition-colors cursor-pointer disabled:opacity-60 ${
-                liked
-                  ? "text-rose-600 bg-rose-50 hover:bg-rose-100"
-                  : "text-[var(--tb-muted)] hover:text-rose-600 hover:bg-rose-50/70"
-              }`}
-            >
-              <Heart size={13} className={`shrink-0 ${liked ? "fill-rose-500 text-rose-500" : ""}`} />
-              <span>{formatMetricCount(metric.likes)}</span>
-            </button>
-          </div>
+            <Heart size={13} className={`shrink-0 ${liked ? "fill-rose-500 text-rose-500" : ""}`} />
+            <span>{formatMetricCount(metric.likes)}</span>
+          </button>
         </div>
         <a
           href={plugin.recommendedDownloadUrl}
@@ -1089,7 +1088,7 @@ export function PluginDetailView({
 
   return (
     <div className="flex flex-col min-h-screen pt-12 pb-16">
-      <main className="container mx-auto px-6 max-w-4xl flex-1">
+      <div className="container mx-auto px-6 max-w-4xl flex-1">
         <Link
           href="/"
           className="inline-flex items-center gap-2 text-[var(--tb-muted)] hover:text-[var(--tb-violet)] transition-colors mb-10 font-medium text-sm group"
@@ -1577,11 +1576,11 @@ export function PluginDetailView({
                 : copy.cubismIndependent}
             </dd>
           </div>
-          <div className="col-span-1 md:col-span-2">
+          <div className="col-span-1 md:col-span-2 min-w-0">
             <dt className="text-xs font-mono font-bold text-[var(--tb-muted)] uppercase tracking-widest mb-1.5">
               {copy.sha256Label} ({activeFileName})
             </dt>
-            <dd className="font-mono text-sm text-[var(--tb-ink)] bg-white px-3 py-2.5 rounded-xl border border-[var(--tb-border)] overflow-x-auto">
+            <dd className="font-mono text-sm text-[var(--tb-ink)] bg-white px-3 py-2.5 rounded-xl border border-[var(--tb-border)] break-all">
               {activeSha256}
             </dd>
           </div>
@@ -1695,19 +1694,23 @@ export function PluginDetailView({
               </span>
             </button>
             {versionHistoryOpen && (
-              <div
+              <ScrollRegion
                 id="plugin-version-history"
-                className="mt-3 overflow-x-auto rounded-xl border border-[var(--tb-border)] bg-white"
+                aria-label={copy.versionHistoryLabel}
+                className="mt-3 rounded-xl border border-[var(--tb-border)] bg-white"
               >
                 <table className="w-full text-sm">
+                  <caption className="sr-only">{copy.versionHistoryLabel}</caption>
                   <thead>
                     <tr className="border-b border-[var(--tb-border)] text-left text-[11px] font-mono font-bold uppercase tracking-widest text-[var(--tb-muted)]">
-                      <th className="px-4 py-2.5">{copy.versionColumnLabel}</th>
-                      <th className="px-4 py-2.5">{copy.channelLabel}</th>
-                      <th className="px-4 py-2.5">{copy.frameworkRequirementLabel}</th>
-                      <th className="px-4 py-2.5">{copy.cubismVersionsLabel}</th>
-                      <th className="px-4 py-2.5">{copy.publishedColumnLabel}</th>
-                      <th className="px-4 py-2.5" />
+                      <th scope="col" className="px-4 py-2.5">{copy.versionColumnLabel}</th>
+                      <th scope="col" className="px-4 py-2.5">{copy.channelLabel}</th>
+                      <th scope="col" className="px-4 py-2.5">{copy.frameworkRequirementLabel}</th>
+                      <th scope="col" className="px-4 py-2.5">{copy.cubismVersionsLabel}</th>
+                      <th scope="col" className="px-4 py-2.5">{copy.publishedColumnLabel}</th>
+                      <th scope="col" className="px-4 py-2.5">
+                        <span className="sr-only">{copy.downloadColumnLabel}</span>
+                      </th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1723,7 +1726,10 @@ export function PluginDetailView({
                           key={release.version}
                           className={`border-b border-[var(--tb-border)]/60 last:border-0 ${isSelected ? "bg-[var(--tb-soft)]/70" : ""}`}
                         >
-                          <td className="px-4 py-2.5 font-mono whitespace-nowrap text-[var(--tb-ink)]">
+                          <th
+                            scope="row"
+                            className="px-4 py-2.5 text-left font-normal font-mono whitespace-nowrap text-[var(--tb-ink)]"
+                          >
                             <button
                               type="button"
                               onClick={() => void selectVersion(release.version)}
@@ -1737,7 +1743,7 @@ export function PluginDetailView({
                                 </span>
                               )}
                             </button>
-                          </td>
+                          </th>
                           <td className="px-4 py-2.5 font-mono text-xs text-[var(--tb-muted)] whitespace-nowrap">
                             {release.channel}
                           </td>
@@ -1769,7 +1775,7 @@ export function PluginDetailView({
                     })}
                   </tbody>
                 </table>
-              </div>
+              </ScrollRegion>
             )}
           </section>
         )}
@@ -1824,24 +1830,26 @@ export function PluginDetailView({
           <section className="mt-14 pt-10 border-t border-[var(--tb-border)]" aria-label="Plugin documentation">
             <div
               className="prose prose-slate max-w-none text-[var(--tb-ink)] leading-relaxed
-                [&>h1]:text-3xl [&>h1]:font-extrabold [&>h1]:text-[var(--tb-ink)] [&>h1]:mt-8 [&>h1]:mb-4
                 [&>h2]:text-2xl [&>h2]:font-bold [&>h2]:text-[var(--tb-ink)] [&>h2]:mt-8 [&>h2]:mb-3 [&>h2]:pb-2 [&>h2]:border-b [&>h2]:border-[var(--tb-border)]
-                [&>h3]:text-xl [&>h3]:font-semibold [&>h3]:text-[var(--tb-ink)] [&>h3]:mt-6 [&>h3]:mb-2
+                [&>h3]:text-xl [&>h3]:font-semibold [&>h3]:text-[var(--tb-ink)] [&>h3]:mt-7 [&>h3]:mb-2.5
+                [&>h4]:text-base [&>h4]:font-semibold [&>h4]:text-[var(--tb-ink)] [&>h4]:mt-5 [&>h4]:mb-2
+                [&>h5]:text-sm [&>h5]:font-semibold [&>h5]:text-[var(--tb-ink)] [&>h5]:mt-4 [&>h5]:mb-1.5
+                [&>h6]:text-xs [&>h6]:font-semibold [&>h6]:uppercase [&>h6]:tracking-wider [&>h6]:text-[var(--tb-muted)] [&>h6]:mt-4 [&>h6]:mb-1.5
                 [&>p]:my-4 [&>p]:leading-relaxed
                 [&>ul]:my-4 [&>ul]:list-disc [&>ul]:pl-6 [&>ul]:space-y-1.5
                 [&>ol]:my-4 [&>ol]:list-decimal [&>ol]:pl-6 [&>ol]:space-y-1.5
                 [&>blockquote]:my-4 [&>blockquote]:pl-4 [&>blockquote]:border-l-4 [&>blockquote]:border-[var(--tb-violet)] [&>blockquote]:italic [&>blockquote]:text-[var(--tb-muted)] [&>blockquote]:bg-[var(--tb-soft)]/50 [&>blockquote]:py-2 [&>blockquote]:rounded-r
-                [&_table]:w-full [&_table]:my-6 [&_table]:border-collapse [&_table]:text-sm
-                [&_th]:border [&_th]:border-[var(--tb-border)] [&_th]:bg-[var(--tb-soft)] [&_th]:px-3.5 [&_th]:py-2.5 [&_th]:text-left [&_th]:font-semibold [&_th]:text-[var(--tb-ink)]
-                [&_td]:border [&_td]:border-[var(--tb-border)] [&_td]:px-3.5 [&_td]:py-2.5 [&_td]:text-[var(--tb-ink)]
-                [&_tr:nth-child(even)]:bg-[var(--tb-paper)]
+                [&_table]:w-full [&_table]:my-0 [&_table]:border-collapse [&_table]:text-sm
+                [&_th]:border-b [&_th]:border-r [&_th:last-child]:border-r-0 [&_th]:border-[var(--tb-border)] [&_th]:bg-[var(--tb-soft)] [&_th]:px-4 [&_th]:py-3 [&_th]:text-left [&_th]:font-semibold [&_th]:text-[var(--tb-ink)]
+                [&_td]:border-b [&_td]:border-r [&_td:last-child]:border-r-0 [&_td]:border-[var(--tb-border)] [&_td]:px-4 [&_td]:py-3 [&_td]:text-[var(--tb-ink)] [&_tbody_tr:last-child_td]:border-b-0
+                [&_tbody_tr:nth-child(even)]:bg-[var(--tb-paper)]
                 [&_code]:font-mono [&_code]:text-xs [&_code]:bg-[var(--tb-soft)] [&_code]:text-[var(--tb-ink)] [&_code]:px-1.5 [&_code]:py-0.5 [&_code]:rounded [&_code]:border [&_code]:border-[var(--tb-border)]
-                [&_pre]:bg-slate-900 [&_pre]:text-slate-100 [&_pre]:p-4 [&_pre]:rounded-xl [&_pre]:overflow-x-auto [&_pre]:my-4 [&_pre_code]:bg-transparent [&_pre_code]:border-0 [&_pre_code]:text-slate-100"
+                [&_pre]:bg-slate-900 [&_pre]:text-slate-100 [&_pre]:p-4 [&_pre]:rounded-xl [&_pre]:overflow-x-auto [&_pre]:my-4 [&_pre]:focus-visible:outline-none [&_pre]:focus-visible:ring-2 [&_pre]:focus-visible:ring-[var(--tb-violet)] [&_pre]:focus-visible:ring-offset-2 [&_pre]:focus-visible:ring-offset-[var(--tb-paper)] [&_pre_code]:bg-transparent [&_pre_code]:border-0 [&_pre_code]:text-slate-100"
               dangerouslySetInnerHTML={{ __html: readmeHtml }}
             />
           </section>
         ) : null}
-      </main>
+      </div>
     </div>
   );
 }

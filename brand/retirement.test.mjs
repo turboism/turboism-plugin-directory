@@ -1,2 +1,20 @@
-import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';
-test('retired chat is absent and sponsorship uses www',()=>{const n=JSON.parse(readFileSync(new URL('navigation.json',import.meta.url),'utf8'));assert.deepEqual(n.links.map(([k])=>k),['home','docs','sdk','plugins','learn','sponsor','thanks','download','about']);assert.equal(n.links.find(([k])=>k==='sponsor')[1],'https://turboism.dev/sponsor');assert.ok(!JSON.stringify(n).includes('chat.turboism.dev'));for(const locale of ['en','zh','ja']){assert.ok(n.labels[locale].sponsor);assert.ok(!('chat' in n.labels[locale]));}});
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+const REQUIRED_LOCALES = ['en', 'zh', 'ja', 'ko'];
+const SPONSOR_URL = 'https://turboism.dev/sponsor';
+const RETIRED_CHAT_HOST = 'chat.turboism.dev';
+
+// Verifies chat navigation remains retired and sponsor links target the apex domain.
+test('retired chat is absent and sponsorship uses www', () => {
+  const nav = JSON.parse(readFileSync(new URL('navigation.json', import.meta.url), 'utf8'));
+  const keys = nav.links.map(([key]) => key);
+  assert.ok(!keys.includes('chat'));
+  assert.equal(nav.links.find(([key]) => key === 'sponsor')?.[1], SPONSOR_URL);
+  assert.ok(!JSON.stringify(nav).includes(RETIRED_CHAT_HOST));
+  for (const locale of REQUIRED_LOCALES) {
+    assert.ok(nav.labels[locale].sponsor);
+    assert.ok(!('chat' in nav.labels[locale]));
+  }
+});

@@ -263,6 +263,14 @@ export function resolveReleaseTagCommitSha(params: {
   authToken?: string;
 }): Promise<string>;
 
+export function getEligibleRepositoryReleaseByTag(params: {
+  owner: string;
+  repo: string;
+  tagName: string;
+  fetchImpl?: typeof fetch;
+  authToken?: string;
+}): Promise<EligibleRepositoryRelease | null>;
+
 export function listEligibleRepositoryReleases(params: {
   owner: string;
   repo: string;

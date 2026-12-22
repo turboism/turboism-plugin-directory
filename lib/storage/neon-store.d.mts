@@ -5,6 +5,11 @@ export interface NeonStoreOptions {
   env?: Record<string, string | undefined>;
   sqlImpl?: {
     query: (statement: string, params?: unknown[]) => Promise<Array<Record<string, unknown>>>;
+    transaction?: (
+      queriesOrFn:
+        | Array<unknown>
+        | ((txn: { query: (statement: string, params?: unknown[]) => unknown }) => Array<unknown>),
+    ) => Promise<Array<unknown>>;
   };
   dir?: string;
   trustedKeysFile?: string;

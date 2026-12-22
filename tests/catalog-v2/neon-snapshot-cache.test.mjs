@@ -73,34 +73,35 @@ function signCatalogWithKey(catalog, privateKeyPem, keyId = "turboism-official-v
 
 function createNeonFetchHarness(state) {
   const queries = [];
-  const fetchFn = async (_url, init) => {
-    const body = JSON.parse(init.body);
-    const sql = String(body.query).trim();
-    const params = body.params ?? [];
+  const executeSingleQuery = (rawSql, params = []) => {
+    const sql = String(rawSql).trim();
 
     if (sql.startsWith("CREATE TABLE") || sql.startsWith("CREATE INDEX")) {
-      return jsonSqlResponse([], []);
+      return sqlResult([], []);
     }
     if (sql.startsWith("INSERT INTO plugin_visibility")) {
-      const [pluginId, slug, ownerGithubId, ownerLogin, repoId, repository, claimedAt, hidden] = params;
-      if (!state.visibility.has(pluginId)) {
-        state.visibility.set(pluginId, {
-          plugin_id: pluginId,
-          slug,
-          owner_github_id: Number(ownerGithubId),
-          owner_login: ownerLogin,
-          repo_id: Number(repoId),
-          repository,
-          claimed_at: claimedAt,
-          hidden: hidden === true || hidden === "true",
-        });
+      for (let i = 0; i < params.length; i += 8) {
+        const [pluginId, slug, ownerGithubId, ownerLogin, repoId, repository, claimedAt, hidden] =
+          params.slice(i, i + 8);
+        if (!state.visibility.has(pluginId)) {
+          state.visibility.set(pluginId, {
+            plugin_id: pluginId,
+            slug,
+            owner_github_id: Number(ownerGithubId),
+            owner_login: ownerLogin,
+            repo_id: Number(repoId),
+            repository,
+            claimed_at: claimedAt,
+            hidden: hidden === true || hidden === "true",
+          });
+        }
       }
-      return jsonSqlResponse([], []);
+      return sqlResult([], []);
     }
     if (sql.startsWith("SELECT plugin_id, owner_github_id, hidden")) {
       const row = state.visibility.get(params[0]);
-      if (!row) return jsonSqlResponse([], []);
-      return jsonSqlResponse(
+      if (!row) return sqlResult([], []);
+      return sqlResult(
         [
           { name: "plugin_id", dataTypeID: 25 },
           { name: "owner_github_id", dataTypeID: 20 },
@@ -112,35 +113,44 @@ function createNeonFetchHarness(state) {
     if (sql.startsWith("UPDATE plugin_visibility")) {
       const row = state.visibility.get(params[0]);
       if (row) row.hidden = params[1] === true || params[1] === "true";
-      return jsonSqlResponse([], []);
+      return sqlResult([], []);
     }
     if (sql.startsWith("INSERT INTO store_audit_log")) {
-      return jsonSqlResponse([], []);
+      return sqlResult([], []);
     }
     if (sql.startsWith("SELECT catalog_version FROM catalog_snapshots")) {
-      if (!state.snapshot) return jsonSqlResponse([], []);
-      return jsonSqlResponse(
+      if (!state.snapshot) return sqlResult([], []);
+      return sqlResult(
         [{ name: "catalog_version", dataTypeID: 23 }],
         [[String(state.snapshot.catalog_version)]],
       );
     }
     if (sql.startsWith("INSERT INTO catalog_snapshots")) {
       const [, generationId, catalogVersion, catalogJson, signatureJson] = params;
-      state.updatedAtTick = (state.updatedAtTick ?? 0) + 1;
-      state.snapshot = {
-        generation_id: String(generationId),
-        catalog_version: Number(catalogVersion),
-        catalog_json: String(catalogJson),
-        signature_json: String(signatureJson),
-        updated_at: `2026-12-22 09:00:0${state.updatedAtTick}.123456+00`,
-      };
-      return jsonSqlResponse([], []);
+      const conditionalUpdate = sql.includes(
+        "WHERE catalog_snapshots.catalog_version < EXCLUDED.catalog_version",
+      );
+      if (
+        !conditionalUpdate ||
+        !state.snapshot ||
+        Number(state.snapshot.catalog_version) < Number(catalogVersion)
+      ) {
+        state.updatedAtTick = (state.updatedAtTick ?? 0) + 1;
+        state.snapshot = {
+          generation_id: String(generationId),
+          catalog_version: Number(catalogVersion),
+          catalog_json: String(catalogJson),
+          signature_json: String(signatureJson),
+          updated_at: `2026-12-22 09:00:0${state.updatedAtTick}.123456+00`,
+        };
+      }
+      return sqlResult([], []);
     }
     if (sql.startsWith("SELECT generation_id, catalog_version")) {
       const isConditional = sql.includes("CASE") && sql.includes("THEN NULL");
       if (!state.snapshot) {
         queries.push({ isConditional, catalogJsonBytes: 0, matched: false });
-        return jsonSqlResponse([], []);
+        return sqlResult([], []);
       }
       const row = state.snapshot;
       let catalogJsonValue = row.catalog_json;
@@ -159,7 +169,7 @@ function createNeonFetchHarness(state) {
       }
       const catalogJsonBytes = catalogJsonValue === null ? 0 : Buffer.byteLength(catalogJsonValue, "utf8");
       queries.push({ isConditional, catalogJsonBytes, matched });
-      return jsonSqlResponse(
+      return sqlResult(
         [
           { name: "generation_id", dataTypeID: 25 },
           { name: "catalog_version", dataTypeID: 23 },
@@ -178,14 +188,27 @@ function createNeonFetchHarness(state) {
     }
     throw new Error(`Unexpected SQL in neon-snapshot-cache test: ${sql}`);
   };
+
+  const fetchFn = async (_url, init) => {
+    const body = JSON.parse(init.body);
+    if (Array.isArray(body.queries)) {
+      const results = body.queries.map((entry) => executeSingleQuery(entry.query, entry.params ?? []));
+      return new Response(JSON.stringify({ results }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }
+    const result = executeSingleQuery(body.query, body.params ?? []);
+    return new Response(JSON.stringify(result), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  };
   return { fetchFn, queries };
 }
 
-function jsonSqlResponse(fields, rows) {
-  return new Response(
-    JSON.stringify({ fields, rows, rowCount: rows.length, command: "OK", rowAsArray: false }),
-    { status: 200, headers: { "content-type": "application/json" } },
-  );
+function sqlResult(fields, rows) {
+  return { fields, rows, rowCount: rows.length, command: "OK", rowAsArray: false };
 }
 
 function writeOwnership(filePath) {

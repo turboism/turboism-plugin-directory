@@ -9,6 +9,9 @@ on:
     paths-ignore:
       - "catalog/v2/submissions/**"
 
+permissions:
+  contents: read
+
 concurrency:
   group: validate-directory-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}

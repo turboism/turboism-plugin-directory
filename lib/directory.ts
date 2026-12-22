@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { lstatSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { deploymentBasePath } from "./base-path.mjs";
@@ -102,6 +103,7 @@ interface CachedLiveOwnershipEntry {
 }
 
 const snapshotCache = new Map<string, CachedSnapshotEntry>();
+const liveSnapshotCache = new Map<string, DirectorySnapshot>();
 let liveOwnershipCache: CachedLiveOwnershipEntry | null = null;
 const localVisibilityOverrides = new Map<string, boolean>();
 
@@ -199,6 +201,11 @@ export function applyLocalVisibilityOverride(pluginId: string, hidden: boolean):
 export function resetLiveOwnershipStateForTest(): void {
   localVisibilityOverrides.clear();
   liveOwnershipCache = null;
+}
+
+/** Clears the in-memory projected live directory snapshot cache for isolated tests. */
+export function resetLiveDirectorySnapshotCacheForTest(): void {
+  liveSnapshotCache.clear();
 }
 
 /**
@@ -372,7 +379,19 @@ export async function loadLiveDirectorySnapshot(
         ownershipFile,
       });
       if (neonPair !== null) {
-        return projectCatalogToDirectory(neonPair.catalog, neonPair.generationId);
+        const sigDigest = createHash("sha256").update(neonPair.sigBytes).digest("hex");
+        const liveKey = `${neonPair.generationId}\0${neonPair.catalogVersion}\0${sigDigest}`;
+        const cached = liveSnapshotCache.get(liveKey);
+        if (cached !== undefined) {
+          return cached;
+        }
+        const snapshot = projectCatalogToDirectory(neonPair.catalog, neonPair.generationId);
+        if (liveSnapshotCache.size >= MAX_SNAPSHOT_CACHE_ENTRIES && !liveSnapshotCache.has(liveKey)) {
+          const oldestKey = liveSnapshotCache.keys().next().value;
+          if (oldestKey !== undefined) liveSnapshotCache.delete(oldestKey);
+        }
+        liveSnapshotCache.set(liveKey, snapshot);
+        return snapshot;
       }
     } catch {
       // Fall back to the verified bundled snapshot on disk.

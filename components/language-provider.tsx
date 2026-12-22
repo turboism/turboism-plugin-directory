@@ -195,6 +195,7 @@ export type Copy = {
   allCategories: string;
   sourceFilterLabel: string;
   allSources: string;
+  filteredResultsCount: string;
   noMatchTitle: string;
   noMatchGuidance: string;
   emptyTitle: string;
@@ -280,6 +281,7 @@ const copy: Record<Language, Copy> = {
     allCategories: "모든 카테고리",
     sourceFilterLabel: "플러그인 출처",
     allSources: "전체 출처",
+    filteredResultsCount: "{count}개의 플러그인 표시 중",
     noMatchTitle: "일치하는 플러그인이 없습니다.",
     noMatchGuidance: "다른 검색어를 입력하거나 필터를 해제해 보세요.",
     emptyTitle: "아직 등록된 플러그인이 없습니다.",
@@ -612,6 +614,7 @@ const copy: Record<Language, Copy> = {
     allCategories: "All categories",
     sourceFilterLabel: "Source",
     allSources: "All sources",
+    filteredResultsCount: "Showing {count} plugins",
     noMatchTitle: "No matching plugins.",
     noMatchGuidance: "Try another search or remove the filter.",
     emptyTitle: "No plugins listed yet.",
@@ -944,6 +947,7 @@ const copy: Record<Language, Copy> = {
     allCategories: "全部分类",
     sourceFilterLabel: "插件来源",
     allSources: "全部来源",
+    filteredResultsCount: "已显示 {count} 个插件",
     noMatchTitle: "没有匹配的插件。",
     noMatchGuidance: "请尝试其他关键词或清除筛选条件。",
     emptyTitle: "暂无已收录插件。",
@@ -1276,6 +1280,7 @@ const copy: Record<Language, Copy> = {
     allCategories: "すべてのカテゴリ",
     sourceFilterLabel: "公開元",
     allSources: "すべて",
+    filteredResultsCount: "{count} 件のプラグインを表示中",
     noMatchTitle: "一致するプラグインはありません。",
     noMatchGuidance: "別のキーワードを試すか、フィルターを解除してください。",
     emptyTitle: "掲載中のプラグインはまだありません。",

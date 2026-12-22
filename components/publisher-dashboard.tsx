@@ -16,11 +16,11 @@ import {
   PlusCircle,
   RefreshCw,
   Sparkles,
-  X,
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { trustBadgeClassName } from "@/components/directory-browser";
 import { useLanguage } from "@/components/language-provider";
+import { StatusBanner } from "@/components/ui/status-banner";
 import { resolvePluginPublicRoutePath } from "@/lib/submissions/slug-namespace.mjs";
 import {
   AUTH_CHANGED_EVENT,
@@ -268,10 +268,14 @@ export function PublisherDashboard() {
       </div>
 
       {sessionLoading ? (
-        <div className="rounded-2xl border border-[var(--tb-border)] bg-white p-8 flex items-center gap-3 text-sm text-[var(--tb-muted)]">
+        <StatusBanner
+          tone="loading"
+          layout="custom"
+          className="rounded-2xl border border-[var(--tb-border)] bg-white p-8 flex items-center gap-3 text-sm text-[var(--tb-muted)]"
+        >
           <Loader2 size={18} className="animate-spin text-[var(--tb-violet)]" />
           {copy.auth.loadingSession}
-        </div>
+        </StatusBanner>
       ) : !session?.authenticated ? (
         <div className="rounded-2xl border border-[var(--tb-border)] bg-white p-6 md:p-8 shadow-sm space-y-6 max-w-3xl">
           <div>
@@ -284,9 +288,9 @@ export function PublisherDashboard() {
           </div>
 
           {!session?.capabilities.oauthConfigured && !session?.capabilities.devMockEnabled ? (
-            <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+            <StatusBanner tone="warning">
               {copy.auth.oauthUnavailable}
-            </div>
+            </StatusBanner>
           ) : (
             <div className="flex flex-wrap items-center gap-3">
               <a
@@ -313,33 +317,33 @@ export function PublisherDashboard() {
           )}
         </div>
       ) : loadingMine && !activeData ? (
-        <div className="rounded-2xl border border-[var(--tb-border)] bg-white p-8 flex items-center gap-3 text-sm text-[var(--tb-muted)]">
+        <StatusBanner
+          tone="loading"
+          layout="custom"
+          className="rounded-2xl border border-[var(--tb-border)] bg-white p-8 flex items-center gap-3 text-sm text-[var(--tb-muted)]"
+        >
           <Loader2 size={18} className="animate-spin text-[var(--tb-violet)]" />
           {copy.dashboard.loadingDashboard}
-        </div>
+        </StatusBanner>
       ) : (
         <div className="space-y-6">
           {error && (
-            <div className="rounded-xl border border-rose-300 bg-rose-50 px-4 py-3 text-sm text-rose-900">
+            <StatusBanner tone="error">
               {error}
-            </div>
+            </StatusBanner>
           )}
 
           {visibilityNotice && (
-            <div className="flex items-start justify-between gap-3 rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
+            <StatusBanner
+              tone="success"
+              onDismiss={() => setVisibilityNotice(null)}
+              dismissLabel="Dismiss"
+            >
               <div className="flex items-start gap-2.5">
                 <CheckCircle2 size={17} className="mt-0.5 shrink-0 text-emerald-700" />
                 <span>{visibilityNotice}</span>
               </div>
-              <button
-                type="button"
-                onClick={() => setVisibilityNotice(null)}
-                aria-label="Dismiss"
-                className="rounded-md p-1 text-emerald-700 hover:bg-emerald-100 transition-colors cursor-pointer"
-              >
-                <X size={15} />
-              </button>
-            </div>
+            </StatusBanner>
           )}
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -358,9 +362,9 @@ export function PublisherDashboard() {
               </div>
 
               {activeData && !activeData.prIntegrationConfigured && (
-                <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs leading-relaxed text-amber-950">
+                <StatusBanner tone="warning" className="text-xs leading-relaxed text-amber-950">
                   {copy.dashboard.prIntegrationNotice}
-                </div>
+                </StatusBanner>
               )}
 
               {activeData && submissions.length === 0 ? (

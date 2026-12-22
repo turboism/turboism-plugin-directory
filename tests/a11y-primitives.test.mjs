@@ -54,7 +54,7 @@ test("directory-browser.tsx adopts LiveRegion, StatusBanner, IconButton, and tb-
   assert.match(browser, /<LiveRegion message=\{liveStatusMessage\} \/>/);
 
   const iconButtonMatches = browser.match(/<IconButton\b/g) ?? [];
-  assert.equal(iconButtonMatches.length, 5, "Expected 5 filter chip IconButtons");
+  assert.equal(iconButtonMatches.length, 6, "Expected 6 filter chip IconButtons");
 
   assert.doesNotMatch(browser, /focus-visible:outline-none focus-visible:underline/);
   const focusRingMatches = browser.match(/tb-focus-ring/g) ?? [];
@@ -69,6 +69,7 @@ test("publisher-dashboard.tsx adopts StatusBanner with onDismiss and leaves anno
   assert.match(dashboard, /from "@\/components\/ui\/status-banner"/);
   assert.match(dashboard, /<StatusBanner tone="error">/);
   assert.match(dashboard, /onDismiss=\{\(\) => setVisibilityNotice\(null\)\}/);
+  assert.match(dashboard, /dismissLabel=\{copy\.auth\.closeModal\}/);
 
   const announcement = read("components/announcement-banner.tsx");
   assert.match(announcement, /role="status"/);

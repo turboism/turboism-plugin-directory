@@ -25,7 +25,7 @@ import {
   serveLiveLegacyPlugins,
 } from "../../lib/directory.ts";
 import { withBasePath } from "../../lib/base-path.mjs";
-import { resolveExternalPluginLink } from "../../lib/directory-view.mjs";
+import { resolveExternalPluginLink, selectVisibleTags } from "../../lib/directory-view.mjs";
 import { deployPair, makeCatalog, makePlugin, makePopulatedDirectoryCatalog, makeRelease } from "./fixtures.mjs";
 
 function tempDir() {
@@ -380,4 +380,23 @@ test("resolveExternalPluginLink hides empty, brand-placeholder, and directory-ho
     resolveExternalPluginLink("https://github.com/turboism/Turboism", { trust: "official" }),
     "https://github.com/turboism/Turboism",
   );
+});
+
+test("collectAvailableTags sorts by plugin frequency descending with alphabetical tie-breaking", () => {
+  const entries = [
+    { tags: ["zebra", "editing", "editing"] },
+    { tags: ["mesh", "editing"] },
+    { tags: ["artmesh", "mesh"] },
+    { tags: ["alpha"] },
+  ];
+  assert.deepEqual(collectAvailableTags(entries), ["editing", "mesh", "alpha", "artmesh", "zebra"]);
+});
+
+test("selectVisibleTags caps collapsed tags to top 8 while preserving a selected tag outside top 8", () => {
+  const tags = ["t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8", "t9", "t10"];
+  assert.deepEqual(selectVisibleTags(tags, null, false, 8), ["t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8"]);
+  assert.deepEqual(selectVisibleTags(tags, "t3", false, 8), ["t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8"]);
+  assert.deepEqual(selectVisibleTags(tags, "t10", false, 8), ["t1", "t2", "t3", "t4", "t5", "t6", "t7", "t10"]);
+  assert.deepEqual(selectVisibleTags(tags, "missing", false, 8), ["t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8"]);
+  assert.deepEqual(selectVisibleTags(tags, "t10", true, 8), tags);
 });

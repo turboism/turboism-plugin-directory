@@ -122,6 +122,12 @@ export function resolveLocalizedPlugin(
 ): LocalizedPluginText & { locale: CatalogLocale };
 
 export function collectAvailableTags(entries: readonly Pick<PluginEntry, "tags">[]): string[];
+export function selectVisibleTags(
+  availableTags: readonly string[],
+  selectedTag?: string | null,
+  tagsOpen?: boolean,
+  limit?: number,
+): string[];
 export function collectAvailableCategories(entries: readonly Pick<PluginEntry, "category">[]): string[];
 export function projectCatalogToDirectory(
   catalog: RawCatalogV2,

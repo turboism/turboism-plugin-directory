@@ -35,6 +35,7 @@ import {
   frameworkFloorOf,
   resolveExternalPluginLink,
   resolveLocalizedPlugin,
+  selectVisibleTags,
 } from "@/lib/directory-view.mjs";
 import { useLanguage } from "@/components/language-provider";
 import { renderSafeReadmeMarkdown, selectLocalizedReadme } from "@/lib/readme-renderer";
@@ -87,6 +88,9 @@ export function trustBadgeClassName(trust: PluginTrust): string {
 }
 
 export type FrameworkChannelHeads = Record<string, string>;
+
+const TOP_TAGS_LIMIT = 8;
+const SEARCH_SYNC_DEBOUNCE_MS = 250;
 
 export function DirectoryBrowser({
   plugins = [],
@@ -180,6 +184,34 @@ export function DirectoryBrowser({
   const [userQuery, setUserQuery] = useState<string | null>(null);
   const [tagsOpen, setTagsOpen] = useState(false);
   const query = userQuery ?? qParam;
+  const trimmedQuery = query.trim();
+
+  useEffect(() => {
+    const handlePopState = () => {
+      setUserQuery(null);
+    };
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, []);
+
+  useEffect(() => {
+    if (userQuery === null) return;
+    const timer = window.setTimeout(() => {
+      const params = new URLSearchParams(window.location.search);
+      const nextQ = userQuery.trim();
+      const currentQ = params.get("q") ?? "";
+      if (nextQ === currentQ) return;
+      if (nextQ) {
+        params.set("q", nextQ);
+      } else {
+        params.delete("q");
+      }
+      const qs = params.toString();
+      const pathname = window.location.pathname;
+      window.history.replaceState(null, "", qs ? `${pathname}?${qs}` : pathname);
+    }, SEARCH_SYNC_DEBOUNCE_MS);
+    return () => window.clearTimeout(timer);
+  }, [userQuery]);
 
   const pushQueryParams = (params: URLSearchParams) => {
     const qs = params.toString();
@@ -187,14 +219,32 @@ export function DirectoryBrowser({
     window.history.pushState(null, "", qs ? `${pathname}?${qs}` : pathname);
   };
 
+  const replaceQueryParams = (params: URLSearchParams) => {
+    const qs = params.toString();
+    const pathname = window.location.pathname;
+    window.history.replaceState(null, "", qs ? `${pathname}?${qs}` : pathname);
+  };
+
   const updateParam = (key: string, value: string | null) => {
-    const params = new URLSearchParams(searchParams.toString());
+    const params = new URLSearchParams(window.location.search);
+    if (key !== "q" && trimmedQuery) {
+      params.set("q", trimmedQuery);
+    }
     if (value) {
       params.set(key, value);
     } else {
       params.delete(key);
     }
     pushQueryParams(params);
+  };
+
+  const clearSearchQuery = () => {
+    setUserQuery("");
+    const params = new URLSearchParams(window.location.search);
+    if (params.has("q")) {
+      params.delete("q");
+      replaceQueryParams(params);
+    }
   };
 
   const clearAllFilters = () => {
@@ -209,6 +259,11 @@ export function DirectoryBrowser({
   const selectedTrust = trustParam;
 
   const availableTags = useMemo(() => collectAvailableTags(plugins), [plugins]);
+  const visibleTags = useMemo(
+    () => selectVisibleTags(availableTags, selectedTag, tagsOpen, TOP_TAGS_LIMIT),
+    [availableTags, selectedTag, tagsOpen],
+  );
+  const hasOverflowTags = availableTags.length > TOP_TAGS_LIMIT;
   const availableCategories = useMemo(() => collectAvailableCategories(plugins), [plugins]);
   const filteredPlugins = useMemo(
     () =>
@@ -235,7 +290,7 @@ export function DirectoryBrowser({
   );
 
   const hasActiveFilters = Boolean(
-    selectedAuthor || selectedLicense || selectedCategory || selectedTag || selectedTrust,
+    trimmedQuery || selectedAuthor || selectedLicense || selectedCategory || selectedTag || selectedTrust,
   );
 
   return (
@@ -243,8 +298,8 @@ export function DirectoryBrowser({
       className="container mx-auto px-4 md:px-8 max-w-[1540px] pt-24"
       aria-label={copy.directoryLabel}
     >
-      <div className="flex flex-col md:flex-row items-center gap-3 md:gap-4 mb-4">
-        <label className="flex items-center gap-3 w-full flex-1 px-4 py-3 rounded-full border border-[var(--tb-border)] bg-white shadow-sm focus-within:border-[var(--tb-violet)] focus-within:ring-4 focus-within:ring-[var(--tb-violet)]/10 transition-all">
+      <div className="flex flex-col md:flex-row items-center gap-3 md:gap-4 mb-3.5">
+        <label className="flex items-center gap-3 w-full flex-1 px-4 py-2.5 min-h-11 rounded-full border border-[var(--tb-border)] bg-white shadow-sm focus-within:border-[var(--tb-violet)] focus-within:ring-4 focus-within:ring-[var(--tb-violet)]/10 transition-all">
           <Search size={18} className="text-[var(--tb-muted)] shrink-0" />
           <span className="sr-only">{copy.search}</span>
           <input
@@ -256,12 +311,9 @@ export function DirectoryBrowser({
           {query && (
             <button
               type="button"
-              onClick={() => {
-                setUserQuery("");
-                if (qParam) updateParam("q", null);
-              }}
+              onClick={clearSearchQuery}
               aria-label={copy.clearSearch}
-              className="inline-flex items-center justify-center min-h-11 min-w-11 p-1 text-[var(--tb-muted)] hover:text-[var(--tb-ink)] transition-colors rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tb-violet)]/50 cursor-pointer"
+              className="inline-flex items-center justify-center min-h-11 min-w-11 -my-2 -mr-2 p-1 text-[var(--tb-muted)] hover:text-[var(--tb-ink)] transition-colors rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tb-violet)]/50 cursor-pointer"
             >
               <X size={16} />
             </button>
@@ -283,96 +335,7 @@ export function DirectoryBrowser({
         </div>
       </div>
 
-      {hasActiveFilters && (
-        <div className="flex flex-wrap items-center gap-2 mb-4" aria-label={copy.activeFiltersLabel}>
-          <span className="text-xs font-mono font-bold text-[var(--tb-muted)] uppercase tracking-wider">
-            {copy.activeFiltersLabel}
-          </span>
-          {selectedTrust && (
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-[var(--tb-soft)] text-[var(--tb-violet)] border border-[var(--tb-border)]">
-              <span>
-                {copy.sourceFilterLabel}:{" "}
-                {selectedTrust === "official" ? copy.official : copy.reviewed}
-              </span>
-              <button
-                type="button"
-                onClick={() => updateParam("trust", null)}
-                aria-label={`Remove ${copy.sourceFilterLabel} filter`}
-                className="hover:text-[var(--tb-deep)] transition-colors p-0.5 cursor-pointer"
-              >
-                <X size={12} />
-              </button>
-            </span>
-          )}
-          {selectedAuthor && (
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-[var(--tb-soft)] text-[var(--tb-violet)] border border-[var(--tb-border)]">
-              <span>
-                {copy.authorFilterLabel}: {selectedAuthor}
-              </span>
-              <button
-                type="button"
-                onClick={() => updateParam("author", null)}
-                aria-label={`Remove ${copy.authorFilterLabel} filter`}
-                className="hover:text-[var(--tb-deep)] transition-colors p-0.5 cursor-pointer"
-              >
-                <X size={12} />
-              </button>
-            </span>
-          )}
-          {selectedLicense && (
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-[var(--tb-soft)] text-[var(--tb-violet)] border border-[var(--tb-border)]">
-              <span>
-                {copy.licenseFilterLabel}: {selectedLicense}
-              </span>
-              <button
-                type="button"
-                onClick={() => updateParam("license", null)}
-                aria-label={`Remove ${copy.licenseFilterLabel} filter`}
-                className="hover:text-[var(--tb-deep)] transition-colors p-0.5 cursor-pointer"
-              >
-                <X size={12} />
-              </button>
-            </span>
-          )}
-          {selectedCategory && (
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-[var(--tb-soft)] text-[var(--tb-violet)] border border-[var(--tb-border)]">
-              <span>
-                {copy.categoryLabel}: {copy.categoryNames[selectedCategory] ?? selectedCategory}
-              </span>
-              <button
-                type="button"
-                onClick={() => updateParam("category", null)}
-                aria-label="Remove category filter"
-                className="hover:text-[var(--tb-deep)] transition-colors p-0.5 cursor-pointer"
-              >
-                <X size={12} />
-              </button>
-            </span>
-          )}
-          {selectedTag && (
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-[var(--tb-soft)] text-[var(--tb-violet)] border border-[var(--tb-border)]">
-              <span>Tag: {selectedTag}</span>
-              <button
-                type="button"
-                onClick={() => updateParam("tag", null)}
-                aria-label="Remove tag filter"
-                className="hover:text-[var(--tb-deep)] transition-colors p-0.5 cursor-pointer"
-              >
-                <X size={12} />
-              </button>
-            </span>
-          )}
-          <button
-            type="button"
-            onClick={clearAllFilters}
-            className="text-xs text-[var(--tb-muted)] hover:text-[var(--tb-ink)] underline ml-2 cursor-pointer"
-          >
-            {copy.clearAllFilters}
-          </button>
-        </div>
-      )}
-
-      <div className="flex flex-wrap items-center gap-2 mb-3" role="group" aria-label={copy.sourceFilterLabel}>
+      <div className="flex flex-wrap items-center gap-2 mb-2.5" role="group" aria-label={copy.sourceFilterLabel}>
         <span className="text-xs font-mono font-bold uppercase tracking-wider text-[var(--tb-muted)] mr-1">
           {copy.sourceFilterLabel}:
         </span>
@@ -390,7 +353,7 @@ export function DirectoryBrowser({
               type="button"
               aria-pressed={active}
               onClick={() => updateParam("trust", option.value)}
-              className={`px-3.5 py-1.5 min-h-10 rounded-full text-xs font-medium border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tb-violet)]/40 cursor-pointer ${
+              className={`px-3.5 py-1.5 min-h-11 rounded-full text-xs font-medium border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tb-violet)]/40 cursor-pointer ${
                 active
                   ? "bg-[var(--tb-soft)] text-[var(--tb-violet)] border-[var(--tb-violet)] shadow-sm font-semibold"
                   : "bg-white border-[var(--tb-border)] text-[var(--tb-muted)] hover:border-[var(--tb-violet)]/60 hover:text-[var(--tb-ink)]"
@@ -403,7 +366,7 @@ export function DirectoryBrowser({
       </div>
 
       {availableCategories.length > 0 && (
-        <div className="flex flex-wrap gap-2 mb-3" aria-label={copy.categoriesLabel}>
+        <div className="flex flex-wrap gap-2 mb-2.5" aria-label={copy.categoriesLabel}>
           <button
             className={`px-4 py-1.5 min-h-11 min-w-11 rounded-full text-sm font-medium border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tb-violet)]/40 cursor-pointer ${!selectedCategory ? "bg-[var(--tb-soft)] text-[var(--tb-violet)] border-[var(--tb-violet)] shadow-sm font-semibold" : "bg-white border-[var(--tb-border)] text-[var(--tb-muted)] hover:border-[var(--tb-violet)]/60 hover:text-[var(--tb-ink)]"}`}
             type="button"
@@ -426,33 +389,22 @@ export function DirectoryBrowser({
         </div>
       )}
 
-      <button
-        type="button"
-        className={`md:hidden inline-flex items-center gap-1.5 min-h-11 ${tagsOpen ? "mb-3" : "mb-8"} px-4 rounded-full border border-[var(--tb-border)] bg-white text-sm font-medium text-[var(--tb-muted)] hover:border-[var(--tb-violet)]/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tb-violet)]/40 cursor-pointer`}
-        aria-expanded={tagsOpen}
-        aria-controls="plugin-tag-list"
-        onClick={() => setTagsOpen((open) => !open)}
-      >
-        {tagsOpen ? copy.hideTags : copy.showTags} ({availableTags.length})
-        <ChevronDown size={16} className={`transition-transform ${tagsOpen ? "rotate-180" : ""}`} />
-      </button>
-
       <div
         id="plugin-tag-list"
-        className={`${tagsOpen ? "flex" : "hidden"} md:flex flex-wrap gap-2 mb-8`}
+        className={`flex flex-wrap items-center gap-2 ${hasActiveFilters ? "mb-3.5" : "mb-5"}`}
         aria-label={copy.tagsLabel}
       >
         <button
-          className={`px-4 py-1.5 min-h-11 min-w-11 rounded-full text-sm font-medium border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tb-violet)]/40 cursor-pointer ${!selectedTag ? "bg-[var(--tb-soft)] text-[var(--tb-violet)] border-[var(--tb-violet)] shadow-sm font-semibold" : "bg-white border-[var(--tb-border)] text-[var(--tb-muted)] hover:border-[var(--tb-violet)]/60 hover:text-[var(--tb-ink)]"}`}
+          className={`px-3.5 py-1.5 min-h-11 min-w-11 rounded-full text-sm font-medium border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tb-violet)]/40 cursor-pointer ${!selectedTag ? "bg-[var(--tb-soft)] text-[var(--tb-violet)] border-[var(--tb-violet)] shadow-sm font-semibold" : "bg-white border-[var(--tb-border)] text-[var(--tb-muted)] hover:border-[var(--tb-violet)]/60 hover:text-[var(--tb-ink)]"}`}
           type="button"
           aria-pressed={!selectedTag}
           onClick={() => updateParam("tag", null)}
         >
           {copy.all}
         </button>
-        {availableTags.map((tag) => (
+        {visibleTags.map((tag) => (
           <button
-            className={`px-4 py-1.5 min-h-11 min-w-11 rounded-full text-sm font-medium border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tb-violet)]/40 cursor-pointer ${selectedTag === tag ? "bg-[var(--tb-soft)] text-[var(--tb-violet)] border-[var(--tb-violet)] shadow-sm font-semibold" : "bg-white border-[var(--tb-border)] text-[var(--tb-muted)] hover:border-[var(--tb-violet)]/60 hover:text-[var(--tb-ink)]"}`}
+            className={`px-3.5 py-1.5 min-h-11 min-w-11 rounded-full text-sm font-medium border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tb-violet)]/40 cursor-pointer ${selectedTag === tag ? "bg-[var(--tb-soft)] text-[var(--tb-violet)] border-[var(--tb-violet)] shadow-sm font-semibold" : "bg-white border-[var(--tb-border)] text-[var(--tb-muted)] hover:border-[var(--tb-violet)]/60 hover:text-[var(--tb-ink)]"}`}
             type="button"
             aria-pressed={selectedTag === tag}
             key={tag}
@@ -461,7 +413,130 @@ export function DirectoryBrowser({
             {tag}
           </button>
         ))}
+        {hasOverflowTags && (
+          <button
+            type="button"
+            className="inline-flex items-center gap-1.5 min-h-11 px-3.5 rounded-full border border-[var(--tb-border)] bg-white text-sm font-medium text-[var(--tb-ink)] hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tb-violet)]/40 transition-colors cursor-pointer sm:ml-auto"
+            aria-expanded={tagsOpen}
+            aria-controls="plugin-tag-list"
+            onClick={() => setTagsOpen((open) => !open)}
+          >
+            <span>
+              {tagsOpen ? copy.hideTags : copy.showTags} ({availableTags.length})
+            </span>
+            <ChevronDown size={16} className={`transition-transform ${tagsOpen ? "rotate-180" : ""}`} />
+          </button>
+        )}
       </div>
+
+      {hasActiveFilters && (
+        <div
+          className="flex flex-wrap items-center justify-between gap-2 mb-5 px-3.5 py-2 rounded-xl border border-[var(--tb-border)] bg-[var(--tb-soft)]/50"
+          aria-label={copy.activeFiltersLabel}
+        >
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-mono font-bold text-[var(--tb-muted)] uppercase tracking-wider">
+              {copy.activeFiltersLabel}
+            </span>
+            {trimmedQuery && (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-[var(--tb-soft)] text-[var(--tb-violet)] border border-[var(--tb-violet)]/40">
+                <span>
+                  {copy.searchFilterLabel}: {trimmedQuery}
+                </span>
+                <button
+                  type="button"
+                  onClick={clearSearchQuery}
+                  aria-label={copy.clearSearch}
+                  className="hover:text-[var(--tb-deep)] transition-colors p-0.5 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tb-violet)]/40 cursor-pointer"
+                >
+                  <X size={12} />
+                </button>
+              </span>
+            )}
+            {selectedTrust && (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-[var(--tb-soft)] text-[var(--tb-violet)] border border-[var(--tb-border)]">
+                <span>
+                  {copy.sourceFilterLabel}:{" "}
+                  {selectedTrust === "official" ? copy.official : copy.reviewed}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => updateParam("trust", null)}
+                  aria-label={`Remove ${copy.sourceFilterLabel} filter`}
+                  className="hover:text-[var(--tb-deep)] transition-colors p-0.5 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tb-violet)]/40 cursor-pointer"
+                >
+                  <X size={12} />
+                </button>
+              </span>
+            )}
+            {selectedAuthor && (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-[var(--tb-soft)] text-[var(--tb-violet)] border border-[var(--tb-border)]">
+                <span>
+                  {copy.authorFilterLabel}: {selectedAuthor}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => updateParam("author", null)}
+                  aria-label={`Remove ${copy.authorFilterLabel} filter`}
+                  className="hover:text-[var(--tb-deep)] transition-colors p-0.5 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tb-violet)]/40 cursor-pointer"
+                >
+                  <X size={12} />
+                </button>
+              </span>
+            )}
+            {selectedLicense && (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-[var(--tb-soft)] text-[var(--tb-violet)] border border-[var(--tb-border)]">
+                <span>
+                  {copy.licenseFilterLabel}: {selectedLicense}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => updateParam("license", null)}
+                  aria-label={`Remove ${copy.licenseFilterLabel} filter`}
+                  className="hover:text-[var(--tb-deep)] transition-colors p-0.5 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tb-violet)]/40 cursor-pointer"
+                >
+                  <X size={12} />
+                </button>
+              </span>
+            )}
+            {selectedCategory && (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-[var(--tb-soft)] text-[var(--tb-violet)] border border-[var(--tb-border)]">
+                <span>
+                  {copy.categoryLabel}: {copy.categoryNames[selectedCategory] ?? selectedCategory}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => updateParam("category", null)}
+                  aria-label="Remove category filter"
+                  className="hover:text-[var(--tb-deep)] transition-colors p-0.5 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tb-violet)]/40 cursor-pointer"
+                >
+                  <X size={12} />
+                </button>
+              </span>
+            )}
+            {selectedTag && (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-[var(--tb-soft)] text-[var(--tb-violet)] border border-[var(--tb-border)]">
+                <span>Tag: {selectedTag}</span>
+                <button
+                  type="button"
+                  onClick={() => updateParam("tag", null)}
+                  aria-label="Remove tag filter"
+                  className="hover:text-[var(--tb-deep)] transition-colors p-0.5 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tb-violet)]/40 cursor-pointer"
+                >
+                  <X size={12} />
+                </button>
+              </span>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={clearAllFilters}
+            className="text-xs font-medium text-[var(--tb-violet)] hover:text-[var(--tb-deep)] underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tb-violet)]/40 rounded px-1 py-0.5 cursor-pointer"
+          >
+            {copy.clearAllFilters}
+          </button>
+        </div>
+      )}
 
       <div className="min-h-[calc(100vh-20rem)]">
         {filteredPlugins.length === 0 ? (
@@ -472,6 +547,7 @@ export function DirectoryBrowser({
             selectedTrust={selectedTrust}
             selectedAuthor={selectedAuthor}
             selectedLicense={selectedLicense}
+            onClearFilters={clearAllFilters}
           />
         ) : (
           <div className="tb-plugin-grid-3d grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -522,6 +598,7 @@ function EmptyDirectory({
   selectedTrust,
   selectedAuthor,
   selectedLicense,
+  onClearFilters,
 }: {
   query: string;
   selectedTag: string | null;
@@ -529,10 +606,11 @@ function EmptyDirectory({
   selectedTrust: PluginTrust | null;
   selectedAuthor: string | null;
   selectedLicense: string | null;
+  onClearFilters?: () => void;
 }) {
   const { copy } = useLanguage();
   const hasFilter = Boolean(
-    query || selectedTag || selectedCategory || selectedTrust || selectedAuthor || selectedLicense,
+    query.trim() || selectedTag || selectedCategory || selectedTrust || selectedAuthor || selectedLicense,
   );
 
   return (
@@ -546,7 +624,16 @@ function EmptyDirectory({
       <p className="text-[var(--tb-muted)] text-sm max-w-md mb-6 leading-relaxed">
         {hasFilter ? copy.noMatchGuidance : copy.emptyExplanation}
       </p>
-      {!hasFilter && (
+      {hasFilter && onClearFilters ? (
+        <button
+          type="button"
+          onClick={onClearFilters}
+          className="inline-flex items-center gap-2 min-h-11 rounded-full bg-[var(--tb-violet)] text-white px-5 py-2.5 text-sm font-medium hover:bg-[var(--tb-deep)] transition-colors shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tb-violet)]/60 focus-visible:ring-offset-2 cursor-pointer"
+        >
+          <X size={16} />
+          {copy.clearAllFilters}
+        </button>
+      ) : !hasFilter ? (
         <Link
           href="/submit"
           className="inline-flex items-center gap-2 rounded-full bg-[var(--tb-violet)] text-white px-5 py-2.5 text-sm font-medium hover:bg-[var(--tb-deep)] transition-colors shadow-sm"
@@ -554,7 +641,7 @@ function EmptyDirectory({
           <PlusCircle size={16} />
           {copy.nominateQualifying}
         </Link>
-      )}
+      ) : null}
     </div>
   );
 }
@@ -731,7 +818,6 @@ export function PluginDetailView({
   const isOfficial = plugin.trust === "official";
   const localized = resolveLocalizedPlugin(plugin, catalogLocale);
   const categoryLabel = copy.categoryNames[plugin.category] ?? plugin.category;
-  const requirement = formatFrameworkRequirement(plugin.frameworkFloor, frameworkChannels);
   const resolvedRepositoryUrl = resolveExternalPluginLink(plugin.repository, {
     trust: plugin.trust,
     verifiedOwnerLogin,
@@ -795,6 +881,15 @@ export function PluginDetailView({
     () => plugin.releases.find((release) => release.version === selectedVersion),
     [plugin.releases, selectedVersion],
   );
+  const activeVersion = activeRelease?.version ?? plugin.recommendedVersion;
+  const isSelectedRecommended = activeVersion === plugin.recommendedVersion;
+  const activeFrameworkFloor = activeRelease ? frameworkFloorOf(activeRelease.turboismApi) : plugin.frameworkFloor;
+  const requirement = formatFrameworkRequirement(activeFrameworkFloor, frameworkChannels);
+  const activeHotReload = activeRelease?.hotReload ?? plugin.hotReload;
+  const activeRequiresCubism = activeRelease?.requiresCubism ?? plugin.requiresCubism;
+  const activeCubismVersions = activeRelease?.cubismVersions ?? plugin.cubismVersions;
+  const activeFileName = activeRelease?.fileName ?? plugin.fileName;
+  const activeSha256 = activeRelease?.sha256 ?? plugin.sha256;
   const activePermissions = activeRelease?.permissions ?? plugin.permissions;
   const activeDependencies = activeRelease?.dependencies ?? plugin.dependencies;
 
@@ -868,7 +963,7 @@ export function PluginDetailView({
             </span>
           )}
           <span className="font-mono text-xs font-semibold text-[var(--tb-ink)] bg-white px-2 py-0.5 rounded border border-[var(--tb-border)]">
-            {formatPluginVersionLabel(plugin.recommendedVersion)}
+            {formatPluginVersionLabel(activeVersion)}
           </span>
         </div>
 
@@ -988,10 +1083,10 @@ export function PluginDetailView({
           </div>
           <div>
             <dt className="text-xs font-mono font-bold text-[var(--tb-muted)] uppercase tracking-widest mb-1.5">
-              {copy.latestVersionLabel}
+              {isSelectedRecommended ? copy.latestVersionLabel : copy.selectedVersionLabel}
             </dt>
             <dd className="text-[var(--tb-ink)] font-mono text-sm">
-              {formatPluginVersionLabel(plugin.recommendedVersion)}
+              {formatPluginVersionLabel(activeVersion)}
             </dd>
           </div>
           <div>
@@ -1021,10 +1116,10 @@ export function PluginDetailView({
             </dt>
             <dd className="text-[var(--tb-ink)] font-medium flex items-center gap-2">
               <span
-                className={`inline-block w-2.5 h-2.5 rounded-full ${plugin.hotReload ? "bg-emerald-500" : "bg-amber-500"}`}
+                className={`inline-block w-2.5 h-2.5 rounded-full ${activeHotReload ? "bg-emerald-500" : "bg-amber-500"}`}
                 aria-hidden="true"
               />
-              <span>{plugin.hotReload ? copy.hotUpdateSupported : copy.hotUpdateRequiredRestart}</span>
+              <span>{activeHotReload ? copy.hotUpdateSupported : copy.hotUpdateRequiredRestart}</span>
             </dd>
           </div>
           <div>
@@ -1032,17 +1127,17 @@ export function PluginDetailView({
               {copy.cubismVersionsLabel}
             </dt>
             <dd className="font-mono text-sm text-[var(--tb-ink)] bg-white px-3 py-2 rounded-xl border border-[var(--tb-border)]">
-              {plugin.requiresCubism && plugin.cubismVersions.length > 0
-                ? plugin.cubismVersions.join(", ")
+              {activeRequiresCubism && activeCubismVersions.length > 0
+                ? activeCubismVersions.join(", ")
                 : copy.cubismIndependent}
             </dd>
           </div>
           <div className="col-span-1 md:col-span-2">
             <dt className="text-xs font-mono font-bold text-[var(--tb-muted)] uppercase tracking-widest mb-1.5">
-              {copy.sha256Label} ({plugin.fileName})
+              {copy.sha256Label} ({activeFileName})
             </dt>
             <dd className="font-mono text-sm text-[var(--tb-ink)] bg-white px-3 py-2.5 rounded-xl border border-[var(--tb-border)] overflow-x-auto">
-              {plugin.sha256}
+              {activeSha256}
             </dd>
           </div>
           <div>

@@ -207,6 +207,7 @@ export type Copy = {
   toggleNavigation: string;
   selectLanguage: string;
   latestVersionLabel: string;
+  selectedVersionLabel: string;
   cubismVersionsLabel: string;
   cubismIndependent: string;
   cubismAnyVersion: string;
@@ -232,6 +233,7 @@ export type Copy = {
   hotUpdateSupported: string;
   hotUpdateRequiredRestart: string;
   activeFiltersLabel: string;
+  searchFilterLabel: string;
   clearAllFilters: string;
   authorFilterLabel: string;
   licenseFilterLabel: string;
@@ -294,6 +296,7 @@ const copy: Record<Language, Copy> = {
     toggleNavigation: "탐색 메뉴 열기 및 닫기",
     selectLanguage: "언어 선택",
     latestVersionLabel: "최신 버전",
+    selectedVersionLabel: "선택된 버전",
     cubismVersionsLabel: "지원 Cubism 버전",
     cubismIndependent: "Cubism 버전 무관",
     cubismAnyVersion: "Cubism 버전 무관",
@@ -319,6 +322,7 @@ const copy: Record<Language, Copy> = {
     hotUpdateSupported: "핫 업데이트 지원",
     hotUpdateRequiredRestart: "업데이트를 적용하려면 Cubism 재시작 필요",
     activeFiltersLabel: "적용된 필터:",
+    searchFilterLabel: "검색",
     clearAllFilters: "모두 지우기",
     authorFilterLabel: "작성자",
     licenseFilterLabel: "라이선스",
@@ -626,6 +630,7 @@ const copy: Record<Language, Copy> = {
     toggleNavigation: "Toggle navigation",
     selectLanguage: "Select language",
     latestVersionLabel: "Latest version",
+    selectedVersionLabel: "Selected version",
     cubismVersionsLabel: "Supported Cubism versions",
     cubismIndependent: "Editor-independent",
     cubismAnyVersion: "Any Cubism version",
@@ -651,6 +656,7 @@ const copy: Record<Language, Copy> = {
     hotUpdateSupported: "Hot update supported",
     hotUpdateRequiredRestart: "Restart Cubism to apply updates",
     activeFiltersLabel: "Active filters:",
+    searchFilterLabel: "Search",
     clearAllFilters: "Clear all",
     authorFilterLabel: "Author",
     licenseFilterLabel: "License",
@@ -958,6 +964,7 @@ const copy: Record<Language, Copy> = {
     toggleNavigation: "切换导航",
     selectLanguage: "选择语言",
     latestVersionLabel: "最新版本",
+    selectedVersionLabel: "当前选择版本",
     cubismVersionsLabel: "支持的 Cubism 版本",
     cubismIndependent: "不依赖特定 Cubism 版本",
     cubismAnyVersion: "不限 Cubism 版本",
@@ -983,6 +990,7 @@ const copy: Record<Language, Copy> = {
     hotUpdateSupported: "支持热更新",
     hotUpdateRequiredRestart: "更新后需重启 Cubism",
     activeFiltersLabel: "已启用的筛选：",
+    searchFilterLabel: "搜索",
     clearAllFilters: "清除全部",
     authorFilterLabel: "作者",
     licenseFilterLabel: "许可证",
@@ -1290,6 +1298,7 @@ const copy: Record<Language, Copy> = {
     toggleNavigation: "ナビゲーションを切り替える",
     selectLanguage: "言語を選択",
     latestVersionLabel: "最新バージョン",
+    selectedVersionLabel: "選択中のバージョン",
     cubismVersionsLabel: "対応 Cubism バージョン",
     cubismIndependent: "Cubism バージョン非依存",
     cubismAnyVersion: "Cubism バージョン不問",
@@ -1315,6 +1324,7 @@ const copy: Record<Language, Copy> = {
     hotUpdateSupported: "ホットアップデート対応",
     hotUpdateRequiredRestart: "更新の適用には Cubism の再起動が必要",
     activeFiltersLabel: "適用中のフィルター：",
+    searchFilterLabel: "検索",
     clearAllFilters: "すべてクリア",
     authorFilterLabel: "作成者",
     licenseFilterLabel: "ライセンス",

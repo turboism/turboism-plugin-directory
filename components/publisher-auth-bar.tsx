@@ -4,8 +4,14 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { FolderGit2, LogIn, LogOut, PlusCircle, User, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useLanguage } from "@/components/language-provider";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import {
   AUTH_CHANGED_EVENT,
   type AuthSessionState,
@@ -28,6 +34,7 @@ export function PublisherAuthBar() {
   const [loading, setLoading] = useState(true);
   const [signingOut, setSigningOut] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
+  const signInButtonRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -61,15 +68,6 @@ export function PublisherAuthBar() {
       window.removeEventListener("pageshow", handleRefresh);
     };
   }, []);
-
-  useEffect(() => {
-    if (!modalOpen) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setModalOpen(false);
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [modalOpen]);
 
   const handleSignOut = async () => {
     setSigningOut(true);
@@ -147,6 +145,7 @@ export function PublisherAuthBar() {
             {copy.nominate}
           </Link>
           <button
+            ref={signInButtonRef}
             type="button"
             onClick={() => setModalOpen(true)}
             className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-[5px] border border-[var(--tb-violet)] bg-[var(--tb-violet)] px-4 py-2 text-xs font-medium text-white transition-colors hover:bg-[var(--tb-deep)]"
@@ -157,63 +156,69 @@ export function PublisherAuthBar() {
         </div>
       )}
 
-      {modalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-[2px]"
-          onClick={() => setModalOpen(false)}
-          role="dialog"
-          aria-modal="true"
-          aria-label={copy.auth.signInModalTitle}
+      <Dialog open={modalOpen} onOpenChange={setModalOpen}>
+        <DialogContent
+          className="w-full max-w-sm rounded-2xl border border-[var(--tb-border)] bg-white p-6 shadow-xl"
+          finalFocus={signInButtonRef}
         >
-          <div
-            className="w-full max-w-sm rounded-2xl border border-[var(--tb-border)] bg-white p-6 shadow-xl"
-            onClick={(event) => event.stopPropagation()}
-          >
-            <div className="mb-4 flex items-center justify-between">
-              <h2 className="text-base font-semibold text-[var(--tb-ink)]">
-                {copy.auth.signInModalTitle}
-              </h2>
-              <button
-                type="button"
-                onClick={() => setModalOpen(false)}
-                className="rounded-md p-1 text-[var(--tb-muted)] hover:bg-[var(--tb-soft)] hover:text-[var(--tb-ink)]"
-                aria-label="Close"
-              >
-                <X size={16} />
-              </button>
-            </div>
-            <div className="flex flex-col gap-2.5">
-              <a
-                href={githubHref}
-                className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-[var(--tb-violet)] bg-[var(--tb-violet)] px-4 text-sm font-medium text-white transition-colors hover:bg-[var(--tb-deep)]"
-              >
-                <LogIn size={15} />
-                {copy.auth.signInWithGitHub}
-              </a>
+          <div className="mb-4 flex items-center justify-between">
+            <DialogTitle className="text-base font-semibold text-[var(--tb-ink)]">
+              {copy.auth.signInModalTitle}
+            </DialogTitle>
+            <DialogClose
+              className="rounded-md p-1 text-[var(--tb-muted)] hover:bg-[var(--tb-soft)] hover:text-[var(--tb-ink)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--tb-violet)]"
+              aria-label="Close"
+            >
+              <X size={16} />
+            </DialogClose>
+          </div>
+          <div className="flex flex-col gap-2.5">
+            <a
+              href={githubHref}
+              className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-[var(--tb-violet)] bg-[var(--tb-violet)] px-4 text-sm font-medium text-white transition-colors hover:bg-[var(--tb-deep)]"
+            >
+              <LogIn size={15} />
+              {copy.auth.signInWithGitHub}
+            </a>
+            {session?.capabilities.discordOauthConfigured ? (
               <a
                 href={discordHref}
-                className={`inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-[var(--tb-border)] bg-white px-4 text-sm font-medium text-[var(--tb-ink)] transition-colors hover:bg-[var(--tb-soft)] ${
-                  session?.capabilities.discordOauthConfigured ? "" : "pointer-events-none opacity-50"
-                }`}
-                aria-disabled={!session?.capabilities.discordOauthConfigured}
+                className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-[var(--tb-border)] bg-white px-4 text-sm font-medium text-[var(--tb-ink)] transition-colors hover:bg-[var(--tb-soft)]"
               >
                 <LogIn size={15} />
                 {copy.auth.signInWithDiscord}
               </a>
+            ) : (
+              <button
+                type="button"
+                disabled
+                className="inline-flex min-h-[44px] w-full cursor-not-allowed items-center justify-center gap-2 rounded-xl border border-[var(--tb-border)] bg-white px-4 text-sm font-medium text-[var(--tb-ink)] opacity-50"
+              >
+                <LogIn size={15} />
+                {copy.auth.signInWithDiscord}
+              </button>
+            )}
+            {session?.capabilities.googleOauthConfigured ? (
               <a
                 href={googleHref}
-                className={`inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-[var(--tb-border)] bg-white px-4 text-sm font-medium text-[var(--tb-ink)] transition-colors hover:bg-[var(--tb-soft)] ${
-                  session?.capabilities.googleOauthConfigured ? "" : "pointer-events-none opacity-50"
-                }`}
-                aria-disabled={!session?.capabilities.googleOauthConfigured}
+                className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-[var(--tb-border)] bg-white px-4 text-sm font-medium text-[var(--tb-ink)] transition-colors hover:bg-[var(--tb-soft)]"
               >
                 <LogIn size={15} />
                 {copy.auth.signInWithGoogle}
               </a>
-            </div>
+            ) : (
+              <button
+                type="button"
+                disabled
+                className="inline-flex min-h-[44px] w-full cursor-not-allowed items-center justify-center gap-2 rounded-xl border border-[var(--tb-border)] bg-white px-4 text-sm font-medium text-[var(--tb-ink)] opacity-50"
+              >
+                <LogIn size={15} />
+                {copy.auth.signInWithGoogle}
+              </button>
+            )}
           </div>
-        </div>
-      )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

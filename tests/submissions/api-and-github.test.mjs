@@ -4,6 +4,7 @@ import { createHash, createVerify, generateKeyPairSync } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { neonConfig } from "@neondatabase/serverless";
 import { makeZip } from "../catalog-v2/fixtures.mjs";
 import { validateCatalogBytes } from "../../lib/catalog-v2/catalog.mjs";
 import {
@@ -34,6 +35,7 @@ import {
   handleTogglePluginLike,
 } from "../../lib/metrics/http.mjs";
 import {
+  ensureNeonStoreInitialized,
   loadNeonOwnershipClaims,
   loadNeonSignedCatalog,
   resetMemoryMetricsForTest,
@@ -1116,18 +1118,21 @@ test("Neon Postgres store updates visibility and re-signs Ed25519 catalog instan
           return [];
         }
         if (sql.startsWith("INSERT INTO plugin_visibility")) {
-          const [pluginId, slug, ownerGithubId, ownerLogin, repoId, repository, claimedAt, hidden] = params;
-          if (!visibilityRows.has(pluginId)) {
-            visibilityRows.set(pluginId, {
-              plugin_id: pluginId,
-              slug,
-              owner_github_id: ownerGithubId,
-              owner_login: ownerLogin,
-              repo_id: repoId,
-              repository,
-              claimed_at: claimedAt,
-              hidden,
-            });
+          for (let i = 0; i < params.length; i += 8) {
+            const [pluginId, slug, ownerGithubId, ownerLogin, repoId, repository, claimedAt, hidden] =
+              params.slice(i, i + 8);
+            if (!visibilityRows.has(pluginId)) {
+              visibilityRows.set(pluginId, {
+                plugin_id: pluginId,
+                slug,
+                owner_github_id: ownerGithubId,
+                owner_login: ownerLogin,
+                repo_id: repoId,
+                repository,
+                claimed_at: claimedAt,
+                hidden,
+              });
+            }
           }
           return [];
         }
@@ -1136,12 +1141,17 @@ test("Neon Postgres store updates visibility and re-signs Ed25519 catalog instan
         }
         if (sql.startsWith("INSERT INTO catalog_snapshots")) {
           const [, generationId, catalogVersion, catalogJson, signatureJson] = params;
-          snapshotRow = {
-            generation_id: generationId,
-            catalog_version: catalogVersion,
-            catalog_json: catalogJson,
-            signature_json: signatureJson,
-          };
+          const conditionalUpdate = sql.includes(
+            "WHERE catalog_snapshots.catalog_version < EXCLUDED.catalog_version",
+          );
+          if (!conditionalUpdate || !snapshotRow || snapshotRow.catalog_version < catalogVersion) {
+            snapshotRow = {
+              generation_id: generationId,
+              catalog_version: catalogVersion,
+              catalog_json: catalogJson,
+              signature_json: signatureJson,
+            };
+          }
           return [];
         }
         if (sql.startsWith("SELECT plugin_id, owner_github_id, hidden")) {
@@ -1333,5 +1343,326 @@ test("plugin metrics endpoints track downloads and toggle likes across web and d
     assert.equal(unlikeJson.likes, 0);
   } finally {
     resetMemoryMetricsForTest();
+  }
+});
+
+function writeBundledOwnershipFixture(ownershipFile, count) {
+  const claims = {};
+  for (let i = 0; i < count; i += 1) {
+    const id = `com.acme.plugin-${String(i + 1).padStart(4, "0")}`;
+    claims[id] = {
+      slug: `plugin-${String(i + 1).padStart(4, "0")}`,
+      ownerGithubId: 5000 + i + 1,
+      ownerLogin: `acme-dev-${i + 1}`,
+      repoId: 8000 + i + 1,
+      repository: `https://github.com/acme-dev/plugin-${i + 1}`,
+      claimedAt: "2026-10-01T12:00:00Z",
+    };
+  }
+  writeFileSync(
+    ownershipFile,
+    JSON.stringify({
+      format: OWNERSHIP_FORMAT,
+      schemaVersion: OWNERSHIP_SCHEMA_VERSION,
+      claims,
+    }),
+    "utf8",
+  );
+}
+
+function provisionNeonColdStartFixture(dir, claimCount) {
+  const catalog = makeV2Catalog({
+    catalogVersion: 1,
+    plugins: [
+      makeV2Plugin({
+        id: "com.acme.plugin-0001",
+        slug: "plugin-0001",
+        name: "Plugin 0001",
+        summary: "Fixture plugin for Neon cold-start batching tests.",
+        trust: "reviewed-third-party",
+        author: "Acme Dev",
+        license: "MIT",
+        repository: "https://github.com/acme-dev/plugin-1",
+        support: "https://github.com/acme-dev/plugin-1/issues",
+        releases: [makeV2Release({ version: "1.0.0", channel: "stable", status: "active" })],
+      }),
+    ],
+  });
+  deployPair(dir, {
+    catalog,
+    keyId: "turboism-official-v1",
+    purpose: "production",
+    generationId: "00000001",
+  });
+  const trustedKeysFile = path.join(dir, "trusted-keys.json");
+  const ownershipFile = path.join(dir, `ownership-${claimCount}.json`);
+  writeBundledOwnershipFixture(ownershipFile, claimCount);
+  return { dir, trustedKeysFile, ownershipFile };
+}
+
+test("Neon cold-start initialization coalesces concurrent callers and batches queries into one HTTP round trip", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "neon-cold-start-bench-"));
+  const previousFetch = neonConfig.fetchFunction;
+  try {
+    const fixture2 = provisionNeonColdStartFixture(dir, 2);
+    const ownershipFile25 = path.join(dir, "ownership-25.json");
+    writeBundledOwnershipFixture(ownershipFile25, 25);
+
+    const runConcurrentBenchmark = async ({ claimCount, ownershipFile, callers, connSuffix }) => {
+      const httpRequests = [];
+      neonConfig.fetchFunction = async (_url, init) => {
+        const body = JSON.parse(String(init.body));
+        httpRequests.push(body);
+        const queryCount = Array.isArray(body.queries) ? body.queries.length : 1;
+        const payload = Array.isArray(body.queries)
+          ? {
+              results: Array.from({ length: queryCount }, () => ({
+                command: "INSERT",
+                rowCount: 0,
+                rows: [],
+                fields: [],
+              })),
+            }
+          : { command: "SELECT", rowCount: 0, rows: [], fields: [] };
+        return new Response(JSON.stringify(payload), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      };
+
+      const env = {
+        DATABASE_URL: `postgres://user:pass@ep-bench-${connSuffix}-${Date.now()}.us-east-1.aws.neon.tech/neondb`,
+      };
+      const results = await Promise.all(
+        Array.from({ length: callers }, () =>
+          ensureNeonStoreInitialized({
+            env,
+            dir: fixture2.dir,
+            trustedKeysFile: fixture2.trustedKeysFile,
+            ownershipFile,
+          }),
+        ),
+      );
+      assert.deepEqual(
+        results,
+        Array.from({ length: callers }, () => true),
+      );
+
+      // Baseline sequential formula was C * (8 + N) to C * (9 + N) HTTP requests.
+      const baselineMinHttpRequests = callers * (8 + claimCount);
+      assert.equal(httpRequests.length, 1);
+      assert.ok(httpRequests.length < baselineMinHttpRequests);
+
+      const batchQueries = httpRequests[0].queries;
+      assert.ok(Array.isArray(batchQueries), "expected sql.transaction HTTP batch payload");
+      const ddlQueries = batchQueries.filter(
+        (q) => q.query.trim().startsWith("CREATE TABLE") || q.query.trim().startsWith("CREATE INDEX"),
+      );
+      const ownershipInserts = batchQueries.filter((q) =>
+        q.query.trim().startsWith("INSERT INTO plugin_visibility"),
+      );
+      const catalogUpserts = batchQueries.filter((q) =>
+        q.query.trim().startsWith("INSERT INTO catalog_snapshots"),
+      );
+      const catalogSelects = batchQueries.filter((q) =>
+        q.query.trim().startsWith("SELECT catalog_version FROM catalog_snapshots"),
+      );
+
+      assert.equal(ddlQueries.length, 7);
+      assert.equal(ownershipInserts.length, 1);
+      assert.equal(ownershipInserts[0].params.length, claimCount * 8);
+      assert.equal(catalogSelects.length, 0);
+      assert.equal(catalogUpserts.length, 1);
+      assert.match(
+        catalogUpserts[0].query,
+        /WHERE catalog_snapshots\.catalog_version < EXCLUDED\.catalog_version/,
+      );
+      assert.equal(batchQueries.length, 9);
+
+      // Subsequent call on the same connection string reuses the cached promise.
+      const repeat = await ensureNeonStoreInitialized({
+        env,
+        dir: fixture2.dir,
+        trustedKeysFile: fixture2.trustedKeysFile,
+        ownershipFile,
+      });
+      assert.equal(repeat, true);
+      assert.equal(httpRequests.length, 1);
+
+      // Forced reseed still executes initialization in 1 HTTP round trip.
+      const forced = await ensureNeonStoreInitialized({
+        env,
+        dir: fixture2.dir,
+        trustedKeysFile: fixture2.trustedKeysFile,
+        ownershipFile,
+        force: true,
+      });
+      assert.equal(forced, true);
+      assert.equal(httpRequests.length, 2);
+
+      return {
+        callers,
+        claimCount,
+        baselineMinHttpRequests,
+        postFixHttpRequests: 1,
+        statementsInBatch: batchQueries.length,
+      };
+    };
+
+    const benchN2 = await runConcurrentBenchmark({
+      claimCount: 2,
+      ownershipFile: fixture2.ownershipFile,
+      callers: 3,
+      connSuffix: "n2",
+    });
+    assert.equal(benchN2.baselineMinHttpRequests, 30);
+    assert.equal(benchN2.postFixHttpRequests, 1);
+
+    const benchN25 = await runConcurrentBenchmark({
+      claimCount: 25,
+      ownershipFile: ownershipFile25,
+      callers: 3,
+      connSuffix: "n25",
+    });
+    assert.equal(benchN25.baselineMinHttpRequests, 99);
+    assert.equal(benchN25.postFixHttpRequests, 1);
+  } finally {
+    neonConfig.fetchFunction = previousFetch;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("Neon cold-start initialization clears rejected promise cache and recovers on retry", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "neon-cold-start-retry-"));
+  const previousFetch = neonConfig.fetchFunction;
+  try {
+    const fixture = provisionNeonColdStartFixture(dir, 2);
+    let attempt = 0;
+    neonConfig.fetchFunction = async (_url, init) => {
+      attempt += 1;
+      if (attempt === 1) {
+        throw new Error("Simulated transient Neon network error");
+      }
+      const body = JSON.parse(String(init.body));
+      const queryCount = Array.isArray(body.queries) ? body.queries.length : 1;
+      return new Response(
+        JSON.stringify({
+          results: Array.from({ length: queryCount }, () => ({
+            command: "INSERT",
+            rowCount: 0,
+            rows: [],
+            fields: [],
+          })),
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    };
+
+    const env = {
+      DATABASE_URL: `postgres://user:pass@ep-retry-${Date.now()}.us-east-1.aws.neon.tech/neondb`,
+    };
+    const options = {
+      env,
+      dir: fixture.dir,
+      trustedKeysFile: fixture.trustedKeysFile,
+      ownershipFile: fixture.ownershipFile,
+    };
+
+    const firstRound = await Promise.allSettled([
+      ensureNeonStoreInitialized(options),
+      ensureNeonStoreInitialized(options),
+      ensureNeonStoreInitialized(options),
+    ]);
+    assert.equal(attempt, 1);
+    for (const outcome of firstRound) {
+      assert.equal(outcome.status, "rejected");
+    }
+
+    // Next call retries cleanly after the transient error clears.
+    const recovered = await ensureNeonStoreInitialized(options);
+    assert.equal(recovered, true);
+    assert.equal(attempt, 2);
+
+    // Subsequent call after recovery reuses the resolved promise.
+    const cached = await ensureNeonStoreInitialized(options);
+    assert.equal(cached, true);
+    assert.equal(attempt, 2);
+  } finally {
+    neonConfig.fetchFunction = previousFetch;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("Neon cold-start initialization chunks ownership inserts over 1000 rows and supports query-only sqlImpl fallback", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "neon-cold-start-chunk-"));
+  try {
+    const fixture = provisionNeonColdStartFixture(dir, 25);
+    const ownershipFile1001 = path.join(dir, "ownership-1001.json");
+    writeBundledOwnershipFixture(ownershipFile1001, 1001);
+
+    // 1) sqlImpl with only query() falls back cleanly and still batches ownership + catalog upsert.
+    const queryLog = [];
+    const queryOnlyMock = {
+      async query(statement, params = []) {
+        queryLog.push({ statement: statement.trim(), params });
+        return [];
+      },
+    };
+    const fallbackOk = await ensureNeonStoreInitialized({
+      sqlImpl: queryOnlyMock,
+      dir: fixture.dir,
+      trustedKeysFile: fixture.trustedKeysFile,
+      ownershipFile: fixture.ownershipFile,
+    });
+    assert.equal(fallbackOk, true);
+    assert.equal(queryLog.length, 9);
+    const fallbackOwnership = queryLog.filter((q) =>
+      q.statement.startsWith("INSERT INTO plugin_visibility"),
+    );
+    assert.equal(fallbackOwnership.length, 1);
+    assert.equal(fallbackOwnership[0].params.length, 25 * 8);
+    assert.equal(
+      queryLog.filter((q) => q.statement.startsWith("SELECT catalog_version")).length,
+      0,
+    );
+
+    // 2) >1000 bundled claims chunk into multiple parameterized INSERT statements within 1 transaction.
+    let transactionCalls = 0;
+    let transactionStatements = [];
+    const txMock = {
+      async query() {
+        throw new Error("Expected sql.transaction to be used when available");
+      },
+      async transaction(fn) {
+        transactionCalls += 1;
+        const captured = [];
+        const txn = {
+          query(statement, params = []) {
+            const entry = { statement: statement.trim(), params };
+            captured.push(entry);
+            return entry;
+          },
+        };
+        fn(txn);
+        transactionStatements = captured;
+        return captured.map(() => []);
+      },
+    };
+    const chunkedOk = await ensureNeonStoreInitialized({
+      sqlImpl: txMock,
+      dir: fixture.dir,
+      trustedKeysFile: fixture.trustedKeysFile,
+      ownershipFile: ownershipFile1001,
+    });
+    assert.equal(chunkedOk, true);
+    assert.equal(transactionCalls, 1);
+    const chunkedOwnership = transactionStatements.filter((q) =>
+      q.statement.startsWith("INSERT INTO plugin_visibility"),
+    );
+    assert.equal(chunkedOwnership.length, 2);
+    assert.equal(chunkedOwnership[0].params.length, 1000 * 8);
+    assert.equal(chunkedOwnership[1].params.length, 1 * 8);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });

@@ -8,6 +8,9 @@ import {
   CATALOG_LOCALES,
   collectAvailableCategories,
   collectAvailableTags,
+  collectCategoryCounts,
+  collectTagCounts,
+  comparePluginReleases,
   filterPlugins,
   formatFrameworkRequirement,
   formatPluginVersionLabel,
@@ -17,6 +20,7 @@ import {
   resolveLocalizedPlugin,
   selectRecommendedRelease,
   type CatalogLocale,
+  type CategoryCountEntry,
   type DirectorySnapshot,
   type LocalizedPluginText,
   type PluginChannel,
@@ -27,6 +31,8 @@ import {
   type PluginReleaseEntry,
   type PluginTrust,
   type RawCatalogV2,
+  type ReleaseComparisonResult,
+  type TagCountEntry,
   type VerificationState,
 } from "./directory-view.mjs";
 import {
@@ -50,6 +56,9 @@ export {
   CATALOG_LOCALES,
   collectAvailableCategories,
   collectAvailableTags,
+  collectCategoryCounts,
+  collectTagCounts,
+  comparePluginReleases,
   filterPlugins,
   formatFrameworkRequirement,
   formatPluginVersionLabel,
@@ -59,6 +68,7 @@ export {
   resolveLocalizedPlugin,
   selectRecommendedRelease,
   type CatalogLocale,
+  type CategoryCountEntry,
   type DirectorySnapshot,
   type LocalizedPluginText,
   type PluginChannel,
@@ -69,6 +79,8 @@ export {
   type PluginReleaseEntry,
   type PluginTrust,
   type RawCatalogV2,
+  type ReleaseComparisonResult,
+  type TagCountEntry,
   type VerificationState,
 };
 

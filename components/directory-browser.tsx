@@ -241,8 +241,14 @@ export function DirectoryBrowser({
   return (
     <section
       className="container mx-auto px-4 md:px-8 max-w-[1540px] pt-24"
-      aria-label={copy.directoryLabel}
+      aria-labelledby="directory-heading"
     >
+      <h1
+        id="directory-heading"
+        className="text-3xl md:text-4xl font-extrabold tracking-tight text-[var(--tb-ink)] mb-6"
+      >
+        {copy.directoryLabel}
+      </h1>
       <div className="flex flex-col md:flex-row items-center gap-3 md:gap-4 mb-4">
         <label className="flex items-center gap-3 w-full flex-1 px-4 py-3 rounded-full border border-[var(--tb-border)] bg-white shadow-sm focus-within:border-[var(--tb-violet)] focus-within:ring-4 focus-within:ring-[var(--tb-violet)]/10 transition-all">
           <Search size={18} className="text-[var(--tb-muted)] shrink-0" />
@@ -824,7 +830,7 @@ export function PluginDetailView({
 
   return (
     <div className="flex flex-col min-h-screen pt-12 pb-16">
-      <main className="container mx-auto px-6 max-w-4xl flex-1">
+      <div className="container mx-auto px-6 max-w-4xl flex-1">
         <Link
           href="/"
           className="inline-flex items-center gap-2 text-[var(--tb-muted)] hover:text-[var(--tb-violet)] transition-colors mb-10 font-medium text-sm group"
@@ -1293,7 +1299,7 @@ export function PluginDetailView({
             />
           </section>
         ) : null}
-      </main>
+      </div>
     </div>
   );
 }

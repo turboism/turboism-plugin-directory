@@ -213,7 +213,6 @@ export type Copy = {
   sha256Label: string;
   downloadJar: string;
   viewRelease: string;
-  viewDetails: string;
   backToDirectory: string;
   maintainerLabel: string;
   verifiedGitHubAccountLabel: string;
@@ -300,7 +299,6 @@ const copy: Record<Language, Copy> = {
     sha256Label: "SHA-256",
     downloadJar: "JAR 다운로드",
     viewRelease: "GitHub 릴리스",
-    viewDetails: "상세 보기",
     backToDirectory: "디렉터리로 돌아가기",
     maintainerLabel: "메인테이너",
     verifiedGitHubAccountLabel: "인증된 GitHub 제출자",
@@ -632,7 +630,6 @@ const copy: Record<Language, Copy> = {
     sha256Label: "SHA-256",
     downloadJar: "Download JAR",
     viewRelease: "GitHub Release",
-    viewDetails: "Details",
     backToDirectory: "Back to Directory",
     maintainerLabel: "Maintainer",
     verifiedGitHubAccountLabel: "Verified GitHub publisher",
@@ -964,7 +961,6 @@ const copy: Record<Language, Copy> = {
     sha256Label: "SHA-256 校验和",
     downloadJar: "下载 JAR",
     viewRelease: "GitHub Release",
-    viewDetails: "查看详情",
     backToDirectory: "返回插件目录",
     maintainerLabel: "维护者",
     verifiedGitHubAccountLabel: "已核验 GitHub 提交账号",
@@ -1296,7 +1292,6 @@ const copy: Record<Language, Copy> = {
     sha256Label: "SHA-256",
     downloadJar: "JAR をダウンロード",
     viewRelease: "GitHub リリース",
-    viewDetails: "詳細",
     backToDirectory: "ディレクトリに戻る",
     maintainerLabel: "メンテナー",
     verifiedGitHubAccountLabel: "確認済み GitHub 提出アカウント",

@@ -78,6 +78,34 @@ test("renderSafeReadmeMarkdown prevents XSS and strips raw HTML", () => {
   assert.match(rendered, /rel="noreferrer noopener"/);
 });
 
+test("renderSafeReadmeMarkdown neutralizes nested-tag link bypasses and preserves inline link formatting", () => {
+  const inertMarkdown =
+    '# Demo Plugin\n\n[<<a >span data-xss-marker="injected">click](https://example.com)\n';
+  const html = renderSafeReadmeMarkdown(inertMarkdown, "https://github.com/example/demo");
+  assert.equal(html.includes('<span data-xss-marker="injected">'), false);
+  assert.match(html, /<h2>Demo Plugin<\/h2>/);
+  assert.match(html, /<a href="https:\/\/example\.com"/);
+
+  const nestedPayloads = [
+    "[<<script>alert(1)</script>](https://example.com)",
+    "[<img src=x onerror=alert(1)>click](https://example.com)",
+    "[<svg onload=alert(1)>click](https://example.com)",
+    '<<a >img src="https://raw.githubusercontent.com/example/demo/main/x.png" onerror="alert(1)">',
+  ];
+  for (const payload of nestedPayloads) {
+    const out = renderSafeReadmeMarkdown(payload, "https://github.com/example/demo");
+    assert.equal(out.includes("<script"), false, `raw script tag leaked for: ${payload}`);
+    assert.equal(out.includes("<img"), false, `raw img tag leaked for: ${payload}`);
+    assert.equal(out.includes("<svg"), false, `raw svg tag leaked for: ${payload}`);
+  }
+
+  const formattedLink = renderSafeReadmeMarkdown(
+    "[**Bold** and `inline` and *em*](https://turboism.dev/docs)",
+    "https://github.com/example/demo",
+  );
+  assert.match(formattedLink, /<a href="https:\/\/turboism\.dev\/docs"[^>]*><strong>Bold<\/strong> and <code>inline<\/code> and <em>em<\/em><\/a>/);
+});
+
 test("resolveLinkHref resolves relative links against GitHub repo and neutralizes unknown", () => {
   const repo = "https://github.com/turboism/Turboism";
   assert.equal(

@@ -1,0 +1,143 @@
+name: CI
+
+on:
+  pull_request:
+    paths-ignore:
+      - "catalog/v2/submissions/**"
+  push:
+    branches: [main]
+    paths-ignore:
+      - "catalog/v2/submissions/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.repository }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  check-and-build:
+    name: Check and build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.0.2
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.1.0
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install locked dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Cache Next.js and ESLint
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: .next/cache
+          key: ${{ runner.os }}-next-${{ hashFiles('package-lock.json') }}-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-next-${{ hashFiles('package-lock.json') }}-
+
+      - name: Run release checks
+        run: |
+          set -euo pipefail
+          git diff --check
+          npm run release:check
+
+      - name: Build production Next.js app
+        run: npm run build
+
+      - name: Upload build output
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: next-build-${{ github.sha }}
+          path: |
+            .next
+            !.next/cache
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
+  browser-verify:
+    name: Browser verify
+    needs: check-and-build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+      SITE_NAME: plugin-directory
+      BRAND_SITE: plugins
+      BRAND_ROUTE: /plugins
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.0.2
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.1.0
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install locked dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Download build output
+        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        with:
+          name: next-build-${{ github.sha }}
+          path: .next
+
+      - name: Cache isolated browser runtime
+        id: cache-pw
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            ~/.cache/ci-playwright
+            ~/.cache/ms-playwright
+          key: ${{ runner.os }}-ci-pw-1.61.1
+
+      - name: Install isolated browser runtime
+        env:
+          PW_CACHE_HIT: ${{ steps.cache-pw.outputs.cache-hit }}
+        run: |
+          set -euo pipefail
+          qa_dir="$HOME/.cache/ci-playwright"
+          if [ ! -d "$qa_dir/node_modules/playwright" ]; then
+            mkdir -p "$qa_dir"
+            npm install --no-audit --no-fund --prefix "$qa_dir" playwright@1.61.1
+          fi
+          echo "PLAYWRIGHT_MODULE=$qa_dir/node_modules/playwright" >> "$GITHUB_ENV"
+          if [ "$PW_CACHE_HIT" != "true" ]; then
+            "$qa_dir/node_modules/.bin/playwright" install --with-deps chromium
+          else
+            "$qa_dir/node_modules/.bin/playwright" install-deps chromium
+          fi
+
+      - name: Run browser verification against production build
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/site-language
+          npm run start > artifacts/site-language/server.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true; wait "$server" 2>/dev/null || true' EXIT
+
+          node scripts/verify-site-language.mjs 2>&1 | tee artifacts/site-language/check.log
+          node brand/verify-browser.mjs
+
+      - name: Upload browser verification artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        continue-on-error: true
+        with:
+          name: browser-verify-plugin-directory-${{ github.sha }}
+          path: |
+            artifacts/site-language
+            artifacts/brand
+          retention-days: 7

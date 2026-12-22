@@ -666,34 +666,26 @@ function PluginCard({
       </div>
 
       <div className="pt-4 border-t border-[var(--tb-border)] flex items-center justify-between gap-2">
-        <div className="flex items-center gap-3 min-w-0">
-          <Link
-            href={plugin.routePath ?? `/${plugin.slug}`}
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--tb-muted)] hover:text-[var(--tb-violet)] transition-colors whitespace-nowrap"
+        <div className="flex items-center gap-2 text-xs font-mono text-[var(--tb-muted)]">
+          <span className="inline-flex items-center gap-1" aria-label={`Downloads: ${metric.downloads}`}>
+            <ArrowDown size={13} className="shrink-0" />
+            <span>{formatMetricCount(metric.downloads)}</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => onToggleLike?.(plugin.id)}
+            disabled={liking}
+            aria-pressed={liked}
+            aria-label={`Likes: ${metric.likes}`}
+            className={`inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 transition-colors cursor-pointer disabled:opacity-60 ${
+              liked
+                ? "text-rose-600 bg-rose-50 hover:bg-rose-100"
+                : "text-[var(--tb-muted)] hover:text-rose-600 hover:bg-rose-50/70"
+            }`}
           >
-            {copy.viewDetails}
-          </Link>
-          <div className="flex items-center gap-2 text-xs font-mono text-[var(--tb-muted)]">
-            <span className="inline-flex items-center gap-1" aria-label={`Downloads: ${metric.downloads}`}>
-              <ArrowDown size={13} className="shrink-0" />
-              <span>{formatMetricCount(metric.downloads)}</span>
-            </span>
-            <button
-              type="button"
-              onClick={() => onToggleLike?.(plugin.id)}
-              disabled={liking}
-              aria-pressed={liked}
-              aria-label={`Likes: ${metric.likes}`}
-              className={`inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 transition-colors cursor-pointer disabled:opacity-60 ${
-                liked
-                  ? "text-rose-600 bg-rose-50 hover:bg-rose-100"
-                  : "text-[var(--tb-muted)] hover:text-rose-600 hover:bg-rose-50/70"
-              }`}
-            >
-              <Heart size={13} className={`shrink-0 ${liked ? "fill-rose-500 text-rose-500" : ""}`} />
-              <span>{formatMetricCount(metric.likes)}</span>
-            </button>
-          </div>
+            <Heart size={13} className={`shrink-0 ${liked ? "fill-rose-500 text-rose-500" : ""}`} />
+            <span>{formatMetricCount(metric.likes)}</span>
+          </button>
         </div>
         <a
           href={plugin.recommendedDownloadUrl}

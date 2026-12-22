@@ -55,6 +55,7 @@ export interface PluginMetricCounts {
   likes: number;
 }
 
+export function resetNeonSnapshotCacheForTest(): void;
 export function resetMemoryMetricsForTest(): void;
 export function loadPluginMetrics(
   pluginId: string,

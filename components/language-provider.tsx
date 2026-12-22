@@ -213,7 +213,6 @@ export type Copy = {
   sha256Label: string;
   downloadJar: string;
   viewRelease: string;
-  viewDetails: string;
   backToDirectory: string;
   maintainerLabel: string;
   verifiedGitHubAccountLabel: string;
@@ -243,6 +242,7 @@ export type Copy = {
   versionHistoryLabel: string;
   versionColumnLabel: string;
   publishedColumnLabel: string;
+  downloadColumnLabel: string;
   recommendedLabel: string;
   readmeUnavailable: string;
   categoryNames: Record<string, string>;
@@ -300,7 +300,6 @@ const copy: Record<Language, Copy> = {
     sha256Label: "SHA-256",
     downloadJar: "JAR 다운로드",
     viewRelease: "GitHub 릴리스",
-    viewDetails: "상세 보기",
     backToDirectory: "디렉터리로 돌아가기",
     maintainerLabel: "메인테이너",
     verifiedGitHubAccountLabel: "인증된 GitHub 제출자",
@@ -333,6 +332,7 @@ const copy: Record<Language, Copy> = {
     versionHistoryLabel: "사용 가능한 버전 다운로드",
     versionColumnLabel: "버전",
     publishedColumnLabel: "배포일",
+    downloadColumnLabel: "다운로드",
     recommendedLabel: "최신",
     readmeUnavailable: "이 버전의 문서를 불러올 수 없습니다.",
     categoryNames: {
@@ -632,7 +632,6 @@ const copy: Record<Language, Copy> = {
     sha256Label: "SHA-256",
     downloadJar: "Download JAR",
     viewRelease: "GitHub Release",
-    viewDetails: "Details",
     backToDirectory: "Back to Directory",
     maintainerLabel: "Maintainer",
     verifiedGitHubAccountLabel: "Verified GitHub publisher",
@@ -665,6 +664,7 @@ const copy: Record<Language, Copy> = {
     versionHistoryLabel: "Download available versions",
     versionColumnLabel: "Version",
     publishedColumnLabel: "Published",
+    downloadColumnLabel: "Download",
     recommendedLabel: "Latest",
     readmeUnavailable: "Documentation is unavailable for this version.",
     categoryNames: {
@@ -964,7 +964,6 @@ const copy: Record<Language, Copy> = {
     sha256Label: "SHA-256 校验和",
     downloadJar: "下载 JAR",
     viewRelease: "GitHub Release",
-    viewDetails: "查看详情",
     backToDirectory: "返回插件目录",
     maintainerLabel: "维护者",
     verifiedGitHubAccountLabel: "已核验 GitHub 提交账号",
@@ -997,6 +996,7 @@ const copy: Record<Language, Copy> = {
     versionHistoryLabel: "下载可用版本",
     versionColumnLabel: "版本",
     publishedColumnLabel: "发布日期",
+    downloadColumnLabel: "下载",
     recommendedLabel: "最新",
     readmeUnavailable: "此版本文档暂不可用。",
     categoryNames: {
@@ -1296,7 +1296,6 @@ const copy: Record<Language, Copy> = {
     sha256Label: "SHA-256",
     downloadJar: "JAR をダウンロード",
     viewRelease: "GitHub リリース",
-    viewDetails: "詳細",
     backToDirectory: "ディレクトリに戻る",
     maintainerLabel: "メンテナー",
     verifiedGitHubAccountLabel: "確認済み GitHub 提出アカウント",
@@ -1329,6 +1328,7 @@ const copy: Record<Language, Copy> = {
     versionHistoryLabel: "利用可能なバージョンをダウンロード",
     versionColumnLabel: "バージョン",
     publishedColumnLabel: "公開日",
+    downloadColumnLabel: "ダウンロード",
     recommendedLabel: "最新",
     readmeUnavailable: "このバージョンのドキュメントは利用できません。",
     categoryNames: {

@@ -89,7 +89,7 @@ export function PublisherAuthBar() {
     <div className="tb-page-tools" role="region" aria-label={copy.auth.submitPluginAction}>
       {loading ? (
         <div
-          className="inline-flex min-h-[42px] min-w-[160px] items-center justify-center rounded-[5px] border border-[var(--tb-border)] bg-[var(--tb-soft)] px-3 text-xs text-[var(--tb-muted)]"
+          className="inline-flex min-h-[42px] min-w-[160px] items-center justify-center rounded-[5px] border border-[var(--tb-border)] bg-[var(--tb-soft)] px-3 text-xs text-[var(--tb-muted-on-soft)]"
           aria-busy="true"
         >
           {copy.auth.loadingSession}

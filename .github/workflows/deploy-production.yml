@@ -47,17 +47,23 @@ jobs:
 
       - name: Deploy prebuilt production artifact
         id: deploy
+        shell: bash
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: |
           set -euo pipefail
           deployment_url="$(npx --yes vercel@59.10.0 deploy --prebuilt --prod --token="$VERCEL_TOKEN")"
+          if [[ ! "$deployment_url" =~ ^https://[^[:space:]]+$ ]]; then
+            echo "::error::Unexpected Vercel deployment URL output."
+            exit 1
+          fi
           printf 'url=%s\n' "$deployment_url" >> "$GITHUB_OUTPUT"
 
       - name: Verify deployment
         env:
+          DEPLOYMENT_URL: ${{ steps.deploy.outputs.url }}
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-        run: npm run verify:deployment -- "${{ steps.deploy.outputs.url }}" --token="$VERCEL_TOKEN"
+        run: npm run verify:deployment -- "$DEPLOYMENT_URL" --token="$VERCEL_TOKEN"
 
       - name: Verify production alias
         env:

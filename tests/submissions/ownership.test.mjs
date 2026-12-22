@@ -302,3 +302,33 @@ test("verifyRepositoryPublisher enforces public active repository and least-priv
   });
   assert.equal(unauthorized.ok, false);
 });
+
+test("verifyRepositoryPublisher rejects non-GitHub providers even when owner, org membership, or manifest match", () => {
+  const explicitGitHub = verifyRepositoryPublisher({
+    submitter: { githubId: 77, login: "AliceDev", provider: "github" },
+    repo: { private: false, archived: false, owner: { id: 77, type: "User" } },
+  });
+  assert.deepEqual(explicitGitHub, { ok: true, reason: "repo_owner" });
+
+  for (const provider of ["google", "discord", "gitlab", "", null]) {
+    const ownerMatch = verifyRepositoryPublisher({
+      submitter: { githubId: 77, login: "g-alice", provider },
+      repo: { private: false, archived: false, owner: { id: 77, type: "User" } },
+    });
+    assert.equal(ownerMatch.ok, false, `expected owner match rejection for provider=${String(provider)}`);
+
+    const orgMatch = verifyRepositoryPublisher({
+      submitter: { githubId: 77, login: "g-alice", provider },
+      repo: { private: false, archived: false, owner: { id: 888, type: "Organization" } },
+      isPublicOrgMember: true,
+    });
+    assert.equal(orgMatch.ok, false, `expected org match rejection for provider=${String(provider)}`);
+
+    const manifestMatch = verifyRepositoryPublisher({
+      submitter: { githubId: 77, login: "dc-bob", provider },
+      repo: { private: false, archived: false, owner: { id: 999, type: "User" } },
+      publishersFileContent: JSON.stringify({ publishers: ["dc-bob", 77] }),
+    });
+    assert.equal(manifestMatch.ok, false, `expected manifest match rejection for provider=${String(provider)}`);
+  }
+});

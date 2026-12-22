@@ -14,6 +14,7 @@ export type AuthCopy = {
   signInWithGoogle: string;
   signInButton: string;
   signInModalTitle: string;
+  closeModal: string;
   devPreviewSignIn: string;
   devPreviewBadge: string;
   mySubmissions: string;
@@ -245,6 +246,8 @@ export type Copy = {
   publishedColumnLabel: string;
   recommendedLabel: string;
   readmeUnavailable: string;
+  likeToggleFailed: string;
+  retryAction: string;
   categoryNames: Record<string, string>;
   auth: AuthCopy;
   submit: SubmitWizardCopy;
@@ -335,6 +338,8 @@ const copy: Record<Language, Copy> = {
     publishedColumnLabel: "배포일",
     recommendedLabel: "최신",
     readmeUnavailable: "이 버전의 문서를 불러올 수 없습니다.",
+    likeToggleFailed: "좋아요 상태를 업데이트하지 못했습니다. 다시 시도해 주세요.",
+    retryAction: "다시 시도",
     categoryNames: {
       modeling: "모델링",
       workflow: "워크플로",
@@ -352,6 +357,7 @@ const copy: Record<Language, Copy> = {
       signInWithGoogle: "Google로 로그인",
       signInButton: "로그인",
       signInModalTitle: "로그인 방법 선택",
+      closeModal: "닫기",
       devPreviewSignIn: "데모 계정 체험 (Dev Preview)",
       devPreviewBadge: "개발 프리뷰",
       mySubmissions: "내 제출 현황",
@@ -667,6 +673,8 @@ const copy: Record<Language, Copy> = {
     publishedColumnLabel: "Published",
     recommendedLabel: "Latest",
     readmeUnavailable: "Documentation is unavailable for this version.",
+    likeToggleFailed: "Couldn't update like. Please try again.",
+    retryAction: "Retry",
     categoryNames: {
       modeling: "Modeling",
       workflow: "Workflow",
@@ -684,6 +692,7 @@ const copy: Record<Language, Copy> = {
       signInWithGoogle: "Sign in with Google",
       signInButton: "Sign in",
       signInModalTitle: "Choose sign-in method",
+      closeModal: "Close",
       devPreviewSignIn: "Demo Sign-In (Dev Preview)",
       devPreviewBadge: "Dev Preview",
       mySubmissions: "My submissions",
@@ -999,6 +1008,8 @@ const copy: Record<Language, Copy> = {
     publishedColumnLabel: "发布日期",
     recommendedLabel: "最新",
     readmeUnavailable: "此版本文档暂不可用。",
+    likeToggleFailed: "点赞状态更新失败，请重试。",
+    retryAction: "重试",
     categoryNames: {
       modeling: "建模",
       workflow: "工作流",
@@ -1016,6 +1027,7 @@ const copy: Record<Language, Copy> = {
       signInWithGoogle: "Google 登录",
       signInButton: "登录",
       signInModalTitle: "选择登录方式",
+      closeModal: "关闭",
       devPreviewSignIn: "演示账号一键体验 (Dev Preview)",
       devPreviewBadge: "开发预览",
       mySubmissions: "我的插件",
@@ -1331,6 +1343,8 @@ const copy: Record<Language, Copy> = {
     publishedColumnLabel: "公開日",
     recommendedLabel: "最新",
     readmeUnavailable: "このバージョンのドキュメントは利用できません。",
+    likeToggleFailed: "いいねの更新に失敗しました。もう一度お試しください。",
+    retryAction: "再試行",
     categoryNames: {
       modeling: "モデリング",
       workflow: "ワークフロー",
@@ -1348,6 +1362,7 @@ const copy: Record<Language, Copy> = {
       signInWithGoogle: "Google でサインイン",
       signInButton: "ログイン",
       signInModalTitle: "ログイン方法を選択",
+      closeModal: "閉じる",
       devPreviewSignIn: "デモアカウントで体験 (Dev Preview)",
       devPreviewBadge: "開発プレビュー",
       mySubmissions: "マイ提出一覧",

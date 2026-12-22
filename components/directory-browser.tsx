@@ -102,6 +102,7 @@ export function DirectoryBrowser({
   const [metricsById, setMetricsById] = useState<Record<string, PluginMetricCounts>>(initialMetrics);
   const [likedIds, setLikedIds] = useState<Set<string>>(() => new Set());
   const [togglingLikeId, setTogglingLikeId] = useState<string | null>(null);
+  const [likeErrorById, setLikeErrorById] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     const controller = new AbortController();
@@ -131,11 +132,27 @@ export function DirectoryBrowser({
     });
   }, []);
 
+  const handleDismissLikeError = useCallback((pluginId: string) => {
+    setLikeErrorById((prev) => {
+      if (!prev[pluginId]) return prev;
+      const next = { ...prev };
+      delete next[pluginId];
+      return next;
+    });
+  }, []);
+
   const handleToggleLike = useCallback(
     async (pluginId: string) => {
       if (togglingLikeId === pluginId) return;
       setTogglingLikeId(pluginId);
+      setLikeErrorById((prev) => {
+        if (!prev[pluginId]) return prev;
+        const next = { ...prev };
+        delete next[pluginId];
+        return next;
+      });
       const wasLiked = likedIds.has(pluginId);
+      const previousMetric = metricsById[pluginId] ?? { downloads: 0, likes: 0 };
       setLikedIds((prev) => {
         const next = new Set(prev);
         if (wasLiked) next.delete(pluginId);
@@ -143,7 +160,7 @@ export function DirectoryBrowser({
         return next;
       });
       setMetricsById((prev) => {
-        const current = prev[pluginId] ?? { downloads: 0, likes: 0 };
+        const current = prev[pluginId] ?? previousMetric;
         return {
           ...prev,
           [pluginId]: {
@@ -152,22 +169,43 @@ export function DirectoryBrowser({
           },
         };
       });
-      const updated = await togglePluginLikeRequest(pluginId);
-      if (updated) {
-        setLikedIds((prev) => {
-          const next = new Set(prev);
-          if (updated.liked) next.add(pluginId);
-          else next.delete(pluginId);
-          return next;
-        });
-        setMetricsById((prev) => ({
-          ...prev,
-          [pluginId]: { downloads: updated.downloads, likes: updated.likes },
-        }));
+      try {
+        const updated = await togglePluginLikeRequest(pluginId);
+        if (updated) {
+          setLikedIds((prev) => {
+            const next = new Set(prev);
+            if (updated.liked) next.add(pluginId);
+            else next.delete(pluginId);
+            return next;
+          });
+          setMetricsById((prev) => ({
+            ...prev,
+            [pluginId]: { downloads: updated.downloads, likes: updated.likes },
+          }));
+        } else {
+          setLikedIds((prev) => {
+            const next = new Set(prev);
+            if (wasLiked) next.add(pluginId);
+            else next.delete(pluginId);
+            return next;
+          });
+          setMetricsById((prev) => {
+            const current = prev[pluginId] ?? previousMetric;
+            return {
+              ...prev,
+              [pluginId]: {
+                ...current,
+                likes: previousMetric.likes,
+              },
+            };
+          });
+          setLikeErrorById((prev) => ({ ...prev, [pluginId]: true }));
+        }
+      } finally {
+        setTogglingLikeId(null);
       }
-      setTogglingLikeId(null);
     },
-    [likedIds, togglingLikeId],
+    [likedIds, metricsById, togglingLikeId],
   );
 
   const authorParam = searchParams.get("author") || null;
@@ -483,8 +521,10 @@ export function DirectoryBrowser({
                 metric={metricsById[plugin.id] ?? { downloads: 0, likes: 0 }}
                 liked={likedIds.has(plugin.id)}
                 liking={togglingLikeId === plugin.id}
+                likeError={Boolean(likeErrorById[plugin.id])}
                 onDownload={handleTrackDownload}
                 onToggleLike={handleToggleLike}
+                onDismissLikeError={handleDismissLikeError}
               />
             ))}
           </div>
@@ -572,16 +612,20 @@ function PluginCard({
   metric = { downloads: 0, likes: 0 },
   liked = false,
   liking = false,
+  likeError = false,
   onDownload,
   onToggleLike,
+  onDismissLikeError,
 }: {
   plugin: DirectoryListingEntry;
   frameworkChannels: FrameworkChannelHeads;
   metric?: PluginMetricCounts;
   liked?: boolean;
   liking?: boolean;
+  likeError?: boolean;
   onDownload?: (pluginId: string) => void;
   onToggleLike?: (pluginId: string) => void;
+  onDismissLikeError?: (pluginId: string) => void;
 }) {
   const { copy, catalogLocale } = useLanguage();
   const isOfficial = plugin.trust === "official";
@@ -706,6 +750,33 @@ function PluginCard({
           {copy.downloadJar}
         </a>
       </div>
+      {likeError && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="mt-3 flex items-center justify-between gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800"
+        >
+          <span>{copy.likeToggleFailed}</span>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => onToggleLike?.(plugin.id)}
+              disabled={liking}
+              className="font-semibold underline underline-offset-2 hover:text-rose-950 cursor-pointer disabled:opacity-60"
+            >
+              {copy.retryAction}
+            </button>
+            <button
+              type="button"
+              onClick={() => onDismissLikeError?.(plugin.id)}
+              aria-label={copy.auth.closeModal}
+              className="rounded p-0.5 text-rose-700 hover:bg-rose-100 hover:text-rose-950 cursor-pointer"
+            >
+              <X size={13} />
+            </button>
+          </div>
+        </div>
+      )}
     </article>
   );
 }
@@ -750,6 +821,7 @@ export function PluginDetailView({
   const [metric, setMetric] = useState<PluginMetricCounts>(initialMetric);
   const [liked, setLiked] = useState(false);
   const [liking, setLiking] = useState(false);
+  const [likeError, setLikeError] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -777,19 +849,29 @@ export function PluginDetailView({
   const handleDetailToggleLike = useCallback(async () => {
     if (liking) return;
     setLiking(true);
-    const nextLiked = !liked;
+    setLikeError(false);
+    const previousLiked = liked;
+    const previousLikes = metric.likes;
+    const nextLiked = !previousLiked;
     setLiked(nextLiked);
     setMetric((prev) => ({
       ...prev,
       likes: Math.max(0, prev.likes + (nextLiked ? 1 : -1)),
     }));
-    const updated = await togglePluginLikeRequest(plugin.id);
-    if (updated) {
-      setLiked(updated.liked);
-      setMetric({ downloads: updated.downloads, likes: updated.likes });
+    try {
+      const updated = await togglePluginLikeRequest(plugin.id);
+      if (updated) {
+        setLiked(updated.liked);
+        setMetric({ downloads: updated.downloads, likes: updated.likes });
+      } else {
+        setLiked(previousLiked);
+        setMetric((prev) => ({ ...prev, likes: previousLikes }));
+        setLikeError(true);
+      }
+    } finally {
+      setLiking(false);
     }
-    setLiking(false);
-  }, [liked, liking, plugin.id]);
+  }, [liked, liking, metric.likes, plugin.id]);
 
   const activeRelease = useMemo(
     () => plugin.releases.find((release) => release.version === selectedVersion),
@@ -926,6 +1008,33 @@ export function PluginDetailView({
             <span>{formatMetricCount(metric.likes)}</span>
           </button>
         </div>
+        {likeError && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="-mt-4 mb-8 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs text-rose-800"
+          >
+            <span>{copy.likeToggleFailed}</span>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => void handleDetailToggleLike()}
+                disabled={liking}
+                className="font-semibold underline underline-offset-2 hover:text-rose-950 cursor-pointer disabled:opacity-60"
+              >
+                {copy.retryAction}
+              </button>
+              <button
+                type="button"
+                onClick={() => setLikeError(false)}
+                aria-label={copy.auth.closeModal}
+                className="rounded p-0.5 text-rose-700 hover:bg-rose-100 hover:text-rose-950 cursor-pointer"
+              >
+                <X size={14} />
+              </button>
+            </div>
+          </div>
+        )}
 
         {!isOfficial && (
           <div

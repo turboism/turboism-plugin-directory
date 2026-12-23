@@ -46,11 +46,11 @@ JARs are hosted on an approved public release host. The initial approved host is
 
 ## 3. Endpoints and representations
 
-| Method | Path | Purpose | Trust use |
-|---|---|---|---|
-| `GET` / `HEAD` | `/api/v2/catalog.json` | Complete catalog bytes | Authoritative after signature verification |
-| `GET` / `HEAD` | `/api/v2/catalog.json.sig` | Detached-signature envelope | Authoritative verifier input |
-| `GET` / `HEAD` | `/api/v2/plugins` | Filtered and paginated discovery | Display/discovery only |
+| Method         | Path                       | Purpose                          | Trust use                                  |
+| -------------- | -------------------------- | -------------------------------- | ------------------------------------------ |
+| `GET` / `HEAD` | `/api/v2/catalog.json`     | Complete catalog bytes           | Authoritative after signature verification |
+| `GET` / `HEAD` | `/api/v2/catalog.json.sig` | Detached-signature envelope      | Authoritative verifier input               |
+| `GET` / `HEAD` | `/api/v2/plugins`          | Filtered and paginated discovery | Display/discovery only                     |
 
 All endpoints:
 
@@ -240,20 +240,20 @@ Permissions normalize omitted descriptor scope to `application`; catalog reasons
 
 `GET /api/v2/plugins` accepts:
 
-| Parameter | Cardinality | Default | Constraint |
-|---|---:|---|---|
-| `q` | one | empty | trimmed literal, at most 200 Unicode code points |
-| `trust` | repeated | all | official / reviewed-third-party |
-| `category` | repeated | all | v3 category token |
-| `tag` | repeated | all | v3 tag token |
-| `channel` | repeated | all | stable / preview |
-| `turboismApi` | one | unset | strict version |
-| `cubismVersion` | one | unset | exact Editor release |
-| `platform` | repeated | all | currently windows-x64 |
-| `locale` | one | en | en / zh-Hans / ja |
-| `sort` | one | published-desc | published-desc / updated-desc / name-asc / name-desc |
-| `page` | one | 1 | integer >= 1 |
-| `pageSize` | one | 20 | 1–100 |
+| Parameter       | Cardinality | Default        | Constraint                                           |
+| --------------- | ----------: | -------------- | ---------------------------------------------------- |
+| `q`             |         one | empty          | trimmed literal, at most 200 Unicode code points     |
+| `trust`         |    repeated | all            | official / reviewed-third-party                      |
+| `category`      |    repeated | all            | v3 category token                                    |
+| `tag`           |    repeated | all            | v3 tag token                                         |
+| `channel`       |    repeated | all            | stable / preview                                     |
+| `turboismApi`   |         one | unset          | strict version                                       |
+| `cubismVersion` |         one | unset          | exact Editor release                                 |
+| `platform`      |    repeated | all            | currently windows-x64                                |
+| `locale`        |         one | en             | en / zh-Hans / ja                                    |
+| `sort`          |         one | published-desc | published-desc / updated-desc / name-asc / name-desc |
+| `page`          |         one | 1              | integer >= 1                                         |
+| `pageSize`      |         one | 20             | 1–100                                                |
 
 Repeated values within a field are OR. Different fields are AND. Duplicate repeated values normalize to one. Unknown parameters and duplicate scalar parameters return `400 invalid_query`.
 

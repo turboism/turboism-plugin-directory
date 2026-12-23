@@ -212,7 +212,9 @@ export function SubmitWizard() {
 
   const [repoInput, setRepoInput] = useState(repoQueryParam);
   const [releasesLoading, setReleasesLoading] = useState(false);
-  const [releasesError, setReleasesError] = useState<{ code?: string; message: string } | null>(null);
+  const [releasesError, setReleasesError] = useState<{ code?: string; message: string } | null>(
+    null,
+  );
   const [releasesData, setReleasesData] = useState<ReleasesLookupResponse | null>(null);
 
   const [selectedTag, setSelectedTag] = useState("");
@@ -220,7 +222,9 @@ export function SubmitWizard() {
 
   // Direct Upload state
   const [uploadTarget, setUploadTarget] = useState<SelectedUploadTarget | null>(null);
-  const [stagedChunkedUpload, setStagedChunkedUpload] = useState<ChunkedUploadDescriptor | null>(null);
+  const [stagedChunkedUpload, setStagedChunkedUpload] = useState<ChunkedUploadDescriptor | null>(
+    null,
+  );
   const [uploadProgressText, setUploadProgressText] = useState<string | null>(null);
   const [dragActive, setDragActive] = useState(false);
   const archiveInputRef = useRef<HTMLInputElement | null>(null);
@@ -310,11 +314,7 @@ export function SubmitWizard() {
       if (!response.ok) {
         const errPayload = (await response.json().catch(() => ({}))) as SubmissionApiErrorPayload;
         setReposError(
-          resolveSubmissionErrorMessage(
-            copy,
-            errPayload.error?.code,
-            errPayload.error?.message,
-          ),
+          resolveSubmissionErrorMessage(copy, errPayload.error?.code, errPayload.error?.message),
         );
         return;
       }
@@ -689,8 +689,7 @@ export function SubmitWizard() {
       const fetchInit = await prepareRequestInitForMode({ reuseStagedChunks: false });
       const response = await fetch(withBasePath("/api/submissions/preflight"), fetchInit);
       const payload = (await response.json().catch(() => ({}))) as
-        | PreflightSuccessResponse
-        | SubmissionApiErrorPayload;
+        PreflightSuccessResponse | SubmissionApiErrorPayload;
 
       if (!response.ok || !("ok" in payload) || !payload.ok) {
         const errObj = "error" in payload ? payload.error : undefined;
@@ -741,8 +740,7 @@ export function SubmitWizard() {
       const fetchInit = await prepareRequestInitForMode({ reuseStagedChunks: true });
       const response = await fetch(withBasePath("/api/submissions/submit"), fetchInit);
       const payload = (await response.json().catch(() => ({}))) as
-        | SubmitPrSuccessResponse
-        | SubmissionApiErrorPayload;
+        SubmitPrSuccessResponse | SubmissionApiErrorPayload;
 
       if (!response.ok || !("ok" in payload) || !payload.ok) {
         const errObj = "error" in payload ? payload.error : undefined;
@@ -754,7 +752,9 @@ export function SubmitWizard() {
     } catch (error) {
       const errWithCode = error as Error & { apiCode?: string };
       if (errWithCode?.apiCode) {
-        setSubmitError(resolveSubmissionErrorMessage(copy, errWithCode.apiCode, errWithCode.message));
+        setSubmitError(
+          resolveSubmissionErrorMessage(copy, errWithCode.apiCode, errWithCode.message),
+        );
       } else {
         setSubmitError(copy.submissionErrors.unknown);
       }
@@ -845,9 +845,7 @@ export function SubmitWizard() {
             </div>
 
             {!session?.capabilities.oauthConfigured && !session?.capabilities.devMockEnabled ? (
-              <StatusBanner tone="warning">
-                {copy.auth.oauthUnavailable}
-              </StatusBanner>
+              <StatusBanner tone="warning">{copy.auth.oauthUnavailable}</StatusBanner>
             ) : (
               <div className="flex flex-wrap items-center gap-3">
                 <a
@@ -959,7 +957,10 @@ export function SubmitWizard() {
               </div>
 
               {mode === "upload" ? (
-                <form onSubmit={(event) => void handleRunPreflight(event)} className="space-y-6 pt-2 border-t border-[var(--tb-border)]">
+                <form
+                  onSubmit={(event) => void handleRunPreflight(event)}
+                  className="space-y-6 pt-2 border-t border-[var(--tb-border)]"
+                >
                   <div
                     onDragOver={(event) => {
                       event.preventDefault();
@@ -1023,7 +1024,9 @@ export function SubmitWizard() {
                       <div className="flex items-center gap-2.5 text-sm text-emerald-950">
                         <CheckCircle2 size={17} className="text-emerald-600 shrink-0" />
                         <span className="font-medium">{copy.submit.selectedPackageLabel}:</span>
-                        <code className="font-mono text-xs font-semibold">{uploadTarget.displayName}</code>
+                        <code className="font-mono text-xs font-semibold">
+                          {uploadTarget.displayName}
+                        </code>
                         <span className="font-mono text-xs text-emerald-800">
                           ({formatByteSize(uploadTarget.totalBytes)})
                         </span>
@@ -1076,7 +1079,7 @@ export function SubmitWizard() {
                         <FileCheck2 size={16} />
                       )}
                       {preflightLoading
-                        ? uploadProgressText ?? copy.submit.runningPreflight
+                        ? (uploadProgressText ?? copy.submit.runningPreflight)
                         : copy.submit.runPreflightButton}
                     </button>
                   </div>
@@ -1111,9 +1114,7 @@ export function SubmitWizard() {
                           {copy.submit.repoDropdownLabel}
                         </span>
                         <select
-                          value={
-                            repos.some((r) => r.fullName === repoInput) ? repoInput : ""
-                          }
+                          value={repos.some((r) => r.fullName === repoInput) ? repoInput : ""}
                           onChange={(event) => {
                             const val = event.target.value;
                             if (!val) return;
@@ -1124,7 +1125,9 @@ export function SubmitWizard() {
                           className="tb-focus-ring w-full rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] px-3.5 py-2.5 text-sm text-[var(--tb-ink)] focus:border-[var(--tb-violet)]"
                         >
                           <option value="">
-                            {reposLoading ? copy.submit.loadingRepos : copy.submit.repoDropdownPlaceholder}
+                            {reposLoading
+                              ? copy.submit.loadingRepos
+                              : copy.submit.repoDropdownPlaceholder}
                           </option>
                           {repos.map((repo) => (
                             <option key={repo.id} value={repo.fullName}>
@@ -1135,7 +1138,10 @@ export function SubmitWizard() {
                       </label>
 
                       <div className="space-y-1.5">
-                        <label htmlFor="manual-repo-input" className="block text-xs font-mono font-semibold uppercase tracking-wider text-[var(--tb-muted)]">
+                        <label
+                          htmlFor="manual-repo-input"
+                          className="block text-xs font-mono font-semibold uppercase tracking-wider text-[var(--tb-muted)]"
+                        >
                           {copy.submit.manualRepoLabel}
                         </label>
                         <div className="flex gap-2">
@@ -1186,7 +1192,10 @@ export function SubmitWizard() {
                   )}
 
                   {releasesData && (
-                    <form onSubmit={(event) => void handleRunPreflight(event)} className="space-y-6 pt-4 border-t border-[var(--tb-border)]">
+                    <form
+                      onSubmit={(event) => void handleRunPreflight(event)}
+                      className="space-y-6 pt-4 border-t border-[var(--tb-border)]"
+                    >
                       <div className="flex flex-wrap items-center gap-2.5">
                         <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-300 bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-800">
                           <CheckCircle2 size={14} />
@@ -1214,9 +1223,7 @@ export function SubmitWizard() {
                       )}
 
                       {releasesData.releases.length === 0 ? (
-                        <StatusBanner tone="warning">
-                          {copy.submit.noEligibleReleases}
-                        </StatusBanner>
+                        <StatusBanner tone="warning">{copy.submit.noEligibleReleases}</StatusBanner>
                       ) : (
                         <>
                           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -1585,8 +1592,8 @@ function Step2PreflightAndSubmit({
               {!submitResult.simulated && (
                 <p className="text-sm text-[var(--tb-muted)] mt-1">
                   #{submitResult.pr.prNumber} ·{" "}
-                  {copy.submit.submitActionLabels[submitResult.pr.action] ?? submitResult.pr.action} ·{" "}
-                  <code className="font-mono text-xs">{submitResult.pr.filePath}</code>
+                  {copy.submit.submitActionLabels[submitResult.pr.action] ?? submitResult.pr.action}{" "}
+                  · <code className="font-mono text-xs">{submitResult.pr.filePath}</code>
                 </p>
               )}
             </div>
@@ -1716,7 +1723,11 @@ function Step2PreflightAndSubmit({
                   {copy.submit.slugLabel}
                 </dt>
                 <dd className="font-mono text-xs font-semibold text-[var(--tb-ink)]">
-                  /plugins{resolvePluginPublicRoutePath({ slug: preview.card.slug, trust: preview.card.trust }, manifest.submitter.login)}
+                  /plugins
+                  {resolvePluginPublicRoutePath(
+                    { slug: preview.card.slug, trust: preview.card.trust },
+                    manifest.submitter.login,
+                  )}
                 </dd>
               </div>
 
@@ -1746,7 +1757,12 @@ function Step2PreflightAndSubmit({
                   {copy.submit.projectUrlLabel}
                 </dt>
                 <dd className="font-mono text-xs text-[var(--tb-violet)] break-all">
-                  <a href={preview.card.repository} target="_blank" rel="noreferrer" className="hover:underline">
+                  <a
+                    href={preview.card.repository}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="hover:underline"
+                  >
                     {preview.card.repository}
                   </a>
                 </dd>
@@ -1757,7 +1773,12 @@ function Step2PreflightAndSubmit({
                   {copy.supportLabel}
                 </dt>
                 <dd className="font-mono text-xs text-[var(--tb-violet)] break-all">
-                  <a href={preview.card.support} target="_blank" rel="noreferrer" className="hover:underline">
+                  <a
+                    href={preview.card.support}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="hover:underline"
+                  >
                     {preview.card.support}
                   </a>
                 </dd>
@@ -1780,7 +1801,8 @@ function Step2PreflightAndSubmit({
                   {copy.submit.artifactSizeLabel} ({releaseSummary.artifact.fileName})
                 </dt>
                 <dd className="font-mono text-xs text-[var(--tb-ink)] break-all">
-                  {formatByteSize(releaseSummary.artifact.size)} · SHA-256: {releaseSummary.artifact.sha256}
+                  {formatByteSize(releaseSummary.artifact.size)} · SHA-256:{" "}
+                  {releaseSummary.artifact.sha256}
                 </dd>
               </div>
             </dl>
@@ -1788,9 +1810,7 @@ function Step2PreflightAndSubmit({
 
           <div className="rounded-2xl border border-[var(--tb-border)] bg-white p-6 md:p-8 shadow-sm space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 className="text-lg font-bold text-[var(--tb-ink)]">
-                {copy.submit.l2AuditTitle}
-              </h2>
+              <h2 className="text-lg font-bold text-[var(--tb-ink)]">{copy.submit.l2AuditTitle}</h2>
               <div className="flex flex-wrap items-center gap-2">
                 {!isPythonPackage && (
                   <>
@@ -1801,7 +1821,8 @@ function Step2PreflightAndSubmit({
                       className={`rounded-full border px-3 py-1 font-mono text-xs font-semibold ${riskBadgeClassName(bytecodeAudit.riskLevel)}`}
                     >
                       {copy.submit.riskLevelLabel}:{" "}
-                      {copy.submit.riskLevelLabels[bytecodeAudit.riskLevel] ?? bytecodeAudit.riskLevel}
+                      {copy.submit.riskLevelLabels[bytecodeAudit.riskLevel] ??
+                        bytecodeAudit.riskLevel}
                     </span>
                   </>
                 )}
@@ -1923,7 +1944,8 @@ function Step2PreflightAndSubmit({
                     {localizedPreview.name}
                   </h4>
                   <p className="text-xs font-medium text-[var(--tb-muted)] mb-2">
-                    {copy.authorFilterLabel}: <span className="text-[var(--tb-ink)]">{preview.card.author}</span>
+                    {copy.authorFilterLabel}:{" "}
+                    <span className="text-[var(--tb-ink)]">{preview.card.author}</span>
                   </p>
                   <p className="text-sm text-[var(--tb-muted)] leading-relaxed mb-4">
                     {localizedPreview.summary}
@@ -2003,11 +2025,7 @@ function Step2PreflightAndSubmit({
               </span>
             </label>
 
-            {submitError && (
-              <StatusBanner tone="error">
-                {submitError}
-              </StatusBanner>
-            )}
+            {submitError && <StatusBanner tone="error">{submitError}</StatusBanner>}
 
             <div className="flex justify-end">
               <button

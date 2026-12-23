@@ -1,4 +1,8 @@
-import type { BytecodeAuditReport, BytecodeFinding, DeclaredPermissionInput } from "./bytecode-scan.mjs";
+import type {
+  BytecodeAuditReport,
+  BytecodeFinding,
+  DeclaredPermissionInput,
+} from "./bytecode-scan.mjs";
 
 export interface PythonSourceScanResult {
   fileName: string;

@@ -47,7 +47,13 @@ import {
   verifyCatalogBytes,
 } from "../../lib/catalog-v2/catalog.mjs";
 import { writeGenerationReadmes } from "../../lib/catalog-v2/readme.mjs";
-import { POINTER_FILE, commitPointer, loadCurrentGeneration, nextGenerationId, stageGeneration } from "../../lib/catalog-v2/storage.mjs";
+import {
+  POINTER_FILE,
+  commitPointer,
+  loadCurrentGeneration,
+  nextGenerationId,
+  stageGeneration,
+} from "../../lib/catalog-v2/storage.mjs";
 
 const args = process.argv.slice(2);
 const argValue = (name) => {
@@ -108,7 +114,10 @@ function checkPublicationInvariant(outDir, canonicalBuf, keyId, trustedKeys, sou
     if (error?.code === "ENOENT") {
       pointerPresent = false;
     } else {
-      return { ok: false, message: `cannot inspect the publication root (${error?.code ?? error?.message}); refusing to publish` };
+      return {
+        ok: false,
+        message: `cannot inspect the publication root (${error?.code ?? error?.message}); refusing to publish`,
+      };
     }
   }
   if (!pointerPresent) {
@@ -120,7 +129,10 @@ function checkPublicationInvariant(outDir, canonicalBuf, keyId, trustedKeys, sou
       // Only ENOENT means the root is absent (a true first launch); any
       // other filesystem error fails closed.
       if (error?.code !== "ENOENT") {
-        return { ok: false, message: `cannot read the publication root (${error?.code ?? error?.message}); refusing to publish` };
+        return {
+          ok: false,
+          message: `cannot read the publication root (${error?.code ?? error?.message}); refusing to publish`,
+        };
       }
     }
     if (entries !== null && entries.length > 0) {
@@ -133,13 +145,19 @@ function checkPublicationInvariant(outDir, canonicalBuf, keyId, trustedKeys, sou
   }
   const loaded = loadCurrentGeneration(outDir);
   if (!loaded.ok) {
-    return { ok: false, message: `the current pair is missing or torn (${loaded.message}); refusing to publish around it` };
+    return {
+      ok: false,
+      message: `the current pair is missing or torn (${loaded.message}); refusing to publish around it`,
+    };
   }
-  const verified = verifyCatalogBytes(loaded.catalogBytes, loaded.sigBytes, trustedKeys, { requireProduction: true });
+  const verified = verifyCatalogBytes(loaded.catalogBytes, loaded.sigBytes, trustedKeys, {
+    requireProduction: true,
+  });
   if (!verified.ok) {
     return {
       ok: false,
-      message: "the current pair failed production verification against the trusted allowlist; refusing to publish around it",
+      message:
+        "the current pair failed production verification against the trusted allowlist; refusing to publish around it",
     };
   }
   if (canonicalBuf.equals(loaded.catalogBytes)) {
@@ -181,7 +199,7 @@ try {
   fail("manifest", "JAR manifest must be a readable JSON file");
 }
 if (typeof manifest !== "object" || manifest === null || Array.isArray(manifest)) {
-  fail("manifest", "JAR manifest must map \"<pluginId>@<version>\" to a .jar path");
+  fail("manifest", 'JAR manifest must map "<pluginId>@<version>" to a .jar path');
 }
 let bindings = 0;
 for (const plugin of catalog.plugins) {
@@ -191,14 +209,22 @@ for (const plugin of catalog.plugins) {
       fail("binding", `no JAR for ${plugin.id}@${release.version}`);
     }
     if (!/\.(?:jar|zip)$/i.test(jarPath)) {
-      fail("binding", `artifact for ${plugin.id}@${release.version} must be a .jar or .zip file, got "${jarPath}"`);
+      fail(
+        "binding",
+        `artifact for ${plugin.id}@${release.version} must be a .jar or .zip file, got "${jarPath}"`,
+      );
     }
     const bound = checkJarBinding(path.resolve(jarPath), release, plugin.id);
     if (!bound.ok) {
       for (const issue of bound.errors) {
-        console.error(`binding error (${plugin.id}@${release.version}): ${issue.path}: ${issue.message}`);
+        console.error(
+          `binding error (${plugin.id}@${release.version}): ${issue.path}: ${issue.message}`,
+        );
       }
-      fail("binding", `${bound.errors.length} binding issue(s) for ${plugin.id}@${release.version}`);
+      fail(
+        "binding",
+        `${bound.errors.length} binding issue(s) for ${plugin.id}@${release.version}`,
+      );
     }
     bindings += 1;
   }
@@ -216,7 +242,13 @@ const keysCheck = loadTrustedKeys(keysPath);
 if (!keysCheck.ok) {
   fail("verification", keysCheck.message);
 }
-const invariant = checkPublicationInvariant(outDir, canonicalBuf, keyId, keysCheck.keys, catalog.catalogVersion);
+const invariant = checkPublicationInvariant(
+  outDir,
+  canonicalBuf,
+  keyId,
+  keysCheck.keys,
+  catalog.catalogVersion,
+);
 if (!invariant.ok) {
   fail("invariant", invariant.message);
 }
@@ -239,9 +271,14 @@ if (!signed.ok) {
 const envelopeBytes = stringifyCanonical(signed.envelope, "envelope");
 
 // Stage 5: verify the exact staged bytes against the allowlist (production).
-const verified = verifyCatalogBytes(canonicalBuf, Buffer.from(envelopeBytes, "utf8"), keysCheck.keys, {
-  requireProduction: true,
-});
+const verified = verifyCatalogBytes(
+  canonicalBuf,
+  Buffer.from(envelopeBytes, "utf8"),
+  keysCheck.keys,
+  {
+    requireProduction: true,
+  },
+);
 if (!verified.ok) {
   for (const issue of verified.errors) {
     console.error(`verify error: ${issue.path}: ${issue.message}`);
@@ -250,7 +287,9 @@ if (!verified.ok) {
 }
 
 if (dryRun) {
-  console.log(`dry-run OK: ${canonicalBytes.length} canonical bytes, envelope for "${keyId}" verified; nothing written`);
+  console.log(
+    `dry-run OK: ${canonicalBytes.length} canonical bytes, envelope for "${keyId}" verified; nothing written`,
+  );
   process.exit(0);
 }
 
@@ -259,14 +298,22 @@ const next = nextGenerationId(outDir);
 if (!next.ok) {
   fail("staging", next.message);
 }
-const staged = stageGeneration(outDir, next.id, Buffer.from(canonicalBytes, "utf8"), Buffer.from(envelopeBytes, "utf8"));
+const staged = stageGeneration(
+  outDir,
+  next.id,
+  Buffer.from(canonicalBytes, "utf8"),
+  Buffer.from(envelopeBytes, "utf8"),
+);
 if (!staged.ok) {
   fail("staging", staged.message);
 }
 try {
   writeGenerationReadmes(staged.genDir, manifest);
 } catch (error) {
-  fail("readmes", `cannot extract or write generation READMEs: ${error instanceof Error ? error.message : String(error)}`);
+  fail(
+    "readmes",
+    `cannot extract or write generation READMEs: ${error instanceof Error ? error.message : String(error)}`,
+  );
 }
 const committed = commitPointer(outDir, next.id);
 if (!committed.ok) {

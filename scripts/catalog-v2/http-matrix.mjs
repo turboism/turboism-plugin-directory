@@ -59,12 +59,17 @@ for (const [name, url] of [
   const envelope = jsonEnvelope(response.body);
   report(
     `GET ${name} returns the catalog_unavailable envelope`,
-    response.status === 503 && envelope && envelope.error && envelope.error.code === "catalog_unavailable",
+    response.status === 503 &&
+      envelope &&
+      envelope.error &&
+      envelope.error.code === "catalog_unavailable",
     JSON.stringify(envelope?.error?.code ?? response.body.toString().slice(0, 60)),
   );
   report(
     `GET ${name} has error content type and nosniff`,
-    response.status === 503 && response.headers.get("content-type") === ERROR_CT && response.headers.get("x-content-type-options") === "nosniff",
+    response.status === 503 &&
+      response.headers.get("content-type") === ERROR_CT &&
+      response.headers.get("x-content-type-options") === "nosniff",
   );
   const head = await request("HEAD", url);
   report(
@@ -79,11 +84,21 @@ for (const [name, url] of [
 const post = await request("POST", catalogUrl);
 report("POST catalog is rejected (405)", post.status === 405, `status ${post.status}`);
 
-const v1Accept = await request("GET", catalogUrl, { Accept: "application/vnd.turboism.plugin-catalog+json;version=1" });
-report("unprovisioned version=1 Accept still fails closed with 503", v1Accept.status === 503 && jsonEnvelope(v1Accept.body)?.error?.code === "catalog_unavailable", `status ${v1Accept.status}`);
+const v1Accept = await request("GET", catalogUrl, {
+  Accept: "application/vnd.turboism.plugin-catalog+json;version=1",
+});
+report(
+  "unprovisioned version=1 Accept still fails closed with 503",
+  v1Accept.status === 503 && jsonEnvelope(v1Accept.body)?.error?.code === "catalog_unavailable",
+  `status ${v1Accept.status}`,
+);
 
 const q0Accept = await request("GET", catalogUrl, { Accept: `${CATALOG_CT};q=0` });
-report("unprovisioned q=0 Accept still fails closed with 503", q0Accept.status === 503, `status ${q0Accept.status}`);
+report(
+  "unprovisioned q=0 Accept still fails closed with 503",
+  q0Accept.status === 503,
+  `status ${q0Accept.status}`,
+);
 
 const home = await request("GET", baseUrl);
 report("site homepage still serves 200", home.status === 200, `status ${home.status}`);

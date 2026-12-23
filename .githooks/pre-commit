@@ -1,0 +1,15 @@
+#!/bin/sh
+# Runs Prettier and ESLint checks on staged files so commits cannot bypass CI formatting.
+set -eu
+
+if [ ! -x "./node_modules/.bin/prettier" ] || [ ! -x "./node_modules/.bin/eslint" ]; then
+  printf '%s\n' "pre-commit: run npm install before committing so local checks are available." >&2
+  exit 1
+fi
+
+./node_modules/.bin/prettier --check . >&2
+
+if git diff --cached --name-only --diff-filter=ACMR -- '*.js' '*.jsx' '*.mjs' '*.cjs' '*.ts' '*.tsx' | grep -q .; then
+  git diff --cached -z --name-only --diff-filter=ACMR -- '*.js' '*.jsx' '*.mjs' '*.cjs' '*.ts' '*.tsx' \
+    | xargs -0 ./node_modules/.bin/eslint --no-warn-ignored --
+fi

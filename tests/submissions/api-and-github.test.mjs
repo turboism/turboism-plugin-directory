@@ -1,7 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash, createVerify, generateKeyPairSync } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { neonConfig } from "@neondatabase/serverless";
@@ -185,8 +194,14 @@ function buildValidTestJarBytes() {
     { name: "META-INF/MANIFEST.MF", data: "Manifest-Version: 1.0\r\n\r\n" },
     { name: "META-INF/turboism/plugin.json", data: JSON.stringify(descriptor) },
     { name: "com/acme/meshhelper/MeshHelperPlugin.class", data: buildMinimalClassBytes() },
-    { name: "assets/mesh-helper/messages.properties", data: "plugin.name=Mesh Helper\nplugin.description=Inspect and refine mesh weights.\n" },
-    { name: "assets/mesh-helper/messages_zh_Hans.properties", data: "plugin.name=网格助手\nplugin.description=检查并优化网格权重。\n" },
+    {
+      name: "assets/mesh-helper/messages.properties",
+      data: "plugin.name=Mesh Helper\nplugin.description=Inspect and refine mesh weights.\n",
+    },
+    {
+      name: "assets/mesh-helper/messages_zh_Hans.properties",
+      data: "plugin.name=网格助手\nplugin.description=检查并优化网格权重。\n",
+    },
     { name: "META-INF/turboism/readme/README.md", data: "# Mesh Helper\n\nSafe markdown docs.\n" },
   ]);
 }
@@ -210,9 +225,10 @@ function makeBaseOwnership() {
 }
 
 function extractCookiePairs(response) {
-  const setCookies = typeof response.headers.getSetCookie === "function"
-    ? response.headers.getSetCookie()
-    : [response.headers.get("set-cookie")].filter(Boolean);
+  const setCookies =
+    typeof response.headers.getSetCookie === "function"
+      ? response.headers.getSetCookie()
+      : [response.headers.get("set-cookie")].filter(Boolean);
   const map = {};
   for (const headerValue of setCookies) {
     const firstPart = headerValue.split(";")[0];
@@ -236,10 +252,12 @@ test("buildGitHubAuthorizeUrl includes scope for Ov* OAuth Apps and omits scope 
     codeChallenge: "pkce_challenge_456",
   };
 
-  const oauthAppUrl = new URL(buildGitHubAuthorizeUrl({
-    clientId: "Ov23liClassicOAuthApp",
-    ...baseParams,
-  }));
+  const oauthAppUrl = new URL(
+    buildGitHubAuthorizeUrl({
+      clientId: "Ov23liClassicOAuthApp",
+      ...baseParams,
+    }),
+  );
   assert.equal(oauthAppUrl.origin, "https://github.com");
   assert.equal(oauthAppUrl.pathname, "/login/oauth/authorize");
   assert.equal(oauthAppUrl.searchParams.get("client_id"), "Ov23liClassicOAuthApp");
@@ -250,10 +268,12 @@ test("buildGitHubAuthorizeUrl includes scope for Ov* OAuth Apps and omits scope 
   assert.equal(oauthAppUrl.searchParams.get("code_challenge_method"), "S256");
 
   for (const appClientId of ["Iv1.unifiedAppClient", "Iv23liUnifiedAppClient"]) {
-    const githubAppUrl = new URL(buildGitHubAuthorizeUrl({
-      clientId: appClientId,
-      ...baseParams,
-    }));
+    const githubAppUrl = new URL(
+      buildGitHubAuthorizeUrl({
+        clientId: appClientId,
+        ...baseParams,
+      }),
+    );
     assert.equal(githubAppUrl.origin, "https://github.com");
     assert.equal(githubAppUrl.pathname, "/login/oauth/authorize");
     assert.equal(githubAppUrl.searchParams.get("client_id"), appClientId);
@@ -268,7 +288,11 @@ test("buildGitHubAuthorizeUrl includes scope for Ov* OAuth Apps and omits scope 
 test("createGitHubAppJwt signs valid RS256 token with clock-drift backdate and 9-minute expiry", () => {
   const { privateKey, publicKey } = makeRsaKeyPair();
   const nowSec = 1_760_000_000;
-  const jwt = createGitHubAppJwt({ appId: "123456", privateKeyPem: privateKey, nowSeconds: nowSec });
+  const jwt = createGitHubAppJwt({
+    appId: "123456",
+    privateKeyPem: privateKey,
+    nowSeconds: nowSec,
+  });
   const parts = jwt.split(".");
   assert.equal(parts.length, 3);
 
@@ -314,35 +338,39 @@ test("downloadGitHubReleaseJar follows allowlisted redirects, rejects untrusted 
 
     const blockedDest = path.join(workDir, "blocked.jar");
     await assert.rejects(
-      () => downloadGitHubReleaseJar({
-        url: `https://github.com/${TEST_REPO_FULL_NAME}/releases/download/${TEST_TAG}/${TEST_ASSET_NAME}`,
-        destPath: blockedDest,
-        fetchImpl: async () => new Response(null, {
-          status: 302,
-          headers: { location: "https://evil.example/malware.jar" },
+      () =>
+        downloadGitHubReleaseJar({
+          url: `https://github.com/${TEST_REPO_FULL_NAME}/releases/download/${TEST_TAG}/${TEST_ASSET_NAME}`,
+          destPath: blockedDest,
+          fetchImpl: async () =>
+            new Response(null, {
+              status: 302,
+              headers: { location: "https://evil.example/malware.jar" },
+            }),
         }),
-      }),
       (error) => error.code === ERROR_CODES.UNTRUSTED_DOWNLOAD_HOST,
     );
     assert.equal(existsSync(blockedDest), false);
 
     const oversizeDest = path.join(workDir, "oversize.jar");
     await assert.rejects(
-      () => downloadGitHubReleaseJar({
-        url: `https://github.com/${TEST_REPO_FULL_NAME}/releases/download/${TEST_TAG}/${TEST_ASSET_NAME}`,
-        expectedSize: 16,
-        destPath: oversizeDest,
-        fetchImpl: async () => new Response(
-          new ReadableStream({
-            start(controller) {
-              controller.enqueue(new Uint8Array(10));
-              controller.enqueue(new Uint8Array(20));
-              controller.close();
-            },
-          }),
-          { status: 200 },
-        ),
-      }),
+      () =>
+        downloadGitHubReleaseJar({
+          url: `https://github.com/${TEST_REPO_FULL_NAME}/releases/download/${TEST_TAG}/${TEST_ASSET_NAME}`,
+          expectedSize: 16,
+          destPath: oversizeDest,
+          fetchImpl: async () =>
+            new Response(
+              new ReadableStream({
+                start(controller) {
+                  controller.enqueue(new Uint8Array(10));
+                  controller.enqueue(new Uint8Array(20));
+                  controller.close();
+                },
+              }),
+              { status: 200 },
+            ),
+        }),
       (error) => error.code === ERROR_CODES.ARTIFACT_SIZE_INVALID,
     );
     assert.equal(existsSync(oversizeDest), false);
@@ -431,14 +459,20 @@ test("OAuth login, callback, session, logout, state mismatch, CSRF guard, and de
   assert.equal(badStateJson.error.code, "oauth_state_mismatch");
 
   const callbackRes = await handleAuthGitHubCallback(
-    new Request(`${PUBLIC_ORIGIN}/plugins/api/auth/github/callback?code=code_ok&state=${encodeURIComponent(state)}`, {
-      headers: { cookie: `${OAUTH_FLOW_COOKIE_NAME}=${loginCookies[OAUTH_FLOW_COOKIE_NAME]}` },
-    }),
+    new Request(
+      `${PUBLIC_ORIGIN}/plugins/api/auth/github/callback?code=code_ok&state=${encodeURIComponent(state)}`,
+      {
+        headers: { cookie: `${OAUTH_FLOW_COOKIE_NAME}=${loginCookies[OAUTH_FLOW_COOKIE_NAME]}` },
+      },
+    ),
     {
       env: oauthEnv,
       fetchImpl: async (url) => {
         if (url === "https://github.com/login/oauth/access_token") {
-          return new Response(JSON.stringify({ access_token: "gho_user_token", token_type: "bearer" }), { status: 200 });
+          return new Response(
+            JSON.stringify({ access_token: "gho_user_token", token_type: "bearer" }),
+            { status: 200 },
+          );
         }
         if (url === "https://api.github.com/user") {
           return new Response(
@@ -586,23 +620,32 @@ test("preflight and submit routes verify JAR on server, block CSRF, and open sub
         },
       ],
     };
-    if (url === `https://api.github.com/repos/${TEST_REPO_FULL_NAME}/releases/tags/${encodeURIComponent(TEST_TAG)}`) {
+    if (
+      url ===
+      `https://api.github.com/repos/${TEST_REPO_FULL_NAME}/releases/tags/${encodeURIComponent(TEST_TAG)}`
+    ) {
       return new Response(JSON.stringify(mockRelease), { status: 200 });
     }
     if (url.startsWith(`https://api.github.com/repos/${TEST_REPO_FULL_NAME}/releases`)) {
       return new Response(JSON.stringify([mockRelease]), { status: 200 });
     }
     if (url.startsWith(`https://api.github.com/repos/${TEST_REPO_FULL_NAME}/tags`)) {
-      return new Response(
-        JSON.stringify([{ name: TEST_TAG, commit: { sha: TEST_SOURCE_SHA } }]),
-        { status: 200 },
-      );
+      return new Response(JSON.stringify([{ name: TEST_TAG, commit: { sha: TEST_SOURCE_SHA } }]), {
+        status: 200,
+      });
     }
-    if (url === `https://api.github.com/repos/${TEST_REPO_FULL_NAME}/git/ref/tags/${encodeURIComponent(TEST_TAG)}`) {
-      return new Response(JSON.stringify({ object: { type: "tag", sha: "c".repeat(40) } }), { status: 200 });
+    if (
+      url ===
+      `https://api.github.com/repos/${TEST_REPO_FULL_NAME}/git/ref/tags/${encodeURIComponent(TEST_TAG)}`
+    ) {
+      return new Response(JSON.stringify({ object: { type: "tag", sha: "c".repeat(40) } }), {
+        status: 200,
+      });
     }
     if (url === `https://api.github.com/repos/${TEST_REPO_FULL_NAME}/git/tags/${"c".repeat(40)}`) {
-      return new Response(JSON.stringify({ object: { type: "commit", sha: TEST_SOURCE_SHA } }), { status: 200 });
+      return new Response(JSON.stringify({ object: { type: "commit", sha: TEST_SOURCE_SHA } }), {
+        status: 200,
+      });
     }
     if (url === `${TEST_REPO_URL}/releases/download/${TEST_TAG}/${TEST_ASSET_NAME}`) {
       return new Response(jarBytes, {
@@ -610,47 +653,104 @@ test("preflight and submit routes verify JAR on server, block CSRF, and open sub
         headers: { "content-length": String(jarBytes.byteLength) },
       });
     }
-    if (url === "https://api.github.com/app/installations/665544/access_tokens" && method === "POST") {
-      return new Response(JSON.stringify({ token: "ghs_install_tok", expires_at: "2026-10-05T09:30:00Z" }), { status: 201 });
+    if (
+      url === "https://api.github.com/app/installations/665544/access_tokens" &&
+      method === "POST"
+    ) {
+      return new Response(
+        JSON.stringify({ token: "ghs_install_tok", expires_at: "2026-10-05T09:30:00Z" }),
+        { status: 201 },
+      );
     }
-    if (url.startsWith("https://api.github.com/repos/turboism/turboism-plugin-directory/pulls?state=open")) {
+    if (
+      url.startsWith(
+        "https://api.github.com/repos/turboism/turboism-plugin-directory/pulls?state=open",
+      )
+    ) {
       return new Response(JSON.stringify([]), { status: 200 });
     }
-    if (url.startsWith("https://api.github.com/repos/turboism/turboism-plugin-directory/issues?state=open")) {
+    if (
+      url.startsWith(
+        "https://api.github.com/repos/turboism/turboism-plugin-directory/issues?state=open",
+      )
+    ) {
       return new Response(JSON.stringify([]), { status: 200 });
     }
-    if (url === "https://api.github.com/repos/turboism/turboism-plugin-directory/git/ref/heads/main") {
+    if (
+      url === "https://api.github.com/repos/turboism/turboism-plugin-directory/git/ref/heads/main"
+    ) {
       return new Response(JSON.stringify({ object: { sha: "d".repeat(40) } }), { status: 200 });
     }
-    if (url.startsWith("https://api.github.com/repos/turboism/turboism-plugin-directory/git/ref/heads/submission/")) {
+    if (
+      url.startsWith(
+        "https://api.github.com/repos/turboism/turboism-plugin-directory/git/ref/heads/submission/",
+      )
+    ) {
       return new Response(JSON.stringify({ message: "Not Found" }), { status: 404 });
     }
-    if (url === "https://api.github.com/repos/turboism/turboism-plugin-directory/git/refs" && method === "POST") {
+    if (
+      url === "https://api.github.com/repos/turboism/turboism-plugin-directory/git/refs" &&
+      method === "POST"
+    ) {
       createdBranch = JSON.parse(init.body);
       return new Response(JSON.stringify({ ref: createdBranch.ref }), { status: 201 });
     }
-    if (url.startsWith("https://api.github.com/repos/turboism/turboism-plugin-directory/contents/catalog/v2/submissions/") && method === "GET") {
+    if (
+      url.startsWith(
+        "https://api.github.com/repos/turboism/turboism-plugin-directory/contents/catalog/v2/submissions/",
+      ) &&
+      method === "GET"
+    ) {
       return new Response(JSON.stringify({ message: "Not Found" }), { status: 404 });
     }
-    if (url.startsWith("https://api.github.com/repos/turboism/turboism-plugin-directory/contents/catalog/v2/submissions/") && method === "PUT") {
+    if (
+      url.startsWith(
+        "https://api.github.com/repos/turboism/turboism-plugin-directory/contents/catalog/v2/submissions/",
+      ) &&
+      method === "PUT"
+    ) {
       committedFile = JSON.parse(init.body);
       return new Response(JSON.stringify({ content: { path: url } }), { status: 201 });
     }
-    if (url === "https://api.github.com/repos/turboism/turboism-plugin-directory/pulls" && method === "POST") {
+    if (
+      url === "https://api.github.com/repos/turboism/turboism-plugin-directory/pulls" &&
+      method === "POST"
+    ) {
       createdPr = JSON.parse(init.body);
-      return new Response(JSON.stringify({ number: 42, html_url: "https://github.com/turboism/turboism-plugin-directory/pull/42" }), { status: 201 });
+      return new Response(
+        JSON.stringify({
+          number: 42,
+          html_url: "https://github.com/turboism/turboism-plugin-directory/pull/42",
+        }),
+        { status: 201 },
+      );
     }
-    if (url === "https://api.github.com/repos/turboism/turboism-plugin-directory/issues/42/labels" && method === "POST") {
+    if (
+      url === "https://api.github.com/repos/turboism/turboism-plugin-directory/issues/42/labels" &&
+      method === "POST"
+    ) {
       appliedLabels = JSON.parse(init.body);
       return new Response(JSON.stringify([]), { status: 200 });
     }
-    if (url === "https://api.github.com/repos/turboism/turboism-plugin-directory/pulls/42/merge" && method === "PUT") {
+    if (
+      url === "https://api.github.com/repos/turboism/turboism-plugin-directory/pulls/42/merge" &&
+      method === "PUT"
+    ) {
       return new Response(JSON.stringify({ sha: "a".repeat(40), merged: true }), { status: 200 });
     }
-    if (url.startsWith("https://api.github.com/repos/turboism/turboism-plugin-directory/git/refs/heads/submission/") && method === "DELETE") {
+    if (
+      url.startsWith(
+        "https://api.github.com/repos/turboism/turboism-plugin-directory/git/refs/heads/submission/",
+      ) &&
+      method === "DELETE"
+    ) {
       return new Response(null, { status: 204 });
     }
-    if (url.startsWith("https://api.github.com/repos/turboism/turboism-plugin-directory/issues?state=all")) {
+    if (
+      url.startsWith(
+        "https://api.github.com/repos/turboism/turboism-plugin-directory/issues?state=all",
+      )
+    ) {
       return new Response(
         JSON.stringify([
           {
@@ -660,7 +760,11 @@ test("preflight and submit routes verify JAR on server, block CSRF, and open sub
             state: "open",
             created_at: TEST_PUBLISHED_AT,
             updated_at: TEST_PUBLISHED_AT,
-            labels: [{ name: "plugin-submission" }, { name: `author-id:${TEST_USER.githubId}` }, { name: "slug:mesh-helper" }],
+            labels: [
+              { name: "plugin-submission" },
+              { name: `author-id:${TEST_USER.githubId}` },
+              { name: "slug:mesh-helper" },
+            ],
             pull_request: { merged_at: null },
           },
         ]),
@@ -683,9 +787,12 @@ test("preflight and submit routes verify JAR on server, block CSRF, and open sub
   assert.equal((await reposRes.json()).repositories[0].fullName, TEST_REPO_FULL_NAME);
 
   const releasesRes = await handleSubmissionsReleases(
-    new Request(`${PUBLIC_ORIGIN}/plugins/api/submissions/releases?repo=${encodeURIComponent(TEST_REPO_FULL_NAME)}`, {
-      headers: { cookie: `${SESSION_COOKIE_NAME}=${sessionToken}` },
-    }),
+    new Request(
+      `${PUBLIC_ORIGIN}/plugins/api/submissions/releases?repo=${encodeURIComponent(TEST_REPO_FULL_NAME)}`,
+      {
+        headers: { cookie: `${SESSION_COOKIE_NAME}=${sessionToken}` },
+      },
+    ),
     { env, fetchImpl: mockGitHubFetch, catalog, ownership },
   );
   assert.equal(releasesRes.status, 200);
@@ -711,7 +818,9 @@ test("preflight and submit routes verify JAR on server, block CSRF, and open sub
   const preflightJson = await preflightRes.json();
   assert.equal(preflightJson.ok, true);
   assert.match(preflightJson.manifest.plugin.slug, /^[0-9a-z]{8}$/);
-  assert.ok(preflightJson.preview.readmesHtml.en.includes('<h2 id="readme-mesh-helper">Mesh Helper</h2>'));
+  assert.ok(
+    preflightJson.preview.readmesHtml.en.includes('<h2 id="readme-mesh-helper">Mesh Helper</h2>'),
+  );
 
   const submitRes = await handleSubmissionsSubmit(
     new Request(`${PUBLIC_ORIGIN}/plugins/api/submissions/submit`, {
@@ -734,7 +843,9 @@ test("preflight and submit routes verify JAR on server, block CSRF, and open sub
   const submitJson = await submitRes.json();
   assert.equal(submitJson.pr.prNumber, 42);
   assert.match(createdBranch.ref, /^refs\/heads\/submission\/[0-9a-z]{8}-v1\.0\.0$/);
-  const assignedSlug = createdBranch.ref.match(/^refs\/heads\/submission\/([0-9a-z]{8})-v1\.0\.0$/)[1];
+  const assignedSlug = createdBranch.ref.match(
+    /^refs\/heads\/submission\/([0-9a-z]{8})-v1\.0\.0$/,
+  )[1];
   assert.ok(committedFile.content);
   assert.ok(createdPr.body.includes("Turboism Directory App Bot"));
   assert.equal(submitJson.pr.action, "merged");
@@ -897,7 +1008,10 @@ test("ingest-submission --dry-run and sync-merged-submissions verify remote JAR 
     assert.equal(catalogValidation.catalog.plugins.length, 1);
     const ownershipValidation = parseOwnershipRegistry(readFileSync(ownershipPath));
     assert.equal(ownershipValidation.ok, true);
-    assert.equal(ownershipValidation.registry.claims["com.acme.mesh-helper"].ownerGithubId, TEST_USER.githubId);
+    assert.equal(
+      ownershipValidation.registry.claims["com.acme.mesh-helper"].ownerGithubId,
+      TEST_USER.githubId,
+    );
 
     const secondSync = await syncMergedSubmissions({
       submissionsDir,
@@ -985,10 +1099,16 @@ test("handleSubmissionsVisibility enforces ownership and updates catalog/v2/owne
 
   const mockFetch = async (url, init = {}) => {
     const method = (init.method ?? "GET").toUpperCase();
-    if (url === "https://api.github.com/app/installations/665544/access_tokens" && method === "POST") {
-      return new Response(JSON.stringify({ token: "ghs_install_tok", expires_at: "2026-10-05T09:30:00Z" }), {
-        status: 201,
-      });
+    if (
+      url === "https://api.github.com/app/installations/665544/access_tokens" &&
+      method === "POST"
+    ) {
+      return new Response(
+        JSON.stringify({ token: "ghs_install_tok", expires_at: "2026-10-05T09:30:00Z" }),
+        {
+          status: 201,
+        },
+      );
     }
     if (
       url ===
@@ -1009,7 +1129,9 @@ test("handleSubmissionsVisibility enforces ownership and updates catalog/v2/owne
       method === "PUT"
     ) {
       committedPayload = JSON.parse(init.body);
-      remoteOwnership = JSON.parse(Buffer.from(committedPayload.content, "base64").toString("utf8"));
+      remoteOwnership = JSON.parse(
+        Buffer.from(committedPayload.content, "base64").toString("utf8"),
+      );
       return new Response(
         JSON.stringify({
           commit: {
@@ -1020,7 +1142,11 @@ test("handleSubmissionsVisibility enforces ownership and updates catalog/v2/owne
         { status: 200 },
       );
     }
-    if (url.startsWith("https://api.github.com/repos/turboism/turboism-plugin-directory/issues?state=all")) {
+    if (
+      url.startsWith(
+        "https://api.github.com/repos/turboism/turboism-plugin-directory/issues?state=all",
+      )
+    ) {
       return new Response(JSON.stringify([]), { status: 200 });
     }
     throw new Error(`Unexpected visibility fetch: ${method} ${url}`);
@@ -1133,8 +1259,16 @@ test("Neon Postgres store updates visibility and re-signs Ed25519 catalog instan
         }
         if (sql.startsWith("INSERT INTO plugin_visibility")) {
           for (let i = 0; i < params.length; i += 8) {
-            const [pluginId, slug, ownerGithubId, ownerLogin, repoId, repository, claimedAt, hidden] =
-              params.slice(i, i + 8);
+            const [
+              pluginId,
+              slug,
+              ownerGithubId,
+              ownerLogin,
+              repoId,
+              repository,
+              claimedAt,
+              hidden,
+            ] = params.slice(i, i + 8);
             if (!visibilityRows.has(pluginId)) {
               visibilityRows.set(pluginId, {
                 plugin_id: pluginId,
@@ -1371,13 +1505,25 @@ test("loadPluginMetrics queries a single plugin_id row in Neon and reads memory 
         return [];
       },
     };
-    assert.deepEqual(await loadPluginMetrics("", { sqlImpl: guardSql }), { downloads: 0, likes: 0 });
-    assert.deepEqual(await loadPluginMetrics("   ", { sqlImpl: guardSql }), { downloads: 0, likes: 0 });
-    assert.deepEqual(await loadPluginMetrics(null, { sqlImpl: guardSql }), { downloads: 0, likes: 0 });
+    assert.deepEqual(await loadPluginMetrics("", { sqlImpl: guardSql }), {
+      downloads: 0,
+      likes: 0,
+    });
+    assert.deepEqual(await loadPluginMetrics("   ", { sqlImpl: guardSql }), {
+      downloads: 0,
+      likes: 0,
+    });
+    assert.deepEqual(await loadPluginMetrics(null, { sqlImpl: guardSql }), {
+      downloads: 0,
+      likes: 0,
+    });
     assert.equal(sqlCalls, 0);
 
     // Memory fallback: missing plugin returns zeros without inserting into memoryMetrics.
-    assert.deepEqual(await loadPluginMetrics("com.acme.missing", { env: {} }), { downloads: 0, likes: 0 });
+    assert.deepEqual(await loadPluginMetrics("com.acme.missing", { env: {} }), {
+      downloads: 0,
+      likes: 0,
+    });
     assert.deepEqual(await loadPluginMetricsMap({ env: {} }), {});
 
     await recordPluginDownload({ pluginId: "com.acme.mesh-helper", env: {} });
@@ -1388,9 +1534,17 @@ test("loadPluginMetrics queries a single plugin_id row in Neon and reads memory 
     assert.deepEqual(memMetric, { downloads: 2, likes: 1 });
     // Returned object must be a copy so caller mutation cannot corrupt memoryMetrics.
     memMetric.downloads = 999;
-    assert.deepEqual(await loadPluginMetrics("com.acme.mesh-helper", { env: {} }), { downloads: 2, likes: 1 });
-    assert.deepEqual(await loadPluginMetrics("com.acme.other", { env: {} }), { downloads: 0, likes: 0 });
-    assert.deepEqual(Object.keys(await loadPluginMetricsMap({ env: {} })), ["com.acme.mesh-helper"]);
+    assert.deepEqual(await loadPluginMetrics("com.acme.mesh-helper", { env: {} }), {
+      downloads: 2,
+      likes: 1,
+    });
+    assert.deepEqual(await loadPluginMetrics("com.acme.other", { env: {} }), {
+      downloads: 0,
+      likes: 0,
+    });
+    assert.deepEqual(Object.keys(await loadPluginMetricsMap({ env: {} })), [
+      "com.acme.mesh-helper",
+    ]);
 
     // Neon mock sqlImpl: executes parameterized single-row primary-key query.
     const metricRows = new Map([
@@ -1521,7 +1675,8 @@ test("detail page caches primitive-argument lookups per request and queries sing
           return [];
         }
         if (sql.startsWith("INSERT INTO plugin_visibility")) {
-          const [pluginId, slug, ownerGithubId, ownerLogin, repoId, repository, claimedAt, hidden] = params;
+          const [pluginId, slug, ownerGithubId, ownerLogin, repoId, repository, claimedAt, hidden] =
+            params;
           if (!visibilityRows.has(pluginId)) {
             visibilityRows.set(pluginId, {
               plugin_id: pluginId,
@@ -1564,7 +1719,10 @@ test("detail page caches primitive-argument lookups per request and queries sing
         }
         if (sql.startsWith("SELECT plugin_id, downloads, likes FROM plugin_metrics")) {
           queryCounts.pluginMetricsFullScan += 1;
-          return [...metricsRows.entries()].map(([plugin_id, counts]) => ({ plugin_id, ...counts }));
+          return [...metricsRows.entries()].map(([plugin_id, counts]) => ({
+            plugin_id,
+            ...counts,
+          }));
         }
         throw new Error(`Unexpected SQL in detail regression test: ${sql}`);
       },
@@ -1743,7 +1901,8 @@ test("Neon cold-start initialization coalesces concurrent callers and batches qu
       const batchQueries = httpRequests[0].queries;
       assert.ok(Array.isArray(batchQueries), "expected sql.transaction HTTP batch payload");
       const ddlQueries = batchQueries.filter(
-        (q) => q.query.trim().startsWith("CREATE TABLE") || q.query.trim().startsWith("CREATE INDEX"),
+        (q) =>
+          q.query.trim().startsWith("CREATE TABLE") || q.query.trim().startsWith("CREATE INDEX"),
       );
       const ownershipInserts = batchQueries.filter((q) =>
         q.query.trim().startsWith("INSERT INTO plugin_visibility"),
@@ -2074,9 +2233,12 @@ test("GitHub repository endpoints and verifyRemoteRepositoryPublisher reject Goo
   assert.equal((await orgReleasesRes.json()).error.code, "github_auth_required");
 
   const manifestReleasesRes = await handleSubmissionsReleases(
-    new Request(`${PUBLIC_ORIGIN}/plugins/api/submissions/releases?repo=victim-user/target-plugin`, {
-      headers: { cookie: `${SESSION_COOKIE_NAME}=${discordSessionCookie}` },
-    }),
+    new Request(
+      `${PUBLIC_ORIGIN}/plugins/api/submissions/releases?repo=victim-user/target-plugin`,
+      {
+        headers: { cookie: `${SESSION_COOKIE_NAME}=${discordSessionCookie}` },
+      },
+    ),
     { env, fetchImpl: mockGitHubFetch, catalog: emptyCatalog, ownership: emptyOwnership },
   );
   assert.equal(manifestReleasesRes.status, 403);
@@ -2112,7 +2274,11 @@ test("GitHub repository endpoints and verifyRemoteRepositoryPublisher reject Goo
   assert.equal(discordSubmitRes.status, 403);
   assert.equal((await discordSubmitRes.json()).error.code, "github_auth_required");
 
-  assert.equal(fetchCalls, 0, "Non-GitHub sessions must be rejected before any outbound GitHub API calls");
+  assert.equal(
+    fetchCalls,
+    0,
+    "Non-GitHub sessions must be rejected before any outbound GitHub API calls",
+  );
 });
 
 test("submission source catalog and ownership caches reuse unchanged files, invalidate on stat change, evict oldest, and fail closed", async () => {
@@ -2129,8 +2295,16 @@ test("submission source catalog and ownership caches reuse unchanged files, inva
     // 1. Cache hit reuse on unchanged stat fingerprints.
     const first = loadSourceCatalogAndOwnership({ catalogPath, ownershipPath });
     const second = loadSourceCatalogAndOwnership({ catalogPath, ownershipPath });
-    assert.equal(second.catalog, first.catalog, "Unchanged catalog.json should reuse cached object reference");
-    assert.equal(second.ownership, first.ownership, "Unchanged ownership.json should reuse cached object reference");
+    assert.equal(
+      second.catalog,
+      first.catalog,
+      "Unchanged catalog.json should reuse cached object reference",
+    );
+    assert.equal(
+      second.ownership,
+      first.ownership,
+      "Unchanged ownership.json should reuse cached object reference",
+    );
 
     // 2. Updating catalog.json invalidates only the catalog cache entry.
     const updatedCatalog = { ...baseCatalog, catalogVersion: 2 };
@@ -2139,9 +2313,17 @@ test("submission source catalog and ownership caches reuse unchanged files, inva
     utimesSync(catalogPath, futureTime, futureTime);
 
     const third = loadSourceCatalogAndOwnership({ catalogPath, ownershipPath });
-    assert.notEqual(third.catalog, first.catalog, "Modified catalog.json should trigger fresh validation");
+    assert.notEqual(
+      third.catalog,
+      first.catalog,
+      "Modified catalog.json should trigger fresh validation",
+    );
     assert.equal(third.catalog.catalogVersion, 2);
-    assert.equal(third.ownership, first.ownership, "Unchanged ownership.json should stay cached when catalog changes");
+    assert.equal(
+      third.ownership,
+      first.ownership,
+      "Unchanged ownership.json should stay cached when catalog changes",
+    );
 
     // 3. Updating ownership.json invalidates only the ownership cache entry.
     const updatedOwnership = {
@@ -2162,8 +2344,16 @@ test("submission source catalog and ownership caches reuse unchanged files, inva
     utimesSync(ownershipPath, laterTime, laterTime);
 
     const fourth = loadSourceCatalogAndOwnership({ catalogPath, ownershipPath });
-    assert.equal(fourth.catalog, third.catalog, "Unchanged catalog.json should stay cached when ownership changes");
-    assert.notEqual(fourth.ownership, first.ownership, "Modified ownership.json should trigger fresh parse");
+    assert.equal(
+      fourth.catalog,
+      third.catalog,
+      "Unchanged catalog.json should stay cached when ownership changes",
+    );
+    assert.notEqual(
+      fourth.ownership,
+      first.ownership,
+      "Modified ownership.json should trigger fresh parse",
+    );
     assert.equal(fourth.ownership.claims["com.acme.mesh-helper"].slug, "mesh-helper");
 
     // 4. Explicit catalog/ownership overrides bypass disk reads completely.
@@ -2235,7 +2425,11 @@ test("submission source catalog and ownership caches reuse unchanged files, inva
       loadedRefs.push(loadSourceCatalog({ catalogPath: p }));
     }
     const reloadedOldest = loadSourceCatalog({ catalogPath: paths[0] });
-    assert.notEqual(reloadedOldest, loadedRefs[0], "Oldest entry beyond bounded cache capacity should be evicted");
+    assert.notEqual(
+      reloadedOldest,
+      loadedRefs[0],
+      "Oldest entry beyond bounded cache capacity should be evicted",
+    );
     const reloadedNewest = loadSourceCatalog({ catalogPath: paths[9] });
     assert.equal(reloadedNewest, loadedRefs[9], "Most recent entry should remain cached");
   } finally {
@@ -2296,10 +2490,16 @@ test("handleSubmissionsVisibility skips catalog reads in all modes and skips loc
     let remoteOwnership = structuredClone(localOwnership);
     const mockBotFetch = async (url, init = {}) => {
       const method = (init.method ?? "GET").toUpperCase();
-      if (url === "https://api.github.com/app/installations/665544/access_tokens" && method === "POST") {
-        return new Response(JSON.stringify({ token: "ghs_vis_tok", expires_at: "2026-10-05T09:30:00Z" }), {
-          status: 201,
-        });
+      if (
+        url === "https://api.github.com/app/installations/665544/access_tokens" &&
+        method === "POST"
+      ) {
+        return new Response(
+          JSON.stringify({ token: "ghs_vis_tok", expires_at: "2026-10-05T09:30:00Z" }),
+          {
+            status: 201,
+          },
+        );
       }
       if (
         url ===
@@ -2309,7 +2509,9 @@ test("handleSubmissionsVisibility skips catalog reads in all modes and skips loc
         return new Response(
           JSON.stringify({
             sha: "sha_ownership_bot",
-            content: Buffer.from(JSON.stringify(remoteOwnership, null, 2), "utf8").toString("base64"),
+            content: Buffer.from(JSON.stringify(remoteOwnership, null, 2), "utf8").toString(
+              "base64",
+            ),
           }),
           { status: 200 },
         );
@@ -2325,7 +2527,8 @@ test("handleSubmissionsVisibility skips catalog reads in all modes and skips loc
           JSON.stringify({
             commit: {
               sha: "commit_vis_noread",
-              html_url: "https://github.com/turboism/turboism-plugin-directory/commit/commit_vis_noread",
+              html_url:
+                "https://github.com/turboism/turboism-plugin-directory/commit/commit_vis_noread",
             },
           }),
           { status: 200 },
@@ -2368,9 +2571,21 @@ test("handleSubmissionsVisibility skips catalog reads in all modes and skips loc
         if (/SELECT\s+COUNT\(\*\)/i.test(sqlText) && /plugin_visibility/i.test(sqlText)) {
           return [{ cnt: String(neonClaims.size) }];
         }
-        if (/SELECT\s+plugin_id,\s*owner_github_id,\s*hidden\s+FROM\s+plugin_visibility/i.test(sqlText)) {
+        if (
+          /SELECT\s+plugin_id,\s*owner_github_id,\s*hidden\s+FROM\s+plugin_visibility/i.test(
+            sqlText,
+          )
+        ) {
           const row = neonClaims.get(params[0]);
-          return row ? [{ plugin_id: row.plugin_id, owner_github_id: String(row.owner_github_id), hidden: row.hidden }] : [];
+          return row
+            ? [
+                {
+                  plugin_id: row.plugin_id,
+                  owner_github_id: String(row.owner_github_id),
+                  hidden: row.hidden,
+                },
+              ]
+            : [];
         }
         if (/UPDATE\s+plugin_visibility\s+SET\s+hidden/i.test(sqlText)) {
           const row = neonClaims.get(params[1]);
@@ -2418,11 +2633,14 @@ test("handleSubmissionsVisibility skips catalog reads in all modes and skips loc
     assert.equal(devMockJson.hidden, true);
     assert.equal(devMockJson.changed, true);
 
-    const devMockMissingOwnershipRes = await handleSubmissionsVisibility(makeVisibilityRequest(true), {
-      env: devMockEnv,
-      catalogPath: missingCatalogPath,
-      ownershipPath: missingOwnershipPath,
-    });
+    const devMockMissingOwnershipRes = await handleSubmissionsVisibility(
+      makeVisibilityRequest(true),
+      {
+        env: devMockEnv,
+        catalogPath: missingCatalogPath,
+        ownershipPath: missingOwnershipPath,
+      },
+    );
     assert.equal(devMockMissingOwnershipRes.status, 500);
     assert.equal((await devMockMissingOwnershipRes.json()).error.code, "catalog_load_failed");
 

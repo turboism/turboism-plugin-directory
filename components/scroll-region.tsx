@@ -22,11 +22,7 @@ export type ScrollRegionProps = Omit<
  * Keyboard-accessible horizontal scroll container for wide tables and data regions.
  * Satisfies WCAG 2.2 SC 1.4.10 (Reflow) and SC 2.1.1 (Keyboard) via G202, G225, and ARIA20.
  */
-export function ScrollRegion({
-  children,
-  className = "",
-  ...props
-}: ScrollRegionProps) {
+export function ScrollRegion({ children, className = "", ...props }: ScrollRegionProps) {
   return (
     <div
       {...props}

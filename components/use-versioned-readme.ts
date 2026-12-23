@@ -54,7 +54,7 @@ export function useVersionedReadme({
   const requestKey = `${cacheKey}::${retryNonce}`;
 
   const cachedReadmes = cacheKey ? cache.get(cacheKey) : undefined;
-  const cachedEnglish = englishCacheKey ? cache.get(englishCacheKey)?.en ?? null : null;
+  const cachedEnglish = englishCacheKey ? (cache.get(englishCacheKey)?.en ?? null) : null;
   const isCached = cachedReadmes !== undefined;
 
   useEffect(() => {

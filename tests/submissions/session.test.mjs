@@ -26,7 +26,9 @@ test("createOAuthPkcePair produces RFC 7636 S256 verifier, challenge, and state"
   assert.equal(pair.codeChallengeMethod, "S256");
   assert.ok(pair.codeVerifier.length >= 43);
   assert.ok(pair.state.length >= 24);
-  const expectedChallenge = createHash("sha256").update(pair.codeVerifier, "ascii").digest("base64url");
+  const expectedChallenge = createHash("sha256")
+    .update(pair.codeVerifier, "ascii")
+    .digest("base64url");
   assert.equal(pair.codeChallenge, expectedChallenge);
 });
 
@@ -62,7 +64,12 @@ test("sealSession and verifySession require positive integer githubId and reject
   );
 
   const token = sealSession(
-    { githubId: 42, login: "octocat", name: "The Octocat", avatarUrl: "https://avatars.githubusercontent.com/u/42" },
+    {
+      githubId: 42,
+      login: "octocat",
+      name: "The Octocat",
+      avatarUrl: "https://avatars.githubusercontent.com/u/42",
+    },
     TEST_SECRET,
     { nowMs },
   );
@@ -76,10 +83,20 @@ test("sealSession and verifySession require positive integer githubId and reject
 
   const parts = token.split(".");
   const forgedPayload = Buffer.from(
-    JSON.stringify({ githubId: 99, login: "mallory", name: "", avatarUrl: "", issuedAt: 100, expiresAt: 9_999_999_999 }),
+    JSON.stringify({
+      githubId: 99,
+      login: "mallory",
+      name: "",
+      avatarUrl: "",
+      issuedAt: 100,
+      expiresAt: 9_999_999_999,
+    }),
     "utf8",
   ).toString("base64url");
-  assert.equal(verifySession(`${parts[0]}.${forgedPayload}.${parts[2]}`, TEST_SECRET, { nowMs }).ok, false);
+  assert.equal(
+    verifySession(`${parts[0]}.${forgedPayload}.${parts[2]}`, TEST_SECRET, { nowMs }).ok,
+    false,
+  );
 });
 
 test("sealSession and verifySession preserve Google and Discord identities and reject malformed provider fields", () => {
@@ -138,14 +155,24 @@ test("sealSession and verifySession preserve Google and Discord identities and r
     expiresAt: issuedAt + 3600,
   };
   const forge = (extra) => {
-    const payload = Buffer.from(JSON.stringify({ ...basePayload, ...extra }), "utf8").toString("base64url");
-    const signature = createHmac("sha256", TEST_SECRET).update(`v1.${payload}`, "utf8").digest("base64url");
+    const payload = Buffer.from(JSON.stringify({ ...basePayload, ...extra }), "utf8").toString(
+      "base64url",
+    );
+    const signature = createHmac("sha256", TEST_SECRET)
+      .update(`v1.${payload}`, "utf8")
+      .digest("base64url");
     return `v1.${payload}.${signature}`;
   };
 
   assert.equal(verifySession(forge({ provider: "attacker" }), TEST_SECRET, { nowMs }).ok, false);
-  assert.equal(verifySession(forge({ provider: "google", googleId: "" }), TEST_SECRET, { nowMs }).ok, false);
-  assert.equal(verifySession(forge({ provider: "discord", discordId: 7 }), TEST_SECRET, { nowMs }).ok, false);
+  assert.equal(
+    verifySession(forge({ provider: "google", googleId: "" }), TEST_SECRET, { nowMs }).ok,
+    false,
+  );
+  assert.equal(
+    verifySession(forge({ provider: "discord", discordId: 7 }), TEST_SECRET, { nowMs }).ok,
+    false,
+  );
 });
 
 test("isDevMockAuthEnabled only permits mock auth outside production with ALLOW_DEV_MOCK_AUTH=1", () => {
@@ -155,7 +182,10 @@ test("isDevMockAuthEnabled only permits mock auth outside production with ALLOW_
 });
 
 test("sanitizeReturnTo blocks open redirects and keeps valid /plugins relative targets", () => {
-  assert.equal(sanitizeReturnTo("/plugins/submit?step=2#preview"), "/plugins/submit?step=2#preview");
+  assert.equal(
+    sanitizeReturnTo("/plugins/submit?step=2#preview"),
+    "/plugins/submit?step=2#preview",
+  );
   assert.equal(sanitizeReturnTo("/plugins"), "/plugins");
   assert.equal(sanitizeReturnTo("https://evil.example/plugins"), "/plugins");
   assert.equal(sanitizeReturnTo("//evil.example/plugins"), "/plugins");
@@ -175,16 +205,18 @@ test("resolvePublicOrigin prefers PUBLIC_APP_ORIGIN and permits only trusted pro
   );
   assert.equal(
     resolvePublicOrigin(
-      { headers: { "x-forwarded-host": "preview-123.trycloudflare.com", "x-forwarded-proto": "https" } },
+      {
+        headers: {
+          "x-forwarded-host": "preview-123.trycloudflare.com",
+          "x-forwarded-proto": "https",
+        },
+      },
       { NODE_ENV: "development" },
     ),
     "https://preview-123.trycloudflare.com",
   );
   assert.equal(
-    resolvePublicOrigin(
-      { headers: { host: "localhost:3000" } },
-      { NODE_ENV: "development" },
-    ),
+    resolvePublicOrigin({ headers: { host: "localhost:3000" } }, { NODE_ENV: "development" }),
     "http://localhost:3000",
   );
   assert.equal(
@@ -220,7 +252,9 @@ test("serializeAuthCookie and parseCookieHeader enforce host-only HttpOnly SameS
 });
 
 test("the session cookie spans the apex host while the OAuth flow cookie stays under /plugins", () => {
-  const sessionCookie = serializeAuthCookie(SESSION_COOKIE_NAME, "abc.def.ghi", { origin: "https://turboism.dev" });
+  const sessionCookie = serializeAuthCookie(SESSION_COOKIE_NAME, "abc.def.ghi", {
+    origin: "https://turboism.dev",
+  });
   assert.ok(sessionCookie.includes("Path=/;"));
 
   const flowCookie = serializeAuthCookie(OAUTH_FLOW_COOKIE_NAME, "abc.def.ghi", {

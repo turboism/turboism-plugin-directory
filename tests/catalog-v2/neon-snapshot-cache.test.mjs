@@ -1,6 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
+import {
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  unlinkSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { neonConfig } from "@neondatabase/serverless";
@@ -27,13 +35,7 @@ import {
   loadLiveDirectorySnapshot,
   resetLiveDirectorySnapshotCacheForTest,
 } from "../../lib/directory.ts";
-import {
-  deployPair,
-  makeCatalog,
-  makeKeyPair,
-  makePlugin,
-  makeRelease,
-} from "./fixtures.mjs";
+import { deployPair, makeCatalog, makeKeyPair, makePlugin, makeRelease } from "./fixtures.mjs";
 import { signCatalogBytes, stringifyCanonical } from "../../lib/catalog-v2/catalog.mjs";
 
 let connectionCounter = 0;
@@ -167,7 +169,8 @@ function createNeonFetchHarness(state) {
           matched = true;
         }
       }
-      const catalogJsonBytes = catalogJsonValue === null ? 0 : Buffer.byteLength(catalogJsonValue, "utf8");
+      const catalogJsonBytes =
+        catalogJsonValue === null ? 0 : Buffer.byteLength(catalogJsonValue, "utf8");
       queries.push({ isConditional, catalogJsonBytes, matched });
       return sqlResult(
         [
@@ -177,13 +180,15 @@ function createNeonFetchHarness(state) {
           { name: "updated_at", dataTypeID: 25 },
           { name: "catalog_json", dataTypeID: 25 },
         ],
-        [[
-          row.generation_id,
-          String(row.catalog_version),
-          row.signature_json,
-          row.updated_at,
-          catalogJsonValue,
-        ]],
+        [
+          [
+            row.generation_id,
+            String(row.catalog_version),
+            row.signature_json,
+            row.updated_at,
+            catalogJsonValue,
+          ],
+        ],
       );
     }
     throw new Error(`Unexpected SQL in neon-snapshot-cache test: ${sql}`);
@@ -192,7 +197,9 @@ function createNeonFetchHarness(state) {
   const fetchFn = async (_url, init) => {
     const body = JSON.parse(init.body);
     if (Array.isArray(body.queries)) {
-      const results = body.queries.map((entry) => executeSingleQuery(entry.query, entry.params ?? []));
+      const results = body.queries.map((entry) =>
+        executeSingleQuery(entry.query, entry.params ?? []),
+      );
       return new Response(JSON.stringify({ results }), {
         status: 200,
         headers: { "content-type": "application/json" },
@@ -366,7 +373,11 @@ test("metadata changes (catalog_version, generation_id, updated_at, signature_js
     assert.ok(warmWithNewKeysFile);
     assert.equal(harness.queries[4].isConditional, false); // trustedKeysFile stamp changed
 
-    const reSigned = signCatalogBytes(v2Signed.catalogBytes, secondKey.privateKey, "turboism-official-v2");
+    const reSigned = signCatalogBytes(
+      v2Signed.catalogBytes,
+      secondKey.privateKey,
+      "turboism-official-v2",
+    );
     assert.equal(reSigned.ok, true);
     state.snapshot = {
       ...state.snapshot,
@@ -831,7 +842,10 @@ test("serveLiveCatalog, serveLiveSignature, and serveLiveSearch preserve exact H
     const env = { DATABASE_URL: uniqueDatabaseUrl("http-sem") };
     const storage = { dir, trustedKeysFile, env };
 
-    const catRes = await serveLiveCatalog(new Request("https://plugin.turboism.dev/api/v2/catalog.json"), storage);
+    const catRes = await serveLiveCatalog(
+      new Request("https://plugin.turboism.dev/api/v2/catalog.json"),
+      storage,
+    );
     assert.equal(catRes.status, 200);
     assert.equal(catRes.headers.get("content-type"), CATALOG_CONTENT_TYPE);
     assert.equal(catRes.headers.get("cache-control"), CATALOG_CACHE_CONTROL);
@@ -847,27 +861,40 @@ test("serveLiveCatalog, serveLiveSignature, and serveLiveSearch preserve exact H
       true,
     );
     assert.equal(catHead.status, 200);
-    assert.equal(catHead.headers.get("content-length"), String(provisioned.catalogBytes.byteLength));
+    assert.equal(
+      catHead.headers.get("content-length"),
+      String(provisioned.catalogBytes.byteLength),
+    );
 
     const cat304 = await serveLiveCatalog(
-      new Request("https://plugin.turboism.dev/api/v2/catalog.json", { headers: { "If-None-Match": catEtag } }),
+      new Request("https://plugin.turboism.dev/api/v2/catalog.json", {
+        headers: { "If-None-Match": catEtag },
+      }),
       storage,
     );
     assert.equal(cat304.status, 304);
 
     const cat406 = await serveLiveCatalog(
-      new Request("https://plugin.turboism.dev/api/v2/catalog.json", { headers: { Accept: "text/html" } }),
+      new Request("https://plugin.turboism.dev/api/v2/catalog.json", {
+        headers: { Accept: "text/html" },
+      }),
       storage,
     );
     assert.equal(cat406.status, 406);
 
     // Warm signature & search
-    const sigRes = await serveLiveSignature(new Request("https://plugin.turboism.dev/api/v2/catalog.json.sig"), storage);
+    const sigRes = await serveLiveSignature(
+      new Request("https://plugin.turboism.dev/api/v2/catalog.json.sig"),
+      storage,
+    );
     assert.equal(sigRes.status, 200);
     assert.equal(sigRes.headers.get("content-type"), SIGNATURE_CONTENT_TYPE);
     assert.ok(Buffer.from(await sigRes.arrayBuffer()).equals(provisioned.sigBytes));
 
-    const searchRes = await serveLiveSearch(new Request("https://plugin.turboism.dev/api/v2/plugins?q=cache"), storage);
+    const searchRes = await serveLiveSearch(
+      new Request("https://plugin.turboism.dev/api/v2/plugins?q=cache"),
+      storage,
+    );
     assert.equal(searchRes.status, 200);
     assert.equal(searchRes.headers.get("content-type"), SEARCH_CONTENT_TYPE);
     assert.equal(searchRes.headers.get("cache-control"), SEARCH_CACHE_CONTROL);

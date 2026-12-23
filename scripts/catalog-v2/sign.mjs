@@ -24,7 +24,9 @@ const keyId = argValue("--key-id");
 const outPath = argValue("--out");
 
 if (!catalogPath || !keyPath || !keyId || !outPath) {
-  console.error("usage: node scripts/catalog-v2/sign.mjs --catalog <file.json> --key <private.pem> --key-id <id> --out <envelope.json>");
+  console.error(
+    "usage: node scripts/catalog-v2/sign.mjs --catalog <file.json> --key <private.pem> --key-id <id> --out <envelope.json>",
+  );
   process.exit(2);
 }
 
@@ -39,4 +41,6 @@ if (!signed.ok) {
 }
 const envelopeBytes = stringifyCanonical(signed.envelope, "envelope");
 writeFileSync(outPath, envelopeBytes, "utf8");
-console.log(`signed ${catalogPath} (${catalogBytes.byteLength} bytes) with key "${keyId}" -> ${outPath}`);
+console.log(
+  `signed ${catalogPath} (${catalogBytes.byteLength} bytes) with key "${keyId}" -> ${outPath}`,
+);

@@ -57,11 +57,25 @@ test("Python AST scanner detects subprocess, socket, eval, ctypes, and filesyste
     "network_io",
     "process_execution",
   ]);
-  assert.ok(report.findings.some((f) => f.category === "process_execution" && f.symbol.includes("subprocess")));
-  assert.ok(report.findings.some((f) => f.category === "network_io" && f.symbol.includes("socket")));
-  assert.ok(report.findings.some((f) => f.category === "dynamic_loading_or_reflection" && f.symbol === "eval"));
-  assert.ok(report.findings.some((f) => f.category === "native_or_unsafe" && f.symbol.includes("ctypes")));
-  assert.ok(report.findings.some((f) => f.category === "filesystem_io" && f.symbol.includes("write_text")));
+  assert.ok(
+    report.findings.some(
+      (f) => f.category === "process_execution" && f.symbol.includes("subprocess"),
+    ),
+  );
+  assert.ok(
+    report.findings.some((f) => f.category === "network_io" && f.symbol.includes("socket")),
+  );
+  assert.ok(
+    report.findings.some(
+      (f) => f.category === "dynamic_loading_or_reflection" && f.symbol === "eval",
+    ),
+  );
+  assert.ok(
+    report.findings.some((f) => f.category === "native_or_unsafe" && f.symbol.includes("ctypes")),
+  );
+  assert.ok(
+    report.findings.some((f) => f.category === "filesystem_io" && f.symbol.includes("write_text")),
+  );
 });
 
 test("Python AST scanner matches declared permissions and clears undeclaredCapabilities", () => {
@@ -89,7 +103,7 @@ test("Python AST scanner ignores comments and string literals", () => {
     "subprocess.Popen(['rm', '-rf', '/'])",
     "exec('evil')",
     '"""',
-    "MSG = 'open(\"/etc/passwd\", \"w\")'",
+    'MSG = \'open("/etc/passwd", "w")\'',
     "",
     "def enable():",
     "    return MSG",
@@ -118,7 +132,11 @@ test("Python preflight returns non-skipped python-ast audit with undeclared find
     releaseUrl: `https://github.com/${DIRECTORY_REPO}/releases/tag/third-party-py-audit-sample-v1.0.0`,
     publishedAt: "2026-09-01T00:00:00Z",
     sourceRevision: "b".repeat(40),
-    submitter: { githubId: 889002, login: "py-samples", verificationReason: "direct_package_upload" },
+    submitter: {
+      githubId: 889002,
+      login: "py-samples",
+      verificationReason: "direct_package_upload",
+    },
     repository: {
       id: 1309015710,
       url: `https://github.com/${DIRECTORY_REPO}`,
@@ -167,7 +185,7 @@ test("Python AST scanner analyzes f-string expressions and aliased dynamic built
     'name = "demo"',
     'msg = f"Hello {name}"',
     "hidden = f\"{__import__('subprocess').run(['id'])}\"",
-    'alias = eval',
+    "alias = eval",
     'alias("1 + 1")',
     'builtins_map = __builtins__["eval"]("2 + 2")',
   ].join("\n");
@@ -175,7 +193,8 @@ test("Python AST scanner analyzes f-string expressions and aliased dynamic built
   assert.ok(
     result.findings.some(
       (finding) =>
-        finding.category === "dynamic_loading_or_reflection" && finding.symbol === "token __import__",
+        finding.category === "dynamic_loading_or_reflection" &&
+        finding.symbol === "token __import__",
     ),
     "f-string expression imports must be analyzed",
   );
@@ -189,7 +208,8 @@ test("Python AST scanner analyzes f-string expressions and aliased dynamic built
   assert.ok(
     result.findings.some(
       (finding) =>
-        finding.category === "dynamic_loading_or_reflection" && finding.symbol === "token __builtins__",
+        finding.category === "dynamic_loading_or_reflection" &&
+        finding.symbol === "token __builtins__",
     ),
     "__builtins__ subscript access must be detected",
   );
@@ -199,5 +219,7 @@ test("Python AST scanner analyzes f-string expressions and aliased dynamic built
   );
 
   const benign = scanPythonSource('label = f"count={len(items)}"', "ok.py", []);
-  assert.ok(!benign.findings.some((finding) => finding.category === "dynamic_loading_or_reflection"));
+  assert.ok(
+    !benign.findings.some((finding) => finding.category === "dynamic_loading_or_reflection"),
+  );
 });

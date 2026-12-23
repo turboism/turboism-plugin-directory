@@ -229,7 +229,13 @@ export function extractRepoFullName(repositoryUrl: string): string {
   return repositoryUrl.replace(/^https:\/\/github\.com\//i, "").replace(/\/+$/, "");
 }
 
-export type { PublicRepositorySummary, EligibleRepositoryRelease, PreflightIssue, AuthorCatalogedPlugin, AuthorSubmissionPrItem };
+export type {
+  PublicRepositorySummary,
+  EligibleRepositoryRelease,
+  PreflightIssue,
+  AuthorCatalogedPlugin,
+  AuthorSubmissionPrItem,
+};
 
 /**
  * Builds the Discord login endpoint URL with a basePath-qualified return destination.

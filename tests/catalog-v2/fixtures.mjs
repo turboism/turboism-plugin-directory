@@ -12,7 +12,10 @@ import { commitPointer, stageGeneration } from "../../lib/catalog-v2/storage.mjs
 /** @returns {{ privateKey: string, publicKey: string }} PEM pair */
 export function makeKeyPair() {
   const { privateKey, publicKey } = generateKeyPairSync("ed25519");
-  return { privateKey: privateKey.export({ type: "pkcs8", format: "pem" }).toString(), publicKey: publicKey.export({ type: "spki", format: "pem" }).toString() };
+  return {
+    privateKey: privateKey.export({ type: "pkcs8", format: "pem" }).toString(),
+    publicKey: publicKey.export({ type: "spki", format: "pem" }).toString(),
+  };
 }
 
 /** Build a trusted-keys allowlist object (purpose is explicit so tests control requireProduction). */
@@ -108,13 +111,23 @@ export function makeDescriptor(overrides = {}) {
       main: "dev.turboism.plugin.projectinspector.ProjectInspectorPlugin",
       menu: "dev.turboism.plugin.projectinspector.MenuContributor",
     },
-    permissions: [{ id: "dev.turboism.plugin.core", scope: "application", reason: "inspect project files" }],
-    dependencies: [{ id: "dev.turboism.plugin.core", version: "[0.1.0,0.3.0)", type: "required", ordering: "none" }],
+    permissions: [
+      { id: "dev.turboism.plugin.core", scope: "application", reason: "inspect project files" },
+    ],
+    dependencies: [
+      {
+        id: "dev.turboism.plugin.core",
+        version: "[0.1.0,0.3.0)",
+        type: "required",
+        ordering: "none",
+      },
+    ],
     ...overrides,
   };
 }
 
-const ARTIFACT_URL = "https://github.com/turboism/turboism-releases/releases/download/v0.1.0/turboism-plugin-project-inspector-0.1.0.jar";
+const ARTIFACT_URL =
+  "https://github.com/turboism/turboism-releases/releases/download/v0.1.0/turboism-plugin-project-inspector-0.1.0.jar";
 
 /** Build a valid release object in canonical key order. */
 export function makeRelease(overrides = {}) {
@@ -129,8 +142,17 @@ export function makeRelease(overrides = {}) {
     requiresCubism: true,
     cubismVersions: ["5.3.02"],
     platforms: ["windows-x64"],
-    dependencies: [{ id: "dev.turboism.plugin.core", version: "[0.1.0,0.3.0)", type: "required", ordering: "none" }],
-    permissions: [{ id: "dev.turboism.plugin.core", scope: "application", reason: "inspect project files" }],
+    dependencies: [
+      {
+        id: "dev.turboism.plugin.core",
+        version: "[0.1.0,0.3.0)",
+        type: "required",
+        ordering: "none",
+      },
+    ],
+    permissions: [
+      { id: "dev.turboism.plugin.core", scope: "application", reason: "inspect project files" },
+    ],
     releaseUrl: "https://github.com/turboism/turboism-releases/releases/tag/v0.1.0",
     artifact: {
       mediaType: "application/java-archive",
@@ -195,10 +217,22 @@ export function makePopulatedDirectoryCatalog() {
         repository: "https://github.com/turboism/Turboism",
         support: "https://github.com/turboism/Turboism/issues",
         localizations: {
-          "zh-Hans": { name: "Turboism MCP 服务", summary: "通过本地 MCP 服务暴露 Cubism 工作区工具。" },
-          "zh-Hant": { name: "Turboism MCP 服務", summary: "透過本機 MCP 服務暴露 Cubism 工作區工具。" },
-          ja: { name: "Turboism MCP サーバー", summary: "ローカル MCP サーバー経由で Cubism ワークスペースツールを公開します。" },
-          ko: { name: "Turboism MCP 서버", summary: "로컬 MCP 서버를 통해 Cubism 작업 공간 도구를 노출합니다." },
+          "zh-Hans": {
+            name: "Turboism MCP 服务",
+            summary: "通过本地 MCP 服务暴露 Cubism 工作区工具。",
+          },
+          "zh-Hant": {
+            name: "Turboism MCP 服務",
+            summary: "透過本機 MCP 服務暴露 Cubism 工作區工具。",
+          },
+          ja: {
+            name: "Turboism MCP サーバー",
+            summary: "ローカル MCP サーバー経由で Cubism ワークスペースツールを公開します。",
+          },
+          ko: {
+            name: "Turboism MCP 서버",
+            summary: "로컬 MCP 서버를 통해 Cubism 작업 공간 도구를 노출합니다.",
+          },
         },
         releases: [
           makeRelease({
@@ -211,7 +245,8 @@ export function makePopulatedDirectoryCatalog() {
             turboismApi: "[0.1.0,0.2.0)",
             requiresCubism: true,
             cubismVersions: ["5.3.00", "5.3.02"],
-            releaseUrl: "https://github.com/turboism/turboism-plugin-directory/releases/tag/plugin-mcp-v0.1.0",
+            releaseUrl:
+              "https://github.com/turboism/turboism-plugin-directory/releases/tag/plugin-mcp-v0.1.0",
             artifact: {
               mediaType: "application/java-archive",
               fileName: "mcp-0.1.0.jar",
@@ -231,7 +266,8 @@ export function makePopulatedDirectoryCatalog() {
             turboismApi: "[0.1.0,0.2.0)",
             requiresCubism: true,
             cubismVersions: ["5.3.00", "5.3.02", "5.3.04"],
-            releaseUrl: "https://github.com/turboism/turboism-plugin-directory/releases/tag/plugin-mcp-v0.2.0",
+            releaseUrl:
+              "https://github.com/turboism/turboism-plugin-directory/releases/tag/plugin-mcp-v0.2.0",
             artifact: {
               mediaType: "application/java-archive",
               fileName: "mcp-0.2.0.jar",
@@ -255,7 +291,10 @@ export function makePopulatedDirectoryCatalog() {
         support: "https://github.com/turboism/Turboism/issues",
         localizations: {
           "zh-Hans": { name: "WebDAV 自动备份", summary: "将 Cubism 项目备份同步至 WebDAV 端点。" },
-          ja: { name: "WebDAV 自動バックアップ", summary: "Cubism プロジェクトのバックアップを WebDAV に同期します。" },
+          ja: {
+            name: "WebDAV 自動バックアップ",
+            summary: "Cubism プロジェクトのバックアップを WebDAV に同期します。",
+          },
         },
         releases: [
           makeRelease({
@@ -268,7 +307,8 @@ export function makePopulatedDirectoryCatalog() {
             turboismApi: "[0.1.0,0.2.0)",
             requiresCubism: false,
             cubismVersions: [],
-            releaseUrl: "https://github.com/turboism/turboism-plugin-directory/releases/tag/plugin-webdav-backup-v0.1.0",
+            releaseUrl:
+              "https://github.com/turboism/turboism-plugin-directory/releases/tag/plugin-webdav-backup-v0.1.0",
             artifact: {
               mediaType: "application/java-archive",
               fileName: "webdav-backup-0.1.0.jar",
@@ -288,7 +328,8 @@ export function makePopulatedDirectoryCatalog() {
             turboismApi: "[0.1.0,0.2.0)",
             requiresCubism: false,
             cubismVersions: [],
-            releaseUrl: "https://github.com/turboism/turboism-plugin-directory/releases/tag/plugin-webdav-backup-v0.2.0",
+            releaseUrl:
+              "https://github.com/turboism/turboism-plugin-directory/releases/tag/plugin-webdav-backup-v0.2.0",
             artifact: {
               mediaType: "application/java-archive",
               fileName: "webdav-backup-0.2.0.jar",
@@ -308,7 +349,16 @@ export function makePopulatedDirectoryCatalog() {
  * Provision a signed pair plus allowlist in a temp directory (the HTTP test
  * seam). Returns the dir paths and key material.
  */
-export function deployPair(dir, { catalog = makeCatalog(), keyId = "turboism-test-v2", purpose = "production", plugins = null, generationId = "00000001" } = {}) {
+export function deployPair(
+  dir,
+  {
+    catalog = makeCatalog(),
+    keyId = "turboism-test-v2",
+    purpose = "production",
+    plugins = null,
+    generationId = "00000001",
+  } = {},
+) {
   const object = plugins === null ? catalog : { ...catalog, plugins };
   const bytes = stringifyCanonical(object, "catalog");
   const keys = makeKeyPair();
@@ -317,11 +367,24 @@ export function deployPair(dir, { catalog = makeCatalog(), keyId = "turboism-tes
   if (!signed.ok) throw new Error(`fixture signing failed: ${signed.errors[0].message}`);
   const sigBytes = stringifyCanonical(signed.envelope, "envelope");
   mkdirSync(dir, { recursive: true });
-  const staged = stageGeneration(dir, generationId, Buffer.from(bytes, "utf8"), Buffer.from(sigBytes, "utf8"));
+  const staged = stageGeneration(
+    dir,
+    generationId,
+    Buffer.from(bytes, "utf8"),
+    Buffer.from(sigBytes, "utf8"),
+  );
   if (!staged.ok) throw new Error(`fixture staging failed: ${staged.message}`);
   const committed = commitPointer(dir, generationId);
   if (!committed.ok) throw new Error(`fixture pointer commit failed: ${committed.message}`);
   writeFileSync(path.join(dir, "trusted-keys.json"), JSON.stringify(allowlist), "utf8");
   writeFileSync(path.join(dir, "private.pem"), keys.privateKey, "utf8");
-  return { dir, catalogBytes: Buffer.from(bytes, "utf8"), sigBytes: Buffer.from(sigBytes, "utf8"), keys, allowlist, keyId, generationId };
+  return {
+    dir,
+    catalogBytes: Buffer.from(bytes, "utf8"),
+    sigBytes: Buffer.from(sigBytes, "utf8"),
+    keys,
+    allowlist,
+    keyId,
+    generationId,
+  };
 }

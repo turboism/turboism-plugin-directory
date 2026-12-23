@@ -31,7 +31,13 @@ import {
 } from "../../lib/directory.ts";
 import { withBasePath } from "../../lib/base-path.mjs";
 import { resolveExternalPluginLink } from "../../lib/directory-view.mjs";
-import { deployPair, makeCatalog, makePlugin, makePopulatedDirectoryCatalog, makeRelease } from "./fixtures.mjs";
+import {
+  deployPair,
+  makeCatalog,
+  makePlugin,
+  makePopulatedDirectoryCatalog,
+  makeRelease,
+} from "./fixtures.mjs";
 
 function tempDir() {
   return mkdtempSync(path.join(tmpdir(), "catalog-v2-directory-"));
@@ -40,15 +46,26 @@ function tempDir() {
 test("lib/directory.json is retired and current committed generation loads cleanly", async () => {
   assert.equal(existsSync(path.join(process.cwd(), "lib", "directory.json")), false);
   const snapshot = loadDirectorySnapshot();
-  const generationId = readFileSync(path.join(process.cwd(), "public", "api", "v2", "current"), "utf8");
-  const catalog = JSON.parse(readFileSync(path.join(process.cwd(), "public", "api", "v2", "generations", generationId, "catalog.json"), "utf8"));
+  const generationId = readFileSync(
+    path.join(process.cwd(), "public", "api", "v2", "current"),
+    "utf8",
+  );
+  const catalog = JSON.parse(
+    readFileSync(
+      path.join(process.cwd(), "public", "api", "v2", "generations", generationId, "catalog.json"),
+      "utf8",
+    ),
+  );
   assert.equal(snapshot.generationId, generationId);
   assert.equal(snapshot.catalogVersion, catalog.catalogVersion);
   assert.ok(snapshot.plugins.length > 0);
 
   const response = serveLegacyPlugins();
   assert.equal(response.status, 200);
-  assert.equal(response.headers.get("cache-control"), "public, max-age=60, stale-while-revalidate=86400");
+  assert.equal(
+    response.headers.get("cache-control"),
+    "public, max-age=60, stale-while-revalidate=86400",
+  );
   const data = await response.json();
   assert.equal(data.length, snapshot.plugins.length);
 });
@@ -114,16 +131,42 @@ test("populated signed generation projects latest active releases, 5 locales wit
     const all = getDirectoryPlugins(storage);
     const listing = getDirectoryListingPlugins(storage);
     assert.equal(listing.length, all.length);
-    assert.deepEqual(listing.map((p) => p.slug), all.map((p) => p.slug));
-    assert.ok(listing.every((p) => !("releases" in p) && !("sha256" in p) && !("dependencies" in p)));
-    assert.deepEqual(filterPlugins(listing, "서버", null, null, "ko").map((p) => p.slug), ["mcp"]);
-    assert.deepEqual(filterPlugins(listing, "5.3.04", null, null, "en").map((p) => p.slug), ["mcp"]);
-    assert.deepEqual(filterPlugins(all, "서버", null, null, "ko").map((p) => p.slug), ["mcp"]);
-    assert.deepEqual(filterPlugins(all, "服務", null, null, "zh-Hant").map((p) => p.slug), ["mcp"]);
-    assert.deepEqual(filterPlugins(all, "", "backup", null, "en").map((p) => p.slug), ["webdav-backup"]);
-    assert.deepEqual(filterPlugins(all, "", null, "integration", "en").map((p) => p.slug), ["mcp"]);
-    assert.deepEqual(filterPlugins(all, "5.3.04", null, null, "en").map((p) => p.slug), ["mcp"]);
-    assert.deepEqual( collectAvailableTags(all), ["agent", "automation", "backup", "mcp", "webdav"]);
+    assert.deepEqual(
+      listing.map((p) => p.slug),
+      all.map((p) => p.slug),
+    );
+    assert.ok(
+      listing.every((p) => !("releases" in p) && !("sha256" in p) && !("dependencies" in p)),
+    );
+    assert.deepEqual(
+      filterPlugins(listing, "서버", null, null, "ko").map((p) => p.slug),
+      ["mcp"],
+    );
+    assert.deepEqual(
+      filterPlugins(listing, "5.3.04", null, null, "en").map((p) => p.slug),
+      ["mcp"],
+    );
+    assert.deepEqual(
+      filterPlugins(all, "서버", null, null, "ko").map((p) => p.slug),
+      ["mcp"],
+    );
+    assert.deepEqual(
+      filterPlugins(all, "服務", null, null, "zh-Hant").map((p) => p.slug),
+      ["mcp"],
+    );
+    assert.deepEqual(
+      filterPlugins(all, "", "backup", null, "en").map((p) => p.slug),
+      ["webdav-backup"],
+    );
+    assert.deepEqual(
+      filterPlugins(all, "", null, "integration", "en").map((p) => p.slug),
+      ["mcp"],
+    );
+    assert.deepEqual(
+      filterPlugins(all, "5.3.04", null, null, "en").map((p) => p.slug),
+      ["mcp"],
+    );
+    assert.deepEqual(collectAvailableTags(all), ["agent", "automation", "backup", "mcp", "webdav"]);
     assert.deepEqual(collectAvailableCategories(all), ["integration", "workflow"]);
 
     // /api/plugins response on populated storage
@@ -198,15 +241,21 @@ test("framework floor badge names the exact prerelease when no stable build prov
   assert.equal(frameworkFloorOf("0.68.1"), "0.68.1");
   assert.equal(frameworkFloorOf("not-a-range"), null);
 
-  assert.deepEqual(formatFrameworkRequirement("0.67.0", heads), { label: "0.67.0+", kind: "stable" });
+  assert.deepEqual(formatFrameworkRequirement("0.67.0", heads), {
+    label: "0.67.0+",
+    kind: "stable",
+  });
   assert.deepEqual(formatFrameworkRequirement("0.68.1", heads), {
     label: "0.68.1.b11",
     kind: "beta",
   });
-  assert.deepEqual(formatFrameworkRequirement("0.68.0", { stable: "0.67.4", beta: "0.68.1-beta.11" }), {
-    label: "0.68.1.b11",
-    kind: "beta",
-  });
+  assert.deepEqual(
+    formatFrameworkRequirement("0.68.0", { stable: "0.67.4", beta: "0.68.1-beta.11" }),
+    {
+      label: "0.68.1.b11",
+      kind: "beta",
+    },
+  );
   assert.deepEqual(formatFrameworkRequirement("0.67.0", { nightly: "0.68.1-0.nightly.88" }), {
     label: "0.68.1-0.nightly.88",
     kind: "nightly",
@@ -231,7 +280,11 @@ test("directory view preserves reviewed-third-party trust, forwards permissions,
   const dir = tempDir();
   try {
     const permissions = [
-      { id: "dev.turboism.permission.network", scope: "application", reason: "Sync presets over HTTPS." },
+      {
+        id: "dev.turboism.permission.network",
+        scope: "application",
+        reason: "Sync presets over HTTPS.",
+      },
     ];
     const catalog = makeCatalog({
       plugins: [
@@ -271,7 +324,9 @@ test("directory view preserves reviewed-third-party trust, forwards permissions,
       ["core-helper"],
     );
     assert.deepEqual(
-      filterPlugins(listing, "", null, null, "en", null, null, "reviewed-third-party").map((p) => p.slug),
+      filterPlugins(listing, "", null, null, "en", null, null, "reviewed-third-party").map(
+        (p) => p.slug,
+      ),
       ["mesh-sync"],
     );
   } finally {
@@ -361,10 +416,20 @@ test("live visibility overrides hide and restore third-party plugins immediately
 
 test("resolveExternalPluginLink hides empty, brand-placeholder, and directory-host fallback URLs on third-party plugins", () => {
   assert.equal(resolveExternalPluginLink("", { trust: "reviewed-third-party" }), null);
-  assert.equal(resolveExternalPluginLink("https://turboism.dev/", { trust: "reviewed-third-party" }), null);
-  assert.equal(resolveExternalPluginLink("https://turboism.dev/sdk/index.html", { trust: "reviewed-third-party" }), null);
   assert.equal(
-    resolveExternalPluginLink("https://github.com/turboism/turboism-plugin-directory/issues", { trust: "reviewed-third-party" }),
+    resolveExternalPluginLink("https://turboism.dev/", { trust: "reviewed-third-party" }),
+    null,
+  );
+  assert.equal(
+    resolveExternalPluginLink("https://turboism.dev/sdk/index.html", {
+      trust: "reviewed-third-party",
+    }),
+    null,
+  );
+  assert.equal(
+    resolveExternalPluginLink("https://github.com/turboism/turboism-plugin-directory/issues", {
+      trust: "reviewed-third-party",
+    }),
     null,
   );
   assert.equal(
@@ -421,7 +486,9 @@ test("comparePluginReleases reports side-by-side differences across framework fl
     requiresCubism: true,
     cubismVersions: ["5.0.00", "5.1.00"],
     platforms: ["windows", "macos"],
-    dependencies: [{ id: "dev.turboism.core", version: "^0.1.0", type: "required", ordering: "none" }],
+    dependencies: [
+      { id: "dev.turboism.core", version: "^0.1.0", type: "required", ordering: "none" },
+    ],
     permissions: [{ id: "fs.read", scope: "user", reason: "Read model files" }],
     releaseUrl: "https://example.com/v0.1.0",
     downloadUrl: "https://example.com/plugin-0.1.0.jar",
@@ -486,7 +553,9 @@ test("importing lib/directory.ts does not eagerly load disk catalog and loads/ca
       generationId: "00000001",
     });
 
-    const directoryModuleUrl = pathToFileURL(path.resolve(process.cwd(), "lib", "directory.ts")).href;
+    const directoryModuleUrl = pathToFileURL(
+      path.resolve(process.cwd(), "lib", "directory.ts"),
+    ).href;
     const trustedKeysFile = path.join(catalogDir, "trusted-keys.json");
 
     const script = `

@@ -3,7 +3,11 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   basePath: "/plugins",
   reactStrictMode: true,
-  allowedDevOrigins: ["localhost", "*.trycloudflare.com", "deaf-opposed-rangers-pharmacology.trycloudflare.com"],
+  allowedDevOrigins: [
+    "localhost",
+    "*.trycloudflare.com",
+    "deaf-opposed-rangers-pharmacology.trycloudflare.com",
+  ],
   async redirects() {
     const legacyRequest = {
       type: "host" as const,

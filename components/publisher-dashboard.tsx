@@ -136,11 +136,7 @@ export function PublisherDashboard() {
         if (!response.ok) {
           const errPayload = (await response.json().catch(() => ({}))) as SubmissionApiErrorPayload;
           setError(
-            resolveSubmissionErrorMessage(
-              copy,
-              errPayload.error?.code,
-              errPayload.error?.message,
-            ),
+            resolveSubmissionErrorMessage(copy, errPayload.error?.code, errPayload.error?.message),
           );
           return;
         }
@@ -288,9 +284,7 @@ export function PublisherDashboard() {
           </div>
 
           {!session?.capabilities.oauthConfigured && !session?.capabilities.devMockEnabled ? (
-            <StatusBanner tone="warning">
-              {copy.auth.oauthUnavailable}
-            </StatusBanner>
+            <StatusBanner tone="warning">{copy.auth.oauthUnavailable}</StatusBanner>
           ) : (
             <div className="flex flex-wrap items-center gap-3">
               <a
@@ -327,11 +321,7 @@ export function PublisherDashboard() {
         </StatusBanner>
       ) : (
         <div className="space-y-6">
-          {error && (
-            <StatusBanner tone="error">
-              {error}
-            </StatusBanner>
-          )}
+          {error && <StatusBanner tone="error">{error}</StatusBanner>}
 
           {visibilityNotice && (
             <StatusBanner

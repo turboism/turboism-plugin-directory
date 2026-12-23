@@ -77,7 +77,9 @@ export function loadValidatedCatalog(catalogPath) {
   const catalogBytes = readBoundedRegularFile(catalogPath, MAX_CATALOG_BYTES, "catalog");
   const catalogParsed = validateCatalogBytes(catalogBytes);
   if (!catalogParsed.ok) {
-    const detail = catalogParsed.errors.map((issue) => `${issue.path}: ${issue.message}`).join("; ");
+    const detail = catalogParsed.errors
+      .map((issue) => `${issue.path}: ${issue.message}`)
+      .join("; ");
     throw new Error(`Invalid source catalog: ${detail}`);
   }
   return catalogParsed.catalog;
@@ -87,7 +89,9 @@ export function loadOwnershipRegistry(ownershipPath, maxBytes = MAX_MANIFEST_BYT
   const ownershipBytes = readBoundedRegularFile(ownershipPath, maxBytes, "ownership registry");
   const ownershipParsed = parseOwnershipRegistry(ownershipBytes);
   if (!ownershipParsed.ok) {
-    const detail = ownershipParsed.errors.map((issue) => `${issue.path}: ${issue.message}`).join("; ");
+    const detail = ownershipParsed.errors
+      .map((issue) => `${issue.path}: ${issue.message}`)
+      .join("; ");
     throw new Error(`Invalid ownership registry: ${detail}`);
   }
   return ownershipParsed.registry;
@@ -111,7 +115,9 @@ export function loadSubmissionManifest(
   const manifest = manifestParsed.value;
   const manifestValidation = validateSubmissionManifest(manifest);
   if (!manifestValidation.ok) {
-    const detail = manifestValidation.errors.map((issue) => `${issue.path}: ${issue.message}`).join("; ");
+    const detail = manifestValidation.errors
+      .map((issue) => `${issue.path}: ${issue.message}`)
+      .join("; ");
     throw new Error(`${validationErrorPrefix}: ${detail}`);
   }
   return manifest;

@@ -214,7 +214,11 @@ test("deploy-production.yml validates all Vercel secrets before npm ci and deplo
     },
     encoding: "utf8",
   });
-  assert.equal(allPresent.status, 0, `expected preflight to pass when all secrets are set: ${allPresent.stderr}`);
+  assert.equal(
+    allPresent.status,
+    0,
+    `expected preflight to pass when all secrets are set: ${allPresent.stderr}`,
+  );
 
   assert.match(
     deployWorkflow,

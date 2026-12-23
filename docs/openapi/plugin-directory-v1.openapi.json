@@ -392,9 +392,7 @@
       "StrictVersion": {
         "type": "string",
         "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$",
-        "examples": [
-          "0.1.0"
-        ]
+        "examples": ["0.1.0"]
       },
       "VersionRange": {
         "oneOf": [
@@ -406,18 +404,12 @@
             "pattern": "^\\[(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*),(?:(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*))?\\)$"
           }
         ],
-        "examples": [
-          "0.1.0",
-          "[0.1.0,0.2.0)",
-          "[0.67.0,)"
-        ]
+        "examples": ["0.1.0", "[0.1.0,0.2.0)", "[0.67.0,)"]
       },
       "HostVersion": {
         "type": "string",
         "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$",
-        "examples": [
-          "5.3.02"
-        ]
+        "examples": ["5.3.02"]
       },
       "Sha256": {
         "type": "string",
@@ -443,57 +435,34 @@
       },
       "Trust": {
         "type": "string",
-        "enum": [
-          "official",
-          "reviewed-third-party"
-        ]
+        "enum": ["official", "reviewed-third-party"]
       },
       "Channel": {
         "type": "string",
-        "enum": [
-          "stable",
-          "preview"
-        ]
+        "enum": ["stable", "preview"]
       },
       "ReleaseStatus": {
         "type": "string",
-        "enum": [
-          "active",
-          "yanked"
-        ]
+        "enum": ["active", "yanked"]
       },
       "Platform": {
         "type": "string",
-        "enum": [
-          "windows-x64"
-        ]
+        "enum": ["windows-x64"]
       },
       "Locale": {
         "type": "string",
-        "enum": [
-          "en",
-          "zh-Hans",
-          "ja"
-        ],
+        "enum": ["en", "zh-Hans", "ja"],
         "default": "en"
       },
       "Sort": {
         "type": "string",
-        "enum": [
-          "published-desc",
-          "updated-desc",
-          "name-asc",
-          "name-desc"
-        ],
+        "enum": ["published-desc", "updated-desc", "name-asc", "name-desc"],
         "default": "published-desc"
       },
       "LocalizedMetadata": {
         "type": "object",
         "additionalProperties": false,
-        "required": [
-          "name",
-          "summary"
-        ],
+        "required": ["name", "summary"],
         "properties": {
           "name": {
             "type": "string",
@@ -522,12 +491,7 @@
       "PluginDependency": {
         "type": "object",
         "additionalProperties": false,
-        "required": [
-          "id",
-          "version",
-          "type",
-          "ordering"
-        ],
+        "required": ["id", "version", "type", "ordering"],
         "properties": {
           "id": {
             "$ref": "#/components/schemas/PluginId"
@@ -537,18 +501,11 @@
           },
           "type": {
             "type": "string",
-            "enum": [
-              "required",
-              "optional"
-            ]
+            "enum": ["required", "optional"]
           },
           "ordering": {
             "type": "string",
-            "enum": [
-              "none",
-              "before",
-              "after"
-            ]
+            "enum": ["none", "before", "after"]
           },
           "reason": {
             "type": "string",
@@ -560,21 +517,14 @@
       "PluginPermission": {
         "type": "object",
         "additionalProperties": false,
-        "required": [
-          "id",
-          "scope",
-          "reason"
-        ],
+        "required": ["id", "scope", "reason"],
         "properties": {
           "id": {
             "$ref": "#/components/schemas/PluginId"
           },
           "scope": {
             "type": "string",
-            "enum": [
-              "application",
-              "user"
-            ]
+            "enum": ["application", "user"]
           },
           "reason": {
             "type": "string",
@@ -586,14 +536,7 @@
       "Artifact": {
         "type": "object",
         "additionalProperties": false,
-        "required": [
-          "fileName",
-          "mediaType",
-          "url",
-          "sha256",
-          "descriptorSha256",
-          "size"
-        ],
+        "required": ["fileName", "mediaType", "url", "sha256", "descriptorSha256", "size"],
         "properties": {
           "fileName": {
             "type": "string",
@@ -784,13 +727,7 @@
       "PluginCatalog": {
         "type": "object",
         "additionalProperties": false,
-        "required": [
-          "format",
-          "schemaVersion",
-          "catalogVersion",
-          "publishedAt",
-          "plugins"
-        ],
+        "required": ["format", "schemaVersion", "catalogVersion", "publishedAt", "plugins"],
         "properties": {
           "format": {
             "const": "turboism.plugin.catalog"
@@ -818,14 +755,7 @@
       "CatalogSignature": {
         "type": "object",
         "additionalProperties": false,
-        "required": [
-          "format",
-          "schemaVersion",
-          "algorithm",
-          "keyId",
-          "catalogSha256",
-          "signature"
-        ],
+        "required": ["format", "schemaVersion", "algorithm", "keyId", "catalogSha256", "signature"],
         "properties": {
           "format": {
             "const": "turboism.plugin.catalog.signature"
@@ -856,15 +786,7 @@
       "NormalizedQuery": {
         "type": "object",
         "additionalProperties": false,
-        "required": [
-          "q",
-          "trust",
-          "tags",
-          "channels",
-          "platforms",
-          "locale",
-          "sort"
-        ],
+        "required": ["q", "trust", "tags", "channels", "platforms", "locale", "sort"],
         "properties": {
           "q": {
             "type": "string",
@@ -915,14 +837,7 @@
       "Pagination": {
         "type": "object",
         "additionalProperties": false,
-        "required": [
-          "page",
-          "pageSize",
-          "totalItems",
-          "totalPages",
-          "hasPrevious",
-          "hasNext"
-        ],
+        "required": ["page", "pageSize", "totalItems", "totalPages", "hasPrevious", "hasNext"],
         "properties": {
           "page": {
             "type": "integer",
@@ -1014,14 +929,7 @@
       "SearchResponse": {
         "type": "object",
         "additionalProperties": false,
-        "required": [
-          "format",
-          "schemaVersion",
-          "catalogVersion",
-          "query",
-          "pagination",
-          "items"
-        ],
+        "required": ["format", "schemaVersion", "catalogVersion", "query", "pagination", "items"],
         "properties": {
           "format": {
             "const": "turboism.plugin.search"
@@ -1051,19 +959,11 @@
       "Error": {
         "type": "object",
         "additionalProperties": false,
-        "required": [
-          "code",
-          "message"
-        ],
+        "required": ["code", "message"],
         "properties": {
           "code": {
             "type": "string",
-            "enum": [
-              "invalid_query",
-              "not_acceptable",
-              "catalog_invalid",
-              "catalog_unavailable"
-            ]
+            "enum": ["invalid_query", "not_acceptable", "catalog_invalid", "catalog_unavailable"]
           },
           "message": {
             "type": "string",
@@ -1080,9 +980,7 @@
       "ErrorEnvelope": {
         "type": "object",
         "additionalProperties": false,
-        "required": [
-          "error"
-        ],
+        "required": ["error"],
         "properties": {
           "error": {
             "$ref": "#/components/schemas/Error"

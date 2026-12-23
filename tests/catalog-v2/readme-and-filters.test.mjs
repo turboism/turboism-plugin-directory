@@ -1,10 +1,7 @@
 import { existsSync } from "node:fs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import {
-  extractJarReadmes,
-  loadPluginReadmes,
-} from "../../lib/catalog-v2/readme.mjs";
+import { extractJarReadmes, loadPluginReadmes } from "../../lib/catalog-v2/readme.mjs";
 import {
   createSafeMarkedParser,
   deriveGitRefFromReleaseUrl,
@@ -20,20 +17,33 @@ import { validateCatalogBytes } from "../../lib/catalog-v2/catalog.mjs";
 const LIVE_README_JAR = "/tmp/vr/history-panel-0.67.0.jar";
 
 // Uses a locally downloaded official jar when present; CI has no such fixture.
-test("extractJarReadmes extracts en, ja, and zh READMEs with SHA-256 from live jar", { skip: !existsSync(LIVE_README_JAR) }, () => {
-  const result = extractJarReadmes(LIVE_README_JAR);
-  assert.ok(result.en, "en README must exist");
-  assert.ok(result.ja, "ja README must exist");
-  assert.ok(result.zh, "zh README must exist");
+test(
+  "extractJarReadmes extracts en, ja, and zh READMEs with SHA-256 from live jar",
+  { skip: !existsSync(LIVE_README_JAR) },
+  () => {
+    const result = extractJarReadmes(LIVE_README_JAR);
+    assert.ok(result.en, "en README must exist");
+    assert.ok(result.ja, "ja README must exist");
+    assert.ok(result.zh, "zh README must exist");
 
-  assert.equal(result.en.fileName, "README.md");
-  assert.equal(result.zh.fileName, "README_zh.md");
-  assert.equal(result.ja.fileName, "README_ja.md");
+    assert.equal(result.en.fileName, "README.md");
+    assert.equal(result.zh.fileName, "README_zh.md");
+    assert.equal(result.ja.fileName, "README_ja.md");
 
-  assert.equal(result.en.sha256, "c1ac9a85edc2a461eb438860e0162239c2f7671fa61290e52ed5867703ce9f5e");
-  assert.equal(result.zh.sha256, "c7c3f7255addc9b256486f910bb8a0f3b89f55225ca130ab62af7711beb5450c");
-  assert.equal(result.ja.sha256, "f31e78adc3c8d39cb9e00c21ac933a3871a3bf399ae888c8b928df1c5368d282");
-});
+    assert.equal(
+      result.en.sha256,
+      "c1ac9a85edc2a461eb438860e0162239c2f7671fa61290e52ed5867703ce9f5e",
+    );
+    assert.equal(
+      result.zh.sha256,
+      "c7c3f7255addc9b256486f910bb8a0f3b89f55225ca130ab62af7711beb5450c",
+    );
+    assert.equal(
+      result.ja.sha256,
+      "f31e78adc3c8d39cb9e00c21ac933a3871a3bf399ae888c8b928df1c5368d282",
+    );
+  },
+);
 
 test("sanitizeMarkdownSource strips YAML frontmatter and compatibility comment markers", () => {
   const input = `---
@@ -53,9 +63,21 @@ Content here.`;
 
   const cleaned = sanitizeMarkdownSource(input);
   assert.equal(cleaned.includes("turboismReadmeSchema"), false, "frontmatter must be stripped");
-  assert.equal(cleaned.includes("delivery: store-candidate"), false, "frontmatter fields must be stripped");
-  assert.equal(cleaned.includes("<!-- compatibility:begin -->"), false, "comment markers must be stripped");
-  assert.equal(cleaned.includes("<!-- compatibility:end -->"), false, "comment markers must be stripped");
+  assert.equal(
+    cleaned.includes("delivery: store-candidate"),
+    false,
+    "frontmatter fields must be stripped",
+  );
+  assert.equal(
+    cleaned.includes("<!-- compatibility:begin -->"),
+    false,
+    "comment markers must be stripped",
+  );
+  assert.equal(
+    cleaned.includes("<!-- compatibility:end -->"),
+    false,
+    "comment markers must be stripped",
+  );
   assert.equal(cleaned.includes("**Editor support:** 5.0+"), true, "inner text must be preserved");
   assert.equal(cleaned.includes("Content here."), true);
 });
@@ -106,7 +128,10 @@ test("renderSafeReadmeMarkdown neutralizes nested-tag link bypasses and preserve
     "[**Bold** and `inline` and *em*](https://turboism.dev/docs)",
     "https://github.com/example/demo",
   );
-  assert.match(formattedLink, /<a href="https:\/\/turboism\.dev\/docs"[^>]*><strong>Bold<\/strong> and <code>inline<\/code> and <em>em<\/em><\/a>/);
+  assert.match(
+    formattedLink,
+    /<a href="https:\/\/turboism\.dev\/docs"[^>]*><strong>Bold<\/strong> and <code>inline<\/code> and <em>em<\/em><\/a>/,
+  );
 });
 
 test("resolveLinkHref resolves relative links against GitHub repo and neutralizes unknown", () => {
@@ -121,7 +146,10 @@ test("resolveLinkHref resolves relative links against GitHub repo and neutralize
   );
   assert.equal(resolveLinkHref("javascript:evil()", repo), "#");
   assert.equal(resolveLinkHref("data:text/html,<script>evil()</script>", repo), "#");
-  assert.equal(resolveLinkHref("https://github.com/turboism/Turboism", repo), "https://github.com/turboism/Turboism");
+  assert.equal(
+    resolveLinkHref("https://github.com/turboism/Turboism", repo),
+    "https://github.com/turboism/Turboism",
+  );
   assert.equal(resolveLinkHref("#anchor-tag", repo), "#anchor-tag");
 });
 
@@ -134,10 +162,21 @@ test("renderSafeReadmeMarkdown allows images only from approved hosts", () => {
 `;
 
   const rendered = renderSafeReadmeMarkdown(input);
-  assert.match(rendered, /<img src="https:\/\/raw\.githubusercontent\.com\/turboism\/Turboism\/main\/logo\.png"/);
+  assert.match(
+    rendered,
+    /<img src="https:\/\/raw\.githubusercontent\.com\/turboism\/Turboism\/main\/logo\.png"/,
+  );
   assert.match(rendered, /<img src="https:\/\/turboism\.dev\/logo\.png"/);
-  assert.equal(rendered.includes("attacker.example.com"), false, "unapproved image host must be dropped");
-  assert.equal(rendered.includes("http://raw.githubusercontent.com"), false, "insecure http image must be dropped");
+  assert.equal(
+    rendered.includes("attacker.example.com"),
+    false,
+    "unapproved image host must be dropped",
+  );
+  assert.equal(
+    rendered.includes("http://raw.githubusercontent.com"),
+    false,
+    "insecure http image must be dropped",
+  );
 });
 
 test("renderSafeReadmeMarkdown wraps tables in focusable scroll regions with captions and scope=col", () => {
@@ -271,12 +310,24 @@ test("renderSafeReadmeMarkdown rewrites #anchor links for same-tab navigation wi
   const rendered = renderSafeReadmeMarkdown(input, "https://github.com/turboism/Turboism");
 
   // In-page anchor links rewrite to #readme-<slug> and stay in the same tab (no target or rel)
-  const configLinkMatch = rendered.match(/<a[^>]*href="#readme-configuration"[^>]*>Jump to Configuration<\/a>/);
+  const configLinkMatch = rendered.match(
+    /<a[^>]*href="#readme-configuration"[^>]*>Jump to Configuration<\/a>/,
+  );
   assert.ok(configLinkMatch, "anchor link must be rewritten to #readme-configuration");
-  assert.equal(configLinkMatch[0].includes('target="_blank"'), false, "anchor link must not open in a new tab");
-  assert.equal(configLinkMatch[0].includes("rel="), false, "anchor link must not include rel attribute");
+  assert.equal(
+    configLinkMatch[0].includes('target="_blank"'),
+    false,
+    "anchor link must not open in a new tab",
+  );
+  assert.equal(
+    configLinkMatch[0].includes("rel="),
+    false,
+    "anchor link must not include rel attribute",
+  );
 
-  const dupLinkMatch = rendered.match(/<a[^>]*href="#readme-setup-1"[^>]*>Jump to Second Setup<\/a>/);
+  const dupLinkMatch = rendered.match(
+    /<a[^>]*href="#readme-setup-1"[^>]*>Jump to Second Setup<\/a>/,
+  );
   assert.ok(dupLinkMatch, "duplicate heading anchor link must match #readme-setup-1");
   assert.equal(dupLinkMatch[0].includes('target="_blank"'), false);
 
@@ -285,7 +336,9 @@ test("renderSafeReadmeMarkdown rewrites #anchor links for same-tab navigation wi
   assert.equal(topLinkMatch[0].includes('target="_blank"'), false);
 
   // External link still opens in a new tab with rel="noreferrer noopener"
-  const externalLinkMatch = rendered.match(/<a[^>]*href="https:\/\/turboism\.dev\/docs"[^>]*>External Docs<\/a>/);
+  const externalLinkMatch = rendered.match(
+    /<a[^>]*href="https:\/\/turboism\.dev\/docs"[^>]*>External Docs<\/a>/,
+  );
   assert.ok(externalLinkMatch, "external link must render");
   assert.match(externalLinkMatch[0], /target="_blank"/);
   assert.match(externalLinkMatch[0], /rel="noreferrer noopener"/);
@@ -326,13 +379,23 @@ test("renderSafeReadmeMarkdown and resolveImageSrc resolve relative GitHub image
     defaultRendered,
     /<img src="https:\/\/raw\.githubusercontent\.com\/alice\/my-plugin\/main\/img\/banner\.png" alt="Banner"/,
   );
-  assert.equal(defaultRendered.includes("evil.png"), false, "protocol-relative image must be blocked");
+  assert.equal(
+    defaultRendered.includes("evil.png"),
+    false,
+    "protocol-relative image must be blocked",
+  );
   assert.equal(defaultRendered.includes("data:image/png"), false, "data URI image must be blocked");
   assert.equal(defaultRendered.includes("file://"), false, "file URI image must be blocked");
-  assert.equal(defaultRendered.includes("javascript:"), false, "javascript URI image must be blocked");
+  assert.equal(
+    defaultRendered.includes("javascript:"),
+    false,
+    "javascript URI image must be blocked",
+  );
 
   // Custom gitRef (e.g. release tag) is used for raw.githubusercontent.com URLs
-  const taggedRendered = renderSafeReadmeMarkdown("![Demo](./docs/demo.png)", repo, { gitRef: "v1.2.3" });
+  const taggedRendered = renderSafeReadmeMarkdown("![Demo](./docs/demo.png)", repo, {
+    gitRef: "v1.2.3",
+  });
   assert.match(
     taggedRendered,
     /<img src="https:\/\/raw\.githubusercontent\.com\/alice\/my-plugin\/v1\.2\.3\/docs\/demo\.png" alt="Demo"/,
@@ -343,7 +406,10 @@ test("renderSafeReadmeMarkdown and resolveImageSrc resolve relative GitHub image
   assert.equal(noRepoRendered.includes("<img"), false);
   assert.match(noRepoRendered, /\[Image: Demo\]/);
 
-  const nonGitHubRendered = renderSafeReadmeMarkdown("![Demo](./docs/demo.png)", "https://example.com/alice/my-plugin");
+  const nonGitHubRendered = renderSafeReadmeMarkdown(
+    "![Demo](./docs/demo.png)",
+    "https://example.com/alice/my-plugin",
+  );
   assert.equal(nonGitHubRendered.includes("<img"), false);
   assert.match(nonGitHubRendered, /\[Image: Demo\]/);
 
@@ -352,8 +418,14 @@ test("renderSafeReadmeMarkdown and resolveImageSrc resolve relative GitHub image
     resolveImageSrc("./docs/demo.png", repo, "v2.0.0"),
     "https://raw.githubusercontent.com/alice/my-plugin/v2.0.0/docs/demo.png",
   );
-  assert.equal(resolveImageSrc("//raw.githubusercontent.com/alice/my-plugin/main/a.png", repo), null);
-  assert.equal(resolveImageSrc("http://raw.githubusercontent.com/alice/my-plugin/main/a.png", repo), null);
+  assert.equal(
+    resolveImageSrc("//raw.githubusercontent.com/alice/my-plugin/main/a.png", repo),
+    null,
+  );
+  assert.equal(
+    resolveImageSrc("http://raw.githubusercontent.com/alice/my-plugin/main/a.png", repo),
+    null,
+  );
   assert.equal(resolveImageSrc("https://evil.example.com/a.png", repo), null);
 });
 
@@ -405,7 +477,11 @@ test("selectLocalizedReadme selects active locale and falls back to English", ()
   assert.equal(selectLocalizedReadme(readmes, "zh-Hant").content, "# 中文文档");
   assert.equal(selectLocalizedReadme(readmes, "zh").content, "# 中文文档");
   assert.equal(selectLocalizedReadme(readmes, "ja").content, "# 日本語ドキュメント");
-  assert.equal(selectLocalizedReadme(readmes, "ko").content, "# English Documentation", "ko falls back to en");
+  assert.equal(
+    selectLocalizedReadme(readmes, "ko").content,
+    "# English Documentation",
+    "ko falls back to en",
+  );
   assert.equal(selectLocalizedReadme(readmes, "en").content, "# English Documentation");
   assert.equal(selectLocalizedReadme(readmes, "fr").content, "# English Documentation");
 });
@@ -472,7 +548,14 @@ test("filterPlugins filters by author, license, category, tag, and search query"
   assert.equal(byCatTag[0].id, "plugin.history");
 
   // Filter by query + author
-  const byQueryAuthor = filterPlugins(samplePlugins, "server", null, null, "en", "Turboism Contributors");
+  const byQueryAuthor = filterPlugins(
+    samplePlugins,
+    "server",
+    null,
+    null,
+    "en",
+    "Turboism Contributors",
+  );
   assert.equal(byQueryAuthor.length, 1);
   assert.equal(byQueryAuthor[0].id, "plugin.mcp");
 
@@ -523,7 +606,8 @@ test("catalog validation accepts optional release.hotReload boolean", () => {
             dependencies: [],
             permissions: [],
             hotReload: true,
-            releaseUrl: "https://github.com/turboism/turboism-plugin-directory/releases/tag/plugins-0.1.0",
+            releaseUrl:
+              "https://github.com/turboism/turboism-plugin-directory/releases/tag/plugins-0.1.0",
             artifact: {
               mediaType: "application/java-archive",
               fileName: "hot-reload-0.1.0.jar",

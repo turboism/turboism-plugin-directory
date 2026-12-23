@@ -12,7 +12,7 @@ export interface CachedGitHubStars {
 }
 
 export interface LoadGitHubStarsOptions {
-  storage?: Pick<Storage, 'getItem' | 'setItem'> | null;
+  storage?: Pick<Storage, "getItem" | "setItem"> | null;
   fetcher?: typeof fetch;
   locationOrigin?: string;
   endpoints?: readonly string[];
@@ -25,11 +25,11 @@ export function formatGitHubStars(count: number): string;
 export function extractStarCount(payload: unknown): number | null;
 export function resolveStarEndpoints(locationOrigin?: string): string[];
 export function readCachedGitHubStars(
-  storage: Pick<Storage, 'getItem'> | null | undefined,
+  storage: Pick<Storage, "getItem"> | null | undefined,
   nowMs?: number,
 ): CachedGitHubStars | null;
 export function writeCachedGitHubStars(
-  storage: Pick<Storage, 'setItem'> | null | undefined,
+  storage: Pick<Storage, "setItem"> | null | undefined,
   stars: number,
   nowMs?: number,
 ): void;

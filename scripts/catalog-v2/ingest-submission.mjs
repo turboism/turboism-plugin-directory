@@ -1,12 +1,7 @@
 #!/usr/bin/env node
 // Verifies an accepted third-party SubmissionManifest against a local or remote Release JAR
 // and atomically merges the entry into catalog/v2/catalog.json and catalog/v2/ownership.json.
-import {
-  appendFileSync,
-  mkdirSync,
-  mkdtempSync,
-  rmSync,
-} from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
@@ -168,7 +163,12 @@ export function ingestSubmissionManifest({ manifest, jarPathOrBytes, catalog, ow
     if (existing.trust !== REVIEWED_THIRD_PARTY_TRUST) {
       return {
         ok: false,
-        errors: [{ path: "plugin.trust", message: "cannot merge third-party submission into an official plugin entry" }],
+        errors: [
+          {
+            path: "plugin.trust",
+            message: "cannot merge third-party submission into an official plugin entry",
+          },
+        ],
       };
     }
     const updatedReleases = [...existing.releases, structuredClone(verifiedRelease)].sort((a, b) =>

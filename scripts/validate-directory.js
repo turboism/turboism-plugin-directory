@@ -43,7 +43,9 @@ const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const errors = [];
 
 if (existsSync(retiredJson)) {
-  errors.push("lib/directory.json must be retired; directory entries are derived from the signed v2 catalog");
+  errors.push(
+    "lib/directory.json must be retired; directory entries are derived from the signed v2 catalog",
+  );
 }
 
 try {
@@ -114,15 +116,27 @@ for (const [index, plugin] of plugins.entries()) {
     errors.push(`${where}: sha256 and checksum must match`);
   }
 
-  if (plugin.latestVersion !== undefined && !/^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/.test(plugin.latestVersion)) {
-    errors.push(`${where}: latestVersion "${plugin.latestVersion}" must be a strict MAJOR.MINOR.PATCH version`);
+  if (
+    plugin.latestVersion !== undefined &&
+    !/^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/.test(plugin.latestVersion)
+  ) {
+    errors.push(
+      `${where}: latestVersion "${plugin.latestVersion}" must be a strict MAJOR.MINOR.PATCH version`,
+    );
   }
 
-  if (plugin.requiresCubism && (!Array.isArray(plugin.cubismVersions) || plugin.cubismVersions.length === 0)) {
+  if (
+    plugin.requiresCubism &&
+    (!Array.isArray(plugin.cubismVersions) || plugin.cubismVersions.length === 0)
+  ) {
     errors.push(`${where}: cubismVersions must be non-empty when requiresCubism is true`);
   }
 
-  if (!plugin.requiresCubism && Array.isArray(plugin.cubismVersions) && plugin.cubismVersions.length > 0) {
+  if (
+    !plugin.requiresCubism &&
+    Array.isArray(plugin.cubismVersions) &&
+    plugin.cubismVersions.length > 0
+  ) {
     errors.push(`${where}: cubismVersions must be empty when requiresCubism is false`);
   }
 

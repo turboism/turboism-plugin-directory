@@ -5,7 +5,7 @@ import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 
 function mergeClassName<State>(
   base: string,
-  className?: string | ((state: State) => string | undefined)
+  className?: string | ((state: State) => string | undefined),
 ): string | ((state: State) => string) {
   if (typeof className === "function") {
     return (state: State) => [base, className(state)].filter(Boolean).join(" ");
@@ -33,32 +33,26 @@ function DialogClose({ ...props }: DialogPrimitive.Close.Props) {
   return <DialogPrimitive.Close data-slot="dialog-close" {...props} />;
 }
 
-function DialogOverlay({
-  className,
-  ...props
-}: DialogPrimitive.Backdrop.Props) {
+function DialogOverlay({ className, ...props }: DialogPrimitive.Backdrop.Props) {
   return (
     <DialogPrimitive.Backdrop
       data-slot="dialog-overlay"
       className={mergeClassName(
         "fixed inset-0 z-[100] bg-black/40 transition-opacity duration-150 data-ending-style:opacity-0 data-starting-style:opacity-0",
-        className
+        className,
       )}
       {...props}
     />
   );
 }
 
-function DialogViewport({
-  className,
-  ...props
-}: DialogPrimitive.Viewport.Props) {
+function DialogViewport({ className, ...props }: DialogPrimitive.Viewport.Props) {
   return (
     <DialogPrimitive.Viewport
       data-slot="dialog-viewport"
       className={mergeClassName(
         "fixed inset-0 z-[100] flex items-center justify-center p-4",
-        className
+        className,
       )}
       {...props}
     />
@@ -83,7 +77,7 @@ function DialogContent({
           data-slot="dialog-content"
           className={mergeClassName(
             "relative z-[100] w-full max-w-sm rounded-2xl border border-[var(--tb-border)] bg-white p-6 shadow-xl transition duration-150 data-ending-style:opacity-0 data-starting-style:opacity-0",
-            className
+            className,
           )}
           {...props}
         >
@@ -96,11 +90,7 @@ function DialogContent({
 
 function DialogHeader({ className, ...props }: React.ComponentProps<"div">) {
   return (
-    <div
-      data-slot="dialog-header"
-      className={cn("flex flex-col gap-1.5", className)}
-      {...props}
-    />
+    <div data-slot="dialog-header" className={cn("flex flex-col gap-1.5", className)} {...props} />
   );
 }
 
@@ -124,10 +114,7 @@ function DialogTitle({ className, ...props }: DialogPrimitive.Title.Props) {
   );
 }
 
-function DialogDescription({
-  className,
-  ...props
-}: DialogPrimitive.Description.Props) {
+function DialogDescription({ className, ...props }: DialogPrimitive.Description.Props) {
   return (
     <DialogPrimitive.Description
       data-slot="dialog-description"

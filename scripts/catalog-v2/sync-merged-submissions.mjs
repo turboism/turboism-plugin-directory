@@ -2,13 +2,7 @@
 // Scans catalog/v2/submissions/**/*.json, re-verifies any newly merged submission
 // manifests against their remote Release JARs, and atomically merges them into
 // catalog/v2/catalog.json and catalog/v2/ownership.json.
-import {
-  existsSync,
-  lstatSync,
-  mkdtempSync,
-  readdirSync,
-  rmSync,
-} from "node:fs";
+import { existsSync, lstatSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
@@ -41,7 +35,8 @@ const TEMP_SYNC_DIR_PREFIX = "turboism-sync-";
 function isHostedRepo(repoId, repoUrl) {
   return (
     repoId === DIRECTORY_HOSTED_REPO_ID ||
-    (typeof repoUrl === "string" && repoUrl.toLowerCase() === DIRECTORY_HOSTED_REPO_URL.toLowerCase())
+    (typeof repoUrl === "string" &&
+      repoUrl.toLowerCase() === DIRECTORY_HOSTED_REPO_URL.toLowerCase())
   );
 }
 
@@ -112,7 +107,9 @@ function applyOwnershipVisibilityToCatalog(catalog, ownership) {
 
   for (const plugin of nextPlugins) {
     if (!plugin || plugin.trust !== REVIEWED_THIRD_PARTY_TRUST) continue;
-    const claim = Object.prototype.hasOwnProperty.call(claims, plugin.id) ? claims[plugin.id] : null;
+    const claim = Object.prototype.hasOwnProperty.call(claims, plugin.id)
+      ? claims[plugin.id]
+      : null;
     if (!claim) continue;
     const targetStatus = claim.hidden === true ? RELEASE_STATUS_YANKED : RELEASE_STATUS_ACTIVE;
     let changed = false;
@@ -183,10 +180,16 @@ export async function syncMergedSubmissions({
     const pluginId = manifest.plugin.id;
     const version = manifest.release.version;
     const existingPlugin = currentCatalog.plugins.find((item) => item.id === pluginId) ?? null;
-    const existingRelease = existingPlugin?.releases?.find((item) => item.version === version) ?? null;
+    const existingRelease =
+      existingPlugin?.releases?.find((item) => item.version === version) ?? null;
 
     if (existingPlugin && existingRelease) {
-      const mismatch = verifyAlreadyIngestedMatch(manifest, existingPlugin, existingRelease, currentOwnership);
+      const mismatch = verifyAlreadyIngestedMatch(
+        manifest,
+        existingPlugin,
+        existingRelease,
+        currentOwnership,
+      );
       if (mismatch !== null) {
         throw new Error(`Submission "${filePath}" conflicts with catalog: ${mismatch}`);
       }

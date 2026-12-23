@@ -1,13 +1,14 @@
 import { spawn } from "node:child_process";
 
 const IS_WINDOWS = process.platform === "win32";
-const SPAWN_COMMAND = IS_WINDOWS ? (process.env.ComSpec || "cmd.exe") : "npm";
+const SPAWN_COMMAND = IS_WINDOWS ? process.env.ComSpec || "cmd.exe" : "npm";
 const RELEASE_CHECK_TASKS = [
   { label: "test", args: ["test"] },
   { label: "test:brand", args: ["run", "test:brand"] },
   { label: "validate:directory", args: ["run", "validate:directory"] },
   { label: "lint", args: ["run", "lint"] },
   { label: "typecheck", args: ["run", "typecheck"] },
+  { label: "format:check", args: ["run", "format:check"] },
 ];
 
 /**

@@ -9,14 +9,39 @@ import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
 import { createHash, generateKeyPairSync } from "node:crypto";
 import { deflateRawSync, crc32 } from "node:zlib";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import http from "node:http";
 import { once } from "node:events";
-import { loadTrustedKeys, signCatalogBytes, stringifyCanonical, validateCatalogBytes, verifyCatalogBytes } from "../../lib/catalog-v2/catalog.mjs";
-import { checkTentativeCapacity, redirectSafeFetch } from "../../scripts/catalog-v2/ingest-official-release.mjs";
-import { makeAllowlist, makeKeyPair, makeZip, makeCatalog, makePlugin, makeRelease } from "./fixtures.mjs";
+import {
+  loadTrustedKeys,
+  signCatalogBytes,
+  stringifyCanonical,
+  validateCatalogBytes,
+  verifyCatalogBytes,
+} from "../../lib/catalog-v2/catalog.mjs";
+import {
+  checkTentativeCapacity,
+  redirectSafeFetch,
+} from "../../scripts/catalog-v2/ingest-official-release.mjs";
+import {
+  makeAllowlist,
+  makeKeyPair,
+  makeZip,
+  makeCatalog,
+  makePlugin,
+  makeRelease,
+} from "./fixtures.mjs";
 
 const ROOT = path.join(process.cwd());
 const INGEST = path.join(ROOT, "scripts", "catalog-v2", "ingest-official-release.mjs");
@@ -37,20 +62,32 @@ function tempDir() {
  */
 function runIngest(args, { env = {}, expectFailure = false } = {}) {
   return new Promise((resolve) => {
-    execFile(process.execPath, [INGEST, ...args], { encoding: "utf8", env: { ...process.env, ...env } }, (error, stdout, stderr) => {
-      if (error) {
-        if (!expectFailure) {
-          const wrapped = new Error(`ingest CLI failed (${error.code ?? error.message}): ${(stderr ?? "").slice(0, 300)}`);
-          wrapped.stdout = stdout ?? "";
-          wrapped.stderr = stderr ?? "";
-          resolve(Promise.reject(wrapped));
+    execFile(
+      process.execPath,
+      [INGEST, ...args],
+      { encoding: "utf8", env: { ...process.env, ...env } },
+      (error, stdout, stderr) => {
+        if (error) {
+          if (!expectFailure) {
+            const wrapped = new Error(
+              `ingest CLI failed (${error.code ?? error.message}): ${(stderr ?? "").slice(0, 300)}`,
+            );
+            wrapped.stdout = stdout ?? "";
+            wrapped.stderr = stderr ?? "";
+            resolve(Promise.reject(wrapped));
+            return;
+          }
+          resolve({
+            ok: false,
+            stdout: stdout ?? "",
+            stderr: stderr ?? "",
+            status: typeof error.code === "number" ? error.code : 1,
+          });
           return;
         }
-        resolve({ ok: false, stdout: stdout ?? "", stderr: stderr ?? "", status: typeof error.code === "number" ? error.code : 1 });
-        return;
-      }
-      resolve({ ok: true, stdout: stdout ?? "" });
-    });
+        resolve({ ok: true, stdout: stdout ?? "" });
+      },
+    );
   });
 }
 
@@ -63,10 +100,29 @@ function sha256Hex(bytes) {
 }
 
 function emptyCatalog(catalogVersion, publishedAt = "2026-08-16T08:48:40Z") {
-  return { format: "turboism.plugin.catalog", schemaVersion: 2, catalogVersion, publishedAt, plugins: [] };
+  return {
+    format: "turboism.plugin.catalog",
+    schemaVersion: 2,
+    catalogVersion,
+    publishedAt,
+    plugins: [],
+  };
 }
 
-const DESCRIPTOR_SUBSET_KEYS = ["id", "version", "name", "description", "author", "license", "category", "tags", "turboismApi", "environment", "dependencies", "permissions"];
+const DESCRIPTOR_SUBSET_KEYS = [
+  "id",
+  "version",
+  "name",
+  "description",
+  "author",
+  "license",
+  "category",
+  "tags",
+  "turboismApi",
+  "environment",
+  "dependencies",
+  "permissions",
+];
 
 function subset(descriptor) {
   const out = {};
@@ -93,8 +149,16 @@ function makeEmbeddedDescriptor(overrides = {}) {
     environment: { requiresCubism: true, ui: "swing" },
     dependencies: [],
     permissions: [
-      { id: "turboism.config.plugin.read", scope: "application", reason: "Reads the backup configuration." },
-      { id: "turboism.event.subscribe", scope: "application", reason: "Subscribes to backup events." },
+      {
+        id: "turboism.config.plugin.read",
+        scope: "application",
+        reason: "Reads the backup configuration.",
+      },
+      {
+        id: "turboism.event.subscribe",
+        scope: "application",
+        reason: "Subscribes to backup events.",
+      },
     ],
     entrypoints: { main: "dev.turboism.plugin.backup.BackupPlugin" },
     ...overrides,
@@ -130,7 +194,10 @@ function buildBundle(dir, artifacts, { revision = SOURCE_SHA } = {}) {
   for (const { module, descriptor, policy, localizations } of artifacts) {
     const jarBytes = makeZip([
       { name: "META-INF/turboism/plugin.json", data: JSON.stringify(descriptor) },
-      { name: `dev/turboism/plugin/${module}/Entry.class`, data: Buffer.from([0xca, 0xfe, 0xba, 0xbe]) },
+      {
+        name: `dev/turboism/plugin/${module}/Entry.class`,
+        data: Buffer.from([0xca, 0xfe, 0xba, 0xbe]),
+      },
     ]);
     const asset = `${module}-${descriptor.version}.jar`;
     writeFileSync(path.join(bundleDir, asset), jarBytes);
@@ -158,7 +225,12 @@ function buildBundle(dir, artifacts, { revision = SOURCE_SHA } = {}) {
     }),
   };
   writeFileSync(path.join(bundleDir, "market-release.json"), JSON.stringify(sidecar));
-  return { bundleDir, sidecarPath: path.join(bundleDir, "market-release.json"), artifacts: sidecarArtifacts, sidecar };
+  return {
+    bundleDir,
+    sidecarPath: path.join(bundleDir, "market-release.json"),
+    artifacts: sidecarArtifacts,
+    sidecar,
+  };
 }
 
 function backupArtifact(overrides = {}) {
@@ -174,7 +246,13 @@ function backupArtifact(overrides = {}) {
 function mcpArtifact(overrides = {}) {
   return {
     module: "mcp",
-    descriptor: makeEmbeddedDescriptor({ id: "dev.turboism.plugin.mcp", name: "Turboism MCP Server", description: "Loopback MCP server.", category: "integration", tags: ["mcp", "automation"] }),
+    descriptor: makeEmbeddedDescriptor({
+      id: "dev.turboism.plugin.mcp",
+      name: "Turboism MCP Server",
+      description: "Loopback MCP server.",
+      category: "integration",
+      tags: ["mcp", "automation"],
+    }),
     policy: makePolicy(),
     localizations: makeLocalizations("Turboism MCP Server", "mcp"),
     ...overrides,
@@ -202,7 +280,10 @@ function writeReleaseMeta(dir, entries, defaultTag = `plugins-${SOURCE_SHA}`) {
       ...entry.overrides,
     };
   }
-  writeFileSync(file, JSON.stringify({ format: "turboism.market-release.meta", schemaVersion: 1, releases }));
+  writeFileSync(
+    file,
+    JSON.stringify({ format: "turboism.market-release.meta", schemaVersion: 1, releases }),
+  );
   return file;
 }
 
@@ -211,7 +292,8 @@ function snapshotDir(dir) {
   const walk = (base) => {
     for (const entry of readdirSync(base, { withFileTypes: true })) {
       const full = path.join(base, entry.name);
-      if (entry.isSymbolicLink()) snapshot.set(path.relative(dir, full), `SYMLINK->${readFileSync(full)}`);
+      if (entry.isSymbolicLink())
+        snapshot.set(path.relative(dir, full), `SYMLINK->${readFileSync(full)}`);
       else if (entry.isDirectory()) walk(full);
       else snapshot.set(path.relative(dir, full), readFileSync(full));
     }
@@ -353,7 +435,12 @@ class ApiStub {
     req.on("data", (chunk) => chunks.push(chunk));
     req.on("end", () => {
       const body = Buffer.concat(chunks);
-      this.log.push({ method: req.method, path: url.pathname + url.search, auth: req.headers.authorization ?? null, contentType: req.headers["content-type"] ?? null });
+      this.log.push({
+        method: req.method,
+        path: url.pathname + url.search,
+        auth: req.headers.authorization ?? null,
+        contentType: req.headers["content-type"] ?? null,
+      });
       this.route(req.method, url, body, res);
     });
   }
@@ -374,21 +461,38 @@ class ApiStub {
       return res.end();
     }
 
-    if (method === "GET" && (match = /^\/repos\/turboism\/Turboism\/actions\/runs\/(\d+)$/.exec(p))) {
+    if (
+      method === "GET" &&
+      (match = /^\/repos\/turboism\/Turboism\/actions\/runs\/(\d+)$/.exec(p))
+    ) {
       const run = this.runs.get(match[1]);
       return run ? this.json(res, 200, run) : this.json(res, 404, { message: "Not Found" });
     }
-    if (method === "GET" && (match = /^\/repos\/turboism\/Turboism\/actions\/runs\/(\d+)\/artifacts$/.exec(p))) {
-      const artifacts = [...this.artifacts.values()].filter((artifact) => artifact.runId === match[1]);
+    if (
+      method === "GET" &&
+      (match = /^\/repos\/turboism\/Turboism\/actions\/runs\/(\d+)\/artifacts$/.exec(p))
+    ) {
+      const artifacts = [...this.artifacts.values()].filter(
+        (artifact) => artifact.runId === match[1],
+      );
       return this.json(res, 200, { total_count: artifacts.length, artifacts });
     }
-    if (method === "GET" && (match = /^\/repos\/turboism\/Turboism\/actions\/artifacts\/(\d+)\/zip$/.exec(p))) {
+    if (
+      method === "GET" &&
+      (match = /^\/repos\/turboism\/Turboism\/actions\/artifacts\/(\d+)\/zip$/.exec(p))
+    ) {
       const artifact = this.artifacts.get(match[1]);
       if (!artifact || !artifact.zip) return this.json(res, 404, { message: "Not Found" });
-      res.writeHead(200, { "Content-Type": "application/zip", "Content-Length": artifact.zip.length });
+      res.writeHead(200, {
+        "Content-Type": "application/zip",
+        "Content-Length": artifact.zip.length,
+      });
       return res.end(artifact.zip);
     }
-    if (method === "GET" && (match = /^\/repos\/turboism\/turboism-plugin-directory\/releases\/tags\/([^/]+)$/.exec(p))) {
+    if (
+      method === "GET" &&
+      (match = /^\/repos\/turboism\/turboism-plugin-directory\/releases\/tags\/([^/]+)$/.exec(p))
+    ) {
       const tag = decodeURIComponent(match[1]);
       const release = this.releases.get(tag);
       return release ? this.json(res, 200, release) : this.json(res, 404, { message: "Not Found" });
@@ -400,7 +504,10 @@ class ApiStub {
       this.releases.set(payload.tag_name, release);
       return this.json(res, 201, release);
     }
-    if (method === "POST" && (match = /^\/repos\/turboism\/turboism-plugin-directory\/releases\/(\d+)\/assets$/.exec(p))) {
+    if (
+      method === "POST" &&
+      (match = /^\/repos\/turboism\/turboism-plugin-directory\/releases\/(\d+)\/assets$/.exec(p))
+    ) {
       const release = [...this.releases.values()].find((entry) => String(entry.id) === match[1]);
       if (!release) return this.json(res, 404, { message: "Not Found" });
       const assetName = url.searchParams.get("name");
@@ -409,7 +516,12 @@ class ApiStub {
       release.assets = release.assets.filter((entry) => entry.name !== assetName).concat(asset);
       return this.json(res, 201, asset);
     }
-    if (method === "GET" && (match = /^\/turboism\/turboism-plugin-directory\/releases\/download\/([^/]+)\/([^/]+)$/.exec(p))) {
+    if (
+      method === "GET" &&
+      (match = /^\/turboism\/turboism-plugin-directory\/releases\/download\/([^/]+)\/([^/]+)$/.exec(
+        p,
+      ))
+    ) {
       const tag = decodeURIComponent(match[1]);
       const assetName = decodeURIComponent(match[2]);
       if (this.redirectDownload && this.redirectDownload.from === `${tag}/${assetName}`) {
@@ -418,7 +530,10 @@ class ApiStub {
       }
       const bytes = this.assetBytes.get(`${tag}/${assetName}`);
       if (!bytes) return this.json(res, 404, { message: "Not Found" });
-      res.writeHead(200, { "Content-Type": "application/java-archive", "Content-Length": bytes.length });
+      res.writeHead(200, {
+        "Content-Type": "application/java-archive",
+        "Content-Length": bytes.length,
+      });
       return res.end(bytes);
     }
     return this.json(res, 404, { message: `no stub route for ${method} ${p}` });
@@ -445,21 +560,47 @@ function makeRun(overrides = {}) {
   };
 }
 
-function makeArtifact({ id = 77, name = CONVENTIONAL_ARTIFACT, zip = null, runId = "123", expired = false, sizeInBytes = null } = {}) {
-  return { id, name, expired, runId, zip, size_in_bytes: sizeInBytes ?? zip?.byteLength ?? 0, archive_download_url: "" };
+function makeArtifact({
+  id = 77,
+  name = CONVENTIONAL_ARTIFACT,
+  zip = null,
+  runId = "123",
+  expired = false,
+  sizeInBytes = null,
+} = {}) {
+  return {
+    id,
+    name,
+    expired,
+    runId,
+    zip,
+    size_in_bytes: sizeInBytes ?? zip?.byteLength ?? 0,
+    archive_download_url: "",
+  };
 }
 
-function verifyArgs(base, { runId = "123", sha = SOURCE_SHA, artifactName = CONVENTIONAL_ARTIFACT, out = null } = {}) {
+function verifyArgs(
+  base,
+  { runId = "123", sha = SOURCE_SHA, artifactName = CONVENTIONAL_ARTIFACT, out = null } = {},
+) {
   return [
     "verify-run",
-    "--run-id", runId,
-    "--sha", sha,
-    "--artifact-name", artifactName,
-    "--out", out ?? path.join(mkdtempSync(path.join(tmpdir(), "verify-out-"))),
-    "--api-url", base,
-    "--poll-interval", "1",
-    "--poll-timeout", "2",
-    "--token-env", "TURBOISM_RELEASE_ARTIFACT_READ_TOKEN",
+    "--run-id",
+    runId,
+    "--sha",
+    sha,
+    "--artifact-name",
+    artifactName,
+    "--out",
+    out ?? path.join(mkdtempSync(path.join(tmpdir(), "verify-out-"))),
+    "--api-url",
+    base,
+    "--poll-interval",
+    "1",
+    "--poll-timeout",
+    "2",
+    "--token-env",
+    "TURBOISM_RELEASE_ARTIFACT_READ_TOKEN",
   ];
 }
 
@@ -470,8 +611,16 @@ test("verify-run proves the source run identity, polls to completion, and extrac
   try {
     const bundle = buildBundle(dir, [backupArtifact()]);
     const zip = makeRawZip([
-      { name: "market-release.json", data: readFileSync(bundle.sidecarPath), externalAttrs: 0o100644 * 0x10000 },
-      { name: "backup-0.1.0.jar", data: readFileSync(path.join(bundle.bundleDir, "backup-0.1.0.jar")), externalAttrs: 0o100644 * 0x10000 },
+      {
+        name: "market-release.json",
+        data: readFileSync(bundle.sidecarPath),
+        externalAttrs: 0o100644 * 0x10000,
+      },
+      {
+        name: "backup-0.1.0.jar",
+        data: readFileSync(path.join(bundle.bundleDir, "backup-0.1.0.jar")),
+        externalAttrs: 0o100644 * 0x10000,
+      },
     ]);
     const inProgress = makeRun({ status: "in_progress" });
     const done = makeRun();
@@ -487,14 +636,21 @@ test("verify-run proves the source run identity, polls to completion, and extrac
       return originalRoute(method, url, body, res);
     };
     const outDir = path.join(dir, "extracted");
-    const result = await runIngest(verifyArgs(base, { out: outDir }), { env: { TURBOISM_RELEASE_ARTIFACT_READ_TOKEN: "source-read-token" } });
+    const result = await runIngest(verifyArgs(base, { out: outDir }), {
+      env: { TURBOISM_RELEASE_ARTIFACT_READ_TOKEN: "source-read-token" },
+    });
     assert.ok(result.ok, result.stderr);
     assert.ok(polls >= 2, "the run must be polled until it settles");
     assert.ok(result.stdout.includes(`verified source run 123 (${SOURCE_SHA})`));
     assert.deepEqual(readdirSync(outDir).sort(), ["backup-0.1.0.jar", "market-release.json"]);
-    assert.deepEqual(readFileSync(path.join(outDir, "backup-0.1.0.jar")), readFileSync(path.join(bundle.bundleDir, "backup-0.1.0.jar")));
+    assert.deepEqual(
+      readFileSync(path.join(outDir, "backup-0.1.0.jar")),
+      readFileSync(path.join(bundle.bundleDir, "backup-0.1.0.jar")),
+    );
     // The private-source token rides only as a bearer header; the body is never echoed.
-    const runCalls = stub.log.filter((entry) => entry.method === "GET" && /actions\/runs/.test(entry.path));
+    const runCalls = stub.log.filter(
+      (entry) => entry.method === "GET" && /actions\/runs/.test(entry.path),
+    );
     assert.ok(runCalls.length >= 2);
     for (const call of runCalls) assert.equal(call.auth, "Bearer source-read-token");
   } finally {
@@ -510,8 +666,16 @@ test("verify-run accepts publish-selected-plugins.yml (push or workflow_dispatch
   try {
     const bundle = buildBundle(dir, [backupArtifact()]);
     const zip = makeRawZip([
-      { name: "market-release.json", data: readFileSync(bundle.sidecarPath), externalAttrs: 0o100644 * 0x10000 },
-      { name: "backup-0.1.0.jar", data: readFileSync(path.join(bundle.bundleDir, "backup-0.1.0.jar")), externalAttrs: 0o100644 * 0x10000 },
+      {
+        name: "market-release.json",
+        data: readFileSync(bundle.sidecarPath),
+        externalAttrs: 0o100644 * 0x10000,
+      },
+      {
+        name: "backup-0.1.0.jar",
+        data: readFileSync(path.join(bundle.bundleDir, "backup-0.1.0.jar")),
+        externalAttrs: 0o100644 * 0x10000,
+      },
     ]);
     stub.artifacts.set("77", makeArtifact({ zip }));
     for (const [index, overrides] of [
@@ -521,7 +685,9 @@ test("verify-run accepts publish-selected-plugins.yml (push or workflow_dispatch
     ].entries()) {
       stub.runs.set("123", makeRun(overrides));
       const outDir = path.join(dir, `accepted-${index}`);
-      const result = await runIngest(verifyArgs(base, { out: outDir }), { env: { TURBOISM_RELEASE_ARTIFACT_READ_TOKEN: "source-read-token" } });
+      const result = await runIngest(verifyArgs(base, { out: outDir }), {
+        env: { TURBOISM_RELEASE_ARTIFACT_READ_TOKEN: "source-read-token" },
+      });
       assert.ok(result.ok, result.stderr);
     }
   } finally {
@@ -546,7 +712,10 @@ test("verify-run fails closed on forged run identity (repo/path/event/branch/SHA
   try {
     for (const overrides of cases) {
       stub.runs.set("123", makeRun(overrides));
-      const result = await runIngest(verifyArgs(base), { env: { TURBOISM_RELEASE_ARTIFACT_READ_TOKEN: "t" }, expectFailure: true });
+      const result = await runIngest(verifyArgs(base), {
+        env: { TURBOISM_RELEASE_ARTIFACT_READ_TOKEN: "t" },
+        expectFailure: true,
+      });
       assert.equal(result.ok, false);
       assert.match(result.stderr, /identity proof|does not equal the claimed source SHA/);
     }
@@ -560,32 +729,53 @@ test("verify-run fails on failed conclusion, missing artifact, ambiguity, and ti
   const base = await stub.start();
   try {
     stub.runs.set("123", makeRun({ conclusion: "failure" }));
-    let result = await runIngest(verifyArgs(base), { env: { TURBOISM_RELEASE_ARTIFACT_READ_TOKEN: "t" }, expectFailure: true });
+    let result = await runIngest(verifyArgs(base), {
+      env: { TURBOISM_RELEASE_ARTIFACT_READ_TOKEN: "t" },
+      expectFailure: true,
+    });
     assert.match(result.stderr, /conclusion "failure"/);
 
     stub.runs.set("123", makeRun());
     stub.artifacts.set("77", makeArtifact({ name: "different-name" }));
-    result = await runIngest(verifyArgs(base, { artifactName: "different-name" }), { env: { TURBOISM_RELEASE_ARTIFACT_READ_TOKEN: "t" }, expectFailure: true });
+    result = await runIngest(verifyArgs(base, { artifactName: "different-name" }), {
+      env: { TURBOISM_RELEASE_ARTIFACT_READ_TOKEN: "t" },
+      expectFailure: true,
+    });
     assert.match(result.stderr, /does not match the accepted source convention/);
 
     stub.artifacts.set("77", makeArtifact({ name: CONVENTIONAL_ARTIFACT, expired: true }));
-    result = await runIngest(verifyArgs(base), { env: { TURBOISM_RELEASE_ARTIFACT_READ_TOKEN: "t" }, expectFailure: true });
+    result = await runIngest(verifyArgs(base), {
+      env: { TURBOISM_RELEASE_ARTIFACT_READ_TOKEN: "t" },
+      expectFailure: true,
+    });
     assert.match(result.stderr, /no non-expired artifact named/);
 
     stub.artifacts.clear();
     stub.artifacts.set("77", makeArtifact({ name: CONVENTIONAL_ARTIFACT, id: 77 }));
     stub.artifacts.set("78", makeArtifact({ name: CONVENTIONAL_ARTIFACT, id: 78 }));
-    result = await runIngest(verifyArgs(base), { env: { TURBOISM_RELEASE_ARTIFACT_READ_TOKEN: "t" }, expectFailure: true });
+    result = await runIngest(verifyArgs(base), {
+      env: { TURBOISM_RELEASE_ARTIFACT_READ_TOKEN: "t" },
+      expectFailure: true,
+    });
     assert.match(result.stderr, /more than one non-expired artifact/);
 
     stub.artifacts.clear();
-    stub.artifacts.set("77", makeArtifact({ name: CONVENTIONAL_ARTIFACT, sizeInBytes: 11 * 1024 * 1024 * 1024 }));
-    result = await runIngest(verifyArgs(base), { env: { TURBOISM_RELEASE_ARTIFACT_READ_TOKEN: "t" }, expectFailure: true });
+    stub.artifacts.set(
+      "77",
+      makeArtifact({ name: CONVENTIONAL_ARTIFACT, sizeInBytes: 11 * 1024 * 1024 * 1024 }),
+    );
+    result = await runIngest(verifyArgs(base), {
+      env: { TURBOISM_RELEASE_ARTIFACT_READ_TOKEN: "t" },
+      expectFailure: true,
+    });
     assert.match(result.stderr, /exceeding the/);
 
     stub.artifacts.clear();
     stub.runs.set("123", makeRun({ status: "in_progress" }));
-    result = await runIngest(verifyArgs(base), { env: { TURBOISM_RELEASE_ARTIFACT_READ_TOKEN: "t" }, expectFailure: true });
+    result = await runIngest(verifyArgs(base), {
+      env: { TURBOISM_RELEASE_ARTIFACT_READ_TOKEN: "t" },
+      expectFailure: true,
+    });
     assert.match(result.stderr, /did not complete within/);
   } finally {
     await stub.stop();
@@ -599,15 +789,27 @@ test("verify-run follows only bounded same-approved-host redirects and rejects u
   try {
     const bundle = buildBundle(dir, [backupArtifact()]);
     const zip = makeRawZip([
-      { name: "market-release.json", data: readFileSync(bundle.sidecarPath), externalAttrs: 0o100644 * 0x10000 },
-      { name: "backup-0.1.0.jar", data: readFileSync(path.join(bundle.bundleDir, "backup-0.1.0.jar")), externalAttrs: 0o100644 * 0x10000 },
+      {
+        name: "market-release.json",
+        data: readFileSync(bundle.sidecarPath),
+        externalAttrs: 0o100644 * 0x10000,
+      },
+      {
+        name: "backup-0.1.0.jar",
+        data: readFileSync(path.join(bundle.bundleDir, "backup-0.1.0.jar")),
+        externalAttrs: 0o100644 * 0x10000,
+      },
     ]);
     stub.runs.set("123", makeRun());
     const artifact = makeArtifact({ zip });
     artifact.archive_download_url = `${base}/artifact-entry`;
     stub.artifacts.set("77", artifact);
     stub.redirects.set("/artifact-entry", { status: 302, location: "/artifact-final" });
-    stub.rawResponses.set("/artifact-final", { status: 200, headers: { "Content-Type": "application/zip" }, body: zip });
+    stub.rawResponses.set("/artifact-final", {
+      status: 200,
+      headers: { "Content-Type": "application/zip" },
+      body: zip,
+    });
 
     let result = await runIngest(verifyArgs(base, { out: path.join(dir, "redirect-ok") }), {
       env: { TURBOISM_RELEASE_ARTIFACT_READ_TOKEN: "source-read-token" },
@@ -616,7 +818,10 @@ test("verify-run follows only bounded same-approved-host redirects and rejects u
     assert.ok(stub.log.some((entry) => entry.path === "/artifact-entry"));
     assert.ok(stub.log.some((entry) => entry.path === "/artifact-final"));
 
-    stub.redirects.set("/artifact-entry", { status: 302, location: "http://127.0.0.1:1/unapproved" });
+    stub.redirects.set("/artifact-entry", {
+      status: 302,
+      location: "http://127.0.0.1:1/unapproved",
+    });
     result = await runIngest(verifyArgs(base, { out: path.join(dir, "redirect-bad") }), {
       env: { TURBOISM_RELEASE_ARTIFACT_READ_TOKEN: "source-read-token" },
       expectFailure: true,
@@ -686,9 +891,15 @@ test("verify-run rejects traversal, absolute-path, symlink, and oversize zip ent
     for (const entry of hostile) {
       stub.artifacts.clear();
       stub.artifacts.set("77", makeArtifact({ zip: makeRawZip([entry]) }));
-      const result = await runIngest(verifyArgs(base), { env: { TURBOISM_RELEASE_ARTIFACT_READ_TOKEN: "t" }, expectFailure: true });
+      const result = await runIngest(verifyArgs(base), {
+        env: { TURBOISM_RELEASE_ARTIFACT_READ_TOKEN: "t" },
+        expectFailure: true,
+      });
       assert.equal(result.ok, false, `entry ${entry.name} must be rejected`);
-      assert.match(result.stderr, /safe relative path|symbolic link|exceeds \d+ uncompressed bytes|not a regular file/);
+      assert.match(
+        result.stderr,
+        /safe relative path|symbolic link|exceeds \d+ uncompressed bytes|not a regular file/,
+      );
     }
   } finally {
     await stub.stop();
@@ -704,12 +915,25 @@ test("validate-bundle accepts the canonical bundle and writes a normalized manif
   try {
     const bundle = buildBundle(dir, [backupArtifact(), mcpArtifact()]);
     const outFile = path.join(dir, "normalized.json");
-    const result = await runIngest(["validate-bundle", "--expected-revision", SOURCE_SHA, "--sidecar", bundle.sidecarPath, "--bundle-dir", bundle.bundleDir, "--out", outFile]);
+    const result = await runIngest([
+      "validate-bundle",
+      "--expected-revision",
+      SOURCE_SHA,
+      "--sidecar",
+      bundle.sidecarPath,
+      "--bundle-dir",
+      bundle.bundleDir,
+      "--out",
+      outFile,
+    ]);
     assert.ok(result.ok, result.stderr);
     const normalized = JSON.parse(readFileSync(outFile, "utf8"));
     assert.equal(normalized.format, "turboism.market-release");
     assert.equal(normalized.source.revision, SOURCE_SHA);
-    assert.deepEqual(normalized.artifacts.map((entry) => entry.module), ["backup", "mcp"]);
+    assert.deepEqual(
+      normalized.artifacts.map((entry) => entry.module),
+      ["backup", "mcp"],
+    );
     for (const entry of normalized.artifacts) {
       assert.ok(path.isAbsolute(entry.jarPath));
       assert.ok(entry.jarPath.startsWith(path.resolve(bundle.bundleDir) + path.sep));
@@ -732,14 +956,30 @@ test("validate-bundle accepts schemaVersion 4 descriptors and unbounded [a,) tur
         version: "0.68.0",
         name: "Recent Preview Plugin",
         turboismApi: "[0.70.0,)",
-        eventExports: [{ id: "thumbnail.deleted", contractVersion: "1.0.0", eventType: "dev.turboism.sdk.cubism.recentpreview.RecentPreviewDeletedEvent" }],
+        eventExports: [
+          {
+            id: "thumbnail.deleted",
+            contractVersion: "1.0.0",
+            eventType: "dev.turboism.sdk.cubism.recentpreview.RecentPreviewDeletedEvent",
+          },
+        ],
       }),
       policy: makePolicy(),
       localizations: makeLocalizations("Recent Preview Plugin", "recent preview"),
     };
     const bundle = buildBundle(dir, [schemaV4Artifact]);
     const outFile = path.join(dir, "normalized-v4.json");
-    const result = await runIngest(["validate-bundle", "--expected-revision", SOURCE_SHA, "--sidecar", bundle.sidecarPath, "--bundle-dir", bundle.bundleDir, "--out", outFile]);
+    const result = await runIngest([
+      "validate-bundle",
+      "--expected-revision",
+      SOURCE_SHA,
+      "--sidecar",
+      bundle.sidecarPath,
+      "--bundle-dir",
+      bundle.bundleDir,
+      "--out",
+      outFile,
+    ]);
     assert.ok(result.ok, result.stderr);
     const normalized = JSON.parse(readFileSync(outFile, "utf8"));
     assert.equal(normalized.artifacts[0].descriptor.turboismApi, "[0.70.0,)");
@@ -757,7 +997,20 @@ test("validate-bundle rejects malformed, unknown-field, and duplicated sidecars"
       fn(sidecar);
       const file = path.join(dir, `sidecar-${label}.json`);
       writeFileSync(file, JSON.stringify(sidecar));
-      const result = await runIngest(["validate-bundle", "--expected-revision", SOURCE_SHA, "--sidecar", file, "--bundle-dir", base.bundleDir, "--out", path.join(dir, `out-${label}.json`)], { expectFailure: true });
+      const result = await runIngest(
+        [
+          "validate-bundle",
+          "--expected-revision",
+          SOURCE_SHA,
+          "--sidecar",
+          file,
+          "--bundle-dir",
+          base.bundleDir,
+          "--out",
+          path.join(dir, `out-${label}.json`),
+        ],
+        { expectFailure: true },
+      );
       return result;
     };
     const cases = [
@@ -782,11 +1035,20 @@ test("validate-bundle rejects malformed, unknown-field, and duplicated sidecars"
       [(s) => (s.artifacts[0].localizations.fr = { name: "x", description: "y" }), "extra locale"],
       [(s) => (s.artifacts[0].localizations.en.name = ""), "blank localized name"],
       [(s) => (s.artifacts[0].localizations.ko.name = ""), "blank ko localized name"],
-      [(s) => (s.artifacts[0].localizations["zh-Hant"].description = "x".repeat(501)), "oversized zh-Hant description"],
-      [(s) => (s.artifacts[0].localizations.en.description = "x".repeat(501)), "oversized description"],
+      [
+        (s) => (s.artifacts[0].localizations["zh-Hant"].description = "x".repeat(501)),
+        "oversized zh-Hant description",
+      ],
+      [
+        (s) => (s.artifacts[0].localizations.en.description = "x".repeat(501)),
+        "oversized description",
+      ],
       [(s) => (s.artifacts[0].descriptor.publishedEvents = "not-an-array"), "bad publishedEvents"],
       [(s) => (s.artifacts[0].descriptor.subscribedEvents = [123]), "bad subscribedEvents"],
-      [(s) => (s.artifacts[0].descriptor.embeddedContracts = "not-an-array"), "bad embeddedContracts"],
+      [
+        (s) => (s.artifacts[0].descriptor.embeddedContracts = "not-an-array"),
+        "bad embeddedContracts",
+      ],
       [(s) => (s.artifacts[0].sha256 = "f".repeat(64)), "hash mismatch"],
       [(s) => (s.artifacts[0].size = 1), "size mismatch"],
       [(s) => (s.artifacts[0].descriptorSha256 = "e".repeat(64)), "descriptor hash mismatch"],
@@ -797,10 +1059,26 @@ test("validate-bundle rejects malformed, unknown-field, and duplicated sidecars"
       assert.match(result.stderr, /error:/, label);
     }
     // Duplicate keys are rejected by the strict parser.
-    const dupText = readFileSync(base.sidecarPath, "utf8").replace('"format":"turboism.market-release"', '"format":"turboism.market-release","format":"turboism.market-release"');
+    const dupText = readFileSync(base.sidecarPath, "utf8").replace(
+      '"format":"turboism.market-release"',
+      '"format":"turboism.market-release","format":"turboism.market-release"',
+    );
     const dupFile = path.join(dir, "sidecar-dup.json");
     writeFileSync(dupFile, dupText);
-    const dup = await runIngest(["validate-bundle", "--expected-revision", SOURCE_SHA, "--sidecar", dupFile, "--bundle-dir", base.bundleDir, "--out", path.join(dir, "out-dup.json")], { expectFailure: true });
+    const dup = await runIngest(
+      [
+        "validate-bundle",
+        "--expected-revision",
+        SOURCE_SHA,
+        "--sidecar",
+        dupFile,
+        "--bundle-dir",
+        base.bundleDir,
+        "--out",
+        path.join(dir, "out-dup.json"),
+      ],
+      { expectFailure: true },
+    );
     assert.match(dup.stderr, /duplicate key|strict UTF-8 JSON/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -811,11 +1089,40 @@ test("validate-bundle rejects duplicate modules, plugin ids, and versions in one
   const dir = tempDir();
   try {
     const bundle = buildBundle(dir, [backupArtifact(), backupArtifact()]);
-    const result = await runIngest(["validate-bundle", "--expected-revision", SOURCE_SHA, "--sidecar", bundle.sidecarPath, "--bundle-dir", bundle.bundleDir, "--out", path.join(dir, "out.json")], { expectFailure: true });
+    const result = await runIngest(
+      [
+        "validate-bundle",
+        "--expected-revision",
+        SOURCE_SHA,
+        "--sidecar",
+        bundle.sidecarPath,
+        "--bundle-dir",
+        bundle.bundleDir,
+        "--out",
+        path.join(dir, "out.json"),
+      ],
+      { expectFailure: true },
+    );
     assert.match(result.stderr, /duplicate module|duplicate version/);
     // Same version under two different module names but one plugin id.
-    const bundle2 = buildBundle(dir, [backupArtifact(), { ...mcpArtifact(), descriptor: makeEmbeddedDescriptor() }]);
-    const result2 = await runIngest(["validate-bundle", "--expected-revision", SOURCE_SHA, "--sidecar", bundle2.sidecarPath, "--bundle-dir", bundle2.bundleDir, "--out", path.join(dir, "out2.json")], { expectFailure: true });
+    const bundle2 = buildBundle(dir, [
+      backupArtifact(),
+      { ...mcpArtifact(), descriptor: makeEmbeddedDescriptor() },
+    ]);
+    const result2 = await runIngest(
+      [
+        "validate-bundle",
+        "--expected-revision",
+        SOURCE_SHA,
+        "--sidecar",
+        bundle2.sidecarPath,
+        "--bundle-dir",
+        bundle2.bundleDir,
+        "--out",
+        path.join(dir, "out2.json"),
+      ],
+      { expectFailure: true },
+    );
     assert.match(result2.stderr, /duplicate plugin id/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -830,25 +1137,66 @@ test("validate-bundle rejects symlink, missing, oversize, and extra bundle files
     const missingDir = path.join(dir, "missing");
     mkdirSync(missingDir);
     writeFileSync(path.join(missingDir, "market-release.json"), readFileSync(bundle.sidecarPath));
-    let result = await runIngest(["validate-bundle", "--expected-revision", SOURCE_SHA, "--sidecar", path.join(missingDir, "market-release.json"), "--bundle-dir", missingDir, "--out", path.join(dir, "out-missing.json")], { expectFailure: true });
+    let result = await runIngest(
+      [
+        "validate-bundle",
+        "--expected-revision",
+        SOURCE_SHA,
+        "--sidecar",
+        path.join(missingDir, "market-release.json"),
+        "--bundle-dir",
+        missingDir,
+        "--out",
+        path.join(dir, "out-missing.json"),
+      ],
+      { expectFailure: true },
+    );
     assert.match(result.stderr, /not readable/);
 
     // Symlinked JAR.
     const linkDir = path.join(dir, "links");
     mkdirSync(linkDir);
     for (const file of readdirSync(bundle.bundleDir)) {
-      if (file === "backup-0.1.0.jar") symlinkSync(path.join(bundle.bundleDir, file), path.join(linkDir, file));
+      if (file === "backup-0.1.0.jar")
+        symlinkSync(path.join(bundle.bundleDir, file), path.join(linkDir, file));
       else writeFileSync(path.join(linkDir, file), readFileSync(path.join(bundle.bundleDir, file)));
     }
-    result = await runIngest(["validate-bundle", "--expected-revision", SOURCE_SHA, "--sidecar", path.join(linkDir, "market-release.json"), "--bundle-dir", linkDir, "--out", path.join(dir, "out-link.json")], { expectFailure: true });
+    result = await runIngest(
+      [
+        "validate-bundle",
+        "--expected-revision",
+        SOURCE_SHA,
+        "--sidecar",
+        path.join(linkDir, "market-release.json"),
+        "--bundle-dir",
+        linkDir,
+        "--out",
+        path.join(dir, "out-link.json"),
+      ],
+      { expectFailure: true },
+    );
     assert.match(result.stderr, /must not be a symbolic link/);
 
     // Extra file in the bundle root.
     const extraDir = path.join(dir, "extra");
     mkdirSync(extraDir);
-    for (const file of readdirSync(bundle.bundleDir)) writeFileSync(path.join(extraDir, file), readFileSync(path.join(bundle.bundleDir, file)));
+    for (const file of readdirSync(bundle.bundleDir))
+      writeFileSync(path.join(extraDir, file), readFileSync(path.join(bundle.bundleDir, file)));
     writeFileSync(path.join(extraDir, "stray.txt"), "junk");
-    result = await runIngest(["validate-bundle", "--expected-revision", SOURCE_SHA, "--sidecar", path.join(extraDir, "market-release.json"), "--bundle-dir", extraDir, "--out", path.join(dir, "out-extra.json")], { expectFailure: true });
+    result = await runIngest(
+      [
+        "validate-bundle",
+        "--expected-revision",
+        SOURCE_SHA,
+        "--sidecar",
+        path.join(extraDir, "market-release.json"),
+        "--bundle-dir",
+        extraDir,
+        "--out",
+        path.join(dir, "out-extra.json"),
+      ],
+      { expectFailure: true },
+    );
     assert.match(result.stderr, /unexpected file/);
 
     // Sidecar descriptor drifts from the embedded descriptor.
@@ -857,7 +1205,20 @@ test("validate-bundle rejects symlink, missing, oversize, and extra bundle files
     const driftDoc = JSON.parse(readFileSync(drifted.sidecarPath, "utf8"));
     driftDoc.artifacts[0].descriptor.name = "Drifted Name";
     writeFileSync(driftSidecar, JSON.stringify(driftDoc));
-    result = await runIngest(["validate-bundle", "--expected-revision", SOURCE_SHA, "--sidecar", driftSidecar, "--bundle-dir", drifted.bundleDir, "--out", path.join(dir, "out-drift.json")], { expectFailure: true });
+    result = await runIngest(
+      [
+        "validate-bundle",
+        "--expected-revision",
+        SOURCE_SHA,
+        "--sidecar",
+        driftSidecar,
+        "--bundle-dir",
+        drifted.bundleDir,
+        "--out",
+        path.join(dir, "out-drift.json"),
+      ],
+      { expectFailure: true },
+    );
     assert.match(result.stderr, /embedded descriptor market fields do not match/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -869,12 +1230,34 @@ test("validate-bundle rejects symlink, missing, oversize, and extra bundle files
 // ---------------------------------------------------------------------------
 
 function syncArgs(base, normalizedFile, outFile, catalogFile) {
-  return ["sync-releases", "--bundle", normalizedFile, "--out", outFile, "--catalog", catalogFile, "--api-url", base, "--asset-base", base];
+  return [
+    "sync-releases",
+    "--bundle",
+    normalizedFile,
+    "--out",
+    outFile,
+    "--catalog",
+    catalogFile,
+    "--api-url",
+    base,
+    "--asset-base",
+    base,
+  ];
 }
 async function normalizeBundle(dir) {
   const bundle = buildBundle(dir, [backupArtifact()]);
   const normalized = path.join(dir, "normalized.json");
-  await runIngest(["validate-bundle", "--expected-revision", SOURCE_SHA, "--sidecar", bundle.sidecarPath, "--bundle-dir", bundle.bundleDir, "--out", normalized]);
+  await runIngest([
+    "validate-bundle",
+    "--expected-revision",
+    SOURCE_SHA,
+    "--sidecar",
+    bundle.sidecarPath,
+    "--bundle-dir",
+    bundle.bundleDir,
+    "--out",
+    normalized,
+  ]);
   const catalogFile = path.join(dir, "catalog.json");
   writeFileSync(catalogFile, stringifyCanonical(emptyCatalog(1), "catalog"));
   return { bundle, normalized, catalogFile };
@@ -888,19 +1271,27 @@ test("sync-releases creates a release and uploads the asset once when the tag is
     const { normalized, catalogFile } = await normalizeBundle(dir);
     const tag = `plugins-${SOURCE_SHA}`;
     const outFile = path.join(dir, "releases.json");
-    const result = await runIngest(syncArgs(base, normalized, outFile, catalogFile), { env: { GITHUB_TOKEN: "provider-token" } });
+    const result = await runIngest(syncArgs(base, normalized, outFile, catalogFile), {
+      env: { GITHUB_TOKEN: "provider-token" },
+    });
     assert.ok(result.ok, result.stderr);
     assert.match(result.stdout, new RegExp(`created release ${tag}`));
     const posts = stub.log.filter((entry) => entry.method === "POST");
     assert.equal(posts.length, 2, "exactly one release creation and one asset upload");
-    assert.equal(posts.filter((entry) => entry.path.endsWith("/assets?name=backup-0.1.0.jar")).length, 1);
+    assert.equal(
+      posts.filter((entry) => entry.path.endsWith("/assets?name=backup-0.1.0.jar")).length,
+      1,
+    );
     assert.equal(posts[0].auth, "Bearer provider-token");
     const meta = JSON.parse(readFileSync(outFile, "utf8"));
     const entry = meta.releases["backup@0.1.0"];
     assert.equal(entry.tag, tag);
     assert.equal(entry.publishedAt, PUBLISHED_AT);
     assert.equal(entry.releaseUrl, `https://github.com/${PUBLIC_REPO}/releases/tag/${tag}`);
-    assert.equal(entry.artifactUrl, `https://github.com/${PUBLIC_REPO}/releases/download/${tag}/backup-0.1.0.jar`);
+    assert.equal(
+      entry.artifactUrl,
+      `https://github.com/${PUBLIC_REPO}/releases/download/${tag}/backup-0.1.0.jar`,
+    );
   } finally {
     await stub.stop();
     rmSync(dir, { recursive: true, force: true });
@@ -918,20 +1309,34 @@ test("sync-releases resumes a byte-identical release without uploading, and uplo
     // Pre-existing release with the identical asset (bytes staged before the
     // asset object is created so its reported size is accurate).
     stub.assetBytes.set(`${tag}/backup-0.1.0.jar`, jarBytes);
-    const release = stub.releaseObject(tag, { assets: [stub.assetObject(tag, "backup-0.1.0.jar")] });
+    const release = stub.releaseObject(tag, {
+      assets: [stub.assetObject(tag, "backup-0.1.0.jar")],
+    });
     stub.releases.set(tag, release);
     const outFile = path.join(dir, "releases.json");
-    let result = await runIngest(syncArgs(base, normalized, outFile, catalogFile), { env: { GITHUB_TOKEN: "provider-token" } });
+    let result = await runIngest(syncArgs(base, normalized, outFile, catalogFile), {
+      env: { GITHUB_TOKEN: "provider-token" },
+    });
     assert.ok(result.ok, result.stderr);
     assert.match(result.stdout, new RegExp(`resumed release ${tag}`));
-    assert.equal(stub.log.filter((entry) => entry.method === "POST").length, 0, "no upload for a byte-identical asset");
+    assert.equal(
+      stub.log.filter((entry) => entry.method === "POST").length,
+      0,
+      "no upload for a byte-identical asset",
+    );
 
     // Deleted asset (previous upload failed): the release resumes with an upload.
     release.assets = [];
     stub.log.length = 0;
-    result = await runIngest(syncArgs(base, normalized, outFile, catalogFile), { env: { GITHUB_TOKEN: "provider-token" } });
+    result = await runIngest(syncArgs(base, normalized, outFile, catalogFile), {
+      env: { GITHUB_TOKEN: "provider-token" },
+    });
     assert.ok(result.ok, result.stderr);
-    assert.equal(stub.log.filter((entry) => entry.method === "POST" && entry.path.includes("/assets?name=")).length, 1);
+    assert.equal(
+      stub.log.filter((entry) => entry.method === "POST" && entry.path.includes("/assets?name="))
+        .length,
+      1,
+    );
   } finally {
     await stub.stop();
     rmSync(dir, { recursive: true, force: true });
@@ -947,17 +1352,30 @@ test("sync-releases fails closed on differing bytes, drafts, and bad metadata", 
     const jarBytes = readFileSync(path.join(bundle.bundleDir, "backup-0.1.0.jar"));
     const tag = `plugins-${SOURCE_SHA}`;
     const outFile = path.join(dir, "releases.json");
-    const run = async () => await runIngest(syncArgs(base, normalized, outFile, catalogFile), { env: { GITHUB_TOKEN: "provider-token" }, expectFailure: true });
+    const run = async () =>
+      await runIngest(syncArgs(base, normalized, outFile, catalogFile), {
+        env: { GITHUB_TOKEN: "provider-token" },
+        expectFailure: true,
+      });
 
     // Existing asset with a different size fails before any download.
-    stub.releases.set(tag, stub.releaseObject(tag, { assets: [stub.assetObject(tag, "backup-0.1.0.jar")] }));
-    stub.assetBytes.set(`${tag}/backup-0.1.0.jar`, Buffer.concat([jarBytes, Buffer.from("tampered")]));
+    stub.releases.set(
+      tag,
+      stub.releaseObject(tag, { assets: [stub.assetObject(tag, "backup-0.1.0.jar")] }),
+    );
+    stub.assetBytes.set(
+      `${tag}/backup-0.1.0.jar`,
+      Buffer.concat([jarBytes, Buffer.from("tampered")]),
+    );
     let result = await run();
     assert.match(result.stderr, /differing bytes must never be overwritten/);
 
     // Same size, different bytes fails after the byte comparison.
     stub.assetBytes.set(`${tag}/backup-0.1.0.jar`, Buffer.from("x".repeat(jarBytes.byteLength)));
-    stub.releases.set(tag, stub.releaseObject(tag, { assets: [stub.assetObject(tag, "backup-0.1.0.jar")] }));
+    stub.releases.set(
+      tag,
+      stub.releaseObject(tag, { assets: [stub.assetObject(tag, "backup-0.1.0.jar")] }),
+    );
     result = await run();
     assert.match(result.stderr, /bytes differ from the source bundle/);
 
@@ -993,10 +1411,36 @@ test("ingest creates the first release with a single catalogVersion bump and is 
     writeFileSync(sourceCatalog, stringifyCanonical(emptyCatalog(1), "catalog"));
     const bundle = buildBundle(dir, [backupArtifact(), mcpArtifact()]);
     const normalized = path.join(dir, "normalized.json");
-    await runIngest(["validate-bundle", "--expected-revision", SOURCE_SHA, "--sidecar", bundle.sidecarPath, "--bundle-dir", bundle.bundleDir, "--out", normalized]);
-    const releasesFile = writeReleaseMeta(dir, bundle.artifacts.map((entry) => ({ module: entry.module, version: entry.descriptor.version, sha256: entry.sha256, size: entry.size })));
+    await runIngest([
+      "validate-bundle",
+      "--expected-revision",
+      SOURCE_SHA,
+      "--sidecar",
+      bundle.sidecarPath,
+      "--bundle-dir",
+      bundle.bundleDir,
+      "--out",
+      normalized,
+    ]);
+    const releasesFile = writeReleaseMeta(
+      dir,
+      bundle.artifacts.map((entry) => ({
+        module: entry.module,
+        version: entry.descriptor.version,
+        sha256: entry.sha256,
+        size: entry.size,
+      })),
+    );
     const before = readFileSync(sourceCatalog);
-    const result = await runIngest(["ingest", "--catalog", sourceCatalog, "--bundle", normalized, "--releases", releasesFile]);
+    const result = await runIngest([
+      "ingest",
+      "--catalog",
+      sourceCatalog,
+      "--bundle",
+      normalized,
+      "--releases",
+      releasesFile,
+    ]);
     assert.ok(result.ok, result.stderr);
     assert.match(result.stdout, /catalogVersion 1 -> 2/);
     const after = readFileSync(sourceCatalog);
@@ -1006,15 +1450,30 @@ test("ingest creates the first release with a single catalogVersion bump and is 
     const catalog = validated.catalog;
     assert.equal(catalog.catalogVersion, 2);
     assert.equal(catalog.publishedAt, PUBLISHED_AT);
-    assert.deepEqual(catalog.plugins.map((plugin) => plugin.slug), ["backup", "mcp"]);
+    assert.deepEqual(
+      catalog.plugins.map((plugin) => plugin.slug),
+      ["backup", "mcp"],
+    );
     const backup = catalog.plugins[0];
     assert.equal(backup.id, "dev.turboism.plugin.backup");
     assert.equal(backup.trust, "official");
     assert.equal(backup.repository, "https://github.com/turboism/turboism-plugin-directory");
-    assert.deepEqual(backup.localizations["zh-Hans"], { name: "同步WebDAV Auto-Backup Sync Plugin", summary: "中文backup" });
-    assert.deepEqual(backup.localizations["zh-Hant"], { name: "同步繁體WebDAV Auto-Backup Sync Plugin", summary: "繁體backup" });
-    assert.deepEqual(backup.localizations.ja, { name: "WebDAV Auto-Backup Sync Plugin同期", summary: "日本語backup" });
-    assert.deepEqual(backup.localizations.ko, { name: "WebDAV Auto-Backup Sync Plugin 동기화", summary: "한국어 backup" });
+    assert.deepEqual(backup.localizations["zh-Hans"], {
+      name: "同步WebDAV Auto-Backup Sync Plugin",
+      summary: "中文backup",
+    });
+    assert.deepEqual(backup.localizations["zh-Hant"], {
+      name: "同步繁體WebDAV Auto-Backup Sync Plugin",
+      summary: "繁體backup",
+    });
+    assert.deepEqual(backup.localizations.ja, {
+      name: "WebDAV Auto-Backup Sync Plugin同期",
+      summary: "日本語backup",
+    });
+    assert.deepEqual(backup.localizations.ko, {
+      name: "WebDAV Auto-Backup Sync Plugin 동기화",
+      summary: "한국어 backup",
+    });
     assert.deepEqual(Object.keys(backup.localizations), ["zh-Hans", "zh-Hant", "ja", "ko"]);
     const release = backup.releases[0];
     assert.equal(release.version, "0.1.0");
@@ -1022,13 +1481,28 @@ test("ingest creates the first release with a single catalogVersion bump and is 
     assert.equal(release.status, "active");
     assert.deepEqual(release.platforms, ["windows-x64"]);
     assert.equal(release.sourceRevision, SOURCE_SHA);
-    assert.equal(release.releaseUrl, `https://github.com/${PUBLIC_REPO}/releases/tag/plugins-${SOURCE_SHA}`);
+    assert.equal(
+      release.releaseUrl,
+      `https://github.com/${PUBLIC_REPO}/releases/tag/plugins-${SOURCE_SHA}`,
+    );
     assert.equal(release.artifact.fileName, "backup-0.1.0.jar");
     assert.equal(release.artifact.sha256, bundle.artifacts[0].sha256);
     // A repeated identical run is a byte-identical no-op.
-    const second = await runIngest(["ingest", "--catalog", sourceCatalog, "--bundle", normalized, "--releases", releasesFile]);
+    const second = await runIngest([
+      "ingest",
+      "--catalog",
+      sourceCatalog,
+      "--bundle",
+      normalized,
+      "--releases",
+      releasesFile,
+    ]);
     assert.match(second.stdout, /no semantic change/);
-    assert.deepEqual(readFileSync(sourceCatalog), after, "the source catalog must stay byte-identical");
+    assert.deepEqual(
+      readFileSync(sourceCatalog),
+      after,
+      "the source catalog must stay byte-identical",
+    );
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -1040,28 +1514,119 @@ test("ingest appends strictly higher versions retaining history and never remove
     const sourceCatalog = path.join(dir, "catalog.json");
     const first = buildBundle(dir, [backupArtifact()]);
     const normalized1 = path.join(dir, "normalized1.json");
-    await runIngest(["validate-bundle", "--expected-revision", SOURCE_SHA, "--sidecar", first.sidecarPath, "--bundle-dir", first.bundleDir, "--out", normalized1]);
+    await runIngest([
+      "validate-bundle",
+      "--expected-revision",
+      SOURCE_SHA,
+      "--sidecar",
+      first.sidecarPath,
+      "--bundle-dir",
+      first.bundleDir,
+      "--out",
+      normalized1,
+    ]);
     writeFileSync(sourceCatalog, stringifyCanonical(emptyCatalog(1), "catalog"));
-    await runIngest(["ingest", "--catalog", sourceCatalog, "--bundle", normalized1, "--releases", writeReleaseMeta(dir, [{ module: "backup", version: "0.1.0", sha256: first.artifacts[0].sha256, size: first.artifacts[0].size }])]);
+    await runIngest([
+      "ingest",
+      "--catalog",
+      sourceCatalog,
+      "--bundle",
+      normalized1,
+      "--releases",
+      writeReleaseMeta(dir, [
+        {
+          module: "backup",
+          version: "0.1.0",
+          sha256: first.artifacts[0].sha256,
+          size: first.artifacts[0].size,
+        },
+      ]),
+    ]);
     // Second run: backup 0.2.0 (new) + mcp 0.1.0 (new plugin).
-    const second = buildBundle(dir, [backupArtifact({ descriptor: makeEmbeddedDescriptor({ version: "0.2.0" }) }), mcpArtifact()]);
+    const second = buildBundle(dir, [
+      backupArtifact({ descriptor: makeEmbeddedDescriptor({ version: "0.2.0" }) }),
+      mcpArtifact(),
+    ]);
     const normalized2 = path.join(dir, "normalized2.json");
-    await runIngest(["validate-bundle", "--expected-revision", SOURCE_SHA, "--sidecar", second.sidecarPath, "--bundle-dir", second.bundleDir, "--out", normalized2]);
-    const result = await runIngest(["ingest", "--catalog", sourceCatalog, "--bundle", normalized2, "--releases", writeReleaseMeta(dir, [
-      { module: "backup", version: "0.2.0", sha256: second.artifacts[0].sha256, size: second.artifacts[0].size },
-      { module: "mcp", version: "0.1.0", sha256: second.artifacts[1].sha256, size: second.artifacts[1].size },
-    ])]);
+    await runIngest([
+      "validate-bundle",
+      "--expected-revision",
+      SOURCE_SHA,
+      "--sidecar",
+      second.sidecarPath,
+      "--bundle-dir",
+      second.bundleDir,
+      "--out",
+      normalized2,
+    ]);
+    const result = await runIngest([
+      "ingest",
+      "--catalog",
+      sourceCatalog,
+      "--bundle",
+      normalized2,
+      "--releases",
+      writeReleaseMeta(dir, [
+        {
+          module: "backup",
+          version: "0.2.0",
+          sha256: second.artifacts[0].sha256,
+          size: second.artifacts[0].size,
+        },
+        {
+          module: "mcp",
+          version: "0.1.0",
+          sha256: second.artifacts[1].sha256,
+          size: second.artifacts[1].size,
+        },
+      ]),
+    ]);
     assert.match(result.stdout, /catalogVersion 2 -> 3/, "one batch, exactly one bump");
     const catalog = validateCatalogBytes(readFileSync(sourceCatalog)).catalog;
     const backup = catalog.plugins.find((plugin) => plugin.slug === "backup");
-    assert.deepEqual(backup.releases.map((release) => release.version), ["0.1.0", "0.2.0"], "history is retained in ascending order");
+    assert.deepEqual(
+      backup.releases.map((release) => release.version),
+      ["0.1.0", "0.2.0"],
+      "history is retained in ascending order",
+    );
     // A bundle that omits mcp never removes it.
-    const third = buildBundle(dir, [backupArtifact({ descriptor: makeEmbeddedDescriptor({ version: "0.3.0" }) })]);
+    const third = buildBundle(dir, [
+      backupArtifact({ descriptor: makeEmbeddedDescriptor({ version: "0.3.0" }) }),
+    ]);
     const normalized3 = path.join(dir, "normalized3.json");
-    await runIngest(["validate-bundle", "--expected-revision", SOURCE_SHA, "--sidecar", third.sidecarPath, "--bundle-dir", third.bundleDir, "--out", normalized3]);
-    await runIngest(["ingest", "--catalog", sourceCatalog, "--bundle", normalized3, "--releases", writeReleaseMeta(dir, [{ module: "backup", version: "0.3.0", sha256: third.artifacts[0].sha256, size: third.artifacts[0].size }])]);
+    await runIngest([
+      "validate-bundle",
+      "--expected-revision",
+      SOURCE_SHA,
+      "--sidecar",
+      third.sidecarPath,
+      "--bundle-dir",
+      third.bundleDir,
+      "--out",
+      normalized3,
+    ]);
+    await runIngest([
+      "ingest",
+      "--catalog",
+      sourceCatalog,
+      "--bundle",
+      normalized3,
+      "--releases",
+      writeReleaseMeta(dir, [
+        {
+          module: "backup",
+          version: "0.3.0",
+          sha256: third.artifacts[0].sha256,
+          size: third.artifacts[0].size,
+        },
+      ]),
+    ]);
     const after = validateCatalogBytes(readFileSync(sourceCatalog)).catalog;
-    assert.deepEqual(after.plugins.map((plugin) => plugin.slug).sort(), ["backup", "mcp"], "absence never removes a cataloged plugin");
+    assert.deepEqual(
+      after.plugins.map((plugin) => plugin.slug).sort(),
+      ["backup", "mcp"],
+      "absence never removes a cataloged plugin",
+    );
     assert.equal(after.plugins.find((plugin) => plugin.slug === "backup").releases.length, 3);
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -1074,36 +1639,160 @@ test("ingest rejects lower versions, same-version byte changes, and leaves the s
     const sourceCatalog = path.join(dir, "catalog.json");
     const first = buildBundle(dir, [backupArtifact()]);
     const normalized1 = path.join(dir, "normalized1.json");
-    await runIngest(["validate-bundle", "--expected-revision", SOURCE_SHA, "--sidecar", first.sidecarPath, "--bundle-dir", first.bundleDir, "--out", normalized1]);
+    await runIngest([
+      "validate-bundle",
+      "--expected-revision",
+      SOURCE_SHA,
+      "--sidecar",
+      first.sidecarPath,
+      "--bundle-dir",
+      first.bundleDir,
+      "--out",
+      normalized1,
+    ]);
     writeFileSync(sourceCatalog, stringifyCanonical(emptyCatalog(1), "catalog"));
-    await runIngest(["ingest", "--catalog", sourceCatalog, "--bundle", normalized1, "--releases", writeReleaseMeta(dir, [{ module: "backup", version: "0.1.0", sha256: first.artifacts[0].sha256, size: first.artifacts[0].size }])]);
+    await runIngest([
+      "ingest",
+      "--catalog",
+      sourceCatalog,
+      "--bundle",
+      normalized1,
+      "--releases",
+      writeReleaseMeta(dir, [
+        {
+          module: "backup",
+          version: "0.1.0",
+          sha256: first.artifacts[0].sha256,
+          size: first.artifacts[0].size,
+        },
+      ]),
+    ]);
     const settled = readFileSync(sourceCatalog);
 
     // Lower version fails.
-    const lower = buildBundle(dir, [backupArtifact({ descriptor: makeEmbeddedDescriptor({ version: "0.0.9" }) })]);
+    const lower = buildBundle(dir, [
+      backupArtifact({ descriptor: makeEmbeddedDescriptor({ version: "0.0.9" }) }),
+    ]);
     const normalizedLower = path.join(dir, "normalized-lower.json");
-    await runIngest(["validate-bundle", "--expected-revision", SOURCE_SHA, "--sidecar", lower.sidecarPath, "--bundle-dir", lower.bundleDir, "--out", normalizedLower]);
-    let result = await runIngest(["ingest", "--catalog", sourceCatalog, "--bundle", normalizedLower, "--releases", writeReleaseMeta(dir, [{ module: "backup", version: "0.0.9", sha256: lower.artifacts[0].sha256, size: lower.artifacts[0].size }])], { expectFailure: true });
+    await runIngest([
+      "validate-bundle",
+      "--expected-revision",
+      SOURCE_SHA,
+      "--sidecar",
+      lower.sidecarPath,
+      "--bundle-dir",
+      lower.bundleDir,
+      "--out",
+      normalizedLower,
+    ]);
+    let result = await runIngest(
+      [
+        "ingest",
+        "--catalog",
+        sourceCatalog,
+        "--bundle",
+        normalizedLower,
+        "--releases",
+        writeReleaseMeta(dir, [
+          {
+            module: "backup",
+            version: "0.0.9",
+            sha256: lower.artifacts[0].sha256,
+            size: lower.artifacts[0].size,
+          },
+        ]),
+      ],
+      { expectFailure: true },
+    );
     assert.match(result.stderr, /not strictly higher/);
-    assert.deepEqual(readFileSync(sourceCatalog), settled, "a refused merge must not touch the source");
+    assert.deepEqual(
+      readFileSync(sourceCatalog),
+      settled,
+      "a refused merge must not touch the source",
+    );
 
     // Same version + different bytes fails.
-    const sameVersion = buildBundle(dir, [backupArtifact({ descriptor: makeEmbeddedDescriptor({ description: "tampered description" }) })]);
+    const sameVersion = buildBundle(dir, [
+      backupArtifact({
+        descriptor: makeEmbeddedDescriptor({ description: "tampered description" }),
+      }),
+    ]);
     const normalizedSame = path.join(dir, "normalized-same.json");
-    await runIngest(["validate-bundle", "--expected-revision", SOURCE_SHA, "--sidecar", sameVersion.sidecarPath, "--bundle-dir", sameVersion.bundleDir, "--out", normalizedSame]);
-    result = await runIngest(["ingest", "--catalog", sourceCatalog, "--bundle", normalizedSame, "--releases", writeReleaseMeta(dir, [{ module: "backup", version: "0.1.0", sha256: sameVersion.artifacts[0].sha256, size: sameVersion.artifacts[0].size }])], { expectFailure: true });
-    assert.match(result.stderr, /conflicts with the authoritative bundle|already cataloged with different bytes\/metadata/);
+    await runIngest([
+      "validate-bundle",
+      "--expected-revision",
+      SOURCE_SHA,
+      "--sidecar",
+      sameVersion.sidecarPath,
+      "--bundle-dir",
+      sameVersion.bundleDir,
+      "--out",
+      normalizedSame,
+    ]);
+    result = await runIngest(
+      [
+        "ingest",
+        "--catalog",
+        sourceCatalog,
+        "--bundle",
+        normalizedSame,
+        "--releases",
+        writeReleaseMeta(dir, [
+          {
+            module: "backup",
+            version: "0.1.0",
+            sha256: sameVersion.artifacts[0].sha256,
+            size: sameVersion.artifacts[0].size,
+          },
+        ]),
+      ],
+      { expectFailure: true },
+    );
+    assert.match(
+      result.stderr,
+      /conflicts with the authoritative bundle|already cataloged with different bytes\/metadata/,
+    );
     assert.deepEqual(readFileSync(sourceCatalog), settled);
 
     // Same version + same bytes from a DIFFERENT source SHA is a no-op that
     // preserves the original sourceRevision.
-    const reserialized = buildBundle(dir, [backupArtifact()], { revision: "dddddddddddddddddddddddddddddddddddddddd" });
+    const reserialized = buildBundle(dir, [backupArtifact()], {
+      revision: "dddddddddddddddddddddddddddddddddddddddd",
+    });
     const normalizedReser = path.join(dir, "normalized-reser.json");
-    await runIngest(["validate-bundle", "--expected-revision", reserialized.sidecar.source.revision, "--sidecar", reserialized.sidecarPath, "--bundle-dir", reserialized.bundleDir, "--out", normalizedReser]);
-    const noop = await runIngest(["ingest", "--catalog", sourceCatalog, "--bundle", normalizedReser, "--releases", writeReleaseMeta(dir, [{ module: "backup", version: "0.1.0", sha256: reserialized.artifacts[0].sha256, size: reserialized.artifacts[0].size }])]);
+    await runIngest([
+      "validate-bundle",
+      "--expected-revision",
+      reserialized.sidecar.source.revision,
+      "--sidecar",
+      reserialized.sidecarPath,
+      "--bundle-dir",
+      reserialized.bundleDir,
+      "--out",
+      normalizedReser,
+    ]);
+    const noop = await runIngest([
+      "ingest",
+      "--catalog",
+      sourceCatalog,
+      "--bundle",
+      normalizedReser,
+      "--releases",
+      writeReleaseMeta(dir, [
+        {
+          module: "backup",
+          version: "0.1.0",
+          sha256: reserialized.artifacts[0].sha256,
+          size: reserialized.artifacts[0].size,
+        },
+      ]),
+    ]);
     assert.match(noop.stdout, /no semantic change/);
     assert.deepEqual(readFileSync(sourceCatalog), settled, "bytes must remain identical");
-    assert.equal(validateCatalogBytes(settled).catalog.plugins[0].releases[0].sourceRevision, SOURCE_SHA);
+    assert.equal(
+      validateCatalogBytes(settled).catalog.plugins[0].releases[0].sourceRevision,
+      SOURCE_SHA,
+    );
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -1115,23 +1804,83 @@ test("ingest applies a same-version metadata semantic update without touching ar
     const sourceCatalog = path.join(dir, "catalog.json");
     const first = buildBundle(dir, [backupArtifact()]);
     const normalized1 = path.join(dir, "normalized1.json");
-    await runIngest(["validate-bundle", "--expected-revision", SOURCE_SHA, "--sidecar", first.sidecarPath, "--bundle-dir", first.bundleDir, "--out", normalized1]);
+    await runIngest([
+      "validate-bundle",
+      "--expected-revision",
+      SOURCE_SHA,
+      "--sidecar",
+      first.sidecarPath,
+      "--bundle-dir",
+      first.bundleDir,
+      "--out",
+      normalized1,
+    ]);
     writeFileSync(sourceCatalog, stringifyCanonical(emptyCatalog(1), "catalog"));
-    await runIngest(["ingest", "--catalog", sourceCatalog, "--bundle", normalized1, "--releases", writeReleaseMeta(dir, [{ module: "backup", version: "0.1.0", sha256: first.artifacts[0].sha256, size: first.artifacts[0].size }])]);
+    await runIngest([
+      "ingest",
+      "--catalog",
+      sourceCatalog,
+      "--bundle",
+      normalized1,
+      "--releases",
+      writeReleaseMeta(dir, [
+        {
+          module: "backup",
+          version: "0.1.0",
+          sha256: first.artifacts[0].sha256,
+          size: first.artifacts[0].size,
+        },
+      ]),
+    ]);
     const settled = JSON.parse(readFileSync(sourceCatalog, "utf8"));
 
     // Same bytes, channel preview -> stable (reviewed policy change).
-    const updated = buildBundle(dir, [{ ...backupArtifact(), policy: makePolicy({ channel: "stable" }) }]);
+    const updated = buildBundle(dir, [
+      { ...backupArtifact(), policy: makePolicy({ channel: "stable" }) },
+    ]);
     const normalizedUpdated = path.join(dir, "normalized-updated.json");
-    await runIngest(["validate-bundle", "--expected-revision", SOURCE_SHA, "--sidecar", updated.sidecarPath, "--bundle-dir", updated.bundleDir, "--out", normalizedUpdated]);
-    const result = await runIngest(["ingest", "--catalog", sourceCatalog, "--bundle", normalizedUpdated, "--releases", writeReleaseMeta(dir, [{ module: "backup", version: "0.1.0", sha256: updated.artifacts[0].sha256, size: updated.artifacts[0].size }])]);
+    await runIngest([
+      "validate-bundle",
+      "--expected-revision",
+      SOURCE_SHA,
+      "--sidecar",
+      updated.sidecarPath,
+      "--bundle-dir",
+      updated.bundleDir,
+      "--out",
+      normalizedUpdated,
+    ]);
+    const result = await runIngest([
+      "ingest",
+      "--catalog",
+      sourceCatalog,
+      "--bundle",
+      normalizedUpdated,
+      "--releases",
+      writeReleaseMeta(dir, [
+        {
+          module: "backup",
+          version: "0.1.0",
+          sha256: updated.artifacts[0].sha256,
+          size: updated.artifacts[0].size,
+        },
+      ]),
+    ]);
     assert.match(result.stdout, /catalogVersion 2 -> 3/);
     const catalog = validateCatalogBytes(readFileSync(sourceCatalog)).catalog;
     const release = catalog.plugins[0].releases[0];
     assert.equal(release.channel, "stable");
-    assert.equal(release.publishedAt, settled.plugins[0].releases[0].publishedAt, "publishedAt is preserved");
+    assert.equal(
+      release.publishedAt,
+      settled.plugins[0].releases[0].publishedAt,
+      "publishedAt is preserved",
+    );
     assert.equal(release.sourceRevision, SOURCE_SHA);
-    assert.equal(release.artifact.url, settled.plugins[0].releases[0].artifact.url, "artifact URL is preserved");
+    assert.equal(
+      release.artifact.url,
+      settled.plugins[0].releases[0].artifact.url,
+      "artifact URL is preserved",
+    );
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -1144,28 +1893,67 @@ test("ingest rejects forged or inconsistent release metadata", async () => {
     writeFileSync(sourceCatalog, stringifyCanonical(emptyCatalog(1), "catalog"));
     const bundle = buildBundle(dir, [backupArtifact()]);
     const normalized = path.join(dir, "normalized.json");
-    await runIngest(["validate-bundle", "--expected-revision", SOURCE_SHA, "--sidecar", bundle.sidecarPath, "--bundle-dir", bundle.bundleDir, "--out", normalized]);
+    await runIngest([
+      "validate-bundle",
+      "--expected-revision",
+      SOURCE_SHA,
+      "--sidecar",
+      bundle.sidecarPath,
+      "--bundle-dir",
+      bundle.bundleDir,
+      "--out",
+      normalized,
+    ]);
     const baseArgs = ["ingest", "--catalog", sourceCatalog, "--bundle", normalized];
     const before = readFileSync(sourceCatalog);
 
     const meta = (overrides = {}) => [
-      { module: "backup", version: "0.1.0", sha256: bundle.artifacts[0].sha256, size: bundle.artifacts[0].size, overrides },
+      {
+        module: "backup",
+        version: "0.1.0",
+        sha256: bundle.artifacts[0].sha256,
+        size: bundle.artifacts[0].size,
+        overrides,
+      },
     ];
     const expectFail = async (label, releases) => {
       const file = path.join(dir, `releases-${label}.json`);
-      writeFileSync(file, JSON.stringify({ format: "turboism.market-release.meta", schemaVersion: 1, releases }));
+      writeFileSync(
+        file,
+        JSON.stringify({ format: "turboism.market-release.meta", schemaVersion: 1, releases }),
+      );
       const result = await runIngest([...baseArgs, "--releases", file], { expectFailure: true });
       assert.equal(result.ok, false, label);
       assert.deepEqual(readFileSync(sourceCatalog), before, `${label}: source must stay untouched`);
     };
-      await expectFail("wrong-sha", meta({ sha256: "f".repeat(64) }));
-      await expectFail("wrong-size", meta({ size: 1 }));
-      await expectFail("http-artifact", meta({ artifactUrl: "http://github.com/turboism/turboism-plugin-directory/releases/download/plugin-backup-v0.1.0/backup-0.1.0.jar" }));
-      await expectFail("wrong-host", meta({ artifactUrl: "https://evil.example/x.jar" }));
-      await expectFail("wrong-tag", meta({ tag: "plugin-backup-v9.9.9" }));
-      await expectFail("bad-date", meta({ publishedAt: "2026-13-99T00:00:00Z" }));
-      await expectFail("extra-field", meta({ forged: true }));
-      await expectFail("unknown-key", [{ module: "backup", version: "0.1.0", sha256: bundle.artifacts[0].sha256, size: bundle.artifacts[0].size, overrides: {} }, { module: "ghost", version: "0.1.0", sha256: bundle.artifacts[0].sha256, size: bundle.artifacts[0].size }]);
+    await expectFail("wrong-sha", meta({ sha256: "f".repeat(64) }));
+    await expectFail("wrong-size", meta({ size: 1 }));
+    await expectFail(
+      "http-artifact",
+      meta({
+        artifactUrl:
+          "http://github.com/turboism/turboism-plugin-directory/releases/download/plugin-backup-v0.1.0/backup-0.1.0.jar",
+      }),
+    );
+    await expectFail("wrong-host", meta({ artifactUrl: "https://evil.example/x.jar" }));
+    await expectFail("wrong-tag", meta({ tag: "plugin-backup-v9.9.9" }));
+    await expectFail("bad-date", meta({ publishedAt: "2026-13-99T00:00:00Z" }));
+    await expectFail("extra-field", meta({ forged: true }));
+    await expectFail("unknown-key", [
+      {
+        module: "backup",
+        version: "0.1.0",
+        sha256: bundle.artifacts[0].sha256,
+        size: bundle.artifacts[0].size,
+        overrides: {},
+      },
+      {
+        module: "ghost",
+        version: "0.1.0",
+        sha256: bundle.artifacts[0].sha256,
+        size: bundle.artifacts[0].size,
+      },
+    ]);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -1216,7 +2004,10 @@ function catalogWithReleases(dir, artifacts, { catalogVersion = 1 } = {}) {
       releases: [release],
     });
   });
-  writeFileSync(sourceCatalog, stringifyCanonical(makeCatalog({ catalogVersion, plugins }), "catalog"));
+  writeFileSync(
+    sourceCatalog,
+    stringifyCanonical(makeCatalog({ catalogVersion, plugins }), "catalog"),
+  );
   return sourceCatalog;
 }
 
@@ -1233,15 +2024,33 @@ test("hydrate downloads every release asset, verifies bytes, and writes the publ
     const sourceCatalog = catalogWithReleases(dir, bundle.artifacts);
     const jarsDir = path.join(dir, "jars");
     const manifestOut = path.join(dir, "jars.json");
-    const result = await runIngest(["hydrate", "--catalog", sourceCatalog, "--dir", jarsDir, "--manifest-out", manifestOut, "--asset-base", base]);
+    const result = await runIngest([
+      "hydrate",
+      "--catalog",
+      sourceCatalog,
+      "--dir",
+      jarsDir,
+      "--manifest-out",
+      manifestOut,
+      "--asset-base",
+      base,
+    ]);
     assert.ok(result.ok, result.stderr);
     const manifest = JSON.parse(readFileSync(manifestOut, "utf8"));
-    assert.deepEqual(Object.keys(manifest).sort(), ["dev.turboism.plugin.backup@0.1.0", "dev.turboism.plugin.mcp@0.1.0"]);
+    assert.deepEqual(Object.keys(manifest).sort(), [
+      "dev.turboism.plugin.backup@0.1.0",
+      "dev.turboism.plugin.mcp@0.1.0",
+    ]);
     for (const [key, jarPath] of Object.entries(manifest)) {
       const entry = bundle.artifacts.find((item) => item.descriptor.id === key.split("@")[0]);
       assert.deepEqual(readFileSync(jarPath), entry.jarBytes, `${key} must be byte-identical`);
     }
-    assert.equal(stub.log.filter((entry) => entry.method === "GET" && entry.path.includes("/releases/download/")).length, 2);
+    assert.equal(
+      stub.log.filter(
+        (entry) => entry.method === "GET" && entry.path.includes("/releases/download/"),
+      ).length,
+      2,
+    );
   } finally {
     await stub.stop();
     rmSync(dir, { recursive: true, force: true });
@@ -1258,37 +2067,118 @@ test("hydrate reuses bundle bytes only on an exact match and fails on hash/size/
     const tag = `plugin-backup-v${entry.descriptor.version}`;
     const sourceCatalog = catalogWithReleases(dir, [entry]);
     const normalized = path.join(dir, "normalized.json");
-    await runIngest(["validate-bundle", "--expected-revision", SOURCE_SHA, "--sidecar", bundle.sidecarPath, "--bundle-dir", bundle.bundleDir, "--out", normalized]);
+    await runIngest([
+      "validate-bundle",
+      "--expected-revision",
+      SOURCE_SHA,
+      "--sidecar",
+      bundle.sidecarPath,
+      "--bundle-dir",
+      bundle.bundleDir,
+      "--out",
+      normalized,
+    ]);
     const jarsDir = path.join(dir, "jars");
     const manifestOut = path.join(dir, "jars.json");
 
     // Exact bundle match: no network download at all.
-    let result = await runIngest(["hydrate", "--catalog", sourceCatalog, "--bundle", normalized, "--dir", jarsDir, "--manifest-out", manifestOut, "--asset-base", base]);
+    let result = await runIngest([
+      "hydrate",
+      "--catalog",
+      sourceCatalog,
+      "--bundle",
+      normalized,
+      "--dir",
+      jarsDir,
+      "--manifest-out",
+      manifestOut,
+      "--asset-base",
+      base,
+    ]);
     assert.ok(result.ok, result.stderr);
     assert.match(result.stdout, /from bundle bytes/);
-    assert.equal(stub.log.filter((entry) => entry.method === "GET" && entry.path.includes("/releases/download/")).length, 0);
+    assert.equal(
+      stub.log.filter(
+        (entry) => entry.method === "GET" && entry.path.includes("/releases/download/"),
+      ).length,
+      0,
+    );
 
     // Corrupted local bundle bytes no longer match: the download path is used.
     writeFileSync(path.join(bundle.bundleDir, entry.asset), Buffer.from("corrupted"));
     stub.assetBytes.set(`${tag}/${entry.asset}`, entry.jarBytes);
-    result = await runIngest(["hydrate", "--catalog", sourceCatalog, "--bundle", normalized, "--dir", jarsDir, "--manifest-out", manifestOut, "--asset-base", base]);
+    result = await runIngest([
+      "hydrate",
+      "--catalog",
+      sourceCatalog,
+      "--bundle",
+      normalized,
+      "--dir",
+      jarsDir,
+      "--manifest-out",
+      manifestOut,
+      "--asset-base",
+      base,
+    ]);
     assert.ok(result.ok, result.stderr);
     assert.match(result.stdout, /from https:\/\/github\.com/);
-    assert.deepEqual(readFileSync(path.join(jarsDir, `backup-${entry.descriptor.version}.jar`)), entry.jarBytes);
+    assert.deepEqual(
+      readFileSync(path.join(jarsDir, `backup-${entry.descriptor.version}.jar`)),
+      entry.jarBytes,
+    );
 
     // Wrong bytes served: size/hash verification fails.
     stub.assetBytes.set(`${tag}/${entry.asset}`, Buffer.from("tampered-bytes"));
-    result = await runIngest(["hydrate", "--catalog", sourceCatalog, "--dir", jarsDir, "--manifest-out", manifestOut, "--asset-base", base], { expectFailure: true });
+    result = await runIngest(
+      [
+        "hydrate",
+        "--catalog",
+        sourceCatalog,
+        "--dir",
+        jarsDir,
+        "--manifest-out",
+        manifestOut,
+        "--asset-base",
+        base,
+      ],
+      { expectFailure: true },
+    );
     assert.match(result.stderr, /failed size\/SHA-256 verification/);
 
     // 404 download fails.
     stub.assetBytes.delete(`${tag}/${entry.asset}`);
-    result = await runIngest(["hydrate", "--catalog", sourceCatalog, "--dir", jarsDir, "--manifest-out", manifestOut, "--asset-base", base], { expectFailure: true });
+    result = await runIngest(
+      [
+        "hydrate",
+        "--catalog",
+        sourceCatalog,
+        "--dir",
+        jarsDir,
+        "--manifest-out",
+        manifestOut,
+        "--asset-base",
+        base,
+      ],
+      { expectFailure: true },
+    );
     assert.match(result.stderr, /download failed: 404/);
 
     // Redirect to an unapproved host fails before any second request.
     stub.redirectDownload = { from: `${tag}/${entry.asset}`, to: "http://127.0.0.1:1/dead.jar" };
-    result = await runIngest(["hydrate", "--catalog", sourceCatalog, "--dir", jarsDir, "--manifest-out", manifestOut, "--asset-base", base], { expectFailure: true });
+    result = await runIngest(
+      [
+        "hydrate",
+        "--catalog",
+        sourceCatalog,
+        "--dir",
+        jarsDir,
+        "--manifest-out",
+        manifestOut,
+        "--asset-base",
+        base,
+      ],
+      { expectFailure: true },
+    );
     assert.match(result.stderr, /redirect target host .* is not approved/);
   } finally {
     await stub.stop();
@@ -1304,21 +2194,59 @@ test("hydrate rejects a symlinked bundle JAR on the reuse path and hydrates manu
     const bundle = buildBundle(dir, [backupArtifact()]);
     const entry = bundle.artifacts[0];
     const normalized = path.join(dir, "normalized.json");
-    await runIngest(["validate-bundle", "--expected-revision", SOURCE_SHA, "--sidecar", bundle.sidecarPath, "--bundle-dir", bundle.bundleDir, "--out", normalized]);
+    await runIngest([
+      "validate-bundle",
+      "--expected-revision",
+      SOURCE_SHA,
+      "--sidecar",
+      bundle.sidecarPath,
+      "--bundle-dir",
+      bundle.bundleDir,
+      "--out",
+      normalized,
+    ]);
     // Replace the JAR with a symlink AFTER validation (the reuse path must still reject it).
     rmSync(path.join(bundle.bundleDir, entry.asset));
     symlinkSync(path.join(dir, "elsewhere"), path.join(bundle.bundleDir, entry.asset));
     writeFileSync(path.join(dir, "elsewhere"), "junk");
     const sourceCatalog = catalogWithReleases(dir, [entry]);
-    const result = await runIngest(["hydrate", "--catalog", sourceCatalog, "--bundle", normalized, "--dir", path.join(dir, "jars"), "--manifest-out", path.join(dir, "jars.json"), "--asset-base", base], { expectFailure: true });
+    const result = await runIngest(
+      [
+        "hydrate",
+        "--catalog",
+        sourceCatalog,
+        "--bundle",
+        normalized,
+        "--dir",
+        path.join(dir, "jars"),
+        "--manifest-out",
+        path.join(dir, "jars.json"),
+        "--asset-base",
+        base,
+      ],
+      { expectFailure: true },
+    );
     assert.match(result.stderr, /must not be a symbolic link/);
 
     // Manual mode (no bundle) hydrates a non-empty catalog from the assets.
     const tag = `plugin-backup-v${entry.descriptor.version}`;
     stub.assetBytes.set(`${tag}/${entry.asset}`, entry.jarBytes);
-    const manual = await runIngest(["hydrate", "--catalog", sourceCatalog, "--dir", path.join(dir, "jars2"), "--manifest-out", path.join(dir, "jars2.json"), "--asset-base", base]);
+    const manual = await runIngest([
+      "hydrate",
+      "--catalog",
+      sourceCatalog,
+      "--dir",
+      path.join(dir, "jars2"),
+      "--manifest-out",
+      path.join(dir, "jars2.json"),
+      "--asset-base",
+      base,
+    ]);
     assert.ok(manual.ok, manual.stderr);
-    assert.deepEqual(readFileSync(path.join(dir, "jars2", `backup-${entry.descriptor.version}.jar`)), entry.jarBytes);
+    assert.deepEqual(
+      readFileSync(path.join(dir, "jars2", `backup-${entry.descriptor.version}.jar`)),
+      entry.jarBytes,
+    );
   } finally {
     await stub.stop();
     rmSync(dir, { recursive: true, force: true });
@@ -1354,7 +2282,9 @@ test("verify-production proves identity encoding and reports honest zero JAR evi
       body: pair.catalogBytes,
     });
     stub.rawResponses.set("/api/v2/catalog.json.sig", {
-      headers: { "Content-Type": "application/vnd.turboism.plugin-catalog-signature+json;version=2" },
+      headers: {
+        "Content-Type": "application/vnd.turboism.plugin-catalog-signature+json;version=2",
+      },
       body: pair.signatureBytes,
     });
     const keysFile = path.join(dir, "trusted-keys.json");
@@ -1388,15 +2318,21 @@ test("verify-production rejects encoded catalog bytes, redirect escape, and hop 
       body: pair.catalogBytes,
     });
     stub.rawResponses.set("/api/v2/catalog.json.sig", {
-      headers: { "Content-Type": "application/vnd.turboism.plugin-catalog-signature+json;version=2" },
+      headers: {
+        "Content-Type": "application/vnd.turboism.plugin-catalog-signature+json;version=2",
+      },
       body: pair.signatureBytes,
     });
-    let result = await runIngest(["verify-production", "--base-url", base, "--keys", keysFile], { expectFailure: true });
+    let result = await runIngest(["verify-production", "--base-url", base, "--keys", keysFile], {
+      expectFailure: true,
+    });
     assert.match(result.stderr, /returned Content-Encoding/);
 
     stub.rawResponses.delete("/api/v2/catalog.json");
     stub.redirects.set("/api/v2/catalog.json", { location: "http://127.0.0.1:1/catalog.json" });
-    result = await runIngest(["verify-production", "--base-url", base, "--keys", keysFile], { expectFailure: true });
+    result = await runIngest(["verify-production", "--base-url", base, "--keys", keysFile], {
+      expectFailure: true,
+    });
     assert.match(result.stderr, /redirect target host .* is not approved/);
 
     stub.redirects.clear();
@@ -1405,7 +2341,9 @@ test("verify-production rejects encoded catalog bytes, redirect escape, and hop 
         location: `/catalog-hop-${index + 1}`,
       });
     }
-    result = await runIngest(["verify-production", "--base-url", base, "--keys", keysFile], { expectFailure: true });
+    result = await runIngest(["verify-production", "--base-url", base, "--keys", keysFile], {
+      expectFailure: true,
+    });
     assert.match(result.stderr, /exceeded the 5-redirect cap/);
   } finally {
     await stub.stop();
@@ -1421,7 +2359,10 @@ function publishFiles(dir, keys) {
   const keyFile = path.join(dir, "signing.pem");
   writeFileSync(keyFile, keys.privateKey);
   const allowlistFile = path.join(dir, "trusted-keys.json");
-  writeFileSync(allowlistFile, JSON.stringify(makeAllowlist("turboism-official-v1", keys.publicKey, "production")));
+  writeFileSync(
+    allowlistFile,
+    JSON.stringify(makeAllowlist("turboism-official-v1", keys.publicKey, "production")),
+  );
   return { keyFile, allowlistFile };
 }
 
@@ -1437,20 +2378,78 @@ test("e2e: first publish, update, retry/no-op, and rollback-on-failure through t
     const outDir = path.join(dir, "out");
     const stage = async (bundle, metaEntries, label) => {
       const normalized = path.join(dir, `normalized-${label}.json`);
-      await runIngest(["validate-bundle", "--expected-revision", SOURCE_SHA, "--sidecar", bundle.sidecarPath, "--bundle-dir", bundle.bundleDir, "--out", normalized]);
+      await runIngest([
+        "validate-bundle",
+        "--expected-revision",
+        SOURCE_SHA,
+        "--sidecar",
+        bundle.sidecarPath,
+        "--bundle-dir",
+        bundle.bundleDir,
+        "--out",
+        normalized,
+      ]);
       const releasesFile = path.join(dir, `releases-${label}.json`);
-      await runIngest(["sync-releases", "--bundle", normalized, "--out", releasesFile, "--catalog", sourceCatalog, "--api-url", base, "--asset-base", base], { env: { GITHUB_TOKEN: "provider-token" } });
-      await runIngest(["ingest", "--catalog", sourceCatalog, "--bundle", normalized, "--releases", releasesFile]);
+      await runIngest(
+        [
+          "sync-releases",
+          "--bundle",
+          normalized,
+          "--out",
+          releasesFile,
+          "--catalog",
+          sourceCatalog,
+          "--api-url",
+          base,
+          "--asset-base",
+          base,
+        ],
+        { env: { GITHUB_TOKEN: "provider-token" } },
+      );
+      await runIngest([
+        "ingest",
+        "--catalog",
+        sourceCatalog,
+        "--bundle",
+        normalized,
+        "--releases",
+        releasesFile,
+      ]);
       const jarsDir = path.join(dir, `jars-${label}`);
       const manifestOut = path.join(dir, `jars-${label}.json`);
-      await runIngest(["hydrate", "--catalog", sourceCatalog, "--bundle", normalized, "--dir", jarsDir, "--manifest-out", manifestOut, "--asset-base", base]);
+      await runIngest([
+        "hydrate",
+        "--catalog",
+        sourceCatalog,
+        "--bundle",
+        normalized,
+        "--dir",
+        jarsDir,
+        "--manifest-out",
+        manifestOut,
+        "--asset-base",
+        base,
+      ]);
       return manifestOut;
     };
 
     // First publish: backup + mcp at 0.1.0 (one signed generation).
     const first = buildBundle(dir, [backupArtifact(), mcpArtifact()]);
     let manifestOut = await stage(first, null, "first");
-    let out = runPublish(["--catalog", sourceCatalog, "--jars", manifestOut, "--key", keyFile, "--key-id", "turboism-official-v1", "--keys", allowlistFile, "--out", outDir]);
+    let out = runPublish([
+      "--catalog",
+      sourceCatalog,
+      "--jars",
+      manifestOut,
+      "--key",
+      keyFile,
+      "--key-id",
+      "turboism-official-v1",
+      "--keys",
+      allowlistFile,
+      "--out",
+      outDir,
+    ]);
     assert.match(out, /generation 00000001/);
     let served = readFileSync(path.join(outDir, "current"), "utf8");
     assert.equal(served, "00000001");
@@ -1465,9 +2464,25 @@ test("e2e: first publish, update, retry/no-op, and rollback-on-failure through t
     assert.equal(verified.catalog.plugins.length, 2);
 
     // Update: backup 0.2.0 (+ resume backup 0.1.0, mcp 0.1.0) -> one new generation.
-    const second = buildBundle(dir, [backupArtifact({ descriptor: makeEmbeddedDescriptor({ version: "0.2.0" }) }), mcpArtifact()]);
+    const second = buildBundle(dir, [
+      backupArtifact({ descriptor: makeEmbeddedDescriptor({ version: "0.2.0" }) }),
+      mcpArtifact(),
+    ]);
     manifestOut = await stage(second, null, "second");
-    out = runPublish(["--catalog", sourceCatalog, "--jars", manifestOut, "--key", keyFile, "--key-id", "turboism-official-v1", "--keys", allowlistFile, "--out", outDir]);
+    out = runPublish([
+      "--catalog",
+      sourceCatalog,
+      "--jars",
+      manifestOut,
+      "--key",
+      keyFile,
+      "--key-id",
+      "turboism-official-v1",
+      "--keys",
+      allowlistFile,
+      "--out",
+      outDir,
+    ]);
     assert.match(out, /generation 00000002/);
     assert.equal(readFileSync(path.join(outDir, "current"), "utf8"), "00000002");
     verified = verifyCatalogBytes(
@@ -1478,27 +2493,67 @@ test("e2e: first publish, update, retry/no-op, and rollback-on-failure through t
     );
     assert.ok(verified.ok);
     const backup = verified.catalog.plugins.find((plugin) => plugin.slug === "backup");
-    assert.deepEqual(backup.releases.map((release) => release.version), ["0.1.0", "0.2.0"]);
+    assert.deepEqual(
+      backup.releases.map((release) => release.version),
+      ["0.1.0", "0.2.0"],
+    );
 
     // Retry the exact same bundle: ingest no-op, publisher idempotent, bytes unchanged.
     const beforeRetry = snapshotDir(outDir);
     manifestOut = await stage(second, null, "retry");
-    out = runPublish(["--catalog", sourceCatalog, "--jars", manifestOut, "--key", keyFile, "--key-id", "turboism-official-v1", "--keys", allowlistFile, "--out", outDir]);
+    out = runPublish([
+      "--catalog",
+      sourceCatalog,
+      "--jars",
+      manifestOut,
+      "--key",
+      keyFile,
+      "--key-id",
+      "turboism-official-v1",
+      "--keys",
+      allowlistFile,
+      "--out",
+      outDir,
+    ]);
     assert.match(out, /idempotent/);
-    assert.deepEqual(snapshotDir(outDir), beforeRetry, "an idempotent run must not write a single byte");
+    assert.deepEqual(
+      snapshotDir(outDir),
+      beforeRetry,
+      "an idempotent run must not write a single byte",
+    );
 
     // Rollback-on-failure: a new semantic change with a broken signing key
     // must fail publish and leave the served generation untouched.
-    const third = buildBundle(dir, [backupArtifact({ descriptor: makeEmbeddedDescriptor({ version: "0.3.0" }) })]);
+    const third = buildBundle(dir, [
+      backupArtifact({ descriptor: makeEmbeddedDescriptor({ version: "0.3.0" }) }),
+    ]);
     manifestOut = await stage(third, null, "third");
     const badKey = path.join(dir, "bad.pem");
     writeFileSync(badKey, "not a private key");
     const beforeFail = snapshotDir(outDir);
     assert.throws(
-      () => runPublish(["--catalog", sourceCatalog, "--jars", manifestOut, "--key", badKey, "--key-id", "turboism-official-v1", "--keys", allowlistFile, "--out", outDir]),
+      () =>
+        runPublish([
+          "--catalog",
+          sourceCatalog,
+          "--jars",
+          manifestOut,
+          "--key",
+          badKey,
+          "--key-id",
+          "turboism-official-v1",
+          "--keys",
+          allowlistFile,
+          "--out",
+          outDir,
+        ]),
       /could not sign/,
     );
-    assert.deepEqual(snapshotDir(outDir), beforeFail, "a failed publish must leave the served pair untouched");
+    assert.deepEqual(
+      snapshotDir(outDir),
+      beforeFail,
+      "a failed publish must leave the served pair untouched",
+    );
   } finally {
     await stub.stop();
     rmSync(dir, { recursive: true, force: true });
@@ -1515,13 +2570,23 @@ test("R2: verify-run rejects a run without authoritative run_attempt and a non-c
   try {
     stub.runs.set("123", makeRun());
     delete stub.runs.get("123").run_attempt;
-    let result = await runIngest(verifyArgs(base), { env: { TURBOISM_RELEASE_ARTIFACT_READ_TOKEN: "t" }, expectFailure: true });
+    let result = await runIngest(verifyArgs(base), {
+      env: { TURBOISM_RELEASE_ARTIFACT_READ_TOKEN: "t" },
+      expectFailure: true,
+    });
     assert.match(result.stderr, /missing an authoritative run_attempt/);
 
     stub.runs.set("123", makeRun({ run_attempt: 2 }));
     const outDir = path.join("/tmp", `verify-${Date.now()}`);
-    result = await runIngest(verifyArgs(base, { artifactName: CONVENTIONAL_ARTIFACT, out: outDir }), { env: { TURBOISM_RELEASE_ARTIFACT_READ_TOKEN: "t" }, expectFailure: true });
-    assert.match(result.stderr, /does not match the accepted source convention/, "run_attempt 2 must change the expected name");
+    result = await runIngest(
+      verifyArgs(base, { artifactName: CONVENTIONAL_ARTIFACT, out: outDir }),
+      { env: { TURBOISM_RELEASE_ARTIFACT_READ_TOKEN: "t" }, expectFailure: true },
+    );
+    assert.match(
+      result.stderr,
+      /does not match the accepted source convention/,
+      "run_attempt 2 must change the expected name",
+    );
   } finally {
     await stub.stop();
   }
@@ -1530,10 +2595,29 @@ test("R2: verify-run rejects a run without authoritative run_attempt and a non-c
 test("R2: validate-bundle rejects a sidecar revision that is not the verified source SHA", async () => {
   const dir = tempDir();
   try {
-    const bundle = buildBundle(dir, [backupArtifact()], { revision: "dddddddddddddddddddddddddddddddddddddddd" });
-    const result = await runIngest(["validate-bundle", "--expected-revision", SOURCE_SHA, "--sidecar", bundle.sidecarPath, "--bundle-dir", bundle.bundleDir, "--out", path.join(dir, "out.json")], { expectFailure: true });
+    const bundle = buildBundle(dir, [backupArtifact()], {
+      revision: "dddddddddddddddddddddddddddddddddddddddd",
+    });
+    const result = await runIngest(
+      [
+        "validate-bundle",
+        "--expected-revision",
+        SOURCE_SHA,
+        "--sidecar",
+        bundle.sidecarPath,
+        "--bundle-dir",
+        bundle.bundleDir,
+        "--out",
+        path.join(dir, "out.json"),
+      ],
+      { expectFailure: true },
+    );
     assert.match(result.stderr, /does not equal the verified source SHA/);
-    assert.equal(existsSync(path.join(dir, "out.json")), false, "no normalized manifest may be written on rejection");
+    assert.equal(
+      existsSync(path.join(dir, "out.json")),
+      false,
+      "no normalized manifest may be written on rejection",
+    );
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -1550,8 +2634,33 @@ function preflightArgs(catalogFile, normalized) {
 async function settleCatalog(dir, sourceCatalog) {
   const first = buildBundle(dir, [backupArtifact()]);
   const normalized1 = path.join(dir, "normalized-settle.json");
-  await runIngest(["validate-bundle", "--expected-revision", SOURCE_SHA, "--sidecar", first.sidecarPath, "--bundle-dir", first.bundleDir, "--out", normalized1]);
-  await runIngest(["ingest", "--catalog", sourceCatalog, "--bundle", normalized1, "--releases", writeReleaseMeta(dir, [{ module: "backup", version: "0.1.0", sha256: first.artifacts[0].sha256, size: first.artifacts[0].size }])]);
+  await runIngest([
+    "validate-bundle",
+    "--expected-revision",
+    SOURCE_SHA,
+    "--sidecar",
+    first.sidecarPath,
+    "--bundle-dir",
+    first.bundleDir,
+    "--out",
+    normalized1,
+  ]);
+  await runIngest([
+    "ingest",
+    "--catalog",
+    sourceCatalog,
+    "--bundle",
+    normalized1,
+    "--releases",
+    writeReleaseMeta(dir, [
+      {
+        module: "backup",
+        version: "0.1.0",
+        sha256: first.artifacts[0].sha256,
+        size: first.artifacts[0].size,
+      },
+    ]),
+  ]);
   return { first, normalized1 };
 }
 
@@ -1562,7 +2671,17 @@ test("R3: preflight accepts a clean bundle and writes nothing", async () => {
     writeFileSync(sourceCatalog, stringifyCanonical(emptyCatalog(1), "catalog"));
     const bundle = buildBundle(dir, [backupArtifact()]);
     const normalized = path.join(dir, "normalized.json");
-    await runIngest(["validate-bundle", "--expected-revision", SOURCE_SHA, "--sidecar", bundle.sidecarPath, "--bundle-dir", bundle.bundleDir, "--out", normalized]);
+    await runIngest([
+      "validate-bundle",
+      "--expected-revision",
+      SOURCE_SHA,
+      "--sidecar",
+      bundle.sidecarPath,
+      "--bundle-dir",
+      bundle.bundleDir,
+      "--out",
+      normalized,
+    ]);
     const before = snapshotDir(dir);
     const result = await runIngest(preflightArgs(sourceCatalog, normalized));
     assert.ok(result.ok, result.stderr);
@@ -1584,30 +2703,79 @@ test("R3: preflight rejects lower versions, identity conflicts, and same-version
     const settled = readFileSync(sourceCatalog);
 
     // Lower version -> preflight fails.
-    const lower = buildBundle(dir, [backupArtifact({ descriptor: makeEmbeddedDescriptor({ version: "0.0.9" }) })]);
+    const lower = buildBundle(dir, [
+      backupArtifact({ descriptor: makeEmbeddedDescriptor({ version: "0.0.9" }) }),
+    ]);
     const normalizedLower = path.join(dir, "normalized-lower.json");
-    await runIngest(["validate-bundle", "--expected-revision", SOURCE_SHA, "--sidecar", lower.sidecarPath, "--bundle-dir", lower.bundleDir, "--out", normalizedLower]);
-    let result = await runIngest(preflightArgs(sourceCatalog, normalizedLower), { expectFailure: true });
+    await runIngest([
+      "validate-bundle",
+      "--expected-revision",
+      SOURCE_SHA,
+      "--sidecar",
+      lower.sidecarPath,
+      "--bundle-dir",
+      lower.bundleDir,
+      "--out",
+      normalizedLower,
+    ]);
+    let result = await runIngest(preflightArgs(sourceCatalog, normalizedLower), {
+      expectFailure: true,
+    });
     assert.match(result.stderr, /not strictly higher/);
 
     // Identity conflict (bundle id/slug pair mismatches the cataloged plugin) -> preflight fails.
-    const identity = buildBundle(dir, [{ module: "backup", descriptor: makeEmbeddedDescriptor({ id: "dev.turboism.plugin.mcp" }), policy: makePolicy(), localizations: makeLocalizations("x", "y") }]);
+    const identity = buildBundle(dir, [
+      {
+        module: "backup",
+        descriptor: makeEmbeddedDescriptor({ id: "dev.turboism.plugin.mcp" }),
+        policy: makePolicy(),
+        localizations: makeLocalizations("x", "y"),
+      },
+    ]);
     const normalizedIdentity = path.join(dir, "normalized-identity.json");
-    await runIngest(["validate-bundle", "--expected-revision", SOURCE_SHA, "--sidecar", identity.sidecarPath, "--bundle-dir", identity.bundleDir, "--out", normalizedIdentity]);
-    result = await runIngest(preflightArgs(sourceCatalog, normalizedIdentity), { expectFailure: true });
+    await runIngest([
+      "validate-bundle",
+      "--expected-revision",
+      SOURCE_SHA,
+      "--sidecar",
+      identity.sidecarPath,
+      "--bundle-dir",
+      identity.bundleDir,
+      "--out",
+      normalizedIdentity,
+    ]);
+    result = await runIngest(preflightArgs(sourceCatalog, normalizedIdentity), {
+      expectFailure: true,
+    });
     assert.match(result.stderr, /identity conflict/);
 
     // Same version + different bytes -> preflight fails.
-    const sameVersion = buildBundle(dir, [backupArtifact({ descriptor: makeEmbeddedDescriptor({ description: "tampered" }) })]);
+    const sameVersion = buildBundle(dir, [
+      backupArtifact({ descriptor: makeEmbeddedDescriptor({ description: "tampered" }) }),
+    ]);
     const normalizedSame = path.join(dir, "normalized-same.json");
-    await runIngest(["validate-bundle", "--expected-revision", SOURCE_SHA, "--sidecar", sameVersion.sidecarPath, "--bundle-dir", sameVersion.bundleDir, "--out", normalizedSame]);
+    await runIngest([
+      "validate-bundle",
+      "--expected-revision",
+      SOURCE_SHA,
+      "--sidecar",
+      sameVersion.sidecarPath,
+      "--bundle-dir",
+      sameVersion.bundleDir,
+      "--out",
+      normalizedSame,
+    ]);
     result = await runIngest(preflightArgs(sourceCatalog, normalizedSame), { expectFailure: true });
     assert.match(result.stderr, /same-version changes are never applied/);
 
     // The preflight failures must be provably read-only: not a single API
     // request was made, and the source catalog is byte-identical.
     assert.equal(stub.log.length, 0, "preflight must never touch the GitHub API");
-    assert.deepEqual(readFileSync(sourceCatalog), settled, "preflight must never touch the source catalog");
+    assert.deepEqual(
+      readFileSync(sourceCatalog),
+      settled,
+      "preflight must never touch the source catalog",
+    );
   } finally {
     await stub.stop();
     rmSync(dir, { recursive: true, force: true });
@@ -1628,11 +2796,25 @@ test("R4: sync-releases never recreates or re-uploads an already-cataloged relea
     await settleCatalog(dir, sourceCatalog);
     const bundle = buildBundle(dir, [backupArtifact()]);
     const normalized = path.join(dir, "normalized.json");
-    await runIngest(["validate-bundle", "--expected-revision", SOURCE_SHA, "--sidecar", bundle.sidecarPath, "--bundle-dir", bundle.bundleDir, "--out", normalized]);
+    await runIngest([
+      "validate-bundle",
+      "--expected-revision",
+      SOURCE_SHA,
+      "--sidecar",
+      bundle.sidecarPath,
+      "--bundle-dir",
+      bundle.bundleDir,
+      "--out",
+      normalized,
+    ]);
     const jarBytes = readFileSync(path.join(bundle.bundleDir, "backup-0.1.0.jar"));
     const tag = `plugins-${SOURCE_SHA}`;
     const outFile = path.join(dir, "releases.json");
-    const runSync = () => runIngest(syncArgs(base, normalized, outFile, sourceCatalog), { env: { GITHUB_TOKEN: "provider-token" }, expectFailure: true });
+    const runSync = () =>
+      runIngest(syncArgs(base, normalized, outFile, sourceCatalog), {
+        env: { GITHUB_TOKEN: "provider-token" },
+        expectFailure: true,
+      });
     const postCount = () => stub.log.filter((entry) => entry.method === "POST").length;
 
     // Cataloged version, tag missing on GitHub: fail, zero POSTs.
@@ -1648,7 +2830,10 @@ test("R4: sync-releases never recreates or re-uploads an already-cataloged relea
 
     // Cataloged version, asset bytes corrupt: fail, zero POSTs.
     stub.assetBytes.set(`${tag}/backup-0.1.0.jar`, Buffer.from("x".repeat(jarBytes.byteLength)));
-    stub.releases.set(tag, stub.releaseObject(tag, { assets: [stub.assetObject(tag, "backup-0.1.0.jar")] }));
+    stub.releases.set(
+      tag,
+      stub.releaseObject(tag, { assets: [stub.assetObject(tag, "backup-0.1.0.jar")] }),
+    );
     result = await runSync();
     assert.match(result.stderr, /bytes differ from the source bundle/);
     assert.equal(postCount(), 0, "corrupt cataloged bytes must never be overwritten");
@@ -1697,10 +2882,24 @@ test("R4: sync-releases fails closed when cataloged authoritative metadata confl
     );
     const bundle = buildBundle(dir, [backupArtifact()]);
     const normalized = path.join(dir, "normalized.json");
-    await runIngest(["validate-bundle", "--expected-revision", SOURCE_SHA, "--sidecar", bundle.sidecarPath, "--bundle-dir", bundle.bundleDir, "--out", normalized]);
+    await runIngest([
+      "validate-bundle",
+      "--expected-revision",
+      SOURCE_SHA,
+      "--sidecar",
+      bundle.sidecarPath,
+      "--bundle-dir",
+      bundle.bundleDir,
+      "--out",
+      normalized,
+    ]);
     const jarBytes = readFileSync(path.join(bundle.bundleDir, assetName));
     const outFile = path.join(dir, "releases.json");
-    const runSync = () => runIngest(syncArgs(base, normalized, outFile, sourceCatalog), { env: { GITHUB_TOKEN: "provider-token" }, expectFailure: true });
+    const runSync = () =>
+      runIngest(syncArgs(base, normalized, outFile, sourceCatalog), {
+        env: { GITHUB_TOKEN: "provider-token" },
+        expectFailure: true,
+      });
 
     // Cataloged release exists on GitHub with canonical metadata but the
     // CATALOG's releaseUrl points elsewhere: conflict, zero mutations.
@@ -1716,7 +2915,11 @@ test("R4: sync-releases fails closed when cataloged authoritative metadata confl
     writeFileSync(sourceCatalog, stringifyCanonical(catalog, "catalog"));
     result = await runSync();
     assert.match(result.stderr, /conflicts with the cataloged backup@0\.1\.0 artifact URL/);
-    assert.equal(stub.log.filter((entry) => entry.method === "POST").length, 0, "metadata conflicts must never produce mutations");
+    assert.equal(
+      stub.log.filter((entry) => entry.method === "POST").length,
+      0,
+      "metadata conflicts must never produce mutations",
+    );
   } finally {
     await stub.stop();
     rmSync(dir, { recursive: true, force: true });
@@ -1732,11 +2935,18 @@ test("R7: sync-releases rejects prerelease, name-mismatch, and duplicate canonic
     const jarBytes = readFileSync(path.join(bundle.bundleDir, "backup-0.1.0.jar"));
     const tag = `plugins-${SOURCE_SHA}`;
     const outFile = path.join(dir, "releases.json");
-    const runSync = () => runIngest(syncArgs(base, normalized, outFile, catalogFile), { env: { GITHUB_TOKEN: "provider-token" }, expectFailure: true });
+    const runSync = () =>
+      runIngest(syncArgs(base, normalized, outFile, catalogFile), {
+        env: { GITHUB_TOKEN: "provider-token" },
+        expectFailure: true,
+      });
 
     // Prerelease flag conflicts.
     stub.assetBytes.set(`${tag}/backup-0.1.0.jar`, jarBytes);
-    stub.releases.set(tag, stub.releaseObject(tag, { assets: [stub.assetObject(tag, "backup-0.1.0.jar")] }));
+    stub.releases.set(
+      tag,
+      stub.releaseObject(tag, { assets: [stub.assetObject(tag, "backup-0.1.0.jar")] }),
+    );
     stub.releases.get(tag).prerelease = true;
     let result = await runSync();
     assert.match(result.stderr, /prerelease: must be exactly false/);
@@ -1753,7 +2963,11 @@ test("R7: sync-releases rejects prerelease, name-mismatch, and duplicate canonic
     stub.releases.get(tag).assets = [asset, { ...asset, id: asset.id + 1 }];
     result = await runSync();
     assert.match(result.stderr, /canonical assets named/);
-    assert.equal(stub.log.filter((entry) => entry.method === "POST").length, 0, "conflicts must never produce mutations");
+    assert.equal(
+      stub.log.filter((entry) => entry.method === "POST").length,
+      0,
+      "conflicts must never produce mutations",
+    );
   } finally {
     await stub.stop();
     rmSync(dir, { recursive: true, force: true });
@@ -1774,11 +2988,28 @@ test("R4/R3: an absent tag stays resumable only for a version not yet cataloged 
     await settleCatalog(dir, sourceCatalog);
     const bundle2 = buildBundle(dir, [backupArtifact(), mcpArtifact()]);
     const normalized2 = path.join(dir, "normalized2.json");
-    await runIngest(["validate-bundle", "--expected-revision", SOURCE_SHA, "--sidecar", bundle2.sidecarPath, "--bundle-dir", bundle2.bundleDir, "--out", normalized2]);
+    await runIngest([
+      "validate-bundle",
+      "--expected-revision",
+      SOURCE_SHA,
+      "--sidecar",
+      bundle2.sidecarPath,
+      "--bundle-dir",
+      bundle2.bundleDir,
+      "--out",
+      normalized2,
+    ]);
     const outFile = path.join(dir, "releases.json");
-    const result = await runIngest(syncArgs(base, normalized2, outFile, sourceCatalog), { env: { GITHUB_TOKEN: "provider-token" }, expectFailure: true });
+    const result = await runIngest(syncArgs(base, normalized2, outFile, sourceCatalog), {
+      env: { GITHUB_TOKEN: "provider-token" },
+      expectFailure: true,
+    });
     assert.match(result.stderr, /backup@0\.1\.0 is missing on GitHub/);
-    assert.equal(stub.log.filter((entry) => entry.method === "POST").length, 0, "no release may be created while a cataloged version is missing");
+    assert.equal(
+      stub.log.filter((entry) => entry.method === "POST").length,
+      0,
+      "no release may be created while a cataloged version is missing",
+    );
   } finally {
     await stub.stop();
     rmSync(dir, { recursive: true, force: true });
@@ -1796,26 +3027,81 @@ test("R5: a strictly higher version refreshes plugin display/i18n/policy metadat
     writeFileSync(sourceCatalog, stringifyCanonical(emptyCatalog(1), "catalog"));
     const first = buildBundle(dir, [backupArtifact()]);
     const normalized1 = path.join(dir, "normalized1.json");
-    await runIngest(["validate-bundle", "--expected-revision", SOURCE_SHA, "--sidecar", first.sidecarPath, "--bundle-dir", first.bundleDir, "--out", normalized1]);
-    await runIngest(["ingest", "--catalog", sourceCatalog, "--bundle", normalized1, "--releases", writeReleaseMeta(dir, [{ module: "backup", version: "0.1.0", sha256: first.artifacts[0].sha256, size: first.artifacts[0].size }])]);
+    await runIngest([
+      "validate-bundle",
+      "--expected-revision",
+      SOURCE_SHA,
+      "--sidecar",
+      first.sidecarPath,
+      "--bundle-dir",
+      first.bundleDir,
+      "--out",
+      normalized1,
+    ]);
+    await runIngest([
+      "ingest",
+      "--catalog",
+      sourceCatalog,
+      "--bundle",
+      normalized1,
+      "--releases",
+      writeReleaseMeta(dir, [
+        {
+          module: "backup",
+          version: "0.1.0",
+          sha256: first.artifacts[0].sha256,
+          size: first.artifacts[0].size,
+        },
+      ]),
+    ]);
 
     // 0.2.0 changes name, description, author, license, zh-Hans/ja text, and
     // the reviewed repository/support policy.
-    const updated = buildBundle(dir, [{
-      ...backupArtifact(),
-      descriptor: makeEmbeddedDescriptor({
-        version: "0.2.0",
-        name: "WebDAV Auto-Backup Sync Plugin Pro",
-        description: "Uploads backups with retries.",
-        author: "New Maintainer",
-        license: "Apache-2.0",
-      }),
-      policy: makePolicy({ repository: "https://github.com/turboism/new-home", support: "https://github.com/turboism/new-home/issues" }),
-      localizations: makeLocalizations("WebDAV Pro", "pro backup"),
-    }]);
+    const updated = buildBundle(dir, [
+      {
+        ...backupArtifact(),
+        descriptor: makeEmbeddedDescriptor({
+          version: "0.2.0",
+          name: "WebDAV Auto-Backup Sync Plugin Pro",
+          description: "Uploads backups with retries.",
+          author: "New Maintainer",
+          license: "Apache-2.0",
+        }),
+        policy: makePolicy({
+          repository: "https://github.com/turboism/new-home",
+          support: "https://github.com/turboism/new-home/issues",
+        }),
+        localizations: makeLocalizations("WebDAV Pro", "pro backup"),
+      },
+    ]);
     const normalized2 = path.join(dir, "normalized2.json");
-    await runIngest(["validate-bundle", "--expected-revision", SOURCE_SHA, "--sidecar", updated.sidecarPath, "--bundle-dir", updated.bundleDir, "--out", normalized2]);
-    const result = await runIngest(["ingest", "--catalog", sourceCatalog, "--bundle", normalized2, "--releases", writeReleaseMeta(dir, [{ module: "backup", version: "0.2.0", sha256: updated.artifacts[0].sha256, size: updated.artifacts[0].size }])]);
+    await runIngest([
+      "validate-bundle",
+      "--expected-revision",
+      SOURCE_SHA,
+      "--sidecar",
+      updated.sidecarPath,
+      "--bundle-dir",
+      updated.bundleDir,
+      "--out",
+      normalized2,
+    ]);
+    const result = await runIngest([
+      "ingest",
+      "--catalog",
+      sourceCatalog,
+      "--bundle",
+      normalized2,
+      "--releases",
+      writeReleaseMeta(dir, [
+        {
+          module: "backup",
+          version: "0.2.0",
+          sha256: updated.artifacts[0].sha256,
+          size: updated.artifacts[0].size,
+        },
+      ]),
+    ]);
     assert.ok(result.ok, result.stderr);
     const catalog = validateCatalogBytes(readFileSync(sourceCatalog)).catalog;
     const backup = catalog.plugins.find((plugin) => plugin.slug === "backup");
@@ -1825,8 +3111,14 @@ test("R5: a strictly higher version refreshes plugin display/i18n/policy metadat
     assert.equal(backup.author, "New Maintainer");
     assert.equal(backup.license, "Apache-2.0");
     assert.equal(backup.repository, "https://github.com/turboism/new-home");
-    assert.deepEqual(backup.localizations["zh-Hans"], { name: "同步WebDAV Pro", summary: "中文pro backup" });
-    assert.deepEqual(backup.releases.map((release) => release.version), ["0.1.0", "0.2.0"]);
+    assert.deepEqual(backup.localizations["zh-Hans"], {
+      name: "同步WebDAV Pro",
+      summary: "中文pro backup",
+    });
+    assert.deepEqual(
+      backup.releases.map((release) => release.version),
+      ["0.1.0", "0.2.0"],
+    );
     // The 0.1.0 release keeps its own original metadata.
     assert.equal(backup.releases[0].artifact.sha256, first.artifacts[0].sha256);
     assert.equal(backup.releases[0].publishedAt, PUBLISHED_AT);
@@ -1844,30 +3136,82 @@ test("R6: top-level publishedAt never moves backward", async () => {
   try {
     // Current catalog carries a publishedAt LATER than the incoming release.
     const sourceCatalog = path.join(dir, "catalog.json");
-    writeFileSync(sourceCatalog, stringifyCanonical({ ...emptyCatalog(1), publishedAt: "2026-08-16T12:00:00Z" }, "catalog"));
+    writeFileSync(
+      sourceCatalog,
+      stringifyCanonical({ ...emptyCatalog(1), publishedAt: "2026-08-16T12:00:00Z" }, "catalog"),
+    );
     const bundle = buildBundle(dir, [backupArtifact()]);
     const normalized = path.join(dir, "normalized.json");
-    await runIngest(["validate-bundle", "--expected-revision", SOURCE_SHA, "--sidecar", bundle.sidecarPath, "--bundle-dir", bundle.bundleDir, "--out", normalized]);
-    const releasesFile = writeReleaseMeta(dir, [{ module: "backup", version: "0.1.0", sha256: bundle.artifacts[0].sha256, size: bundle.artifacts[0].size }]);
+    await runIngest([
+      "validate-bundle",
+      "--expected-revision",
+      SOURCE_SHA,
+      "--sidecar",
+      bundle.sidecarPath,
+      "--bundle-dir",
+      bundle.bundleDir,
+      "--out",
+      normalized,
+    ]);
+    const releasesFile = writeReleaseMeta(dir, [
+      {
+        module: "backup",
+        version: "0.1.0",
+        sha256: bundle.artifacts[0].sha256,
+        size: bundle.artifacts[0].size,
+      },
+    ]);
     // Make the accepted release OLDER than the current catalog value.
     const meta = JSON.parse(readFileSync(releasesFile, "utf8"));
     meta.releases["backup@0.1.0"].publishedAt = "2026-08-16T09:00:00Z";
     writeFileSync(releasesFile, JSON.stringify(meta));
-    const result = await runIngest(["ingest", "--catalog", sourceCatalog, "--bundle", normalized, "--releases", releasesFile]);
+    const result = await runIngest([
+      "ingest",
+      "--catalog",
+      sourceCatalog,
+      "--bundle",
+      normalized,
+      "--releases",
+      releasesFile,
+    ]);
     assert.ok(result.ok, result.stderr);
     const catalog = validateCatalogBytes(readFileSync(sourceCatalog)).catalog;
-    assert.equal(catalog.publishedAt, "2026-08-16T12:00:00Z", "publishedAt must not regress below the current catalog value");
+    assert.equal(
+      catalog.publishedAt,
+      "2026-08-16T12:00:00Z",
+      "publishedAt must not regress below the current catalog value",
+    );
     assert.equal(catalog.catalogVersion, 2);
 
     // A policy-only update on an existing release also keeps the maximum.
     const settled = readFileSync(sourceCatalog);
-    const policyOnly = buildBundle(dir, [{ ...backupArtifact(), policy: makePolicy({ channel: "stable" }) }]);
+    const policyOnly = buildBundle(dir, [
+      { ...backupArtifact(), policy: makePolicy({ channel: "stable" }) },
+    ]);
     const normalizedPolicy = path.join(dir, "normalized-policy.json");
-    await runIngest(["validate-bundle", "--expected-revision", SOURCE_SHA, "--sidecar", policyOnly.sidecarPath, "--bundle-dir", policyOnly.bundleDir, "--out", normalizedPolicy]);
+    await runIngest([
+      "validate-bundle",
+      "--expected-revision",
+      SOURCE_SHA,
+      "--sidecar",
+      policyOnly.sidecarPath,
+      "--bundle-dir",
+      policyOnly.bundleDir,
+      "--out",
+      normalizedPolicy,
+    ]);
     const meta2 = JSON.parse(readFileSync(releasesFile, "utf8"));
     meta2.releases["backup@0.1.0"].publishedAt = "2026-08-16T09:00:00Z";
     writeFileSync(releasesFile, JSON.stringify(meta2));
-    const policyResult = await runIngest(["ingest", "--catalog", sourceCatalog, "--bundle", normalizedPolicy, "--releases", releasesFile]);
+    const policyResult = await runIngest([
+      "ingest",
+      "--catalog",
+      sourceCatalog,
+      "--bundle",
+      normalizedPolicy,
+      "--releases",
+      releasesFile,
+    ]);
     assert.ok(policyResult.ok, policyResult.stderr);
     const after = validateCatalogBytes(readFileSync(sourceCatalog)).catalog;
     assert.equal(after.publishedAt, "2026-08-16T12:00:00Z");
@@ -1934,15 +3278,46 @@ test("T1: preflight rejects the 101st release of a plugin with zero API POSTs an
     const sourceCatalog = path.join(dir, "catalog.json");
     const releases = [];
     for (let i = 1; i <= 100; i += 1) releases.push(releaseFor("backup", `${i}.0.0`));
-    writeFileSync(sourceCatalog, stringifyCanonical(makeCatalog({ catalogVersion: 1, plugins: [pluginWithReleases("backup", "dev.turboism.plugin.backup", releases)] }), "catalog"));
+    writeFileSync(
+      sourceCatalog,
+      stringifyCanonical(
+        makeCatalog({
+          catalogVersion: 1,
+          plugins: [pluginWithReleases("backup", "dev.turboism.plugin.backup", releases)],
+        }),
+        "catalog",
+      ),
+    );
     const before = readFileSync(sourceCatalog);
-    const bundle = buildBundle(dir, [backupArtifact({ descriptor: makeEmbeddedDescriptor({ version: "101.0.0" }) })]);
+    const bundle = buildBundle(dir, [
+      backupArtifact({ descriptor: makeEmbeddedDescriptor({ version: "101.0.0" }) }),
+    ]);
     const normalized = path.join(dir, "normalized.json");
-    await runIngest(["validate-bundle", "--expected-revision", SOURCE_SHA, "--sidecar", bundle.sidecarPath, "--bundle-dir", bundle.bundleDir, "--out", normalized]);
-    const result = await runIngest(preflightArgs(sourceCatalog, normalized), { expectFailure: true });
+    await runIngest([
+      "validate-bundle",
+      "--expected-revision",
+      SOURCE_SHA,
+      "--sidecar",
+      bundle.sidecarPath,
+      "--bundle-dir",
+      bundle.bundleDir,
+      "--out",
+      normalized,
+    ]);
+    const result = await runIngest(preflightArgs(sourceCatalog, normalized), {
+      expectFailure: true,
+    });
     assert.match(result.stderr, /would contain 101 releases, exceeding the 100 limit/);
-    assert.deepEqual(readFileSync(sourceCatalog), before, "source catalog must stay byte-identical");
-    assert.equal(stub.log.filter((entry) => entry.method === "POST").length, 0, "zero release mutation on preflight failure");
+    assert.deepEqual(
+      readFileSync(sourceCatalog),
+      before,
+      "source catalog must stay byte-identical",
+    );
+    assert.equal(
+      stub.log.filter((entry) => entry.method === "POST").length,
+      0,
+      "zero release mutation on preflight failure",
+    );
   } finally {
     await stub.stop();
     rmSync(dir, { recursive: true, force: true });
@@ -1956,13 +3331,26 @@ test("T1: the plugin-count gate rejects the 10001st plugin before any mutation (
   // It is pure: nothing is read, written, or requested.
   const plugins = [];
   for (let i = 0; i < 10001; i += 1) plugins.push({ slug: `f${i}`, releases: [] });
-  assert.throws(() => checkTentativeCapacity(plugins, null), /would contain 10001 plugins, exceeding the 10000 limit/);
   assert.throws(
-    () => checkTentativeCapacity([{ slug: "f", releases: Array.from({ length: 101 }, () => ({})) }], null),
+    () => checkTentativeCapacity(plugins, null),
+    /would contain 10001 plugins, exceeding the 10000 limit/,
+  );
+  assert.throws(
+    () =>
+      checkTentativeCapacity(
+        [{ slug: "f", releases: Array.from({ length: 101 }, () => ({})) }],
+        null,
+      ),
     /would contain 101 releases, exceeding the 100 limit/,
   );
-  assert.throws(() => checkTentativeCapacity([{ slug: "f", releases: [] }], { byteLength: 5 * 1024 * 1024 + 1 }), /exceeding the 5242880-byte cap/);
-  assert.doesNotThrow(() => checkTentativeCapacity([{ slug: "f", releases: [] }], { byteLength: 100 }));
+  assert.throws(
+    () =>
+      checkTentativeCapacity([{ slug: "f", releases: [] }], { byteLength: 5 * 1024 * 1024 + 1 }),
+    /exceeding the 5242880-byte cap/,
+  );
+  assert.doesNotThrow(() =>
+    checkTentativeCapacity([{ slug: "f", releases: [] }], { byteLength: 100 }),
+  );
 });
 
 test("T1: preflight rejects a tentative catalog over the 5 MiB canonical body cap with zero API POSTs", async () => {
@@ -1972,10 +3360,19 @@ test("T1: preflight rejects a tentative catalog over the 5 MiB canonical body ca
   try {
     const CAP = 5 * 1024 * 1024;
     const summary = "s".repeat(500);
-    const localizations = { "zh-Hans": { name: "n", summary: "z".repeat(500) }, ja: { name: "n", summary: "j".repeat(500) } };
+    const localizations = {
+      "zh-Hans": { name: "n", summary: "z".repeat(500) },
+      ja: { name: "n", summary: "j".repeat(500) },
+    };
     const fillPlugin = (i) => {
       const slug = `fill-${String(i).padStart(6, "0")}`; // fixed-width ids keep the entry size constant
-      return pluginWithReleases(slug, `dev.turboism.plugin.${slug}`, [releaseFor(slug, "0.1.0")], summary, localizations);
+      return pluginWithReleases(
+        slug,
+        `dev.turboism.plugin.${slug}`,
+        [releaseFor(slug, "0.1.0")],
+        summary,
+        localizations,
+      );
     };
     // Measure the exact per-plugin DELTA, then fill the catalog to just
     // under the cap (fixed-width ids make the total deterministic). The
@@ -1983,30 +3380,73 @@ test("T1: preflight rejects a tentative catalog over the 5 MiB canonical body ca
     // description, 12 tags, 100 dependencies and 100 permissions with 500-
     // char reasons => a ~100 KiB entry), so the tentative catalog is
     // GUARANTEED to cross the cap.
-    const probe1 = Buffer.byteLength(stringifyCanonical(makeCatalog({ catalogVersion: 1, plugins: [fillPlugin(0)] }), "catalog"));
-    const probe2 = Buffer.byteLength(stringifyCanonical(makeCatalog({ catalogVersion: 1, plugins: [fillPlugin(0), fillPlugin(1)] }), "catalog"));
+    const probe1 = Buffer.byteLength(
+      stringifyCanonical(makeCatalog({ catalogVersion: 1, plugins: [fillPlugin(0)] }), "catalog"),
+    );
+    const probe2 = Buffer.byteLength(
+      stringifyCanonical(
+        makeCatalog({ catalogVersion: 1, plugins: [fillPlugin(0), fillPlugin(1)] }),
+        "catalog",
+      ),
+    );
     const perPlugin = probe2 - probe1;
     const count = Math.floor((CAP - probe1 - 16) / perPlugin);
     const plugins = [];
     for (let i = 0; i < count; i += 1) plugins.push(fillPlugin(i));
     const sourceCatalog = path.join(dir, "catalog.json");
-    writeFileSync(sourceCatalog, stringifyCanonical(makeCatalog({ catalogVersion: 1, plugins }), "catalog"));
+    writeFileSync(
+      sourceCatalog,
+      stringifyCanonical(makeCatalog({ catalogVersion: 1, plugins }), "catalog"),
+    );
     const before = readFileSync(sourceCatalog);
-    assert.ok(before.byteLength < CAP, `source catalog must fit under the cap (${before.byteLength} bytes)`);
+    assert.ok(
+      before.byteLength < CAP,
+      `source catalog must fit under the cap (${before.byteLength} bytes)`,
+    );
 
     const bigDescriptor = makeEmbeddedDescriptor({
       description: "d".repeat(500),
       tags: Array.from({ length: 12 }, (_, i) => `tag-${String(i).padStart(2, "0")}`),
-      dependencies: Array.from({ length: 100 }, (_, i) => ({ id: `dev.turboism.plugin.dep${i}`, version: "[1.0.0,2.0.0)", type: "required", ordering: "none", reason: `r${i}-${"x".repeat(480)}` })),
-      permissions: Array.from({ length: 100 }, (_, i) => ({ id: `dev.turboism.plugin.perm${i}`, scope: "application", reason: `p${i}-${"y".repeat(480)}` })),
+      dependencies: Array.from({ length: 100 }, (_, i) => ({
+        id: `dev.turboism.plugin.dep${i}`,
+        version: "[1.0.0,2.0.0)",
+        type: "required",
+        ordering: "none",
+        reason: `r${i}-${"x".repeat(480)}`,
+      })),
+      permissions: Array.from({ length: 100 }, (_, i) => ({
+        id: `dev.turboism.plugin.perm${i}`,
+        scope: "application",
+        reason: `p${i}-${"y".repeat(480)}`,
+      })),
     });
     const bundle = buildBundle(dir, [backupArtifact({ descriptor: bigDescriptor })]);
     const normalized = path.join(dir, "normalized.json");
-    await runIngest(["validate-bundle", "--expected-revision", SOURCE_SHA, "--sidecar", bundle.sidecarPath, "--bundle-dir", bundle.bundleDir, "--out", normalized]);
-    const result = await runIngest(preflightArgs(sourceCatalog, normalized), { expectFailure: true });
+    await runIngest([
+      "validate-bundle",
+      "--expected-revision",
+      SOURCE_SHA,
+      "--sidecar",
+      bundle.sidecarPath,
+      "--bundle-dir",
+      bundle.bundleDir,
+      "--out",
+      normalized,
+    ]);
+    const result = await runIngest(preflightArgs(sourceCatalog, normalized), {
+      expectFailure: true,
+    });
     assert.match(result.stderr, new RegExp(`exceeding the ${CAP}-byte cap`));
-    assert.deepEqual(readFileSync(sourceCatalog), before, "source catalog must stay byte-identical");
-    assert.equal(stub.log.filter((entry) => entry.method === "POST").length, 0, "zero release mutation on preflight failure");
+    assert.deepEqual(
+      readFileSync(sourceCatalog),
+      before,
+      "source catalog must stay byte-identical",
+    );
+    assert.equal(
+      stub.log.filter((entry) => entry.method === "POST").length,
+      0,
+      "zero release mutation on preflight failure",
+    );
   } finally {
     await stub.stop();
     rmSync(dir, { recursive: true, force: true });
@@ -2026,11 +3466,18 @@ test("T2: strict release-response booleans on resumed AND created releases", asy
     const jarBytes = readFileSync(path.join(bundle.bundleDir, "backup-0.1.0.jar"));
     const tag = `plugins-${SOURCE_SHA}`;
     const outFile = path.join(dir, "releases.json");
-    const runSync = () => runIngest(syncArgs(base, normalized, outFile, catalogFile), { env: { GITHUB_TOKEN: "provider-token" }, expectFailure: true });
+    const runSync = () =>
+      runIngest(syncArgs(base, normalized, outFile, catalogFile), {
+        env: { GITHUB_TOKEN: "provider-token" },
+        expectFailure: true,
+      });
 
     // Resumed release: null/string/missing booleans are all rejected.
     stub.assetBytes.set(`${tag}/backup-0.1.0.jar`, jarBytes);
-    stub.releases.set(tag, stub.releaseObject(tag, { assets: [stub.assetObject(tag, "backup-0.1.0.jar")] }));
+    stub.releases.set(
+      tag,
+      stub.releaseObject(tag, { assets: [stub.assetObject(tag, "backup-0.1.0.jar")] }),
+    );
     stub.releases.get(tag).draft = null;
     let result = await runSync();
     assert.match(result.stderr, /draft: must be exactly false, got null/);
@@ -2050,7 +3497,11 @@ test("T2: strict release-response booleans on resumed AND created releases", asy
     };
     result = await runSync();
     assert.match(result.stderr, /prerelease: must be exactly false, got 0/);
-    assert.equal(stub.log.filter((entry) => entry.method === "POST").length, 1, "the release POST happened but the asset upload must never follow");
+    assert.equal(
+      stub.log.filter((entry) => entry.method === "POST").length,
+      1,
+      "the release POST happened but the asset upload must never follow",
+    );
   } finally {
     await stub.stop();
     rmSync(dir, { recursive: true, force: true });
@@ -2069,25 +3520,83 @@ test("T3: forged release metadata is rejected before any catalog merge (source c
     const before = readFileSync(sourceCatalog);
     const bundle = buildBundle(dir, [backupArtifact()]);
     const normalized = path.join(dir, "normalized.json");
-    await runIngest(["validate-bundle", "--expected-revision", SOURCE_SHA, "--sidecar", bundle.sidecarPath, "--bundle-dir", bundle.bundleDir, "--out", normalized]);
+    await runIngest([
+      "validate-bundle",
+      "--expected-revision",
+      SOURCE_SHA,
+      "--sidecar",
+      bundle.sidecarPath,
+      "--bundle-dir",
+      bundle.bundleDir,
+      "--out",
+      normalized,
+    ]);
     const baseArgs = ["ingest", "--catalog", sourceCatalog, "--bundle", normalized];
-    const meta = (overrides = {}) => ({ module: "backup", version: "0.1.0", sha256: bundle.artifacts[0].sha256, size: bundle.artifacts[0].size, ...overrides });
+    const meta = (overrides = {}) => ({
+      module: "backup",
+      version: "0.1.0",
+      sha256: bundle.artifacts[0].sha256,
+      size: bundle.artifacts[0].size,
+      ...overrides,
+    });
     const cases = [
-      ["wrong-key", { module: "backup", version: "0.1.0" }, (doc) => { doc.releases["backup@9.9.9"] = doc.releases["backup@0.1.0"]; delete doc.releases["backup@0.1.0"]; }],
+      [
+        "wrong-key",
+        { module: "backup", version: "0.1.0" },
+        (doc) => {
+          doc.releases["backup@9.9.9"] = doc.releases["backup@0.1.0"];
+          delete doc.releases["backup@0.1.0"];
+        },
+      ],
       ["bad-version-grammar", meta({ version: "0.1" }), null],
       ["forged-tag", meta({ tag: "plugin-backup-v9.9.9" }), null],
       ["forged-assetName", meta({ assetName: "backup-0.1.0-evil.jar" }), null],
-      ["forged-releaseUrl", meta({ releaseUrl: "https://github.com/turboism/turboism-plugin-directory/releases/tag/plugin-backup-v9.9.9" }), null],
-      ["forged-artifactUrl", meta({ artifactUrl: "https://github.com/turboism/turboism-plugin-directory/releases/download/plugin-backup-v9.9.9/backup-0.1.0.jar" }), null],
+      [
+        "forged-releaseUrl",
+        meta({
+          releaseUrl:
+            "https://github.com/turboism/turboism-plugin-directory/releases/tag/plugin-backup-v9.9.9",
+        }),
+        null,
+      ],
+      [
+        "forged-artifactUrl",
+        meta({
+          artifactUrl:
+            "https://github.com/turboism/turboism-plugin-directory/releases/download/plugin-backup-v9.9.9/backup-0.1.0.jar",
+        }),
+        null,
+      ],
     ];
     for (const [label, entry, mutate] of cases) {
       const file = path.join(dir, `releases-${label}.json`);
-      const doc = { format: "turboism.market-release.meta", schemaVersion: 1, releases: { "backup@0.1.0": { module: "backup", version: "0.1.0", tag: "plugin-backup-v0.1.0", releaseUrl: `https://github.com/${PUBLIC_REPO}/releases/tag/plugin-backup-v0.1.0`, publishedAt: PUBLISHED_AT, artifactUrl: `https://github.com/${PUBLIC_REPO}/releases/download/plugin-backup-v0.1.0/backup-0.1.0.jar`, assetName: "backup-0.1.0.jar", sha256: bundle.artifacts[0].sha256, size: bundle.artifacts[0].size, ...entry } } };
+      const doc = {
+        format: "turboism.market-release.meta",
+        schemaVersion: 1,
+        releases: {
+          "backup@0.1.0": {
+            module: "backup",
+            version: "0.1.0",
+            tag: "plugin-backup-v0.1.0",
+            releaseUrl: `https://github.com/${PUBLIC_REPO}/releases/tag/plugin-backup-v0.1.0`,
+            publishedAt: PUBLISHED_AT,
+            artifactUrl: `https://github.com/${PUBLIC_REPO}/releases/download/plugin-backup-v0.1.0/backup-0.1.0.jar`,
+            assetName: "backup-0.1.0.jar",
+            sha256: bundle.artifacts[0].sha256,
+            size: bundle.artifacts[0].size,
+            ...entry,
+          },
+        },
+      };
       if (mutate !== null) mutate(doc);
       writeFileSync(file, JSON.stringify(doc));
       const result = await runIngest([...baseArgs, "--releases", file], { expectFailure: true });
       assert.equal(result.ok, false, `${label} must be rejected`);
-      assert.deepEqual(readFileSync(sourceCatalog), before, `${label} must leave the source catalog unchanged`);
+      assert.deepEqual(
+        readFileSync(sourceCatalog),
+        before,
+        `${label} must leave the source catalog unchanged`,
+      );
     }
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -2096,10 +3605,16 @@ test("T3: forged release metadata is rejected before any catalog merge (source c
 
 test("verify-run approves GitHub artifact result-storage redirects by exact host name", async () => {
   const { readFile } = await import("node:fs/promises");
-  const source = await readFile(new URL("../../scripts/catalog-v2/ingest-official-release.mjs", import.meta.url), "utf8");
+  const source = await readFile(
+    new URL("../../scripts/catalog-v2/ingest-official-release.mjs", import.meta.url),
+    "utf8",
+  );
   assert.match(source, /productionresultssa\$\{index\}\.blob\.core\.windows\.net/);
   assert.match(source, /GITHUB_ARTIFACT_BLOB_SHARD_COUNT = 100/);
-  assert.match(source, /GITHUB_API_REDIRECT_HOSTS = \["pipelines\.actions\.githubusercontent\.com", \.\.\.GITHUB_ARTIFACT_BLOB_HOSTS\]/);
+  assert.match(
+    source,
+    /GITHUB_API_REDIRECT_HOSTS = \["pipelines\.actions\.githubusercontent\.com", \.\.\.GITHUB_ARTIFACT_BLOB_HOSTS\]/,
+  );
 });
 
 test("official release ingestion accepts a valid Python .zip artifact with application/zip mediaType", async () => {
@@ -2120,7 +3635,9 @@ test("official release ingestion accepts a valid Python .zip artifact with appli
       license: "MIT",
       environment: { requiresCubism: false, ui: "none" },
       dependencies: [],
-      permissions: [{ id: "turboism.config.plugin.read", scope: "application", reason: "Reads plugin config." }],
+      permissions: [
+        { id: "turboism.config.plugin.read", scope: "application", reason: "Reads plugin config." },
+      ],
       hotReload: true,
     };
     const embeddedJson = JSON.stringify(embeddedDescriptor);
@@ -2157,7 +3674,13 @@ test("official release ingestion accepts a valid Python .zip artifact with appli
             turboismApi: "[0.70.0,1.0.0)",
             environment: { requiresCubism: false, ui: "none" },
             dependencies: [],
-            permissions: [{ id: "turboism.config.plugin.read", scope: "application", reason: "Reads plugin config." }],
+            permissions: [
+              {
+                id: "turboism.config.plugin.read",
+                scope: "application",
+                reason: "Reads plugin config.",
+              },
+            ],
             lifecycle: { hotReload: true },
           },
           localizations: makeLocalizations("Python Demo Plugin", "demo"),

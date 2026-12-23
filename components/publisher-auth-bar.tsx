@@ -6,12 +6,7 @@ import { usePathname } from "next/navigation";
 import { FolderGit2, LogIn, LogOut, PlusCircle, User, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useLanguage } from "@/components/language-provider";
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import {
   AUTH_CHANGED_EVENT,
   type AuthSessionState,

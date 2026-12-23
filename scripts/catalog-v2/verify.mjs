@@ -11,7 +11,11 @@
 // carries the reviewed production public key (turboism-official-v1).
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { loadTrustedKeys, validateCatalogBytes, verifyCatalogBytes } from "../../lib/catalog-v2/catalog.mjs";
+import {
+  loadTrustedKeys,
+  validateCatalogBytes,
+  verifyCatalogBytes,
+} from "../../lib/catalog-v2/catalog.mjs";
 
 const args = process.argv.slice(2);
 const argValue = (name) => {
@@ -20,12 +24,15 @@ const argValue = (name) => {
 };
 const catalogPath = argValue("--catalog");
 const sigPath = argValue("--sig");
-const keysPath = argValue("--keys") ?? path.join(process.cwd(), "lib", "catalog-v2", "trusted-keys.json");
+const keysPath =
+  argValue("--keys") ?? path.join(process.cwd(), "lib", "catalog-v2", "trusted-keys.json");
 const requireProduction = args.includes("--require-production");
 const quiet = args.includes("--quiet");
 
 if (!catalogPath) {
-  console.error("usage: node scripts/catalog-v2/verify.mjs --catalog <file> [--sig <file>] [--keys <allowlist.json>] [--require-production] [--quiet]");
+  console.error(
+    "usage: node scripts/catalog-v2/verify.mjs --catalog <file> [--sig <file>] [--keys <allowlist.json>] [--require-production] [--quiet]",
+  );
   process.exit(2);
 }
 

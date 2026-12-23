@@ -5,9 +5,11 @@
 In generation 2 (`00000002`, `catalogVersion: 2`), 24 official plugins at version `0.67.0` were published using individual per-plugin GitHub Releases tagged `plugin-<module>-v0.67.0`.
 
 The catalog v2 specification (see `docs/plugin-directory-api-v2.md` §8) stipulates:
+
 > "Catalog versions and published assets are immutable. Corrections require a new plugin version or catalog version; assets are never overwritten."
 
 This contract permits a new signed catalog generation (`catalogVersion: 3`, generation `00000003`) to update `releaseUrl` and `artifact.url` for existing plugin releases when:
+
 1. The asset bytes themselves are strictly identical (`sha256`, `descriptorSha256`, and `size` remain unchanged and hash-pinned).
 2. The new URLs point to public HTTPS GitHub Release download locations matching `artifact.fileName`.
 3. The catalog version advances strictly by one (`current + 1`), signed by the authorized production Ed25519 key.
@@ -24,6 +26,7 @@ The following runbook guides the supervisor through executing the migration safe
 ### Phase 1: Dry-Run Verification
 
 Always dispatch the migration workflow in dry-run mode first (`dry_run=true`, which is the default). In dry-run mode:
+
 - (a) Verifies the live generation 2 signature and source catalog against `lib/catalog-v2/trusted-keys.json`.
 - (b) Downloads all 24 JARs from the old per-plugin Releases and verifies `sha256`, `size`, `descriptorSha256`, and descriptor schema-v3 bindings.
 - (c) Plans the combined release `plugins-0.67.0` (title and markdown body) without mutating GitHub Releases.
@@ -32,6 +35,7 @@ Always dispatch the migration workflow in dry-run mode first (`dry_run=true`, wh
 - Does NOT push to `main` or trigger deployments.
 
 1. **Dispatch the dry-run workflow**:
+
    ```bash
    gh workflow run migrate-combined-release.yml \
      -f version=0.67.0 \
@@ -40,6 +44,7 @@ Always dispatch the migration workflow in dry-run mode first (`dry_run=true`, wh
    ```
 
 2. **Monitor the dry-run execution**:
+
    ```bash
    gh run watch
    ```
@@ -59,6 +64,7 @@ Always dispatch the migration workflow in dry-run mode first (`dry_run=true`, wh
 Once the dry-run succeeds and its diff is approved:
 
 1. **Dispatch the live migration**:
+
    ```bash
    gh workflow run migrate-combined-release.yml \
      -f version=0.67.0 \
@@ -67,6 +73,7 @@ Once the dry-run succeeds and its diff is approved:
    ```
 
 2. **Monitor the workflow run**:
+
    ```bash
    gh run watch
    ```
@@ -94,20 +101,24 @@ After the live workflow finishes with success:
 
 1. **Verify production catalog and asset downloads**:
    In a clean clone of `turboism-plugin-directory` on `main`:
+
    ```bash
    git pull origin main
    node scripts/catalog-v2/ingest-official-release.mjs verify-production \
      --base-url https://plugin.turboism.dev \
      --keys lib/catalog-v2/trusted-keys.json
    ```
+
    Confirm output:
    `production verification OK: identity catalog bytes ..., key "turboism-official-v1", anonymous JARs measured 24`
 
 2. **Verify with Turboism client verification**:
    Run Turboism verification against production to confirm downstream client compatibility:
+
    ```bash
    /opt/dev/projects/turboism/scripts/release/verify-plugin-publication.py
    ```
+
    Confirm that `PluginCatalogClient` resolves the catalog and validates all 24 plugins.
 
 3. **Verify web detail pages**:
@@ -123,6 +134,7 @@ The migration workflow intentionally does not delete old Releases to ensure zero
 
 1. **Delete the 24 old per-plugin GitHub Releases**:
    Run the following loop with GitHub CLI:
+
    ```bash
    for module in \
      acp boundingbox-warp-mirror clipmask-viewer command-palette cubism-tab-filter \

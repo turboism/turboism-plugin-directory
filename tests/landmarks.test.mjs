@@ -26,8 +26,15 @@ test("RootLayout owns the single main landmark and defines templated metadata ti
 
 test("DirectoryBrowser renders a visible localized h1 before h2 cards/empty states and PluginDetailView has no nested main", () => {
   const browser = readRepoFile("components/directory-browser.tsx");
-  assert.equal(countMatches(browser, /<main\b/g), 0, "DirectoryBrowser and PluginDetailView must not render nested <main>");
-  assert.match(browser, /<h1[^>]*id="directory-heading"[^>]*>[\s\S]*\{copy\.directoryLabel\}[\s\S]*<\/h1>/);
+  assert.equal(
+    countMatches(browser, /<main\b/g),
+    0,
+    "DirectoryBrowser and PluginDetailView must not render nested <main>",
+  );
+  assert.match(
+    browser,
+    /<h1[^>]*id="directory-heading"[^>]*>[\s\S]*\{copy\.directoryLabel\}[\s\S]*<\/h1>/,
+  );
 
   const indexH1Pos = browser.indexOf('id="directory-heading"');
   const emptyH2Pos = browser.indexOf("{hasFilter ? copy.noMatchTitle : copy.emptyTitle}");

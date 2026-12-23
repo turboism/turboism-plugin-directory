@@ -31,8 +31,7 @@ export interface OwnershipIssue {
 }
 
 export type ParseOwnershipResult =
-  | { ok: true; registry: OwnershipRegistry }
-  | { ok: false; errors: OwnershipIssue[] };
+  { ok: true; registry: OwnershipRegistry } | { ok: false; errors: OwnershipIssue[] };
 
 export interface NamespaceValidationInput {
   pluginId: string;
@@ -73,8 +72,7 @@ export type PublisherVerificationResult =
   | { ok: false; error: string };
 
 export type AuthorDisplayNameValidationResult =
-  | { ok: true; name: string }
-  | { ok: false; error: string };
+  { ok: true; name: string } | { ok: false; error: string };
 
 export function isReservedOrRetiredPluginId(pluginId: string): boolean;
 export function normalizeGitHubRepositoryUrl(rawUrl: unknown): string | null;
@@ -82,7 +80,9 @@ export function normalizeCustomHttpsUrl(rawUrl: unknown): string | null;
 export function validateThirdPartyAuthorDisplayName(
   rawName: unknown,
 ): AuthorDisplayNameValidationResult;
-export function parseOwnershipRegistry(input: Buffer | Uint8Array | string | unknown): ParseOwnershipResult;
+export function parseOwnershipRegistry(
+  input: Buffer | Uint8Array | string | unknown,
+): ParseOwnershipResult;
 export function serializeOwnershipRegistry(registry: OwnershipRegistry): string;
 export function validatePluginNamespaceAndOwnership(
   input: NamespaceValidationInput,

@@ -9,7 +9,12 @@
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
 }
-@layer base { body { margin: 0; min-height: 100vh; } }
+@layer base {
+  body {
+    margin: 0;
+    min-height: 100vh;
+  }
+}
 
 .tb-focus-ring:focus-visible {
   outline: 2px solid var(--tb-violet);
@@ -17,7 +22,9 @@
   box-shadow: 0 0 0 2px var(--tb-paper);
 }
 
-.tb-directory-main>section{padding-top:1.5rem}
+.tb-directory-main > section {
+  padding-top: 1.5rem;
+}
 
 .tb-plugin-grid-3d {
   perspective: 1800px;
@@ -82,13 +89,20 @@
   scrollbar-width: thin;
   scrollbar-color: #cfc9e2 #f5f4f8;
   background-image:
-    linear-gradient(to right, #ffffff, #ffffff),
-    linear-gradient(to right, #ffffff, #ffffff),
+    linear-gradient(to right, #ffffff, #ffffff), linear-gradient(to right, #ffffff, #ffffff),
     linear-gradient(to left, rgba(48, 41, 75, 0.08), rgba(48, 41, 75, 0)),
     linear-gradient(to right, rgba(48, 41, 75, 0.08), rgba(48, 41, 75, 0));
-  background-position: left center, right center, right center, left center;
+  background-position:
+    left center,
+    right center,
+    right center,
+    left center;
   background-repeat: no-repeat;
-  background-size: 20px 100%, 20px 100%, 14px 100%, 14px 100%;
+  background-size:
+    20px 100%,
+    20px 100%,
+    14px 100%,
+    14px 100%;
   background-attachment: local, local, scroll, scroll;
 }
 

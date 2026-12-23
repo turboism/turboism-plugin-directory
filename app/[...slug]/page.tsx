@@ -12,13 +12,7 @@ import {
 import { loadFrameworkChannelHeads } from "@/lib/framework-channels.mjs";
 import { loadPluginMetrics } from "@/lib/storage/neon-store.mjs";
 import { resolvePluginPublicRoutePath } from "@/lib/submissions/slug-namespace.mjs";
-import {
-  BASE_PATH,
-  SHORT_SITE_NAME,
-  SITE_NAME,
-  SITE_ORIGIN,
-  buildPluginJsonLd,
-} from "@/lib/seo";
+import { BASE_PATH, SHORT_SITE_NAME, SITE_NAME, SITE_ORIGIN, buildPluginJsonLd } from "@/lib/seo";
 
 type PluginRouteParams = { slug: string[] };
 
@@ -40,7 +34,8 @@ const getCachedLivePluginDetailByOwnerAndSlug = cache((owner: string, slug: stri
 
 function resolveDetail(segments: string[]) {
   if (segments.length === 1) return getCachedLivePluginDetail(segments[0]);
-  if (segments.length === 2) return getCachedLivePluginDetailByOwnerAndSlug(segments[0], segments[1]);
+  if (segments.length === 2)
+    return getCachedLivePluginDetailByOwnerAndSlug(segments[0], segments[1]);
   return Promise.resolve(null);
 }
 
@@ -77,11 +72,7 @@ export async function generateMetadata({
   };
 }
 
-export default async function PluginDetailPage({
-  params,
-}: {
-  params: Promise<PluginRouteParams>;
-}) {
+export default async function PluginDetailPage({ params }: { params: Promise<PluginRouteParams> }) {
   const { slug } = await params;
   const segments = Array.isArray(slug) ? slug : [];
   const detail = await resolveDetail(segments);
@@ -108,10 +99,7 @@ export default async function PluginDetailPage({
 
   return (
     <>
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: pluginJsonLd }}
-      />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: pluginJsonLd }} />
       <PluginDetailView
         plugin={plugin}
         readmes={readmes}

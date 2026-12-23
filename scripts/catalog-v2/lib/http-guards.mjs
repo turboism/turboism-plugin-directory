@@ -29,7 +29,8 @@ export function parseFlags(argv, { strings = [], booleans = [] } = {}) {
       flags[name] = true;
     } else {
       const value = argv[i + 1];
-      if (value === undefined || value.startsWith("--")) usageError(`flag --${name} requires a value`);
+      if (value === undefined || value.startsWith("--"))
+        usageError(`flag --${name} requires a value`);
       flags[name] = value;
       i += 1;
     }
@@ -63,8 +64,14 @@ export function allowedRequestHosts(...values) {
     if (parsed.username !== "" || parsed.password !== "") {
       usageError(`network base URL ${JSON.stringify(value)} must not contain credentials`);
     }
-    if (parsed.protocol === "http:" && parsed.hostname !== "127.0.0.1" && parsed.hostname !== "localhost") {
-      usageError(`network base URL ${JSON.stringify(value)} may use HTTP only for a local test endpoint`);
+    if (
+      parsed.protocol === "http:" &&
+      parsed.hostname !== "127.0.0.1" &&
+      parsed.hostname !== "localhost"
+    ) {
+      usageError(
+        `network base URL ${JSON.stringify(value)} may use HTTP only for a local test endpoint`,
+      );
     }
     hosts.add(parsed.host);
     if (parsed.protocol === "http:") allowHttp = true;
@@ -107,7 +114,9 @@ export function uploadTarget(
   }
   const expectedHost = apiUrl === defaultApiUrl ? githubUploadHost : new URL(apiUrl).host;
   if (parsed.host !== expectedHost || parsed.username !== "" || parsed.password !== "") {
-    fail(`release upload_url host "${parsed.host}" is not the approved upload host "${expectedHost}"`);
+    fail(
+      `release upload_url host "${parsed.host}" is not the approved upload host "${expectedHost}"`,
+    );
   }
   return `${template}?name=${encodeURIComponent(assetName)}`;
 }

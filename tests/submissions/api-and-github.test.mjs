@@ -2956,3 +2956,554 @@ test("handleSubmissionsMetadata enforces auth/ownership and updates signed Neon 
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+function createDeferred() {
+  let resolve;
+  let reject;
+  const promise = new Promise((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+function makeNeonSelectResponse(rows, fields = []) {
+  return new Response(
+    JSON.stringify({
+      command: "SELECT",
+      rowCount: rows.length,
+      rows,
+      fields,
+    }),
+    { status: 200, headers: { "content-type": "application/json" } },
+  );
+}
+
+const NEON_PLUGIN_VISIBILITY_FIELDS = [
+  { name: "plugin_id", dataTypeID: 25 },
+  { name: "slug", dataTypeID: 25 },
+  { name: "owner_github_id", dataTypeID: 20 },
+  { name: "owner_login", dataTypeID: 25 },
+  { name: "repo_id", dataTypeID: 20 },
+  { name: "repository", dataTypeID: 25 },
+  { name: "claimed_at", dataTypeID: 25 },
+  { name: "hidden", dataTypeID: 16 },
+];
+
+test("handleSubmissionsMine overlaps Neon queries with token creation and overlaps ownership and issues fetches", async () => {
+  const previousFetch = neonConfig.fetchFunction;
+  const { privateKey } = makeRsaKeyPair();
+  const sessionToken = sealSession(TEST_USER, TEST_SESSION_SECRET);
+  const env = {
+    NODE_ENV: "production",
+    PUBLIC_APP_ORIGIN: PUBLIC_ORIGIN,
+    AUTH_SESSION_SECRET: TEST_SESSION_SECRET,
+    DATABASE_URL: `postgres://user:pass@ep-mine-barrier-${Date.now()}.us-east-1.aws.neon.tech/neondb`,
+    GITHUB_SUBMISSION_APP_ID: "12345",
+    GITHUB_SUBMISSION_INSTALLATION_ID: "67890",
+    GITHUB_SUBMISSION_PRIVATE_KEY_PEM: privateKey,
+  };
+  const bundledOwnership = {
+    format: OWNERSHIP_FORMAT,
+    schemaVersion: OWNERSHIP_SCHEMA_VERSION,
+    claims: {
+      "com.acme.mesh-helper": {
+        slug: "mesh-helper",
+        ownerGithubId: TEST_USER.githubId,
+        ownerLogin: TEST_USER.login,
+        repoId: TEST_REPO_ID,
+        repository: TEST_REPO_URL,
+        claimedAt: TEST_PUBLISHED_AT,
+        hidden: false,
+      },
+    },
+  };
+  const remoteOwnership = {
+    ...bundledOwnership,
+    claims: {
+      ...bundledOwnership.claims,
+      "com.acme.mesh-helper": {
+        ...bundledOwnership.claims["com.acme.mesh-helper"],
+        hidden: false,
+      },
+    },
+  };
+
+  try {
+    // Warm Neon store initialization once so steady-state request queries are measured cleanly.
+    neonConfig.fetchFunction = async (_url, init) => {
+      const body = JSON.parse(String(init.body));
+      if (Array.isArray(body.queries)) {
+        return new Response(
+          JSON.stringify({
+            results: body.queries.map(() => ({
+              command: "INSERT",
+              rowCount: 0,
+              rows: [],
+              fields: [],
+            })),
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      return makeNeonSelectResponse([]);
+    };
+    await ensureNeonStoreInitialized({ env });
+
+    const barriers = {
+      token: { started: createDeferred(), release: createDeferred() },
+      neonCatalog: { started: createDeferred(), release: createDeferred() },
+      neonClaims: { started: createDeferred(), release: createDeferred() },
+      ownership: { started: createDeferred(), release: createDeferred() },
+      issues: { started: createDeferred(), release: createDeferred() },
+    };
+
+    neonConfig.fetchFunction = async (_url, init) => {
+      const body = JSON.parse(String(init.body));
+      const sql = String(body.query ?? "");
+      if (sql.includes("FROM catalog_snapshots")) {
+        barriers.neonCatalog.started.resolve();
+        await barriers.neonCatalog.release.promise;
+        return makeNeonSelectResponse([]);
+      }
+      if (sql.includes("FROM plugin_visibility")) {
+        barriers.neonClaims.started.resolve();
+        await barriers.neonClaims.release.promise;
+        return makeNeonSelectResponse(
+          [
+            [
+              "com.acme.mesh-helper",
+              "mesh-helper",
+              String(TEST_USER.githubId),
+              TEST_USER.login,
+              String(TEST_REPO_ID),
+              TEST_REPO_URL,
+              TEST_PUBLISHED_AT,
+              "t",
+            ],
+          ],
+          NEON_PLUGIN_VISIBILITY_FIELDS,
+        );
+      }
+      return makeNeonSelectResponse([]);
+    };
+
+    const fetchImpl = async (url) => {
+      const urlStr = String(url);
+      if (urlStr.includes("/access_tokens")) {
+        barriers.token.started.resolve();
+        await barriers.token.release.promise;
+        return new Response(
+          JSON.stringify({ token: "ghs_barrier_token", expires_at: "2099-01-01T00:00:00Z" }),
+          { status: 201, headers: { "content-type": "application/json" } },
+        );
+      }
+      if (urlStr.includes("/contents/catalog/v2/ownership.json")) {
+        barriers.ownership.started.resolve();
+        await barriers.ownership.release.promise;
+        return new Response(
+          JSON.stringify({
+            sha: "ownership-sha",
+            content: Buffer.from(JSON.stringify(remoteOwnership)).toString("base64"),
+            encoding: "base64",
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      if (urlStr.includes("/issues?")) {
+        barriers.issues.started.resolve();
+        await barriers.issues.release.promise;
+        return new Response(
+          JSON.stringify([
+            {
+              number: 42,
+              title: "Add mesh-helper",
+              html_url: "https://github.com/turboism/turboism-plugin-directory/pull/42",
+              state: "open",
+              pull_request: { merged_at: null },
+              created_at: TEST_PUBLISHED_AT,
+              updated_at: TEST_PUBLISHED_AT,
+              labels: [{ name: "slug:mesh-helper" }],
+            },
+          ]),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      throw new Error(`Unexpected URL: ${urlStr}`);
+    };
+
+    const responsePromise = handleSubmissionsMine(
+      new Request(`${PUBLIC_ORIGIN}/plugins/api/submissions/mine`, {
+        headers: { cookie: `${SESSION_COOKIE_NAME}=${sessionToken}` },
+      }),
+      { env, fetchImpl, ownership: bundledOwnership },
+    );
+
+    // Stage 1: token, neonCatalog, and neonClaims must all be in flight before any resolves.
+    await Promise.all([
+      barriers.token.started.promise,
+      barriers.neonCatalog.started.promise,
+      barriers.neonClaims.started.promise,
+    ]);
+
+    // Release only the installation token while both Neon queries remain blocked.
+    barriers.token.release.resolve();
+
+    // Stage 2: ownership.json and GitHub issues must both start without waiting on Neon queries.
+    await Promise.all([barriers.ownership.started.promise, barriers.issues.started.promise]);
+
+    // Now release all remaining barriers.
+    barriers.ownership.release.resolve();
+    barriers.issues.release.resolve();
+    barriers.neonCatalog.release.resolve();
+    barriers.neonClaims.release.resolve();
+
+    const res = await responsePromise;
+    assert.equal(res.status, 200);
+    const json = await res.json();
+    assert.equal(json.prIntegrationConfigured, true);
+    assert.equal(json.submissions.length, 1);
+    assert.equal(json.submissions[0].number, 42);
+    assert.equal(json.catalogedPlugins.length, 1);
+    assert.equal(json.catalogedPlugins[0].hidden, true);
+    assert.equal(json.user.githubId, TEST_USER.githubId);
+  } finally {
+    neonConfig.fetchFunction = previousFetch;
+    resetSubmissionSourceCacheForTest();
+  }
+});
+
+test("handleSubmissionsMine latency benchmark completes 5x40ms mocked upstream calls in two parallel stages", async () => {
+  const previousFetch = neonConfig.fetchFunction;
+  const { privateKey } = makeRsaKeyPair();
+  const sessionToken = sealSession(TEST_USER, TEST_SESSION_SECRET);
+  const stageDelayMs = 40;
+  const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const env = {
+    NODE_ENV: "production",
+    PUBLIC_APP_ORIGIN: PUBLIC_ORIGIN,
+    AUTH_SESSION_SECRET: TEST_SESSION_SECRET,
+    DATABASE_URL: `postgres://user:pass@ep-mine-latency-${Date.now()}.us-east-1.aws.neon.tech/neondb`,
+    GITHUB_SUBMISSION_APP_ID: "12345",
+    GITHUB_SUBMISSION_INSTALLATION_ID: "67890",
+    GITHUB_SUBMISSION_PRIVATE_KEY_PEM: privateKey,
+  };
+  const ownership = {
+    format: OWNERSHIP_FORMAT,
+    schemaVersion: OWNERSHIP_SCHEMA_VERSION,
+    claims: {
+      "com.acme.mesh-helper": {
+        slug: "mesh-helper",
+        ownerGithubId: TEST_USER.githubId,
+        ownerLogin: TEST_USER.login,
+        repoId: TEST_REPO_ID,
+        repository: TEST_REPO_URL,
+        claimedAt: TEST_PUBLISHED_AT,
+        hidden: false,
+      },
+    },
+  };
+
+  try {
+    let originMs = 0;
+    const timings = {};
+
+    neonConfig.fetchFunction = async (_url, init) => {
+      const body = JSON.parse(String(init.body));
+      if (Array.isArray(body.queries)) {
+        return new Response(
+          JSON.stringify({
+            results: body.queries.map(() => ({
+              command: "INSERT",
+              rowCount: 0,
+              rows: [],
+              fields: [],
+            })),
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      const sql = String(body.query ?? "");
+      if (sql.includes("FROM catalog_snapshots")) {
+        const start = performance.now() - originMs;
+        await delay(stageDelayMs);
+        timings.neonCatalog = { start, end: performance.now() - originMs };
+        return makeNeonSelectResponse([]);
+      }
+      if (sql.includes("FROM plugin_visibility")) {
+        const start = performance.now() - originMs;
+        await delay(stageDelayMs);
+        timings.neonClaims = { start, end: performance.now() - originMs };
+        return makeNeonSelectResponse(
+          [
+            [
+              "com.acme.mesh-helper",
+              "mesh-helper",
+              String(TEST_USER.githubId),
+              TEST_USER.login,
+              String(TEST_REPO_ID),
+              TEST_REPO_URL,
+              TEST_PUBLISHED_AT,
+              "t",
+            ],
+          ],
+          NEON_PLUGIN_VISIBILITY_FIELDS,
+        );
+      }
+      return makeNeonSelectResponse([]);
+    };
+    await ensureNeonStoreInitialized({ env });
+
+    const fetchImpl = async (url) => {
+      const urlStr = String(url);
+      const start = performance.now() - originMs;
+      await delay(stageDelayMs);
+      const end = performance.now() - originMs;
+      if (urlStr.includes("/access_tokens")) {
+        timings.token = { start, end };
+        return new Response(
+          JSON.stringify({ token: "ghs_bench_token", expires_at: "2099-01-01T00:00:00Z" }),
+          { status: 201, headers: { "content-type": "application/json" } },
+        );
+      }
+      if (urlStr.includes("/contents/catalog/v2/ownership.json")) {
+        timings.ownership = { start, end };
+        return new Response(
+          JSON.stringify({
+            sha: "ownership-sha",
+            content: Buffer.from(JSON.stringify(ownership)).toString("base64"),
+            encoding: "base64",
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      if (urlStr.includes("/issues?")) {
+        timings.issues = { start, end };
+        return new Response(
+          JSON.stringify([
+            {
+              number: 42,
+              title: "Add mesh-helper",
+              html_url: "https://github.com/turboism/turboism-plugin-directory/pull/42",
+              state: "open",
+              pull_request: { merged_at: null },
+              created_at: TEST_PUBLISHED_AT,
+              updated_at: TEST_PUBLISHED_AT,
+              labels: [{ name: "slug:mesh-helper" }],
+            },
+          ]),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      throw new Error(`Unexpected URL: ${urlStr}`);
+    };
+
+    // Warm bundled source catalog cache before timing the steady-state handler path.
+    loadSourceCatalogAndOwnership({ ownership });
+
+    originMs = performance.now();
+    const res = await handleSubmissionsMine(
+      new Request(`${PUBLIC_ORIGIN}/plugins/api/submissions/mine`, {
+        headers: { cookie: `${SESSION_COOKIE_NAME}=${sessionToken}` },
+      }),
+      { env, fetchImpl, ownership },
+    );
+    const elapsedMs = performance.now() - originMs;
+
+    assert.equal(res.status, 200);
+    const json = await res.json();
+    assert.equal(json.prIntegrationConfigured, true);
+    assert.equal(json.submissions[0].number, 42);
+    assert.equal(json.catalogedPlugins[0].hidden, true);
+
+    // Five 40 ms serial calls would take >= 200 ms; two parallel stages should complete near ~80 ms.
+    assert.ok(
+      elapsedMs < stageDelayMs * 4,
+      `Expected parallel critical path (< ${stageDelayMs * 4}ms) instead of 5 serial stages (~${stageDelayMs * 5}ms); got ${elapsedMs.toFixed(1)}ms`,
+    );
+    assert.ok(
+      timings.neonCatalog.start < timings.token.end,
+      "loadNeonSignedCatalog must start before token creation finishes",
+    );
+    assert.ok(
+      timings.neonClaims.start < timings.token.end,
+      "loadNeonOwnershipClaims must start before token creation finishes",
+    );
+    assert.ok(
+      timings.ownership.start < timings.issues.end && timings.issues.start < timings.ownership.end,
+      "ownership.json and GitHub issues fetches must overlap in flight",
+    );
+  } finally {
+    neonConfig.fetchFunction = previousFetch;
+    resetSubmissionSourceCacheForTest();
+  }
+});
+
+test("handleSubmissionsMine preserves optional fallbacks, required 503 errors, and avoids unhandled rejections", async () => {
+  const previousFetch = neonConfig.fetchFunction;
+  const { privateKey } = makeRsaKeyPair();
+  const sessionToken = sealSession(TEST_USER, TEST_SESSION_SECRET);
+  const unhandledRejections = [];
+  const onUnhandledRejection = (reason) => {
+    unhandledRejections.push(reason);
+  };
+  process.on("unhandledRejection", onUnhandledRejection);
+
+  const env = {
+    NODE_ENV: "production",
+    PUBLIC_APP_ORIGIN: PUBLIC_ORIGIN,
+    AUTH_SESSION_SECRET: TEST_SESSION_SECRET,
+    DATABASE_URL: `postgres://user:pass@ep-mine-fallback-${Date.now()}.us-east-1.aws.neon.tech/neondb`,
+    GITHUB_SUBMISSION_APP_ID: "12345",
+    GITHUB_SUBMISSION_INSTALLATION_ID: "67890",
+    GITHUB_SUBMISSION_PRIVATE_KEY_PEM: privateKey,
+  };
+  const bundledOwnership = {
+    format: OWNERSHIP_FORMAT,
+    schemaVersion: OWNERSHIP_SCHEMA_VERSION,
+    claims: {
+      "com.acme.mesh-helper": {
+        slug: "mesh-helper",
+        ownerGithubId: TEST_USER.githubId,
+        ownerLogin: TEST_USER.login,
+        repoId: TEST_REPO_ID,
+        repository: TEST_REPO_URL,
+        claimedAt: TEST_PUBLISHED_AT,
+        hidden: true,
+      },
+    },
+  };
+
+  try {
+    neonConfig.fetchFunction = async (_url, init) => {
+      const body = JSON.parse(String(init.body));
+      if (Array.isArray(body.queries)) {
+        return new Response(
+          JSON.stringify({
+            results: body.queries.map(() => ({
+              command: "INSERT",
+              rowCount: 0,
+              rows: [],
+              fields: [],
+            })),
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      return makeNeonSelectResponse([]);
+    };
+    await ensureNeonStoreInitialized({ env });
+
+    // 1. Optional Neon and remote ownership failures fall back cleanly to bundled data.
+    neonConfig.fetchFunction = async () => {
+      throw new Error("Simulated Neon outage");
+    };
+    const fallbackFetch = async (url) => {
+      const urlStr = String(url);
+      if (urlStr.includes("/access_tokens")) {
+        return new Response(
+          JSON.stringify({ token: "ghs_fallback_token", expires_at: "2099-01-01T00:00:00Z" }),
+          { status: 201, headers: { "content-type": "application/json" } },
+        );
+      }
+      if (urlStr.includes("/contents/catalog/v2/ownership.json")) {
+        throw new Error("Simulated remote ownership outage");
+      }
+      if (urlStr.includes("/issues?")) {
+        return new Response(
+          JSON.stringify([
+            {
+              number: 99,
+              title: "Fallback test PR",
+              html_url: "https://github.com/turboism/turboism-plugin-directory/pull/99",
+              state: "open",
+              pull_request: { merged_at: null },
+              created_at: TEST_PUBLISHED_AT,
+              updated_at: TEST_PUBLISHED_AT,
+              labels: [{ name: "slug:mesh-helper" }],
+            },
+          ]),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      throw new Error(`Unexpected URL: ${urlStr}`);
+    };
+
+    const fallbackRes = await handleSubmissionsMine(
+      new Request(`${PUBLIC_ORIGIN}/plugins/api/submissions/mine`, {
+        headers: { cookie: `${SESSION_COOKIE_NAME}=${sessionToken}` },
+      }),
+      { env, fetchImpl: fallbackFetch, ownership: bundledOwnership },
+    );
+    assert.equal(fallbackRes.status, 200);
+    const fallbackJson = await fallbackRes.json();
+    assert.equal(fallbackJson.prIntegrationConfigured, true);
+    assert.equal(fallbackJson.submissions[0].number, 99);
+    assert.equal(fallbackJson.catalogedPlugins.length, 1);
+    assert.equal(fallbackJson.catalogedPlugins[0].hidden, true);
+
+    // 2. Token failure returns 503 while delayed Neon rejections do not trigger unhandledRejection.
+    const neonRejectDelay = () =>
+      new Promise((_resolve, reject) =>
+        setTimeout(() => reject(new Error("Delayed Neon rejection")), 20),
+      );
+    neonConfig.fetchFunction = neonRejectDelay;
+    const tokenFailFetch = async () =>
+      new Response(JSON.stringify({ message: "Bad credentials" }), {
+        status: 401,
+        headers: { "content-type": "application/json" },
+      });
+
+    const tokenFailRes = await handleSubmissionsMine(
+      new Request(`${PUBLIC_ORIGIN}/plugins/api/submissions/mine`, {
+        headers: { cookie: `${SESSION_COOKIE_NAME}=${sessionToken}` },
+      }),
+      { env, fetchImpl: tokenFailFetch, ownership: bundledOwnership },
+    );
+    assert.equal(tokenFailRes.status, 503);
+    const tokenFailJson = await tokenFailRes.json();
+    assert.equal(tokenFailJson.error.code, ERROR_CODES.GITHUB_API_ERROR);
+    assert.match(tokenFailJson.error.message, /Bad credentials|401/);
+
+    // 3. GitHub Issues failure returns 503 while delayed ownership & Neon rejections stay handled.
+    const issuesFailFetch = async (url) => {
+      const urlStr = String(url);
+      if (urlStr.includes("/access_tokens")) {
+        return new Response(
+          JSON.stringify({ token: "ghs_issues_fail_token", expires_at: "2099-01-01T00:00:00Z" }),
+          { status: 201, headers: { "content-type": "application/json" } },
+        );
+      }
+      if (urlStr.includes("/contents/catalog/v2/ownership.json")) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        throw new Error("Delayed ownership rejection");
+      }
+      if (urlStr.includes("/issues?")) {
+        return new Response(JSON.stringify({ message: "GitHub Issues unavailable" }), {
+          status: 502,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      throw new Error(`Unexpected URL: ${urlStr}`);
+    };
+
+    const issuesFailRes = await handleSubmissionsMine(
+      new Request(`${PUBLIC_ORIGIN}/plugins/api/submissions/mine`, {
+        headers: { cookie: `${SESSION_COOKIE_NAME}=${sessionToken}` },
+      }),
+      { env, fetchImpl: issuesFailFetch, ownership: bundledOwnership },
+    );
+    assert.equal(issuesFailRes.status, 503);
+    const issuesFailJson = await issuesFailRes.json();
+    assert.equal(issuesFailJson.error.code, ERROR_CODES.GITHUB_API_ERROR);
+    assert.match(issuesFailJson.error.message, /GitHub Issues unavailable|502/);
+
+    // Allow delayed rejections to settle so any unhandledRejection would surface.
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    assert.deepEqual(unhandledRejections, []);
+  } finally {
+    process.off("unhandledRejection", onUnhandledRejection);
+    neonConfig.fetchFunction = previousFetch;
+    resetSubmissionSourceCacheForTest();
+  }
+});

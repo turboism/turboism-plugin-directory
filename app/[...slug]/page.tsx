@@ -12,6 +12,13 @@ import {
 import { loadFrameworkChannelHeads } from "@/lib/framework-channels.mjs";
 import { loadPluginMetrics } from "@/lib/storage/neon-store.mjs";
 import { resolvePluginPublicRoutePath } from "@/lib/submissions/slug-namespace.mjs";
+import {
+  BASE_PATH,
+  SHORT_SITE_NAME,
+  SITE_NAME,
+  SITE_ORIGIN,
+  buildPluginJsonLd,
+} from "@/lib/seo";
 
 type PluginRouteParams = { slug: string[] };
 
@@ -48,12 +55,25 @@ export async function generateMetadata({
   if (!detail) return {};
   const canonicalPath =
     segments.length === 1
-      ? `/plugins/${detail.plugin.slug}`
-      : `/plugins${resolvePluginPublicRoutePath(detail.plugin, detail.verifiedOwnerLogin ?? segments[0])}`;
+      ? `${BASE_PATH}/${detail.plugin.slug}`
+      : `${BASE_PATH}${resolvePluginPublicRoutePath(detail.plugin, detail.verifiedOwnerLogin ?? segments[0])}`;
+  const displayTitle = `${detail.plugin.name} · ${SHORT_SITE_NAME}`;
   return {
     title: detail.plugin.name,
     description: detail.plugin.summary,
     alternates: { canonical: canonicalPath },
+    openGraph: {
+      type: "website",
+      siteName: SITE_NAME,
+      title: displayTitle,
+      description: detail.plugin.summary,
+      url: `${SITE_ORIGIN}${canonicalPath}`,
+    },
+    twitter: {
+      card: "summary",
+      title: displayTitle,
+      description: detail.plugin.summary,
+    },
   };
 }
 
@@ -73,16 +93,34 @@ export default async function PluginDetailPage({
     loadPluginMetrics(plugin.id).catch(() => ({ downloads: 0, likes: 0 })),
   ]);
   const readmes = getPluginReadmes(plugin.id, plugin.recommendedVersion);
+  const canonicalPath =
+    segments.length === 1
+      ? `${BASE_PATH}/${plugin.slug}`
+      : `${BASE_PATH}${resolvePluginPublicRoutePath(plugin, verifiedOwnerLogin ?? segments[0])}`;
+  const pluginJsonLd = JSON.stringify(
+    buildPluginJsonLd({
+      name: plugin.name,
+      summary: plugin.summary,
+      canonicalPath,
+      recommendedVersion: plugin.recommendedVersion,
+    }),
+  );
 
   return (
-    <PluginDetailView
-      plugin={plugin}
-      readmes={readmes}
-      frameworkChannels={frameworkChannels}
-      readmeBasePath={readmeBasePath}
-      dependencyPlugins={dependencyPlugins}
-      verifiedOwnerLogin={verifiedOwnerLogin}
-      initialMetric={initialMetric}
-    />
+    <>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: pluginJsonLd }}
+      />
+      <PluginDetailView
+        plugin={plugin}
+        readmes={readmes}
+        frameworkChannels={frameworkChannels}
+        readmeBasePath={readmeBasePath}
+        dependencyPlugins={dependencyPlugins}
+        verifiedOwnerLogin={verifiedOwnerLogin}
+        initialMetric={initialMetric}
+      />
+    </>
   );
 }

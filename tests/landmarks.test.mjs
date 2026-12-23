@@ -15,9 +15,13 @@ function countMatches(source, pattern) {
 
 test("RootLayout owns the single main landmark and defines templated metadata title", () => {
   const layout = readRepoFile("app/layout.tsx");
+  const seo = readRepoFile("lib/seo.ts");
   assert.equal(countMatches(layout, /<main\b/g), 1);
   assert.equal(countMatches(layout, /<\/main>/g), 1);
-  assert.match(layout, /title:\{default:'Turboism Plugin Directory',template:'%s · Turboism Plugins'\}/);
+  assert.match(layout, /title:\s*\{\s*default:\s*SITE_NAME,\s*template:\s*TITLE_TEMPLATE\s*\}/);
+  assert.match(seo, /export const SITE_NAME = ["']Turboism Plugin Directory["'];/);
+  assert.match(seo, /export const SHORT_SITE_NAME = ["']Turboism Plugins["'];/);
+  assert.match(seo, /export const TITLE_TEMPLATE = `%s · \$\{SHORT_SITE_NAME\}`;/);
 });
 
 test("DirectoryBrowser renders a visible localized h1 before h2 cards/empty states and PluginDetailView has no nested main", () => {

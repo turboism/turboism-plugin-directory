@@ -1,0 +1,80 @@
+import type { Metadata } from "next";
+
+export const SITE_ORIGIN = "https://turboism.dev";
+export const BASE_PATH = "/plugins";
+export const BASE_URL = `${SITE_ORIGIN}${BASE_PATH}`;
+export const SITEMAP_URL = `${BASE_URL}/sitemap.xml`;
+export const SITE_NAME = "Turboism Plugin Directory";
+export const SHORT_SITE_NAME = "Turboism Plugins";
+export const TITLE_TEMPLATE = `%s · ${SHORT_SITE_NAME}`;
+export const SITE_DESCRIPTION =
+  "The curated public directory for Official and Reviewed Third-Party Turboism plugins.";
+
+export const SITE_KEYWORDS = [
+  "Turboism plugins",
+  "Live2D Cubism plugins",
+  "Cubism Editor extensions",
+  "Turboism Plugin Directory",
+] as const;
+
+export const ROBOTS_DISALLOW_PATHS = [`${BASE_PATH}/dashboard`, `${BASE_PATH}/api/`] as const;
+
+export const DEFAULT_ROBOTS: Metadata["robots"] = {
+  index: true,
+  follow: true,
+  googleBot: {
+    index: true,
+    follow: true,
+    "max-image-preview": "large",
+    "max-snippet": -1,
+    "max-video-preview": -1,
+  },
+};
+
+export const NOINDEX_ROBOTS: Metadata["robots"] = {
+  index: false,
+  follow: false,
+};
+
+/** Builds CollectionPage JSON-LD for the curated plugin directory. */
+export function buildDirectoryJsonLd() {
+  return {
+    "@context": "https://schema.org",
+    "@type": "CollectionPage",
+    name: SITE_NAME,
+    description: SITE_DESCRIPTION,
+    url: BASE_URL,
+    isPartOf: {
+      "@type": "WebSite",
+      name: "Turboism",
+      url: SITE_ORIGIN,
+    },
+    inLanguage: ["en", "zh-CN"],
+  };
+}
+
+export interface PluginJsonLdInput {
+  name: string;
+  summary: string;
+  canonicalPath: string;
+  recommendedVersion?: string;
+}
+
+/** Builds SoftwareApplication JSON-LD for an individual plugin detail page. */
+export function buildPluginJsonLd(plugin: PluginJsonLdInput) {
+  return {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    name: plugin.name,
+    description: plugin.summary,
+    url: `${SITE_ORIGIN}${plugin.canonicalPath}`,
+    applicationCategory: "DeveloperApplication",
+    operatingSystem: "Windows, macOS",
+    ...(plugin.recommendedVersion ? { softwareVersion: plugin.recommendedVersion } : {}),
+    isPartOf: {
+      "@type": "CollectionPage",
+      name: SITE_NAME,
+      url: BASE_URL,
+    },
+  };
+}

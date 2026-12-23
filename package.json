@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "prepare": "node -e \"const fs=require('node:fs'),cp=require('node:child_process');try{if(fs.existsSync('.githooks')&&cp.execFileSync('git',['rev-parse','--is-inside-work-tree'],{stdio:['ignore','pipe','ignore']}).toString().trim()==='true')cp.execFileSync('git',['config','core.hooksPath','.githooks'],{stdio:'ignore'})}catch{}\"",
     "dev": "node scripts/dev-with-tunnel.mjs",
     "dev:local": "next dev",
     "build": "next build",

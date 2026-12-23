@@ -43,7 +43,11 @@ import { ScrollRegion } from "@/components/scroll-region";
 import { IconButton } from "@/components/ui/icon-button";
 import { LiveRegion } from "@/components/ui/live-region";
 import { StatusBanner } from "@/components/ui/status-banner";
-import { renderSafeReadmeMarkdown, selectLocalizedReadme } from "@/lib/readme-renderer";
+import {
+  deriveGitRefFromReleaseUrl,
+  renderSafeReadmeMarkdown,
+  selectLocalizedReadme,
+} from "@/lib/readme-renderer";
 import { PLUGIN_CARD_MAX_TILT_DEG, applyTiltVariables, resetTiltVariables } from "@/lib/tilt-3d";
 
 const REPORT_URL =
@@ -628,11 +632,15 @@ export function DirectoryBrowser({
 
       {hasActiveFilters && (
         <div
+          role="group"
+          aria-labelledby="active-filters-label"
           className="flex flex-wrap items-center justify-between gap-2 mb-5"
-          aria-label={copy.activeFiltersLabel}
         >
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs font-mono font-bold text-[var(--tb-muted)] uppercase tracking-wider">
+            <span
+              id="active-filters-label"
+              className="text-xs font-mono font-bold text-[var(--tb-muted)] uppercase tracking-wider"
+            >
               {copy.activeFiltersLabel}
             </span>
             {trimmedQuery && (
@@ -642,7 +650,7 @@ export function DirectoryBrowser({
                 </span>
                 <IconButton
                   onClick={clearSearchQuery}
-                  aria-label={`Remove ${copy.searchFilterLabel} filter`}
+                  aria-label={copy.removeFilterLabel.replace("{filter}", copy.searchFilterLabel)}
                   className="text-[var(--tb-violet)] hover:text-[var(--tb-deep)] hover:bg-white/60"
                 >
                   <X size={12} aria-hidden="true" />
@@ -657,7 +665,7 @@ export function DirectoryBrowser({
                 </span>
                 <IconButton
                   onClick={() => updateParam("trust", null)}
-                  aria-label={`Remove ${copy.sourceFilterLabel} filter`}
+                  aria-label={copy.removeFilterLabel.replace("{filter}", copy.sourceFilterLabel)}
                   className="text-[var(--tb-violet)] hover:text-[var(--tb-deep)] hover:bg-white/60"
                 >
                   <X size={12} aria-hidden="true" />
@@ -671,7 +679,7 @@ export function DirectoryBrowser({
                 </span>
                 <IconButton
                   onClick={() => updateParam("author", null)}
-                  aria-label={`Remove ${copy.authorFilterLabel} filter`}
+                  aria-label={copy.removeFilterLabel.replace("{filter}", copy.authorFilterLabel)}
                   className="text-[var(--tb-violet)] hover:text-[var(--tb-deep)] hover:bg-white/60"
                 >
                   <X size={12} aria-hidden="true" />
@@ -685,7 +693,7 @@ export function DirectoryBrowser({
                 </span>
                 <IconButton
                   onClick={() => updateParam("license", null)}
-                  aria-label={`Remove ${copy.licenseFilterLabel} filter`}
+                  aria-label={copy.removeFilterLabel.replace("{filter}", copy.licenseFilterLabel)}
                   className="text-[var(--tb-violet)] hover:text-[var(--tb-deep)] hover:bg-white/60"
                 >
                   <X size={12} aria-hidden="true" />
@@ -699,7 +707,7 @@ export function DirectoryBrowser({
                 </span>
                 <IconButton
                   onClick={() => updateParam("category", null)}
-                  aria-label="Remove category filter"
+                  aria-label={copy.removeFilterLabel.replace("{filter}", copy.categoryLabel)}
                   className="text-[var(--tb-violet)] hover:text-[var(--tb-deep)] hover:bg-white/60"
                 >
                   <X size={12} aria-hidden="true" />
@@ -713,7 +721,7 @@ export function DirectoryBrowser({
                 </span>
                 <IconButton
                   onClick={() => updateParam("tag", null)}
-                  aria-label="Remove tag filter"
+                  aria-label={copy.removeFilterLabel.replace("{filter}", copy.tagFilterLabel)}
                   className="text-[var(--tb-violet)] hover:text-[var(--tb-deep)] hover:bg-white/60"
                 >
                   <X size={12} aria-hidden="true" />
@@ -883,6 +891,8 @@ function PluginCard({
     requirement?.kind === "stable" || requirement?.kind === "unknown"
       ? "text-slate-700 bg-slate-100 border-slate-200"
       : "text-violet-700 bg-violet-50 border-violet-200";
+  const formattedDownloads = formatMetricCount(metric.downloads);
+  const formattedLikes = formatMetricCount(metric.likes);
 
   return (
     <article
@@ -957,24 +967,33 @@ function PluginCard({
 
       <div className="pt-4 border-t border-[var(--tb-border)] flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 text-xs font-mono text-[var(--tb-muted)]">
-          <span className="inline-flex items-center gap-1" aria-label={`Downloads: ${metric.downloads}`}>
-            <ArrowDown size={13} className="shrink-0" />
-            <span>{formatMetricCount(metric.downloads)}</span>
+          <span className="inline-flex items-center gap-1">
+            <ArrowDown size={13} className="shrink-0" aria-hidden="true" />
+            <span aria-hidden="true">{formattedDownloads}</span>
+            <span className="sr-only">
+              {copy.downloadsCountLabel.replace("{count}", formattedDownloads)}
+            </span>
           </span>
           <button
             type="button"
             onClick={() => onToggleLike?.(plugin.id)}
             disabled={liking}
             aria-pressed={liked}
-            aria-label={`Likes: ${metric.likes}`}
-            className={`inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 transition-colors cursor-pointer disabled:opacity-60 ${
+            aria-label={copy.likePluginLabel
+              .replace("{name}", localized.name)
+              .replace("{count}", formattedLikes)}
+            className={`inline-flex min-h-6 min-w-6 items-center justify-center gap-1 rounded-full px-1.5 py-0.5 transition-colors cursor-pointer disabled:opacity-60 tb-focus-ring ${
               liked
                 ? "text-rose-600 bg-rose-50 hover:bg-rose-100"
                 : "text-[var(--tb-muted)] hover:text-rose-600 hover:bg-rose-50/70"
             }`}
           >
-            <Heart size={13} className={`shrink-0 ${liked ? "fill-rose-500 text-rose-500" : ""}`} />
-            <span>{formatMetricCount(metric.likes)}</span>
+            <Heart
+              size={13}
+              aria-hidden="true"
+              className={`shrink-0 ${liked ? "fill-rose-500 text-rose-500" : ""}`}
+            />
+            <span>{formattedLikes}</span>
           </button>
         </div>
         <a
@@ -1144,10 +1163,19 @@ export function PluginDetailView({
 
   const activeReadmes = versionReadmes ?? readmes;
   const { content: readmeContent } = selectLocalizedReadme(activeReadmes, catalogLocale);
-  const readmeHtml = useMemo(
-    () => (readmeContent ? renderSafeReadmeMarkdown(readmeContent, plugin.repository) : ""),
-    [readmeContent, plugin.repository],
+  const readmeGitRef = useMemo(
+    () => deriveGitRefFromReleaseUrl(plugin.repository, activeRelease?.releaseUrl),
+    [plugin.repository, activeRelease?.releaseUrl],
   );
+  const readmeHtml = useMemo(
+    () =>
+      readmeContent
+        ? renderSafeReadmeMarkdown(readmeContent, plugin.repository, { gitRef: readmeGitRef })
+        : "",
+    [readmeContent, plugin.repository, readmeGitRef],
+  );
+  const formattedDownloads = formatMetricCount(metric.downloads);
+  const formattedLikes = formatMetricCount(metric.likes);
 
   const selectVersion = async (version: string) => {
     if (version === selectedVersion) return;
@@ -1292,27 +1320,33 @@ export function PluginDetailView({
               <span>{compareOpen ? copy.hideComparison : copy.compareWithLatest}</span>
             </button>
           )}
-          <span
-            className="inline-flex items-center gap-1.5 rounded-full border border-[var(--tb-border)] bg-white px-3.5 py-2 font-mono text-xs font-semibold text-[var(--tb-muted)]"
-            aria-label={`Downloads: ${metric.downloads}`}
-          >
-            <ArrowDown size={14} className="shrink-0" />
-            <span>{formatMetricCount(metric.downloads)}</span>
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--tb-border)] bg-white px-3.5 py-2 font-mono text-xs font-semibold text-[var(--tb-muted)]">
+            <ArrowDown size={14} className="shrink-0" aria-hidden="true" />
+            <span aria-hidden="true">{formattedDownloads}</span>
+            <span className="sr-only">
+              {copy.downloadsCountLabel.replace("{count}", formattedDownloads)}
+            </span>
           </span>
           <button
             type="button"
             onClick={() => void handleDetailToggleLike()}
             disabled={liking}
             aria-pressed={liked}
-            aria-label={`Likes: ${metric.likes}`}
-            className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 font-mono text-xs font-semibold transition-colors cursor-pointer disabled:opacity-60 ${
+            aria-label={copy.likePluginLabel
+              .replace("{name}", localized.name)
+              .replace("{count}", formattedLikes)}
+            className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 font-mono text-xs font-semibold transition-colors cursor-pointer disabled:opacity-60 tb-focus-ring ${
               liked
                 ? "border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100"
                 : "border-[var(--tb-border)] bg-white text-[var(--tb-muted)] hover:border-rose-300 hover:bg-rose-50/70 hover:text-rose-700"
             }`}
           >
-            <Heart size={14} className={`shrink-0 ${liked ? "fill-rose-500 text-rose-500" : ""}`} />
-            <span>{formatMetricCount(metric.likes)}</span>
+            <Heart
+              size={14}
+              aria-hidden="true"
+              className={`shrink-0 ${liked ? "fill-rose-500 text-rose-500" : ""}`}
+            />
+            <span>{formattedLikes}</span>
           </button>
         </div>
         {likeError && (
@@ -1948,14 +1982,17 @@ export function PluginDetailView({
         )}
 
         {readmeHtml ? (
-          <section className="mt-14 pt-10 border-t border-[var(--tb-border)]" aria-label="Plugin documentation">
+          <section
+            className="mt-14 pt-10 border-t border-[var(--tb-border)]"
+            aria-label={copy.pluginDocumentationLabel}
+          >
             <div
               className="prose prose-slate max-w-none text-[var(--tb-ink)] leading-relaxed
-                [&>h2]:text-2xl [&>h2]:font-bold [&>h2]:text-[var(--tb-ink)] [&>h2]:mt-8 [&>h2]:mb-3 [&>h2]:pb-2 [&>h2]:border-b [&>h2]:border-[var(--tb-border)]
-                [&>h3]:text-xl [&>h3]:font-semibold [&>h3]:text-[var(--tb-ink)] [&>h3]:mt-7 [&>h3]:mb-2.5
-                [&>h4]:text-base [&>h4]:font-semibold [&>h4]:text-[var(--tb-ink)] [&>h4]:mt-5 [&>h4]:mb-2
-                [&>h5]:text-sm [&>h5]:font-semibold [&>h5]:text-[var(--tb-ink)] [&>h5]:mt-4 [&>h5]:mb-1.5
-                [&>h6]:text-xs [&>h6]:font-semibold [&>h6]:uppercase [&>h6]:tracking-wider [&>h6]:text-[var(--tb-muted)] [&>h6]:mt-4 [&>h6]:mb-1.5
+                [&>h2]:text-2xl [&>h2]:font-bold [&>h2]:text-[var(--tb-ink)] [&>h2]:mt-8 [&>h2]:mb-3 [&>h2]:pb-2 [&>h2]:border-b [&>h2]:border-[var(--tb-border)] [&>h2]:scroll-mt-24
+                [&>h3]:text-xl [&>h3]:font-semibold [&>h3]:text-[var(--tb-ink)] [&>h3]:mt-7 [&>h3]:mb-2.5 [&>h3]:scroll-mt-24
+                [&>h4]:text-base [&>h4]:font-semibold [&>h4]:text-[var(--tb-ink)] [&>h4]:mt-5 [&>h4]:mb-2 [&>h4]:scroll-mt-24
+                [&>h5]:text-sm [&>h5]:font-semibold [&>h5]:text-[var(--tb-ink)] [&>h5]:mt-4 [&>h5]:mb-1.5 [&>h5]:scroll-mt-24
+                [&>h6]:text-xs [&>h6]:font-semibold [&>h6]:uppercase [&>h6]:tracking-wider [&>h6]:text-[var(--tb-muted)] [&>h6]:mt-4 [&>h6]:mb-1.5 [&>h6]:scroll-mt-24
                 [&>p]:my-4 [&>p]:leading-relaxed
                 [&>ul]:my-4 [&>ul]:list-disc [&>ul]:pl-6 [&>ul]:space-y-1.5
                 [&>ol]:my-4 [&>ol]:list-decimal [&>ol]:pl-6 [&>ol]:space-y-1.5

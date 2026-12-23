@@ -84,7 +84,7 @@
 // source catalog against this temporary manifest; nothing here writes under
 // public/ and nothing here touches the signing key.
 
-import { closeSync, copyFileSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, lstatSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import {
@@ -113,6 +113,20 @@ import {
   loadTrustedKeys,
 } from "../../lib/catalog-v2/catalog.mjs";
 import { writeGenerationReadmes } from "../../lib/catalog-v2/readme.mjs";
+import { isPlainObject, writeFileAtomic } from "./lib/fs-guards.mjs";
+import {
+  DEFAULT_API_URL,
+  DEFAULT_ASSET_BASE,
+  allowedRequestHosts,
+  downloadTarget,
+  fail,
+  fetchBounded,
+  parseFlags,
+  readResponseBounded,
+  requireFlag,
+  uploadTarget,
+  usageError,
+} from "./lib/http-guards.mjs";
 
 // ---------------------------------------------------------------------------
 // Contract constants (kept in sync with the frozen lib/catalog-v2/catalog.mjs
@@ -155,8 +169,6 @@ const ACCEPTED_SOURCE_WORKFLOW_EVENTS = {
   ".github/workflows/release.yml": ["workflow_dispatch"],
 };
 
-const DEFAULT_API_URL = "https://api.github.com";
-const DEFAULT_ASSET_BASE = "https://github.com";
 const DEFAULT_SOURCE_REPO = "turboism/Turboism";
 const DEFAULT_PUBLIC_REPO = "turboism/turboism-plugin-directory";
 // Artifact zips redirect to GitHub's signed result storage; the account index varies per
@@ -165,48 +177,10 @@ const GITHUB_ARTIFACT_BLOB_SHARD_COUNT = 100;
 const GITHUB_ARTIFACT_BLOB_HOSTS = Array.from({ length: GITHUB_ARTIFACT_BLOB_SHARD_COUNT }, (_, index) => `productionresultssa${index}.blob.core.windows.net`);
 const GITHUB_API_REDIRECT_HOSTS = ["pipelines.actions.githubusercontent.com", ...GITHUB_ARTIFACT_BLOB_HOSTS];
 const GITHUB_RELEASE_REDIRECT_HOSTS = ["release-assets.githubusercontent.com"];
-const GITHUB_UPLOAD_HOST = "uploads.github.com";
 
 // ---------------------------------------------------------------------------
 // Small helpers
 // ---------------------------------------------------------------------------
-
-const fail = (message) => {
-  const error = new Error(message);
-  error.exited = true;
-  throw error;
-};
-
-const usageError = (message) => {
-  const error = new Error(message);
-  error.usage = true;
-  throw error;
-};
-
-function parseFlags(argv, { strings = [], booleans = [] } = {}) {
-  const flags = {};
-  const known = new Set([...strings, ...booleans]);
-  for (let i = 0; i < argv.length; i += 1) {
-    const arg = argv[i];
-    if (!arg.startsWith("--")) usageError(`unexpected positional argument "${arg}"`);
-    const name = arg.slice(2);
-    if (!known.has(name)) usageError(`unknown flag --${name}`);
-    if (booleans.includes(name)) {
-      flags[name] = true;
-    } else {
-      const value = argv[i + 1];
-      if (value === undefined || value.startsWith("--")) usageError(`flag --${name} requires a value`);
-      flags[name] = value;
-      i += 1;
-    }
-  }
-  return flags;
-}
-
-function requireFlag(flags, name) {
-  if (typeof flags[name] !== "string" || flags[name].length === 0) usageError(`missing required flag --${name}`);
-  return flags[name];
-}
 
 function requireFileRegular(file, what) {
   let stats;
@@ -227,29 +201,6 @@ function readBoundedFile(file, cap, what) {
   return readFileSync(file);
 }
 
-function writeFileAtomic(file, bytes) {
-  const dir = path.dirname(path.resolve(file));
-  mkdirSync(dir, { recursive: true });
-  const temporary = path.join(dir, `.${path.basename(file)}.tmp-${process.pid}-${Date.now()}`);
-  try {
-    const fd = openSync(temporary, "wx", 0o600);
-    try {
-      writeFileSync(fd, bytes);
-      fsyncSync(fd);
-    } finally {
-      closeSync(fd);
-    }
-    renameSync(temporary, path.resolve(file));
-  } catch (error) {
-    try {
-      rmSync(temporary, { force: true });
-    } catch {
-      // best-effort cleanup of the temp name; it is never treated as the file
-    }
-    throw error;
-  }
-}
-
 function strictJson(bytes, what) {
   // Strict UTF-8 decode + duplicate-key rejection + depth cap: the same
   // parser the frozen catalog validator uses, so a malformed sidecar or
@@ -257,10 +208,6 @@ function strictJson(bytes, what) {
   const parsed = parseStrictJsonBytes(bytes);
   if (!parsed.ok) fail(`${what} must be valid strict UTF-8 JSON: ${parsed.message}`);
   return parsed.value;
-}
-
-function isPlainObject(value) {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function checkKeysOnly(obj, allowed, path, issues) {
@@ -387,31 +334,6 @@ function checkedRequestUrl(value, approvedHosts, { allowHttp = false, what = "re
   return parsed;
 }
 
-function allowedRequestHosts(...values) {
-  const hosts = new Set();
-  let allowHttp = false;
-  for (const value of values) {
-    let parsed;
-    try {
-      parsed = new URL(value);
-    } catch {
-      usageError(`network base URL ${JSON.stringify(value)} must be absolute`);
-    }
-    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
-      usageError(`network base URL ${JSON.stringify(value)} must use HTTP or HTTPS`);
-    }
-    if (parsed.username !== "" || parsed.password !== "") {
-      usageError(`network base URL ${JSON.stringify(value)} must not contain credentials`);
-    }
-    if (parsed.protocol === "http:" && parsed.hostname !== "127.0.0.1" && parsed.hostname !== "localhost") {
-      usageError(`network base URL ${JSON.stringify(value)} may use HTTP only for a local test endpoint`);
-    }
-    hosts.add(parsed.host);
-    if (parsed.protocol === "http:") allowHttp = true;
-  }
-  return { hosts, allowHttp };
-}
-
 export async function redirectSafeFetch(
   url,
   { method = "GET", headers = {}, body = null, approvedHosts = null, allowHttp = false, maxRedirects = MAX_REDIRECTS } = {},
@@ -507,41 +429,6 @@ async function readErrorBody(response, url) {
   }
 }
 
-async function readResponseBounded(response, cap, url) {
-  const declaredText = response.headers.get("content-length");
-  if (declaredText !== null) {
-    const declared = Number(declaredText);
-    if (!Number.isSafeInteger(declared) || declared < 0) {
-      await response.body?.cancel().catch(() => {});
-      fail(`response from ${url} has an invalid Content-Length`);
-    }
-    if (declared > cap) {
-      await response.body?.cancel().catch(() => {});
-      fail(`download from ${url} declares ${declared} bytes, exceeding the ${cap}-byte cap`);
-    }
-  }
-  if (response.body === null) return Buffer.alloc(0);
-  const reader = response.body.getReader();
-  const chunks = [];
-  let size = 0;
-  for (;;) {
-    let chunk;
-    try {
-      chunk = await reader.read();
-    } catch (error) {
-      fail(`download from ${url} failed mid-stream: ${error.message}`);
-    }
-    if (chunk.done) break;
-    size += chunk.value.byteLength;
-    if (size > cap) {
-      await reader.cancel().catch(() => {});
-      fail(`download from ${url} exceeded the ${cap}-byte cap`);
-    }
-    chunks.push(Buffer.from(chunk.value));
-  }
-  return Buffer.concat(chunks);
-}
-
 /** Download exact bytes with a hard stream cap (strict bound before/while reading). */
 async function resolveAuthenticatedRedirect(url, token, apiNetwork, artifactNetwork) {
   const target = checkedRequestUrl(url, apiNetwork.hosts, { allowHttp: apiNetwork.allowHttp });
@@ -574,15 +461,6 @@ async function resolveAuthenticatedRedirect(url, token, apiNetwork, artifactNetw
     fail(`redirect from ${target.href} downgrades HTTPS to ${next.protocol}`);
   }
   return next.href;
-}
-
-async function fetchBounded(url, cap, { token = null, approvedHosts = null, allowHttp = false, requestHeaders = {} } = {}) {
-  const response = await apiFetch(url, { token, approvedHosts, allowHttp, requestHeaders });
-  if (!response.ok) {
-    await response.body?.cancel().catch(() => {});
-    fail(`download failed: ${response.status} ${response.statusText} for ${url}`);
-  }
-  return readResponseBounded(response, cap, url);
 }
 
 // ---------------------------------------------------------------------------
@@ -761,10 +639,11 @@ async function mainVerifyRun(argv) {
     // download the signed URL anonymously from an approved storage host.
     const location = await resolveAuthenticatedRedirect(downloadUrl, token, apiNetwork, artifactNetwork);
     zipBytes = location === null
-      ? await fetchBounded(downloadUrl, MAX_BUNDLE_ZIP_BYTES, { token, approvedHosts: apiNetwork.hosts, allowHttp: apiNetwork.allowHttp })
-      : await fetchBounded(location, MAX_BUNDLE_ZIP_BYTES, { approvedHosts: artifactNetwork.hosts, allowHttp: artifactNetwork.allowHttp });
+      ? await fetchBounded(downloadUrl, MAX_BUNDLE_ZIP_BYTES, { fetchImpl: apiFetch, token, approvedHosts: apiNetwork.hosts, allowHttp: apiNetwork.allowHttp })
+      : await fetchBounded(location, MAX_BUNDLE_ZIP_BYTES, { fetchImpl: apiFetch, approvedHosts: artifactNetwork.hosts, allowHttp: artifactNetwork.allowHttp });
   } else {
     zipBytes = await fetchBounded(downloadUrl, MAX_BUNDLE_ZIP_BYTES, {
+      fetchImpl: apiFetch,
       approvedHosts: artifactNetwork.hosts,
       allowHttp: artifactNetwork.allowHttp,
     });
@@ -1075,11 +954,20 @@ async function mainValidateBundle(argv) {
     checkString(artifact, "descriptorSha256", pathPrefix, itemIssues, { min: 64, max: 64, re: RE_SHA256 });
     checkInteger(artifact, "size", pathPrefix, itemIssues, { min: 1, max: MAX_ARTIFACT_SIZE });
     const asset = checkString(artifact, "asset", pathPrefix, itemIssues, { min: 5, max: 255 });
-    if (asset !== null && !/\.jar$/.test(asset)) {
-      itemIssues.push({ path: `${pathPrefix}.asset`, message: `"${asset}" must be a canonical .jar filename` });
+    if (asset !== null && !/\.(?:jar|zip)$/.test(asset)) {
+      itemIssues.push({ path: `${pathPrefix}.asset`, message: `"${asset}" must be a canonical .jar or .zip filename` });
     }
-    if (moduleName !== null && descriptor !== null && asset !== null && asset !== `${moduleName}-${descriptor.version}.jar`) {
-      itemIssues.push({ path: `${pathPrefix}.asset`, message: `"${asset}" must be exactly "<module>-<version>.jar" (got "${moduleName}-${descriptor.version}.jar")` });
+    if (
+      moduleName !== null &&
+      descriptor !== null &&
+      asset !== null &&
+      asset !== `${moduleName}-${descriptor.version}.jar` &&
+      asset !== `${moduleName}-${descriptor.version}.zip`
+    ) {
+      itemIssues.push({
+        path: `${pathPrefix}.asset`,
+        message: `"${asset}" must be exactly "<module>-<version>.jar" or "<module>-<version>.zip" (got "${asset}")`,
+      });
     }
     if (descriptor !== null) {
       if (seenIds.has(descriptor.id)) itemIssues.push({ path: `${pathPrefix}.descriptor.id`, message: `duplicate plugin id "${descriptor.id}" in one bundle` });
@@ -1125,6 +1013,8 @@ async function mainValidateBundle(argv) {
     requireFileRegular(resolved, "bundle JAR");
     expectedFiles.add(artifact.asset);
     const inspected = inspectJarFile(resolved, {
+      fileName: artifact.asset,
+      mediaType: artifact.asset.endsWith(".zip") ? "application/zip" : "application/java-archive",
       sha256: artifact.sha256,
       size: artifact.size,
       descriptorSha256: artifact.descriptorSha256,
@@ -1162,15 +1052,31 @@ async function mainValidateBundle(argv) {
     // Every market field of the sidecar must agree with the embedded
     // descriptor; author is a derived view of the embedded authors[0].name
     // (the accepted source sidecar carries the derived first author).
+    const isPythonEmbedded =
+      inspected.descriptor.schemaVersion === 2 &&
+      typeof inspected.descriptor.language === "string" &&
+      typeof inspected.descriptor.entry === "string";
     let drift = null;
     for (const key of DESCRIPTOR_KEYS) {
+      if (isPythonEmbedded && inspected.descriptor[key] === undefined && key !== "author") {
+        continue;
+      }
       if (key === "author") {
         const embeddedAuthor = typeof inspected.descriptor.author === "string"
           ? inspected.descriptor.author
-          : Array.isArray(inspected.descriptor.authors) && isPlainObject(inspected.descriptor.authors[0])
-            ? inspected.descriptor.authors[0].name
+          : Array.isArray(inspected.descriptor.authors)
+            ? (typeof inspected.descriptor.authors[0] === "string"
+              ? inspected.descriptor.authors[0]
+              : isPlainObject(inspected.descriptor.authors[0])
+                ? inspected.descriptor.authors[0].name
+                : undefined)
             : undefined;
-        if (embeddedAuthor !== artifact.descriptor.author) drift = key;
+        if (!isPythonEmbedded || embeddedAuthor !== undefined) {
+          if (embeddedAuthor !== artifact.descriptor.author) drift = key;
+        }
+      } else if (isPythonEmbedded && (key === "permissions" || key === "dependencies")) {
+        // Already verified via bindReleaseToDescriptor with Python normalization.
+        continue;
       } else if (!sameJson(inspected.descriptor[key], artifact.descriptor[key])) {
         drift = key;
       }
@@ -1430,6 +1336,7 @@ async function mainSyncReleases(argv) {
         fail(`release "${tag}" asset "${artifact.asset}" conflicts with the cataloged ${key} artifact URL; refusing to operate on it`);
       }
       const existingBytes = await fetchBounded(downloadTarget(assetUrl, assetBase), MAX_ARTIFACT_SIZE, {
+        fetchImpl: apiFetch,
         approvedHosts: assetNetwork.hosts,
         allowHttp: assetNetwork.allowHttp,
       });
@@ -1453,7 +1360,7 @@ async function mainSyncReleases(argv) {
         token,
         method: "POST",
         body: jarBytes,
-        contentType: "application/java-archive",
+        contentType: artifact.asset.endsWith(".zip") ? "application/zip" : "application/java-archive",
         approvedHosts: new Set([new URL(uploadUrl).host]),
         allowHttp: apiNetwork.allowHttp,
       });
@@ -1485,42 +1392,6 @@ async function mainSyncReleases(argv) {
   console.log(`${created ? "created" : "resumed"} release ${tag} (${bundle.artifacts.length} assets) -> ${release.html_url}`);
   console.log(`release metadata written to ${outPath}`);
 }
-
-/** The download URL for a github.com asset (injectable asset base for tests). */
-function downloadTarget(url, assetBase) {
-  if (assetBase === DEFAULT_ASSET_BASE) return url;
-  if (!url.startsWith(DEFAULT_ASSET_BASE + "/")) fail(`cannot remap download URL ${url}`);
-  return assetBase + url.slice(DEFAULT_ASSET_BASE.length);
-}
-
-/** The upload target derived from a release upload_url template. */
-function uploadTarget(uploadUrlTemplate, owner, repository, assetName, apiUrl) {
-  if (typeof uploadUrlTemplate !== "string" || uploadUrlTemplate.length === 0) fail("release response is missing upload_url");
-  const template = uploadUrlTemplate.replace(/\{[^}]*\}$/, "");
-  let parsed;
-  try {
-    parsed = new URL(template);
-  } catch {
-    parsed = null;
-  }
-  // Production requires https; local test stubs (http api-url) may use http.
-  const apiIsHttp = typeof apiUrl === "string" && apiUrl.startsWith("http://");
-  const expectedPrefix = `/repos/${owner}/${repository}/releases/`;
-  if (
-    parsed === null ||
-    (parsed.protocol !== "https:" && !(apiIsHttp && parsed.protocol === "http:")) ||
-    !parsed.pathname.startsWith(expectedPrefix) ||
-    !parsed.pathname.endsWith("/assets")
-  ) {
-    fail(`release upload_url "${uploadUrlTemplate}" is not a valid https upload endpoint`);
-  }
-  const expectedHost = apiUrl === DEFAULT_API_URL ? GITHUB_UPLOAD_HOST : new URL(apiUrl).host;
-  if (parsed.host !== expectedHost || parsed.username !== "" || parsed.password !== "") {
-    fail(`release upload_url host "${parsed.host}" is not the approved upload host "${expectedHost}"`);
-  }
-  return `${template}?name=${encodeURIComponent(assetName)}`;
-}
-
 
 // ---------------------------------------------------------------------------
 // Shared catalog-merge primitives (used by BOTH the read-only preflight and
@@ -1879,9 +1750,10 @@ function normalizeReleaseMetadata(releasesFile) {
           issues.push({ path: `${prefix}.tag`, message: `"${tag}" is not a valid release tag` });
         }
         if (moduleName !== null && version !== null && assetName !== null) {
-          const expectedAsset = `${moduleName}-${version}.jar`;
-          if (assetName !== expectedAsset) {
-            issues.push({ path: `${prefix}.assetName`, message: `must be exactly ${expectedAsset}` });
+          const expectedJarAsset = `${moduleName}-${version}.jar`;
+          const expectedZipAsset = `${moduleName}-${version}.zip`;
+          if (assetName !== expectedJarAsset && assetName !== expectedZipAsset) {
+            issues.push({ path: `${prefix}.assetName`, message: `must be exactly ${expectedJarAsset} or ${expectedZipAsset}` });
           }
         }
         if (tag !== null) {
@@ -1933,7 +1805,7 @@ function buildReleaseEntry(artifact, meta, revision) {
     releaseUrl: meta.releaseUrl,
     sourceRevision: revision,
     artifact: {
-      mediaType: "application/java-archive",
+      mediaType: artifact.asset.endsWith(".zip") ? "application/zip" : "application/java-archive",
       fileName: artifact.asset,
       url: meta.artifactUrl,
       sha256: artifact.sha256,
@@ -2102,7 +1974,8 @@ async function mainHydrate(argv) {
     if (!isPlainObject(artifact) || typeof artifact.url !== "string" || typeof artifact.sha256 !== "string" || typeof artifact.size !== "number") {
       fail(`catalog release ${key} has a malformed artifact`);
     }
-    const target = path.join(dir, `${plugin.slug}-${release.version}.jar`);
+    const ext = typeof artifact.fileName === "string" && artifact.fileName.endsWith(".zip") ? ".zip" : ".jar";
+    const target = path.join(dir, `${plugin.slug}-${release.version}${ext}`);
     const resolved = path.resolve(target);
     if (!resolved.startsWith(path.resolve(dir) + path.sep)) fail(`hydration target for ${key} escapes the temp dir`);
     const match = bundleIndex.get(`${artifact.sha256}:${artifact.size}`);
@@ -2123,6 +1996,7 @@ async function mainHydrate(argv) {
     if (!reused) {
       const downloadUrl = downloadTarget(artifact.url, assetBase);
       const bytes = await fetchBounded(downloadUrl, MAX_ARTIFACT_SIZE, {
+        fetchImpl: apiFetch,
         approvedHosts: assetNetwork.hosts,
         allowHttp: assetNetwork.allowHttp,
       });
@@ -2252,7 +2126,7 @@ async function mainVerifyProduction(argv) {
         parsed === null ||
         parsed.protocol !== "https:" ||
         parsed.hostname !== "github.com" ||
-        !/^\/turboism\/turboism-plugin-directory\/releases\/download\/[^/]+\/[^/]+\.jar$/.test(parsed.pathname)
+        !/^\/turboism\/turboism-plugin-directory\/releases\/download\/[^/]+\/[^/]+\.(?:jar|zip)$/.test(parsed.pathname)
       ) {
         fail(`production verification failed: ${plugin.id}@${release.version} has an unapproved artifact URL`);
       }
@@ -2261,6 +2135,7 @@ async function mainVerifyProduction(argv) {
         ...GITHUB_RELEASE_REDIRECT_HOSTS.map((host) => `https://${host}`),
       );
       const jarBytes = await fetchBounded(parsed.href, MAX_ARTIFACT_SIZE, {
+        fetchImpl: apiFetch,
         approvedHosts: assetNetwork.hosts,
         allowHttp: assetNetwork.allowHttp,
       });

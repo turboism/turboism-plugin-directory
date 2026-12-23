@@ -1,8 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import {
   applyLocalVisibilityOverride,
   collectAvailableCategories,
@@ -471,4 +473,52 @@ test("comparePluginReleases reports side-by-side differences across framework fl
   assert.equal(identical.permissions.changed, false);
   assert.equal(identical.dependencies.changed, false);
   assert.equal(identical.sha256.changed, false);
+});
+
+test("importing lib/directory.ts does not eagerly load disk catalog and loads/caches snapshot on demand", () => {
+  const emptyCwd = tempDir();
+  const catalogDir = tempDir();
+  try {
+    deployPair(catalogDir, {
+      catalog: makePopulatedDirectoryCatalog(),
+      keyId: "turboism-official-v1",
+      purpose: "production",
+      generationId: "00000001",
+    });
+
+    const directoryModuleUrl = pathToFileURL(path.resolve(process.cwd(), "lib", "directory.ts")).href;
+    const trustedKeysFile = path.join(catalogDir, "trusted-keys.json");
+
+    const script = `
+      const mod = await import(${JSON.stringify(directoryModuleUrl)});
+      const hasStaticExports =
+        "plugins" in mod || "availableTags" in mod || "availableCategories" in mod;
+      const storage = {
+        dir: ${JSON.stringify(catalogDir)},
+        trustedKeysFile: ${JSON.stringify(trustedKeysFile)},
+      };
+      const first = mod.loadDirectorySnapshot(storage);
+      const second = mod.loadDirectorySnapshot(storage);
+      console.log(JSON.stringify({
+        hasStaticExports,
+        generationId: first.generationId,
+        pluginCount: first.plugins.length,
+        cachedSameReference: first === second,
+      }));
+    `;
+
+    const stdout = execFileSync(process.execPath, ["--input-type=module", "-e", script], {
+      cwd: emptyCwd,
+      encoding: "utf8",
+    }).trim();
+
+    const result = JSON.parse(stdout);
+    assert.equal(result.hasStaticExports, false);
+    assert.equal(result.generationId, "00000001");
+    assert.equal(result.pluginCount, 2);
+    assert.equal(result.cachedSameReference, true);
+  } finally {
+    rmSync(emptyCwd, { recursive: true, force: true });
+    rmSync(catalogDir, { recursive: true, force: true });
+  }
 });

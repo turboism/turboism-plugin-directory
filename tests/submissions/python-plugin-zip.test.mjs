@@ -13,8 +13,10 @@ import {
   parseOwnershipRegistry,
 } from "../../lib/submissions/ownership.mjs";
 import { runSubmissionPreflight } from "../../lib/submissions/preflight.mjs";
+import { listEligibleRepositoryReleases } from "../../lib/submissions/github-client.mjs";
+import { extractJarReadmes } from "../../lib/catalog-v2/readme.mjs";
 import { ingestSubmissionManifest } from "../../scripts/catalog-v2/ingest-submission.mjs";
-import { validateCatalogBytes } from "../../lib/catalog-v2/catalog.mjs";
+import { bindReleaseToDescriptor, validateCatalogBytes } from "../../lib/catalog-v2/catalog.mjs";
 
 const PUBLIC_ORIGIN = "https://turboism.dev";
 const TEST_SESSION_SECRET = "python-zip-test-session-secret-0123456789abcdef";
@@ -321,4 +323,211 @@ test("Python ZIP direct upload submit stages a hosted .zip release and commits a
   assert.match(committedManifest.release.artifact.fileName, /\.zip$/);
   assert.equal(committedManifest.repository.sourceRevision, "d".repeat(40));
   assert.equal(committedManifest.submittedAt, "2026-10-15T12:00:00Z");
+});
+
+test("listEligibleRepositoryReleases accepts Python .zip release assets and completes preflight", async () => {
+  const tagSha = "e".repeat(40);
+  const releases = await listEligibleRepositoryReleases({
+    owner: "py-samples",
+    repo: "quick-hello",
+    authToken: "gho_test",
+    fetchImpl: async (url) => {
+      if (String(url).includes("/releases?")) {
+        return new Response(
+          JSON.stringify([
+            {
+              id: 42,
+              tag_name: "v1.0.0",
+              name: "v1.0.0",
+              html_url: "https://github.com/py-samples/quick-hello/releases/tag/v1.0.0",
+              draft: false,
+              prerelease: false,
+              published_at: "2026-10-15T12:00:00Z",
+              assets: [
+                {
+                  id: 101,
+                  name: "py-quick-hello-1.0.0.zip",
+                  size: 1024,
+                  browser_download_url:
+                    "https://github.com/py-samples/quick-hello/releases/download/v1.0.0/py-quick-hello-1.0.0.zip",
+                },
+                {
+                  id: 102,
+                  name: "notes.txt",
+                  size: 64,
+                  browser_download_url:
+                    "https://github.com/py-samples/quick-hello/releases/download/v1.0.0/notes.txt",
+                },
+              ],
+            },
+          ]),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      if (String(url).includes("/tags?")) {
+        return new Response(
+          JSON.stringify([{ name: "v1.0.0", commit: { sha: tagSha } }]),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      throw new Error(`Unexpected GitHub URL: ${url}`);
+    },
+  });
+
+  assert.equal(releases.length, 1);
+  assert.equal(releases[0].assets.length, 1);
+  assert.equal(releases[0].assets[0].name, "py-quick-hello-1.0.0.zip");
+  assert.equal(releases[0].assets[0].contentType, "application/zip");
+  assert.equal(releases[0].sourceRevision, tagSha);
+
+  const zipBytes = makePythonPluginZip();
+  const preflight = runSubmissionPreflight({
+    jarPathOrBytes: zipBytes,
+    slug: "py-quick-hello",
+    assetFileName: releases[0].assets[0].name,
+    artifactUrl: releases[0].assets[0].browserDownloadUrl,
+    releaseUrl: releases[0].htmlUrl,
+    publishedAt: releases[0].publishedAt,
+    sourceRevision: releases[0].sourceRevision,
+    submitter: { githubId: TEST_USER.githubId, login: TEST_USER.login, verificationReason: "repo_owner" },
+    repository: {
+      id: 999111,
+      url: "https://github.com/py-samples/quick-hello",
+      releaseTag: releases[0].tagName,
+    },
+    catalog: makeBaseCatalog(),
+    ownership: makeBaseOwnership(),
+  });
+  assert.equal(preflight.ok, true, JSON.stringify(preflight.errors));
+  assert.equal(preflight.manifest.release.artifact.mediaType, "application/zip");
+});
+
+test("Python ZIP preflight preserves archive READMEs across en/zh/ja/ko and reads environment.requiresCubism", () => {
+  const descriptor = {
+    schemaVersion: 2,
+    id: "com.example.cubism-py",
+    name: "Cubism Python Plugin",
+    version: "1.0.0",
+    description: "Python plugin requiring Cubism.",
+    language: "py",
+    entry: "main.py",
+    turboismApi: "[0.70.0,1.0.0)",
+    environment: { requiresCubism: true, ui: "swing" },
+    authors: [{ name: "Example Samples" }],
+    permissions: ["turboism.action.register"],
+    dependencies: [{ id: "com.example.base", versionRange: "[1.0.0,2.0.0)", optional: true }],
+  };
+  const cubismSidecar = {
+    format: "turboism.plugin-cubism-versions/v1",
+    plugin: "com.example.cubism-py",
+    supportedVersions: ["5.3.02"],
+  };
+  const zipBytes = makeZip([
+    { name: "cubism-py/plugin.json", data: JSON.stringify(descriptor) },
+    { name: "cubism-py/main.py", data: "def enable():\n    pass\n" },
+    { name: "cubism-py/cubism-versions.json", data: JSON.stringify(cubismSidecar) },
+    { name: "cubism-py/README.md", data: "# English README\n" },
+    { name: "cubism-py/README_zh.md", data: "# 中文 README\n" },
+    { name: "cubism-py/README_ja.md", data: "# 日本語 README\n" },
+    { name: "cubism-py/README_ko.md", data: "# 한국어 README\n" },
+  ]);
+
+  const extracted = extractJarReadmes(zipBytes);
+  assert.equal(extracted.en.content, "# English README\n");
+  assert.equal(extracted.zh.content, "# 中文 README\n");
+  assert.equal(extracted.ja.content, "# 日本語 README\n");
+  assert.equal(extracted.ko.content, "# 한국어 README\n");
+
+  const result = runSubmissionPreflight({
+    jarPathOrBytes: zipBytes,
+    slug: "cubism-py",
+    assetFileName: "cubism-py-1.0.0.zip",
+    artifactUrl: "https://github.com/py-samples/cubism-py/releases/download/v1.0.0/cubism-py-1.0.0.zip",
+    releaseUrl: "https://github.com/py-samples/cubism-py/releases/tag/v1.0.0",
+    publishedAt: "2026-10-15T12:00:00Z",
+    sourceRevision: "c".repeat(40),
+    submitter: { githubId: TEST_USER.githubId, login: TEST_USER.login, verificationReason: "repo_owner" },
+    repository: {
+      id: 999112,
+      url: "https://github.com/py-samples/cubism-py",
+      releaseTag: "v1.0.0",
+    },
+    catalog: makeBaseCatalog(),
+    ownership: makeBaseOwnership(),
+  });
+
+  assert.equal(result.ok, true, JSON.stringify(result.errors));
+  assert.equal(result.manifest.release.requiresCubism, true);
+  assert.deepEqual(result.manifest.release.cubismVersions, ["5.3.02"]);
+  assert.equal(result.manifest.readmes.en, "# English README\n");
+  assert.equal(result.manifest.readmes.zh, "# 中文 README\n");
+  assert.equal(result.manifest.readmes.ja, "# 日本語 README\n");
+  assert.equal(result.manifest.readmes.ko, "# 한국어 README\n");
+});
+
+test("extractJarReadmes supports root Python ZIP READMEs and rejects traversal or symlinks", () => {
+  const rootZip = makeZip([
+    { name: "plugin.json", data: JSON.stringify({ schemaVersion: 2, id: "com.example.root", name: "Root", version: "1.0.0", language: "py", entry: "main.py" }) },
+    { name: "README.md", data: "Root EN" },
+    { name: "README_ja.md", data: "Root JA" },
+  ]);
+  const extracted = extractJarReadmes(rootZip);
+  assert.equal(extracted.en.content, "Root EN");
+  assert.equal(extracted.ja.content, "Root JA");
+
+  const traversalZip = makeZip([{ name: "../README.md", data: "evil" }]);
+  assert.throws(() => extractJarReadmes(traversalZip), /Unsafe archive entry path/);
+
+  // Create a ZIP with a Unix symlink externalAttrs (0o120777 << 16)
+  const symlinkZip = makeZip([{ name: "README.md", data: "/etc/passwd" }]);
+  const cdOffset = symlinkZip.readUInt32LE(symlinkZip.length - 6);
+  symlinkZip.writeUInt32LE((0o120777 << 16) >>> 0, cdOffset + 38);
+  assert.throws(() => extractJarReadmes(symlinkZip), /Symbolic link entry is not allowed/);
+});
+
+test("bindReleaseToDescriptor verifies Python turboismApi, requiresCubism, permissions, and dependencies", () => {
+  const descriptor = {
+    schemaVersion: 2,
+    id: "com.example.py-bind",
+    name: "Py Bind",
+    version: "1.2.0",
+    language: "py",
+    entry: "main.py",
+    turboismApi: "[0.70.0,1.0.0)",
+    environment: { requiresCubism: true },
+    permissions: ["turboism.action.register", { id: "turboism.config.plugin.read", scope: "user" }],
+    dependencies: [{ id: "com.example.dep", versionRange: "[1.0.0,2.0.0)", optional: true }],
+    hotReload: true,
+  };
+  const release = {
+    version: "1.2.0",
+    turboismApi: "[0.70.0,1.0.0)",
+    requiresCubism: true,
+    permissions: [
+      { id: "turboism.action.register", scope: "application", reason: "Declared by Python plugin manifest." },
+      { id: "turboism.config.plugin.read", scope: "user", reason: "Declared by Python plugin manifest." },
+    ],
+    dependencies: [
+      { id: "com.example.dep", version: "[1.0.0,2.0.0)", type: "optional", ordering: "after" },
+    ],
+    hotReload: true,
+  };
+
+  assert.deepEqual(bindReleaseToDescriptor(release, "com.example.py-bind", descriptor), { ok: true });
+
+  const badApi = bindReleaseToDescriptor({ ...release, turboismApi: "[0.80.0,1.0.0)" }, "com.example.py-bind", descriptor);
+  assert.equal(badApi.ok, false);
+  assert.ok(badApi.issues.some((i) => i.path === "descriptor.turboismApi"));
+
+  const badCubism = bindReleaseToDescriptor({ ...release, requiresCubism: false }, "com.example.py-bind", descriptor);
+  assert.equal(badCubism.ok, false);
+  assert.ok(badCubism.issues.some((i) => i.path === "descriptor.environment.requiresCubism"));
+
+  const badPerms = bindReleaseToDescriptor({ ...release, permissions: [] }, "com.example.py-bind", descriptor);
+  assert.equal(badPerms.ok, false);
+  assert.ok(badPerms.issues.some((i) => i.path === "descriptor.permissions"));
+
+  const badDeps = bindReleaseToDescriptor({ ...release, dependencies: [] }, "com.example.py-bind", descriptor);
+  assert.equal(badDeps.ok, false);
+  assert.ok(badDeps.issues.some((i) => i.path === "descriptor.dependencies"));
 });

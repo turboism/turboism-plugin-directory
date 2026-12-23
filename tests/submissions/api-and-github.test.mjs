@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash, createVerify, generateKeyPairSync } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { neonConfig } from "@neondatabase/serverless";
@@ -57,6 +57,10 @@ import {
   handleSubmissionsRepos,
   handleSubmissionsSubmit,
   handleSubmissionsVisibility,
+  loadOwnershipRegistry,
+  loadSourceCatalog,
+  loadSourceCatalogAndOwnership,
+  resetSubmissionSourceCacheForTest,
 } from "../../lib/submissions/http.mjs";
 import {
   OWNERSHIP_FORMAT,
@@ -707,7 +711,7 @@ test("preflight and submit routes verify JAR on server, block CSRF, and open sub
   const preflightJson = await preflightRes.json();
   assert.equal(preflightJson.ok, true);
   assert.match(preflightJson.manifest.plugin.slug, /^[0-9a-z]{8}$/);
-  assert.ok(preflightJson.preview.readmesHtml.en.includes("<h2>Mesh Helper</h2>"));
+  assert.ok(preflightJson.preview.readmesHtml.en.includes('<h2 id="readme-mesh-helper">Mesh Helper</h2>'));
 
   const submitRes = await handleSubmissionsSubmit(
     new Request(`${PUBLIC_ORIGIN}/plugins/api/submissions/submit`, {
@@ -2109,4 +2113,334 @@ test("GitHub repository endpoints and verifyRemoteRepositoryPublisher reject Goo
   assert.equal((await discordSubmitRes.json()).error.code, "github_auth_required");
 
   assert.equal(fetchCalls, 0, "Non-GitHub sessions must be rejected before any outbound GitHub API calls");
+});
+
+test("submission source catalog and ownership caches reuse unchanged files, invalidate on stat change, evict oldest, and fail closed", async () => {
+  resetSubmissionSourceCacheForTest();
+  const dir = mkdtempSync(path.join(tmpdir(), "submissions-source-cache-"));
+  try {
+    const catalogPath = path.join(dir, "catalog.json");
+    const ownershipPath = path.join(dir, "ownership.json");
+    const baseCatalog = makeBaseCatalog();
+    const baseOwnership = makeBaseOwnership();
+    writeFileSync(catalogPath, JSON.stringify(baseCatalog, null, 2), "utf8");
+    writeFileSync(ownershipPath, JSON.stringify(baseOwnership, null, 2), "utf8");
+
+    // 1. Cache hit reuse on unchanged stat fingerprints.
+    const first = loadSourceCatalogAndOwnership({ catalogPath, ownershipPath });
+    const second = loadSourceCatalogAndOwnership({ catalogPath, ownershipPath });
+    assert.equal(second.catalog, first.catalog, "Unchanged catalog.json should reuse cached object reference");
+    assert.equal(second.ownership, first.ownership, "Unchanged ownership.json should reuse cached object reference");
+
+    // 2. Updating catalog.json invalidates only the catalog cache entry.
+    const updatedCatalog = { ...baseCatalog, catalogVersion: 2 };
+    writeFileSync(catalogPath, JSON.stringify(updatedCatalog, null, 2) + "\n", "utf8");
+    const futureTime = new Date(Date.now() + 5_000);
+    utimesSync(catalogPath, futureTime, futureTime);
+
+    const third = loadSourceCatalogAndOwnership({ catalogPath, ownershipPath });
+    assert.notEqual(third.catalog, first.catalog, "Modified catalog.json should trigger fresh validation");
+    assert.equal(third.catalog.catalogVersion, 2);
+    assert.equal(third.ownership, first.ownership, "Unchanged ownership.json should stay cached when catalog changes");
+
+    // 3. Updating ownership.json invalidates only the ownership cache entry.
+    const updatedOwnership = {
+      ...baseOwnership,
+      claims: {
+        "com.acme.mesh-helper": {
+          slug: "mesh-helper",
+          ownerGithubId: TEST_USER.githubId,
+          ownerLogin: TEST_USER.login,
+          repoId: TEST_REPO_ID,
+          repository: TEST_REPO_URL,
+          claimedAt: TEST_PUBLISHED_AT,
+        },
+      },
+    };
+    writeFileSync(ownershipPath, JSON.stringify(updatedOwnership, null, 2), "utf8");
+    const laterTime = new Date(Date.now() + 10_000);
+    utimesSync(ownershipPath, laterTime, laterTime);
+
+    const fourth = loadSourceCatalogAndOwnership({ catalogPath, ownershipPath });
+    assert.equal(fourth.catalog, third.catalog, "Unchanged catalog.json should stay cached when ownership changes");
+    assert.notEqual(fourth.ownership, first.ownership, "Modified ownership.json should trigger fresh parse");
+    assert.equal(fourth.ownership.claims["com.acme.mesh-helper"].slug, "mesh-helper");
+
+    // 4. Explicit catalog/ownership overrides bypass disk reads completely.
+    const missingPath = path.join(dir, "missing.json");
+    const overridden = loadSourceCatalogAndOwnership({
+      catalog: baseCatalog,
+      ownership: baseOwnership,
+      catalogPath: missingPath,
+      ownershipPath: missingPath,
+    });
+    assert.equal(overridden.catalog, baseCatalog);
+    assert.equal(overridden.ownership, baseOwnership);
+
+    // 5. Fail-closed on corrupt file without caching errors, and evict stale valid entry.
+    writeFileSync(catalogPath, "{corrupt json", "utf8");
+    const corruptTime = new Date(Date.now() + 15_000);
+    utimesSync(catalogPath, corruptTime, corruptTime);
+    assert.throws(
+      () => loadSourceCatalog({ catalogPath }),
+      /Source catalog failed schema validation\./,
+    );
+
+    const token = sealSession(TEST_USER, TEST_SESSION_SECRET);
+    const env = {
+      NODE_ENV: "production",
+      PUBLIC_APP_ORIGIN: PUBLIC_ORIGIN,
+      AUTH_SESSION_SECRET: TEST_SESSION_SECRET,
+    };
+    const corruptRes = await handleSubmissionsMine(
+      new Request(`${PUBLIC_ORIGIN}/plugins/api/submissions/mine`, {
+        headers: { cookie: `${SESSION_COOKIE_NAME}=${token}` },
+      }),
+      { env, catalogPath, ownershipPath },
+    );
+    assert.equal(corruptRes.status, 500);
+    assert.equal((await corruptRes.json()).error.code, "catalog_load_failed");
+
+    // Recover cleanly once file is repaired.
+    writeFileSync(catalogPath, JSON.stringify(updatedCatalog, null, 2), "utf8");
+    const repairedTime = new Date(Date.now() + 20_000);
+    utimesSync(catalogPath, repairedTime, repairedTime);
+    const recovered = loadSourceCatalog({ catalogPath });
+    assert.equal(recovered.catalogVersion, 2);
+
+    // 6. Fail-closed on symlink replacement (evicts previously cached regular file).
+    const symlinkTarget = path.join(dir, "real-catalog.json");
+    writeFileSync(symlinkTarget, JSON.stringify(updatedCatalog, null, 2), "utf8");
+    rmSync(catalogPath);
+    symlinkSync(symlinkTarget, catalogPath);
+    assert.throws(
+      () => loadSourceCatalog({ catalogPath }),
+      /source catalog must be a regular non-symlink file\./,
+    );
+
+    // 7. Fail-closed on unreadable/missing ownership file.
+    assert.throws(
+      () => loadOwnershipRegistry({ ownershipPath: missingPath }),
+      /ownership registry is not readable\./,
+    );
+
+    // 8. Bounded cache capacity (8 entries) evicts the oldest entry.
+    resetSubmissionSourceCacheForTest();
+    const paths = [];
+    const loadedRefs = [];
+    for (let i = 0; i < 10; i += 1) {
+      const p = path.join(dir, `catalog-${i}.json`);
+      writeFileSync(p, JSON.stringify({ ...baseCatalog, catalogVersion: i + 1 }), "utf8");
+      paths.push(p);
+      loadedRefs.push(loadSourceCatalog({ catalogPath: p }));
+    }
+    const reloadedOldest = loadSourceCatalog({ catalogPath: paths[0] });
+    assert.notEqual(reloadedOldest, loadedRefs[0], "Oldest entry beyond bounded cache capacity should be evicted");
+    const reloadedNewest = loadSourceCatalog({ catalogPath: paths[9] });
+    assert.equal(reloadedNewest, loadedRefs[9], "Most recent entry should remain cached");
+  } finally {
+    resetSubmissionSourceCacheForTest();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("handleSubmissionsVisibility skips catalog reads in all modes and skips local ownership reads when Neon or GitHub bot is configured", async () => {
+  resetSubmissionSourceCacheForTest();
+  const dir = mkdtempSync(path.join(tmpdir(), "submissions-visibility-noread-"));
+  try {
+    const missingCatalogPath = path.join(dir, "nonexistent-catalog.json");
+    const missingOwnershipPath = path.join(dir, "nonexistent-ownership.json");
+    const validOwnershipPath = path.join(dir, "ownership.json");
+    const ownerToken = sealSession(TEST_USER, TEST_SESSION_SECRET);
+
+    const localOwnership = {
+      format: OWNERSHIP_FORMAT,
+      schemaVersion: OWNERSHIP_SCHEMA_VERSION,
+      claims: {
+        "com.acme.mesh-helper": {
+          slug: "mesh-helper",
+          ownerGithubId: TEST_USER.githubId,
+          ownerLogin: TEST_USER.login,
+          repoId: TEST_REPO_ID,
+          repository: TEST_REPO_URL,
+          claimedAt: TEST_PUBLISHED_AT,
+          hidden: false,
+        },
+      },
+    };
+    writeFileSync(validOwnershipPath, JSON.stringify(localOwnership, null, 2), "utf8");
+
+    const makeVisibilityRequest = (hidden = true) =>
+      new Request(`${PUBLIC_ORIGIN}/plugins/api/submissions/visibility`, {
+        method: "POST",
+        headers: {
+          origin: PUBLIC_ORIGIN,
+          cookie: `${SESSION_COOKIE_NAME}=${ownerToken}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ pluginId: "com.acme.mesh-helper", hidden }),
+      });
+
+    // 1. GitHub submission bot mode: neither catalogPath nor ownershipPath is read.
+    const { privateKey } = makeRsaKeyPair();
+    const botEnv = {
+      NODE_ENV: "production",
+      PUBLIC_APP_ORIGIN: PUBLIC_ORIGIN,
+      AUTH_SESSION_SECRET: TEST_SESSION_SECRET,
+      GITHUB_SUBMISSION_APP_ID: "998877",
+      GITHUB_SUBMISSION_INSTALLATION_ID: "665544",
+      GITHUB_SUBMISSION_PRIVATE_KEY_PEM: privateKey,
+      GITHUB_DIRECTORY_REPO: "turboism/turboism-plugin-directory",
+      GITHUB_DIRECTORY_BASE_BRANCH: "main",
+    };
+    let remoteOwnership = structuredClone(localOwnership);
+    const mockBotFetch = async (url, init = {}) => {
+      const method = (init.method ?? "GET").toUpperCase();
+      if (url === "https://api.github.com/app/installations/665544/access_tokens" && method === "POST") {
+        return new Response(JSON.stringify({ token: "ghs_vis_tok", expires_at: "2026-10-05T09:30:00Z" }), {
+          status: 201,
+        });
+      }
+      if (
+        url ===
+          "https://api.github.com/repos/turboism/turboism-plugin-directory/contents/catalog/v2/ownership.json?ref=main" &&
+        method === "GET"
+      ) {
+        return new Response(
+          JSON.stringify({
+            sha: "sha_ownership_bot",
+            content: Buffer.from(JSON.stringify(remoteOwnership, null, 2), "utf8").toString("base64"),
+          }),
+          { status: 200 },
+        );
+      }
+      if (
+        url ===
+          "https://api.github.com/repos/turboism/turboism-plugin-directory/contents/catalog/v2/ownership.json" &&
+        method === "PUT"
+      ) {
+        const committed = JSON.parse(init.body);
+        remoteOwnership = JSON.parse(Buffer.from(committed.content, "base64").toString("utf8"));
+        return new Response(
+          JSON.stringify({
+            commit: {
+              sha: "commit_vis_noread",
+              html_url: "https://github.com/turboism/turboism-plugin-directory/commit/commit_vis_noread",
+            },
+          }),
+          { status: 200 },
+        );
+      }
+      throw new Error(`Unexpected fetch: ${method} ${url}`);
+    };
+
+    const botRes = await handleSubmissionsVisibility(makeVisibilityRequest(true), {
+      env: botEnv,
+      catalogPath: missingCatalogPath,
+      ownershipPath: missingOwnershipPath,
+      fetchImpl: mockBotFetch,
+    });
+    assert.equal(botRes.status, 200);
+    const botJson = await botRes.json();
+    assert.equal(botJson.ok, true);
+    assert.equal(botJson.simulated, false);
+    assert.equal(botJson.hidden, true);
+    assert.equal(botJson.changed, true);
+
+    // 2. Neon mode: neither catalogPath nor ownershipPath is read by handleSubmissionsVisibility.
+    const neonClaims = new Map([
+      [
+        "com.acme.mesh-helper",
+        {
+          plugin_id: "com.acme.mesh-helper",
+          slug: "mesh-helper",
+          owner_github_id: TEST_USER.githubId,
+          owner_login: TEST_USER.login,
+          repo_id: TEST_REPO_ID,
+          repository: TEST_REPO_URL,
+          claimed_at: TEST_PUBLISHED_AT,
+          hidden: false,
+        },
+      ],
+    ]);
+    const mockSql = {
+      query: async (sqlText, params = []) => {
+        if (/SELECT\s+COUNT\(\*\)/i.test(sqlText) && /plugin_visibility/i.test(sqlText)) {
+          return [{ cnt: String(neonClaims.size) }];
+        }
+        if (/SELECT\s+plugin_id,\s*owner_github_id,\s*hidden\s+FROM\s+plugin_visibility/i.test(sqlText)) {
+          const row = neonClaims.get(params[0]);
+          return row ? [{ plugin_id: row.plugin_id, owner_github_id: String(row.owner_github_id), hidden: row.hidden }] : [];
+        }
+        if (/UPDATE\s+plugin_visibility\s+SET\s+hidden/i.test(sqlText)) {
+          const row = neonClaims.get(params[1]);
+          if (row) row.hidden = Boolean(params[0]);
+          return [];
+        }
+        return [];
+      },
+    };
+    const neonEnv = {
+      NODE_ENV: "production",
+      PUBLIC_APP_ORIGIN: PUBLIC_ORIGIN,
+      AUTH_SESSION_SECRET: TEST_SESSION_SECRET,
+      DATABASE_URL: `postgres://user:pass@ep-visibility-noread-${Date.now()}.neon.tech/neondb`,
+    };
+    const neonRes = await handleSubmissionsVisibility(makeVisibilityRequest(true), {
+      env: neonEnv,
+      sqlImpl: mockSql,
+      catalogPath: missingCatalogPath,
+      ownershipPath: missingOwnershipPath,
+    });
+    assert.equal(neonRes.status, 200);
+    const neonJson = await neonRes.json();
+    assert.equal(neonJson.ok, true);
+    assert.equal(neonJson.simulated, false);
+    assert.equal(neonJson.hidden, true);
+    assert.equal(neonJson.changed, true);
+
+    // 3. devMockEnabled mode: skips catalogPath, reads local ownershipPath, and fails closed if ownershipPath is missing.
+    const devMockEnv = {
+      NODE_ENV: "development",
+      ALLOW_DEV_MOCK_AUTH: "1",
+      PUBLIC_APP_ORIGIN: PUBLIC_ORIGIN,
+      AUTH_SESSION_SECRET: TEST_SESSION_SECRET,
+    };
+    const devMockRes = await handleSubmissionsVisibility(makeVisibilityRequest(true), {
+      env: devMockEnv,
+      catalogPath: missingCatalogPath,
+      ownershipPath: validOwnershipPath,
+    });
+    assert.equal(devMockRes.status, 200);
+    const devMockJson = await devMockRes.json();
+    assert.equal(devMockJson.ok, true);
+    assert.equal(devMockJson.simulated, true);
+    assert.equal(devMockJson.hidden, true);
+    assert.equal(devMockJson.changed, true);
+
+    const devMockMissingOwnershipRes = await handleSubmissionsVisibility(makeVisibilityRequest(true), {
+      env: devMockEnv,
+      catalogPath: missingCatalogPath,
+      ownershipPath: missingOwnershipPath,
+    });
+    assert.equal(devMockMissingOwnershipRes.status, 500);
+    assert.equal((await devMockMissingOwnershipRes.json()).error.code, "catalog_load_failed");
+
+    // 4. Unconfigured mode: returns 503 without reading catalogPath or ownershipPath.
+    const unconfiguredEnv = {
+      NODE_ENV: "production",
+      PUBLIC_APP_ORIGIN: PUBLIC_ORIGIN,
+      AUTH_SESSION_SECRET: TEST_SESSION_SECRET,
+    };
+    const unconfiguredRes = await handleSubmissionsVisibility(makeVisibilityRequest(true), {
+      env: unconfiguredEnv,
+      catalogPath: missingCatalogPath,
+      ownershipPath: missingOwnershipPath,
+    });
+    assert.equal(unconfiguredRes.status, 503);
+    assert.equal((await unconfiguredRes.json()).error.code, ERROR_CODES.GITHUB_APP_CONFIG_MISSING);
+  } finally {
+    resetSubmissionSourceCacheForTest();
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

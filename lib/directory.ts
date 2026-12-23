@@ -641,9 +641,3 @@ export async function serveLiveLegacyPlugins(storage?: DirectoryStorageOptions):
     },
   });
 }
-
-const initialSnapshot = loadDirectorySnapshot();
-
-export const plugins: PluginEntry[] = initialSnapshot.plugins;
-export const availableTags: string[] = initialSnapshot.availableTags;
-export const availableCategories: string[] = initialSnapshot.availableCategories;

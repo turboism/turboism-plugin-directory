@@ -476,13 +476,13 @@ test("publisher workflow static assertions: trigger, guard, permissions, environ
   // Ref guard, signing environment, and bounded job timeout.
   assert.match(workflow, /github\.ref\s*!=\s*'refs\/heads\/main'/);
   assert.match(workflow, /environment:\s*catalog-signing/);
-  assert.match(workflow, /runs-on:\s*ubuntu-latest\n\s+timeout-minutes:\s*\d+/);
+  assert.match(workflow, /runs-on:\s*ubuntu-24\.04\n\s+timeout-minutes:\s*\d+/);
   assert.match(workflow, /timeout-minutes:\s*30/);
   // Exactly the two pinned actions, nothing else.
   const uses = [...workflow.matchAll(/^\s*uses:\s*(\S+)/gm)].map((m) => m[1]);
   assert.deepEqual(uses, [
-    "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
-    "actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020",
+    "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+    "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
   ]);
   // Permissions block: contents: write ONLY.
   const permissions = workflow.match(/permissions:\n((?:[ \t]+\S[^\n]*\n)+)/);

@@ -1,0 +1,8 @@
+repos:
+  - repo: local
+    hooks:
+      - id: check-commit-msg-coauthor
+        name: Block AI coding agent Co-authored-by trailers
+        entry: node scripts/check-commit-msg.mjs
+        language: system
+        stages: [commit-msg]

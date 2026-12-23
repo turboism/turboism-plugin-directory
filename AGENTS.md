@@ -25,3 +25,19 @@ Run these checks locally before pushing so agent runs match `.github/workflows/c
   ```bash
   npm run build
   ```
+
+## Commit Attribution
+
+- Do not add AI coding agent `Co-authored-by` trailers (such as Claude, Copilot, Cursor, Codex, Gemini, Aider, Devin, DeepSeek, GLM, OpenHands, or Sisyphus) to commit messages.
+- Human `Co-authored-by` trailers and commits from accepted workspace bots (`google-labs-stitch[bot]`, `github-actions[bot]`, `turboism-plugin-directory[bot]`, `turboism[bot]`, and `turboism-agent`) are allowed.
+- Install the local `commit-msg` hook via `pre-commit` to enforce this policy before commits are created:
+  ```bash
+  pre-commit install --hook-type commit-msg
+  ```
+- Run or test the hook directly:
+  ```bash
+  pre-commit run --hook-stage commit-msg --commit-msg-filename .git/COMMIT_EDITMSG
+  node scripts/check-commit-msg.mjs .git/COMMIT_EDITMSG
+  node scripts/check-commit-msg.mjs --strip .git/COMMIT_EDITMSG
+  ```
+  Set `TURBOISM_STRIP_COAUTHOR=1` to automatically strip matching AI co-author trailers in the `commit-msg` hook instead of rejecting the commit.

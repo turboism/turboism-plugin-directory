@@ -167,6 +167,15 @@ export type DashboardCopy = {
   visibilityUpdatedHiddenNotice: string;
   visibilityUpdatedVisibleNotice: string;
   visibilitySimulatedSuffix: string;
+  editMetadataButton: string;
+  editMetadataTitle: string;
+  editMetadataSubtitle: string;
+  editMetadataSaveButton: string;
+  editMetadataSavingLabel: string;
+  editMetadataCancelButton: string;
+  editMetadataSuccessNotice: string;
+  editMetadataNoChangeNotice: string;
+  editMetadataSimulatedSuffix: string;
 };
 
 export type Copy = {
@@ -624,6 +633,15 @@ const copy: Record<Language, Copy> = {
       visibilityUpdatedVisibleNotice:
         "플러그인을 마켓에 다시 표시하도록 설정했습니다. 카탈로그 동기화 후 반영됩니다.",
       visibilitySimulatedSuffix: "(로컬 미리보기 시뮬레이션)",
+      editMetadataButton: "정보 편집",
+      editMetadataTitle: "플러그인 기본 정보 편집",
+      editMetadataSubtitle: "업로드 시 수동으로 입력한 표시 정보를 수정합니다.",
+      editMetadataSaveButton: "변경 사항 저장",
+      editMetadataSavingLabel: "저장 중...",
+      editMetadataCancelButton: "취소",
+      editMetadataSuccessNotice: "플러그인 기본 정보가 업데이트되었습니다.",
+      editMetadataNoChangeNotice: "변경된 내용이 없습니다.",
+      editMetadataSimulatedSuffix: "(로컬 미리보기 시뮬레이션)",
     },
     submissionErrors: {
       unauthorized: "로그인이 만료되었거나 인증되지 않았습니다. 다시 로그인해 주세요.",
@@ -675,6 +693,10 @@ const copy: Record<Language, Copy> = {
         "분할 업로드 토큰이 만료되었거나 유효하지 않습니다. 다시 검증해 주세요.",
       chunk_integrity_failed: "분할 업로드 SHA-256 무결성 검증에 실패했습니다. 다시 시도해 주세요.",
       invalid_visibility_request: "공개 상태 변경 요청 형식이 올바르지 않습니다.",
+      invalid_metadata_request:
+        "플러그인 기본 정보 수정 요청이 올바르지 않습니다. 표시 이름, HTTPS URL, 카테고리, 태그 및 요약을 확인해 주세요.",
+      catalog_signing_not_configured:
+        "서버에 카탈로그 서명 키가 구성되어 있지 않아 즉시 업데이트할 수 없습니다.",
       plugin_not_found: "디렉터리에서 해당 플러그인을 찾을 수 없습니다.",
       not_plugin_owner: "이 플러그인의 공개 상태를 변경할 권한이 없습니다.",
       slug_collision:
@@ -1020,6 +1042,16 @@ const copy: Record<Language, Copy> = {
       visibilityUpdatedVisibleNotice:
         "Plugin marked as visible. The public directory will update after catalog sync completes.",
       visibilitySimulatedSuffix: "(local preview simulation)",
+      editMetadataButton: "Edit info",
+      editMetadataTitle: "Edit plugin basic info",
+      editMetadataSubtitle:
+        "Update the editable listing details that can be filled in during upload.",
+      editMetadataSaveButton: "Save changes",
+      editMetadataSavingLabel: "Saving...",
+      editMetadataCancelButton: "Cancel",
+      editMetadataSuccessNotice: "Plugin basic info updated.",
+      editMetadataNoChangeNotice: "No changes detected.",
+      editMetadataSimulatedSuffix: "(local preview simulation)",
     },
     submissionErrors: {
       unauthorized: "Authentication required or session expired. Please sign in again.",
@@ -1072,6 +1104,10 @@ const copy: Record<Language, Copy> = {
       slug_collision:
         "This directory slug is already claimed by another author. Please choose a unique slug.",
       invalid_visibility_request: "Invalid visibility update request payload.",
+      invalid_metadata_request:
+        "Invalid plugin metadata update request. Check display name, HTTPS URLs, category, tags, and summaries.",
+      catalog_signing_not_configured:
+        "Catalog signing key is not configured on this server for instant metadata updates.",
       plugin_not_found: "This plugin could not be found in the directory registry.",
       not_plugin_owner: "You do not have permission to change visibility for this plugin.",
       unknown: "An unexpected error occurred while processing your request.",
@@ -1406,6 +1442,15 @@ const copy: Record<Language, Copy> = {
       visibilityUpdatedHiddenNotice: "已将插件设为隐藏，目录自动同步完成后生效。",
       visibilityUpdatedVisibleNotice: "已恢复插件在市场中的显示，目录自动同步完成后生效。",
       visibilitySimulatedSuffix: "（本地预览模拟）",
+      editMetadataButton: "编辑信息",
+      editMetadataTitle: "编辑插件基本信息",
+      editMetadataSubtitle: "修改上传时可手动填写的展示信息。",
+      editMetadataSaveButton: "保存修改",
+      editMetadataSavingLabel: "保存中...",
+      editMetadataCancelButton: "取消",
+      editMetadataSuccessNotice: "插件基本信息已更新。",
+      editMetadataNoChangeNotice: "未检测到内容变更。",
+      editMetadataSimulatedSuffix: "（本地预览模拟）",
     },
     submissionErrors: {
       unauthorized: "登录状态已失效或未登录，请重新使用 GitHub 登录。",
@@ -1451,6 +1496,9 @@ const copy: Record<Language, Copy> = {
       chunk_integrity_failed: "分片传输 SHA-256 完整性校验不一致，请重试。",
       slug_collision: "该目录路由 Slug 已被其他作者占用，请更换一个不冲突的 Slug。",
       invalid_visibility_request: "可见性修改请求参数无效。",
+      invalid_metadata_request:
+        "插件基本信息修改请求无效，请检查展示昵称、HTTPS 链接、分类、标签与多语言简介格式。",
+      catalog_signing_not_configured: "当前服务器尚未配置目录签名密钥，暂无法即时保存插件元数据。",
       plugin_not_found: "在目录归属清单中未找到该插件。",
       not_plugin_owner: "您不是该插件的认领所有者，无权调整其可见性。",
       unknown: "处理请求时发生未知错误，请稍后重试。",
@@ -1795,6 +1843,15 @@ const copy: Record<Language, Copy> = {
       visibilityUpdatedVisibleNotice:
         "プラグインを再表示に設定しました。カタログ同期後に反映されます。",
       visibilitySimulatedSuffix: "（ローカルプレビュー）",
+      editMetadataButton: "基本情報を編集",
+      editMetadataTitle: "プラグイン基本情報の編集",
+      editMetadataSubtitle: "アップロード時に手動入力した表示情報を更新します。",
+      editMetadataSaveButton: "変更を保存",
+      editMetadataSavingLabel: "保存中...",
+      editMetadataCancelButton: "キャンセル",
+      editMetadataSuccessNotice: "プラグインの基本情報を更新しました。",
+      editMetadataNoChangeNotice: "変更はありませんでした。",
+      editMetadataSimulatedSuffix: "（ローカルプレビュー）",
     },
     submissionErrors: {
       unauthorized: "認証が必要かセッションの有効期限が切れています。再度サインインしてください。",
@@ -1847,6 +1904,10 @@ const copy: Record<Language, Copy> = {
       slug_collision:
         "このディレクトリスラッグは既に他の作成者に使用されています。別のスラッグを指定してください。",
       invalid_visibility_request: "公開設定のリクエスト内容が無効です。",
+      invalid_metadata_request:
+        "プラグイン基本情報の更新リクエストが無効です。表示名、HTTPS URL、カテゴリ、タグ、紹介文を確認してください。",
+      catalog_signing_not_configured:
+        "サーバーにカタログ署名鍵が設定されていないため、即時更新できません。",
       plugin_not_found: "対象のプラグインがディレクトリに見つかりませんでした。",
       not_plugin_owner: "このプラグインの公開設定を変更する権限がありません。",
       unknown: "リクエストの処理中に予期しないエラーが発生しました。",

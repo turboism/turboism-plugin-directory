@@ -90,3 +90,8 @@ export function handleSubmissionsVisibility(
   request: Request,
   options?: SubmissionRouteOptions,
 ): Promise<Response>;
+
+export function handleSubmissionsMetadata(
+  request: Request,
+  options?: SubmissionRouteOptions,
+): Promise<Response>;

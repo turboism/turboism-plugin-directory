@@ -9,6 +9,7 @@ import type {
   EligibleRepositoryRelease,
   PublicRepositorySummary,
 } from "@/lib/submissions/github-client.d.mts";
+import type { EditablePluginMetadata } from "@/lib/submissions/metadata-edit.d.mts";
 import type { PreflightIssue, SubmissionManifest } from "@/lib/submissions/preflight.d.mts";
 
 export const AUTH_CHANGED_EVENT = "turboism:auth-changed";
@@ -140,6 +141,18 @@ export interface PluginVisibilityUpdateResponse {
   changed: boolean;
   pluginId: string;
   hidden: boolean;
+  commitSha: string | null;
+  commitUrl: string | null;
+}
+
+export interface PluginMetadataUpdateResponse {
+  ok: true;
+  simulated: boolean;
+  changed: boolean;
+  pluginId: string;
+  metadata: EditablePluginMetadata;
+  signed?: boolean;
+  catalogVersion?: number | null;
   commitSha: string | null;
   commitUrl: string | null;
 }

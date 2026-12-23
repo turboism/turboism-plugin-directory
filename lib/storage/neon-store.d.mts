@@ -1,4 +1,8 @@
 import type { OwnershipClaim } from "../submissions/ownership.d.mts";
+import type {
+  EditablePluginMetadata,
+  PluginMetadataEditPayload,
+} from "../submissions/metadata-edit.d.mts";
 import type { RawCatalogV2 } from "../directory-view.d.mts";
 
 export interface NeonStoreOptions {
@@ -80,6 +84,17 @@ export function togglePluginLike(params: {
   sqlImpl?: NeonStoreOptions["sqlImpl"];
 }): Promise<{ pluginId: string; liked: boolean; downloads: number; likes: number }>;
 
+export interface NeonMetadataUpdateResult {
+  ok: true;
+  changed: boolean;
+  pluginId: string;
+  metadata: EditablePluginMetadata;
+  signed: boolean;
+  catalogVersion: number | null;
+  commitSha: string | null;
+  commitUrl: string | null;
+}
+
 export function updateNeonPluginVisibility(params: {
   pluginId: string;
   hidden: boolean;
@@ -90,3 +105,14 @@ export function updateNeonPluginVisibility(params: {
   trustedKeysFile?: string;
   ownershipFile?: string;
 }): Promise<NeonVisibilityUpdateResult>;
+
+export function updateNeonPluginMetadata(params: {
+  pluginId: string;
+  metadata: PluginMetadataEditPayload;
+  ownerGithubId: number;
+  env?: Record<string, string | undefined>;
+  sqlImpl?: NeonStoreOptions["sqlImpl"];
+  dir?: string;
+  trustedKeysFile?: string;
+  ownershipFile?: string;
+}): Promise<NeonMetadataUpdateResult>;

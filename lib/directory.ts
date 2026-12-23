@@ -215,6 +215,11 @@ export function resetLiveOwnershipStateForTest(): void {
   liveOwnershipCache = null;
 }
 
+/** Clears the cached live directory snapshot so subsequent reads observe fresh catalog metadata. */
+export function invalidateLiveDirectorySnapshotCache(): void {
+  liveSnapshotCache.clear();
+}
+
 /** Clears the in-memory projected live directory snapshot cache for isolated tests. */
 export function resetLiveDirectorySnapshotCacheForTest(): void {
   liveSnapshotCache.clear();

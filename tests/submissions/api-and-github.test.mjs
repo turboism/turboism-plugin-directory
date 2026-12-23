@@ -40,6 +40,10 @@ import {
   makeRelease as makeV2Release,
 } from "../catalog-v2/fixtures.mjs";
 import {
+  applyPluginMetadataToCatalog,
+  normalizeMetadataEditInput,
+} from "../../lib/submissions/metadata-edit.mjs";
+import {
   handleGetPluginMetrics,
   handleRecordPluginDownload,
   handleTogglePluginLike,
@@ -60,6 +64,7 @@ import {
   handleAuthGitHubLogin,
   handleAuthLogout,
   handleAuthSession,
+  handleSubmissionsMetadata,
   handleSubmissionsMine,
   handleSubmissionsPreflight,
   handleSubmissionsReleases,
@@ -2657,6 +2662,295 @@ test("handleSubmissionsVisibility skips catalog reads in all modes and skips loc
     });
     assert.equal(unconfiguredRes.status, 503);
     assert.equal((await unconfiguredRes.json()).error.code, ERROR_CODES.GITHUB_APP_CONFIG_MISSING);
+  } finally {
+    resetSubmissionSourceCacheForTest();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("metadata-edit validates editable upload fields and patches catalog canonically", () => {
+  const valid = normalizeMetadataEditInput({
+    pluginId: "com.acme.mesh-helper",
+    author: "Studio Aria",
+    category: "workflow",
+    tags: "Rigging, Symmetry, rigging",
+    homepageUrl: "https://example.com/mesh-helper",
+    supportUrl: "https://example.com/mesh-helper/issues",
+    summaryOverrides: {
+      en: "Updated English summary",
+      zh: "更新后的中文简介",
+      ja: "",
+      ko: "업데이트된 한국어 요약",
+    },
+  });
+  assert.equal(valid.ok, true);
+  assert.deepEqual(valid.metadata.tags, ["rigging", "symmetry"]);
+  assert.equal(valid.metadata.summaryOverrides["zh-Hans"], "更新后的中文简介");
+  assert.equal(valid.metadata.summaryOverrides.ja, "");
+
+  const invalid = normalizeMetadataEditInput({
+    pluginId: "com.acme.mesh-helper",
+    author: "Turboism Official",
+    homepageUrl: "http://localhost:3000/test",
+    supportUrl: "javascript:alert(1)",
+    category: "nonexistent",
+    tags: ["BAD_TAG!"],
+    summaryOverrides: { en: "   " },
+  });
+  assert.equal(invalid.ok, false);
+  assert.ok(invalid.errors.length >= 5);
+
+  const catalog = makeV2Catalog({
+    plugins: [
+      makeV2Plugin({
+        id: "com.acme.mesh-helper",
+        slug: "mesh-helper",
+        name: "Mesh Helper",
+        trust: "reviewed-third-party",
+        author: "Old Author",
+        summary: "Old summary",
+        repository: "https://github.com/acme/mesh-helper",
+        support: "https://github.com/acme/mesh-helper/issues",
+        localizations: {
+          "zh-Hans": { name: "网格助手", summary: "旧中文简介" },
+          ja: { name: "Mesh Helper", summary: "古い日本語説明" },
+        },
+        releases: [makeV2Release({ version: "1.0.0", category: "modeling", tags: ["mesh"] })],
+      }),
+    ],
+  });
+
+  const applied = applyPluginMetadataToCatalog(catalog, "com.acme.mesh-helper", valid.metadata);
+  assert.equal(applied.ok, true);
+  assert.equal(applied.changed, true);
+  assert.equal(applied.plugin.author, "Studio Aria");
+  assert.equal(applied.plugin.repository, "https://example.com/mesh-helper");
+  assert.equal(applied.plugin.support, "https://example.com/mesh-helper/issues");
+  assert.equal(applied.plugin.summary, "Updated English summary");
+  assert.deepEqual(applied.plugin.localizations, {
+    "zh-Hans": { name: "网格助手", summary: "更新后的中文简介" },
+    ko: { name: "Mesh Helper", summary: "업데이트된 한국어 요약" },
+  });
+  assert.equal(applied.plugin.releases[0].category, "workflow");
+  assert.deepEqual(applied.plugin.releases[0].tags, ["rigging", "symmetry"]);
+});
+
+test("handleSubmissionsMetadata enforces auth/ownership and updates signed Neon catalog + mine listing", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "turboism-meta-edit-"));
+  const ownershipPath = path.join(dir, "ownership.json");
+
+  try {
+    const initialCatalog = makeV2Catalog({
+      catalogVersion: 3,
+      plugins: [
+        makeV2Plugin({
+          id: "com.acme.mesh-helper",
+          slug: "mesh-helper",
+          name: "Mesh Helper",
+          trust: "reviewed-third-party",
+          author: "Old Author",
+          summary: "Old summary",
+          repository: "https://github.com/acme/mesh-helper",
+          support: "https://github.com/acme/mesh-helper/issues",
+          releases: [makeV2Release({ version: "1.0.0", category: "modeling", tags: ["mesh"] })],
+        }),
+      ],
+    });
+    const deployed = deployPair(dir, {
+      catalog: initialCatalog,
+      keyId: "turboism-official-v1",
+      purpose: "production",
+      generationId: "00000003",
+    });
+    const pubDir = deployed.dir;
+    const keysFile = path.join(deployed.dir, "trusted-keys.json");
+    const privatePem = deployed.keys.privateKey;
+
+    const ownershipObj = {
+      format: "turboism.plugin.ownership",
+      schemaVersion: 1,
+      claims: {
+        "com.acme.mesh-helper": {
+          slug: "mesh-helper",
+          ownerGithubId: TEST_USER.githubId,
+          ownerLogin: TEST_USER.login,
+          repoId: TEST_REPO_ID,
+          repository: TEST_REPO_URL,
+          claimedAt: TEST_PUBLISHED_AT,
+        },
+      },
+    };
+    writeFileSync(ownershipPath, JSON.stringify(ownershipObj, null, 2), "utf8");
+
+    let storedSnapshot = {
+      generation_id: deployed.generationId,
+      catalog_version: initialCatalog.catalogVersion,
+      catalog_json: deployed.catalogBytes.toString("utf8"),
+      signature_json: deployed.sigBytes.toString("utf8"),
+      updated_at: "2026-12-23T00:00:00Z",
+    };
+    const auditRows = [];
+    const mockSql = {
+      query: async (sqlText, params = []) => {
+        if (/FROM\s+plugin_visibility\s+WHERE\s+plugin_id/i.test(sqlText)) {
+          if (params[0] === "com.acme.mesh-helper") {
+            return [
+              {
+                plugin_id: "com.acme.mesh-helper",
+                owner_github_id: String(TEST_USER.githubId),
+                hidden: false,
+              },
+            ];
+          }
+          return [];
+        }
+        if (/FROM\s+plugin_visibility\s+ORDER\s+BY/i.test(sqlText)) {
+          return [
+            {
+              plugin_id: "com.acme.mesh-helper",
+              slug: "mesh-helper",
+              owner_github_id: String(TEST_USER.githubId),
+              owner_login: TEST_USER.login,
+              repo_id: String(TEST_REPO_ID),
+              repository: TEST_REPO_URL,
+              claimed_at: TEST_PUBLISHED_AT,
+              hidden: false,
+            },
+          ];
+        }
+        if (/FROM\s+catalog_snapshots\s+WHERE\s+id/i.test(sqlText)) {
+          return [storedSnapshot];
+        }
+        if (/INSERT\s+INTO\s+catalog_snapshots/i.test(sqlText)) {
+          const incomingVersion = Number(params[2]);
+          if (
+            !/WHERE\s+catalog_snapshots\.catalog_version\s*</i.test(sqlText) ||
+            storedSnapshot.catalog_version < incomingVersion
+          ) {
+            storedSnapshot = {
+              generation_id: String(params[1]),
+              catalog_version: incomingVersion,
+              catalog_json: String(params[3]),
+              signature_json: String(params[4]),
+              updated_at: "2026-12-23T01:00:00Z",
+            };
+          }
+          return [];
+        }
+        if (/INSERT\s+INTO\s+store_audit_log/i.test(sqlText)) {
+          auditRows.push({ actor: params[0], action: params[1], pluginId: params[2] });
+          return [];
+        }
+        return [];
+      },
+    };
+
+    const ownerCookie = `${SESSION_COOKIE_NAME}=${sealSession(TEST_USER, TEST_SESSION_SECRET)}`;
+    const otherCookie = `${SESSION_COOKIE_NAME}=${sealSession({ ...TEST_USER, githubId: 999999, login: "other" }, TEST_SESSION_SECRET)}`;
+    const neonEnv = {
+      NODE_ENV: "production",
+      PUBLIC_APP_ORIGIN: PUBLIC_ORIGIN,
+      AUTH_SESSION_SECRET: TEST_SESSION_SECRET,
+      DATABASE_URL: `postgres://user:pass@ep-metadata-edit-${Date.now()}.neon.tech/neondb`,
+      PLUGIN_CATALOG_ED25519_PRIVATE_KEY_PEM: privatePem,
+      PLUGIN_CATALOG_SIGNING_KEY_ID: "turboism-official-v1",
+    };
+
+    const makeReq = (payload, cookie = ownerCookie, origin = PUBLIC_ORIGIN) =>
+      new Request(`${PUBLIC_ORIGIN}/plugins/api/submissions/metadata`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(origin ? { Origin: origin } : {}),
+          ...(cookie ? { Cookie: cookie } : {}),
+        },
+        body: JSON.stringify(payload),
+      });
+
+    // Rejects cross-origin, unauthenticated, and non-owner callers.
+    const csrfRes = await handleSubmissionsMetadata(
+      makeReq(
+        { pluginId: "com.acme.mesh-helper", author: "New Studio" },
+        ownerCookie,
+        "https://evil.example",
+      ),
+      { env: neonEnv, sqlImpl: mockSql, dir: pubDir, trustedKeysFile: keysFile, ownershipPath },
+    );
+    assert.equal(csrfRes.status, 403);
+
+    const unauthRes = await handleSubmissionsMetadata(
+      makeReq({ pluginId: "com.acme.mesh-helper", author: "New Studio" }, ""),
+      { env: neonEnv, sqlImpl: mockSql, dir: pubDir, trustedKeysFile: keysFile, ownershipPath },
+    );
+    assert.equal(unauthRes.status, 401);
+
+    const forbiddenRes = await handleSubmissionsMetadata(
+      makeReq({ pluginId: "com.acme.mesh-helper", author: "New Studio" }, otherCookie),
+      { env: neonEnv, sqlImpl: mockSql, dir: pubDir, trustedKeysFile: keysFile, ownershipPath },
+    );
+    assert.equal(forbiddenRes.status, 403);
+    assert.equal((await forbiddenRes.json()).error.code, ERROR_CODES.NOT_PLUGIN_OWNER);
+
+    // Owner update succeeds, re-signs catalog snapshot, and records audit log.
+    const updateRes = await handleSubmissionsMetadata(
+      makeReq({
+        pluginId: "com.acme.mesh-helper",
+        author: "New Studio",
+        category: "analysis",
+        tags: ["mesh", "inspect"],
+        homepageUrl: "https://studio.example/mesh",
+        supportUrl: "https://studio.example/support",
+        summaryOverrides: { en: "Refined summary", zh: "精简中文简介" },
+      }),
+      { env: neonEnv, sqlImpl: mockSql, dir: pubDir, trustedKeysFile: keysFile, ownershipPath },
+    );
+    assert.equal(updateRes.status, 200);
+    const updateJson = await updateRes.json();
+    assert.equal(updateJson.ok, true);
+    assert.equal(updateJson.changed, true);
+    assert.equal(updateJson.signed, true);
+    assert.equal(updateJson.catalogVersion, 4);
+    assert.equal(updateJson.metadata.author, "New Studio");
+    assert.equal(updateJson.metadata.category, "analysis");
+    assert.deepEqual(updateJson.metadata.tags, ["mesh", "inspect"]);
+    assert.equal(updateJson.metadata.repository, "https://studio.example/mesh");
+    assert.equal(updateJson.metadata.support, "https://studio.example/support");
+    assert.equal(updateJson.metadata.summary, "Refined summary");
+    assert.equal(updateJson.metadata.localizations["zh-Hans"].summary, "精简中文简介");
+    assert.equal(auditRows.length, 1);
+    assert.equal(auditRows[0].action, "metadata.update");
+
+    // Verify re-signed Neon snapshot loads cleanly and /api/submissions/mine reflects edits.
+    const verifiedSnapshot = await loadNeonSignedCatalog({
+      env: neonEnv,
+      sqlImpl: mockSql,
+      dir: pubDir,
+      trustedKeysFile: keysFile,
+      ownershipFile: ownershipPath,
+    });
+    assert.equal(verifiedSnapshot.catalogVersion, 4);
+    assert.equal(verifiedSnapshot.catalog.plugins[0].author, "New Studio");
+
+    const mineRes = await handleSubmissionsMine(
+      new Request(`${PUBLIC_ORIGIN}/plugins/api/submissions/mine`, {
+        method: "GET",
+        headers: { Cookie: ownerCookie },
+      }),
+      {
+        env: neonEnv,
+        sqlImpl: mockSql,
+        ownership: ownershipObj,
+        ownershipPath,
+        catalog: verifiedSnapshot.catalog,
+      },
+    );
+    assert.equal(mineRes.status, 200);
+    const mineJson = await mineRes.json();
+    assert.equal(mineJson.catalogedPlugins[0].author, "New Studio");
+    assert.equal(mineJson.catalogedPlugins[0].category, "analysis");
+    assert.deepEqual(mineJson.catalogedPlugins[0].tags, ["mesh", "inspect"]);
+    assert.equal(mineJson.catalogedPlugins[0].support, "https://studio.example/support");
+    assert.equal(mineJson.catalogedPlugins[0].summary, "Refined summary");
   } finally {
     resetSubmissionSourceCacheForTest();
     rmSync(dir, { recursive: true, force: true });

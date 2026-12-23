@@ -76,10 +76,9 @@ test("withInstallationAccessToken does not retry non-401 failures", async () => 
   let runCount = 0;
   const mintFetch = async () => {
     mintCount += 1;
-    return new Response(
-      JSON.stringify({ token: "ghs_cached", expires_at: expiredToken() }),
-      { status: 201 },
-    );
+    return new Response(JSON.stringify({ token: "ghs_cached", expires_at: expiredToken() }), {
+      status: 201,
+    });
   };
 
   const failure = githubHttpError(403);

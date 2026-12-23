@@ -250,6 +250,15 @@ export function createInstallationAccessToken(params: {
   nowSeconds?: number;
 }): Promise<{ token: string; expiresAt: string; permissions: Record<string, string> }>;
 
+export function invalidateInstallationAccessToken(params: {
+  appId: string | number;
+  installationId: string | number;
+  privateKeyPem: string;
+  fetchImpl?: typeof fetch;
+}): boolean;
+
+export function clearInstallationAccessTokenCache(): void;
+
 export function listPublicUserRepositories(params: {
   login: string;
   fetchImpl?: typeof fetch;

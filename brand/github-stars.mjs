@@ -87,7 +87,10 @@ async function fetchEndpointStarCount(url, fetcher, timeoutMs) {
       headers: { Accept: 'application/json' },
       signal: controller?.signal,
     });
-    if (!response || !response.ok) return null;
+    if (!response || !response.ok) {
+      response?.body?.cancel?.().catch?.(() => {});
+      return null;
+    }
     return extractStarCount(await response.json());
   } catch {
     return null;

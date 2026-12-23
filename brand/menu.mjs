@@ -41,7 +41,9 @@ export function attachMenu(root) {
     if (typeof media.addEventListener === 'function') media.addEventListener('change', onMediaChange);
     else if (typeof media.addListener === 'function') media.addListener(onMediaChange);
   }
+  details.setAttribute?.('data-tb-menu-ready', 'true');
   return () => {
+    details.removeAttribute?.('data-tb-menu-ready');
     doc.removeEventListener('keydown', onKeyDown);
     doc.removeEventListener('pointerdown', onPointerDown);
     details.removeEventListener('focusout', onFocusOut);

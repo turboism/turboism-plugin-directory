@@ -44,10 +44,14 @@ function createMenuFixture({ hasTools = false } = {}) {
  const outside = { closest() { return null; } };
  const panel = { contains(node) { return node === panel || node === link || node === button; } };
  const row = { querySelector(sel) { return sel === ':scope > .tb-tools' && hasTools ? {} : null; } };
+ const attrs = new Map();
  const details = {
   ...emitter(),
   open: false,
   ownerDocument: doc,
+  attrs,
+  setAttribute(k, v) { attrs.set(k, v); },
+  removeAttribute(k) { attrs.delete(k); },
   matches(sel) { return sel === 'details.tb-menu'; },
   querySelector(sel) {
    if (sel === ':scope > summary' || sel === 'summary') return summary;
@@ -63,6 +67,7 @@ function createMenuFixture({ hasTools = false } = {}) {
 test('attachMenu dismisses on Escape with focus restoration, focusout, outside pointerdown, panel link click, and desktop breakpoint', () => {
  const f = createMenuFixture();
  const cleanup = attachMenu(f.details);
+ assert.equal(f.details.attrs.get('data-tb-menu-ready'), 'true');
  assert.equal(f.media.query, '(min-width: 1200px)');
 
  // Escape closes and focuses <summary> when focus is inside details.tb-menu
@@ -108,6 +113,7 @@ test('attachMenu dismisses on Escape with focus restoration, focusout, outside p
 
  // cleanup removes all listeners
  cleanup();
+ assert.equal(f.details.attrs.has('data-tb-menu-ready'), false);
  f.details.open = true;
  f.doc.dispatch('keydown', { key: 'Escape', preventDefault() {} });
  f.details.dispatch('focusout', { relatedTarget: f.outside });
@@ -145,10 +151,17 @@ test('loadGitHubStars uses fresh cache, falls back across endpoints, and updates
  };
  const calls = [];
  const updates = [];
+ let cancelledBodies = 0;
  const now = 1_700_000_000_000;
  const fetcher = async url => {
   calls.push(url);
-  if (url.includes('turboism.dev')) return new Response('unavailable', { status: 503 });
+  if (url.includes('turboism.dev')) {
+   return {
+    ok: false,
+    status: 503,
+    body: { cancel: async () => { cancelledBodies++; } },
+   };
+  }
   return Response.json({ stargazers_count: 28700 });
  };
 
@@ -160,6 +173,7 @@ test('loadGitHubStars uses fresh cache, falls back across endpoints, and updates
   onUpdate: count => updates.push(count),
  });
  assert.equal(first, 28700);
+ assert.equal(cancelledBodies, 1);
  assert.deepEqual(calls, resolveStarEndpoints('https://docs.turboism.dev'));
  assert.deepEqual(updates, [28700]);
  assert.ok(store.has(STAR_CACHE_STORAGE_KEY));

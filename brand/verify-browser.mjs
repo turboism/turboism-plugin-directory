@@ -11,6 +11,7 @@ const browser=await chromium.launch({headless:true,executablePath:process.env.PL
 async function verifyMenuDismissal(page, label) {
  const header=page.locator('header.tb-header');
  const menu=header.locator('details.tb-menu');
+ await header.locator('details.tb-menu[data-tb-menu-ready="true"]').waitFor({ state: 'attached' });
  const summary=menu.locator(':scope > summary');
  // Escape closes panel and restores focus to <summary>
  await summary.click();
@@ -38,6 +39,7 @@ try{
  for(const width of [1440,375]){
   const page=await browser.newPage({viewport:{width,height:900},reducedMotion:'reduce'});
   await page.goto(origin+route,{waitUntil:'domcontentloaded'});
+  await page.locator('header.tb-header details.tb-menu[data-tb-menu-ready="true"]').waitFor({ state: 'attached' });
   for(const locale of ['en','zh','ja']){
    const header=page.locator('header.tb-header');assert.equal(await header.count(),1);
    assert.equal(await header.getAttribute('data-turboism-brand'),navigation.version);

@@ -2962,7 +2962,7 @@ test("stageDirectUploadReleaseAsset runs pre-checks concurrently, reuses artifac
   const jarBytes = buildValidTestJarBytes();
   const baseSha = "a".repeat(40);
   const existingTagSha = "f".repeat(40);
-  const precomputedSha256 = "1".repeat(64);
+  const precomputedSha256 = createHash("sha256").update(jarBytes).digest("hex");
   const api = "https://api.github.com/repos/turboism/turboism-plugin-directory";
 
   let inFlight = 0;

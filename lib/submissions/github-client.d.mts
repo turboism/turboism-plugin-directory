@@ -133,8 +133,14 @@ export interface SubmissionPrPayload {
   contentText: string;
 }
 
+export interface SubmissionPrecheckPullRequest {
+  number: number;
+  html_url?: string;
+  [key: string]: unknown;
+}
+
 export interface SubmissionPrecheckContext {
-  existingPr: { number: number; html_url?: string } | null;
+  existingPr: SubmissionPrecheckPullRequest | null;
   baseSha: string;
   slugCollisionVerified: boolean;
   rateLimitChecked: boolean;

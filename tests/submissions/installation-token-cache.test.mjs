@@ -7,6 +7,7 @@ import {
   clearInstallationAccessTokenCache,
   createGitHubAppJwt,
   createInstallationAccessToken,
+  getPrivateKeyParseCount,
   invalidateInstallationAccessToken,
 } from "../../lib/submissions/github-client.mjs";
 import { handleSubmissionsUploadChunk } from "../../lib/submissions/http.mjs";
@@ -361,20 +362,38 @@ test("in-process token cache enforces bounded entry count when credentials rotat
 
 test("createGitHubAppJwt caches parsed KeyObject across repeated signings", () => {
   clearInstallationAccessTokenCache();
+  assert.equal(getPrivateKeyParseCount(), 0);
   const nowSec = 1_760_000_000;
   const jwt1 = createGitHubAppJwt({
     appId: "12345",
     privateKeyPem: SHARED_PEM_A,
     nowSeconds: nowSec,
   });
+  assert.equal(jwt1.split(".").length, 3);
+  assert.equal(getPrivateKeyParseCount(), 1);
+
+  // Second signing reuses the cached KeyObject: the JWT differs but the PEM is not re-parsed.
   const jwt2 = createGitHubAppJwt({
     appId: "12345",
     privateKeyPem: SHARED_PEM_A,
     nowSeconds: nowSec + 10,
   });
-  assert.equal(jwt1.split(".").length, 3);
   assert.equal(jwt2.split(".").length, 3);
   assert.notEqual(jwt1, jwt2);
+  assert.equal(getPrivateKeyParseCount(), 1);
+
+  // A different PEM (inline-escaped spelling of the second key) misses the cache.
+  createGitHubAppJwt({
+    appId: "12345",
+    privateKeyPem: SHARED_PEM_B.replace(/\n/g, "\\n"),
+    nowSeconds: nowSec,
+  });
+  assert.equal(getPrivateKeyParseCount(), 2);
+
+  clearInstallationAccessTokenCache();
+  assert.equal(getPrivateKeyParseCount(), 0);
+  createGitHubAppJwt({ appId: "12345", privateKeyPem: SHARED_PEM_A, nowSeconds: nowSec });
+  assert.equal(getPrivateKeyParseCount(), 1);
 });
 
 test("chunked upload regression: uploading multiple chunks mints only 1 installation access token", async () => {

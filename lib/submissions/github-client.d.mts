@@ -259,6 +259,16 @@ export function invalidateInstallationAccessToken(params: {
 
 export function clearInstallationAccessTokenCache(): void;
 
+export function getPrivateKeyParseCount(): number;
+
+export function withInstallationAccessToken<T>(params: {
+  appId: string | number;
+  installationId: string | number;
+  privateKeyPem: string;
+  fetchImpl?: typeof fetch;
+  run: (installationToken: string) => Promise<T>;
+}): Promise<T>;
+
 export function listPublicUserRepositories(params: {
   login: string;
   fetchImpl?: typeof fetch;

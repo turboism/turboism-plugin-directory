@@ -104,7 +104,20 @@ export type NormalizeOverridesResult =
     }
   | { ok: false; errors: PreflightIssue[] };
 
+export interface FinalizeDirectUploadManifestInput {
+  manifest: SubmissionManifest;
+  artifactUrl: string;
+  releaseUrl: string;
+  publishedAt: string;
+  sourceRevision: string;
+  repository: SubmissionRepositoryInput;
+  submittedAt?: string;
+}
+
 export function normalizeSubmissionOverrides(rawOverrides: unknown): NormalizeOverridesResult;
 export function parseJavaProperties(content: string): Record<string, string>;
 export function validateSubmissionManifest(manifest: unknown): ValidateSubmissionManifestResult;
+export function finalizeDirectUploadManifest(
+  input: FinalizeDirectUploadManifestInput,
+): ValidateSubmissionManifestResult;
 export function runSubmissionPreflight(input: SubmissionPreflightInput): SubmissionPreflightResult;

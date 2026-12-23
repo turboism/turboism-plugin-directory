@@ -31,6 +31,7 @@ import {
   createGitHubAppJwt,
   createOrUpdateSubmissionPr,
   downloadGitHubReleaseJar,
+  stageDirectUploadReleaseAsset,
   verifyRemoteRepositoryPublisher,
 } from "../../lib/submissions/github-client.mjs";
 import {
@@ -2955,4 +2956,299 @@ test("handleSubmissionsMetadata enforces auth/ownership and updates signed Neon 
     resetSubmissionSourceCacheForTest();
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("stageDirectUploadReleaseAsset runs pre-checks concurrently, reuses artifactSha256, and skips tag lookup only on new releases", async () => {
+  const jarBytes = buildValidTestJarBytes();
+  const baseSha = "a".repeat(40);
+  const existingTagSha = "f".repeat(40);
+  const precomputedSha256 = "1".repeat(64);
+  const api = "https://api.github.com/repos/turboism/turboism-plugin-directory";
+
+  let inFlight = 0;
+  let maxInFlight = 0;
+  let tagRefCalls = 0;
+
+  const makeMockFetch =
+    (existingRelease) =>
+    async (rawUrl, init = {}) => {
+      const url = String(rawUrl);
+      const method = (init.method ?? "GET").toUpperCase();
+      if (method === "GET") {
+        inFlight += 1;
+        maxInFlight = Math.max(maxInFlight, inFlight);
+      }
+      try {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        if (
+          url.startsWith(`${api}/pulls?state=open`) ||
+          url.startsWith(`${api}/issues?state=open`)
+        ) {
+          return new Response(JSON.stringify([]), { status: 200 });
+        }
+        if (url === api && method === "GET") {
+          return new Response(JSON.stringify({ id: 555123 }), { status: 200 });
+        }
+        if (url === `${api}/git/ref/heads/main`) {
+          return new Response(JSON.stringify({ object: { sha: baseSha } }), { status: 200 });
+        }
+        if (url.startsWith(`${api}/releases/tags/`) && method === "GET") {
+          if (existingRelease) {
+            return new Response(
+              JSON.stringify({
+                id: 801,
+                tag_name: "third-party-mesh-helper-v1.0.0",
+                body: `<!-- submitter-github-id:${TEST_USER.githubId} -->`,
+                published_at: TEST_PUBLISHED_AT,
+                upload_url:
+                  "https://uploads.github.com/repos/turboism/turboism-plugin-directory/releases/801/assets{?name,label}",
+                assets: [{ id: 802, name: TEST_ASSET_NAME, size: jarBytes.byteLength }],
+              }),
+              { status: 200 },
+            );
+          }
+          return new Response(JSON.stringify({ message: "Not Found" }), { status: 404 });
+        }
+        if (url === `${api}/releases` && method === "POST") {
+          const body = JSON.parse(init.body);
+          assert.ok(body.body.includes(precomputedSha256));
+          return new Response(
+            JSON.stringify({
+              id: 801,
+              tag_name: body.tag_name,
+              published_at: TEST_PUBLISHED_AT,
+              upload_url:
+                "https://uploads.github.com/repos/turboism/turboism-plugin-directory/releases/801/assets{?name,label}",
+              assets: [],
+            }),
+            { status: 201 },
+          );
+        }
+        if (
+          url.startsWith(
+            "https://uploads.github.com/repos/turboism/turboism-plugin-directory/releases/801/assets?name=",
+          )
+        ) {
+          return new Response(
+            JSON.stringify({ id: 802, name: TEST_ASSET_NAME, size: jarBytes.byteLength }),
+            { status: 201 },
+          );
+        }
+        if (url.startsWith(`${api}/git/ref/tags/`)) {
+          tagRefCalls += 1;
+          return new Response(JSON.stringify({ object: { type: "commit", sha: existingTagSha } }), {
+            status: 200,
+          });
+        }
+        throw new Error(`Unexpected fetch ${method} ${url}`);
+      } finally {
+        if (method === "GET") {
+          inFlight -= 1;
+        }
+      }
+    };
+
+  // New release: parallel pre-checks, reuses artifactSha256, skips resolveReleaseTagCommitSha
+  const newReleaseResult = await stageDirectUploadReleaseAsset({
+    slug: "mesh-helper",
+    pluginId: "com.acme.mesh-helper",
+    pluginName: "Mesh Helper",
+    version: "1.0.0",
+    channel: "stable",
+    assetFileName: TEST_ASSET_NAME,
+    jarBytes,
+    artifactSha256: precomputedSha256,
+    submitter: { githubId: TEST_USER.githubId, login: TEST_USER.login },
+    installationToken: "ghs_test_token",
+    fetchImpl: makeMockFetch(false),
+  });
+  assert.equal(newReleaseResult.ok, true);
+  assert.ok(maxInFlight >= 4, `expected concurrent pre-checks (>=4), got ${maxInFlight}`);
+  assert.equal(tagRefCalls, 0);
+  assert.equal(newReleaseResult.sourceRevision, baseSha);
+  assert.equal(newReleaseResult.sha256, precomputedSha256);
+  assert.deepEqual(newReleaseResult.precheckContext, {
+    existingPr: null,
+    baseSha,
+    slugCollisionVerified: true,
+    rateLimitChecked: true,
+  });
+
+  // Existing release: calls resolveReleaseTagCommitSha to get existing tag's commit SHA
+  const reusedReleaseResult = await stageDirectUploadReleaseAsset({
+    slug: "mesh-helper",
+    pluginId: "com.acme.mesh-helper",
+    pluginName: "Mesh Helper",
+    version: "1.0.0",
+    channel: "stable",
+    assetFileName: TEST_ASSET_NAME,
+    jarBytes,
+    artifactSha256: precomputedSha256,
+    submitter: { githubId: TEST_USER.githubId, login: TEST_USER.login },
+    installationToken: "ghs_test_token",
+    fetchImpl: makeMockFetch(true),
+  });
+  assert.equal(reusedReleaseResult.ok, true);
+  assert.equal(tagRefCalls, 1);
+  assert.equal(reusedReleaseResult.sourceRevision, existingTagSha);
+});
+
+test("createOrUpdateSubmissionPr skips 4 duplicate pre-check GETs when precheckContext is supplied and runs them concurrently when omitted", async () => {
+  const jarBytes = buildValidTestJarBytes();
+  const preflight = runSubmissionPreflight({
+    jarPathOrBytes: jarBytes,
+    slug: "mesh-helper",
+    assetFileName: TEST_ASSET_NAME,
+    artifactUrl: `${TEST_REPO_URL}/releases/download/${TEST_TAG}/${TEST_ASSET_NAME}`,
+    releaseUrl: `${TEST_REPO_URL}/releases/tag/${TEST_TAG}`,
+    publishedAt: TEST_PUBLISHED_AT,
+    sourceRevision: TEST_SOURCE_SHA,
+    submitter: { ...TEST_USER, verificationReason: "repo_owner" },
+    repository: {
+      id: TEST_REPO_ID,
+      fullName: TEST_REPO_FULL_NAME,
+      url: TEST_REPO_URL,
+      defaultBranch: "main",
+      releaseTag: TEST_TAG,
+    },
+    catalog: makeBaseCatalog(),
+    ownership: makeBaseOwnership(),
+  });
+  assert.equal(preflight.ok, true);
+
+  const api = "https://api.github.com/repos/turboism/turboism-plugin-directory";
+  const baseSha = "d".repeat(40);
+
+  // 1. With precheckContext: none of the 4 pre-check GET endpoints should be called.
+  const precheckUrlsSeen = [];
+  const withContextResult = await createOrUpdateSubmissionPr({
+    manifest: preflight.manifest,
+    installationToken: "ghs_test_token",
+    precheckContext: {
+      existingPr: null,
+      baseSha,
+      slugCollisionVerified: true,
+      rateLimitChecked: true,
+    },
+    fetchImpl: async (rawUrl, init = {}) => {
+      const url = String(rawUrl);
+      const method = (init.method ?? "GET").toUpperCase();
+      if (
+        url.startsWith(`${api}/pulls?state=open`) ||
+        url.startsWith(`${api}/issues?state=open`) ||
+        url === `${api}/git/ref/heads/main`
+      ) {
+        precheckUrlsSeen.push(url);
+        throw new Error(`Pre-check GET should have been skipped: ${url}`);
+      }
+      if (url.startsWith(`${api}/git/ref/heads/submission/`) && method === "GET") {
+        return new Response(JSON.stringify({ message: "Not Found" }), { status: 404 });
+      }
+      if (url === `${api}/git/refs` && method === "POST") {
+        return new Response(JSON.stringify({ ref: "refs/heads/submission/x" }), { status: 201 });
+      }
+      if (url.startsWith(`${api}/contents/catalog/v2/submissions/`) && method === "GET") {
+        return new Response(JSON.stringify({ message: "Not Found" }), { status: 404 });
+      }
+      if (url.startsWith(`${api}/contents/catalog/v2/submissions/`) && method === "PUT") {
+        return new Response(JSON.stringify({ content: { path: url } }), { status: 201 });
+      }
+      if (url === `${api}/pulls` && method === "POST") {
+        return new Response(
+          JSON.stringify({
+            number: 88,
+            html_url: "https://github.com/turboism/turboism-plugin-directory/pull/88",
+          }),
+          { status: 201 },
+        );
+      }
+      if (url === `${api}/issues/88/labels` && method === "POST") {
+        return new Response(JSON.stringify([]), { status: 200 });
+      }
+      if (url === `${api}/pulls/88/merge` && method === "PUT") {
+        return new Response(JSON.stringify({ sha: baseSha, merged: true }), { status: 200 });
+      }
+      if (url.startsWith(`${api}/git/refs/heads/submission/`) && method === "DELETE") {
+        return new Response(null, { status: 204 });
+      }
+      throw new Error(`Unexpected fetch ${method} ${url}`);
+    },
+  });
+  assert.equal(withContextResult.ok, true);
+  assert.equal(withContextResult.prNumber, 88);
+  assert.equal(precheckUrlsSeen.length, 0);
+
+  // 2. Without precheckContext: all 4 pre-check GETs run concurrently.
+  let inFlightPrechecks = 0;
+  let maxConcurrentPrechecks = 0;
+  const withoutContextResult = await createOrUpdateSubmissionPr({
+    manifest: preflight.manifest,
+    installationToken: "ghs_test_token",
+    fetchImpl: async (rawUrl, init = {}) => {
+      const url = String(rawUrl);
+      const method = (init.method ?? "GET").toUpperCase();
+      const isPrecheck =
+        method === "GET" &&
+        (url.startsWith(`${api}/pulls?state=open`) ||
+          url.startsWith(`${api}/issues?state=open`) ||
+          url === `${api}/git/ref/heads/main`);
+      if (isPrecheck) {
+        inFlightPrechecks += 1;
+        maxConcurrentPrechecks = Math.max(maxConcurrentPrechecks, inFlightPrechecks);
+      }
+      try {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        if (
+          url.startsWith(`${api}/pulls?state=open`) ||
+          url.startsWith(`${api}/issues?state=open`)
+        ) {
+          return new Response(JSON.stringify([]), { status: 200 });
+        }
+        if (url === `${api}/git/ref/heads/main`) {
+          return new Response(JSON.stringify({ object: { sha: baseSha } }), { status: 200 });
+        }
+        if (url.startsWith(`${api}/git/ref/heads/submission/`) && method === "GET") {
+          return new Response(JSON.stringify({ message: "Not Found" }), { status: 404 });
+        }
+        if (url === `${api}/git/refs` && method === "POST") {
+          return new Response(JSON.stringify({ ref: "refs/heads/submission/x" }), { status: 201 });
+        }
+        if (url.startsWith(`${api}/contents/catalog/v2/submissions/`) && method === "GET") {
+          return new Response(JSON.stringify({ message: "Not Found" }), { status: 404 });
+        }
+        if (url.startsWith(`${api}/contents/catalog/v2/submissions/`) && method === "PUT") {
+          return new Response(JSON.stringify({ content: { path: url } }), { status: 201 });
+        }
+        if (url === `${api}/pulls` && method === "POST") {
+          return new Response(
+            JSON.stringify({
+              number: 89,
+              html_url: "https://github.com/turboism/turboism-plugin-directory/pull/89",
+            }),
+            { status: 201 },
+          );
+        }
+        if (url === `${api}/issues/89/labels` && method === "POST") {
+          return new Response(JSON.stringify([]), { status: 200 });
+        }
+        if (url === `${api}/pulls/89/merge` && method === "PUT") {
+          return new Response(JSON.stringify({ sha: baseSha, merged: true }), { status: 200 });
+        }
+        if (url.startsWith(`${api}/git/refs/heads/submission/`) && method === "DELETE") {
+          return new Response(null, { status: 204 });
+        }
+        throw new Error(`Unexpected fetch ${method} ${url}`);
+      } finally {
+        if (isPrecheck) {
+          inFlightPrechecks -= 1;
+        }
+      }
+    },
+  });
+  assert.equal(withoutContextResult.ok, true);
+  assert.equal(withoutContextResult.prNumber, 89);
+  assert.ok(
+    maxConcurrentPrechecks >= 3,
+    `expected concurrent pre-checks (>=3) when precheckContext is omitted, got ${maxConcurrentPrechecks}`,
+  );
 });

@@ -133,6 +133,13 @@ export interface SubmissionPrPayload {
   contentText: string;
 }
 
+export interface SubmissionPrecheckContext {
+  existingPr: { number: number; html_url?: string } | null;
+  baseSha: string;
+  slugCollisionVerified: boolean;
+  rateLimitChecked: boolean;
+}
+
 export type StageDirectUploadReleaseResult =
   | {
       ok: true;
@@ -147,6 +154,7 @@ export type StageDirectUploadReleaseResult =
       sourceRevision: string;
       sha256: string;
       size: number;
+      precheckContext: SubmissionPrecheckContext;
     }
   | {
       ok: false;
@@ -304,6 +312,7 @@ export function stageDirectUploadReleaseAsset(params: {
   channel: "stable" | "preview";
   assetFileName: string;
   jarBytes: Buffer | Uint8Array;
+  artifactSha256?: string;
   submitter: { githubId: number; login: string };
   installationToken: string;
   directoryRepo?: string;
@@ -320,6 +329,7 @@ export function createOrUpdateSubmissionPr(params: {
   directoryRepo?: string;
   baseBranch?: string;
   fetchImpl?: typeof fetch;
+  precheckContext?: SubmissionPrecheckContext | null;
 }): Promise<CreateOrUpdateSubmissionPrResult>;
 
 export interface UpdatePluginVisibilityResult {

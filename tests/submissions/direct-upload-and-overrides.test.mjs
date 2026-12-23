@@ -28,7 +28,10 @@ import {
   validatePluginNamespaceAndOwnership,
   validateThirdPartyAuthorDisplayName,
 } from "../../lib/submissions/ownership.mjs";
-import { runSubmissionPreflight } from "../../lib/submissions/preflight.mjs";
+import {
+  finalizeDirectUploadManifest,
+  runSubmissionPreflight,
+} from "../../lib/submissions/preflight.mjs";
 import { runIngestSubmission } from "../../scripts/catalog-v2/ingest-submission.mjs";
 import { syncMergedSubmissions } from "../../scripts/catalog-v2/sync-merged-submissions.mjs";
 
@@ -841,4 +844,350 @@ test("handleSubmissionsPreflight sanitizes nested-tag HTML payloads in README pr
   assert.equal(renderedHtml.includes('<span data-xss-marker="injected">'), false);
   assert.match(renderedHtml, /<h2 id="readme-demo-plugin">Demo Plugin<\/h2>/);
   assert.match(renderedHtml, /<strong>Safe<\/strong> <code>docs<\/code>/);
+});
+
+test("finalizeDirectUploadManifest produces byte-for-byte identical manifest to runSubmissionPreflight without mutating input", () => {
+  const jarBytes = buildDeterministicJarBytes(buildSamplePluginEntries("1.3.0"));
+  const releaseTag = "third-party-starlight-creator-rig-helper-v1.3.0";
+  const assetFileName = "rig-helper-1.3.0.jar";
+  const artifactUrl = `${DIRECTORY_HOSTED_REPO_URL}/releases/download/${releaseTag}/${assetFileName}`;
+  const releaseUrl = `${DIRECTORY_HOSTED_REPO_URL}/releases/tag/${releaseTag}`;
+  const overrides = {
+    author: "星光社团",
+    homepageUrl: "https://starlight.booth.pm/items/99999",
+    supportUrl: "https://space.bilibili.com/123456",
+    summaryOverrides: { zh: "中文简介" },
+  };
+  const basePreflight = runSubmissionPreflight({
+    jarPathOrBytes: jarBytes,
+    slug: "starlight-creator-rig-helper",
+    assetFileName,
+    artifactUrl,
+    releaseUrl,
+    channel: "stable",
+    publishedAt: "2026-10-12T10:00:00Z",
+    sourceRevision: "a".repeat(40),
+    submitter: {
+      githubId: TEST_USER.githubId,
+      login: TEST_USER.login,
+      name: TEST_USER.name,
+      verificationReason: "direct_package_upload",
+    },
+    repository: {
+      id: DIRECTORY_HOSTED_REPO_ID,
+      fullName: "turboism/turboism-plugin-directory",
+      url: DIRECTORY_HOSTED_REPO_URL,
+      defaultBranch: "main",
+      releaseTag,
+    },
+    catalog: makeBaseCatalog(),
+    ownership: makeBaseOwnership(),
+    overrides,
+    submittedAt: "2026-10-12T10:00:00Z",
+  });
+  assert.equal(basePreflight.ok, true);
+  const originalSnapshot = JSON.stringify(basePreflight.manifest);
+
+  const stagedPublishedAt = "2026-10-15T12:34:56Z";
+  const stagedSourceRevision = "f".repeat(40);
+  const stagedRepoId = 987654321;
+
+  const finalized = finalizeDirectUploadManifest({
+    manifest: basePreflight.manifest,
+    artifactUrl,
+    releaseUrl,
+    publishedAt: stagedPublishedAt,
+    sourceRevision: stagedSourceRevision,
+    submittedAt: stagedPublishedAt,
+    repository: {
+      id: stagedRepoId,
+      fullName: "turboism/turboism-plugin-directory",
+      url: DIRECTORY_HOSTED_REPO_URL,
+      defaultBranch: "main",
+      releaseTag,
+    },
+  });
+  assert.equal(finalized.ok, true);
+  assert.equal(JSON.stringify(basePreflight.manifest), originalSnapshot);
+
+  const reference = runSubmissionPreflight({
+    jarPathOrBytes: jarBytes,
+    slug: "starlight-creator-rig-helper",
+    assetFileName,
+    artifactUrl,
+    releaseUrl,
+    channel: "stable",
+    publishedAt: stagedPublishedAt,
+    sourceRevision: stagedSourceRevision,
+    submitter: {
+      githubId: TEST_USER.githubId,
+      login: TEST_USER.login,
+      name: TEST_USER.name,
+      verificationReason: "direct_package_upload",
+    },
+    repository: {
+      id: stagedRepoId,
+      fullName: "turboism/turboism-plugin-directory",
+      url: DIRECTORY_HOSTED_REPO_URL,
+      defaultBranch: "main",
+      releaseTag,
+    },
+    catalog: makeBaseCatalog(),
+    ownership: makeBaseOwnership(),
+    overrides,
+    submittedAt: stagedPublishedAt,
+  });
+  assert.equal(reference.ok, true);
+  assert.equal(
+    JSON.stringify(finalized.manifest, null, 2),
+    JSON.stringify(reference.manifest, null, 2),
+  );
+
+  // Invalid hosted release metadata is rejected without silently passing through.
+  const badSha = finalizeDirectUploadManifest({
+    manifest: basePreflight.manifest,
+    artifactUrl,
+    releaseUrl,
+    publishedAt: stagedPublishedAt,
+    sourceRevision: "not-a-sha",
+    repository: {
+      id: stagedRepoId,
+      fullName: "turboism/turboism-plugin-directory",
+      url: DIRECTORY_HOSTED_REPO_URL,
+      defaultBranch: "main",
+      releaseTag,
+    },
+  });
+  assert.equal(badSha.ok, false);
+  assert.ok(badSha.errors.some((e) => e.path === "release.sourceRevision"));
+});
+
+test("direct-upload submit avoids duplicate GitHub pre-check GETs, runs pre-checks concurrently, and skips tag ref lookup on new releases", async () => {
+  const { privateKey } = makeRsaKeyPair();
+  const env = {
+    NODE_ENV: "production",
+    PUBLIC_APP_ORIGIN: PUBLIC_ORIGIN,
+    AUTH_SESSION_SECRET: TEST_SESSION_SECRET,
+    GITHUB_OAUTH_CLIENT_ID: "Iv23liTestClient",
+    GITHUB_OAUTH_CLIENT_SECRET: "secret",
+    GITHUB_SUBMISSION_APP_ID: "98765",
+    GITHUB_SUBMISSION_INSTALLATION_ID: "54321",
+    GITHUB_SUBMISSION_PRIVATE_KEY_PEM: privateKey,
+    GITHUB_DIRECTORY_REPO: "turboism/turboism-plugin-directory",
+    GITHUB_DIRECTORY_BASE_BRANCH: "main",
+  };
+  const sessionToken = sealSession(TEST_USER, TEST_SESSION_SECRET);
+  const jarBytes = buildDeterministicJarBytes(buildSamplePluginEntries("1.4.0"));
+
+  const form = new FormData();
+  form.set(
+    "payload",
+    JSON.stringify({
+      slug: "rig-helper",
+      category: "workflow",
+      tags: ["rigging", "symmetry"],
+      channel: "stable",
+    }),
+  );
+  form.set(
+    "packageFile",
+    new Blob([jarBytes], { type: "application/java-archive" }),
+    "rig-helper-1.4.0.jar",
+  );
+
+  const requestedGetUrls = [];
+  let inFlightGets = 0;
+  let maxConcurrentGets = 0;
+
+  const mockGitHubFetch = async (rawUrl, init = {}) => {
+    const url = String(rawUrl);
+    const method = (init.method ?? "GET").toUpperCase();
+    if (method === "GET") {
+      requestedGetUrls.push(url);
+      inFlightGets += 1;
+      maxConcurrentGets = Math.max(maxConcurrentGets, inFlightGets);
+    }
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      if (
+        url === "https://api.github.com/app/installations/54321/access_tokens" &&
+        method === "POST"
+      ) {
+        return new Response(JSON.stringify({ token: "ghs_direct_tok" }), { status: 201 });
+      }
+      if (
+        url.startsWith(
+          "https://api.github.com/repos/turboism/turboism-plugin-directory/pulls?state=open",
+        ) ||
+        url.startsWith(
+          "https://api.github.com/repos/turboism/turboism-plugin-directory/issues?state=open",
+        )
+      ) {
+        return new Response(JSON.stringify([]), { status: 200 });
+      }
+      if (
+        url === "https://api.github.com/repos/turboism/turboism-plugin-directory" &&
+        method === "GET"
+      ) {
+        return new Response(
+          JSON.stringify({
+            id: DIRECTORY_HOSTED_REPO_ID,
+            full_name: "turboism/turboism-plugin-directory",
+          }),
+          { status: 200 },
+        );
+      }
+      if (
+        url === "https://api.github.com/repos/turboism/turboism-plugin-directory/git/ref/heads/main"
+      ) {
+        return new Response(JSON.stringify({ object: { sha: "e".repeat(40) } }), { status: 200 });
+      }
+      if (
+        url.startsWith(
+          "https://api.github.com/repos/turboism/turboism-plugin-directory/releases/tags/",
+        ) &&
+        method === "GET"
+      ) {
+        return new Response(JSON.stringify({ message: "Not Found" }), { status: 404 });
+      }
+      if (
+        url === "https://api.github.com/repos/turboism/turboism-plugin-directory/releases" &&
+        method === "POST"
+      ) {
+        const body = JSON.parse(init.body);
+        return new Response(
+          JSON.stringify({
+            id: 901,
+            tag_name: body.tag_name,
+            published_at: "2026-10-15T12:00:00Z",
+            upload_url:
+              "https://uploads.github.com/repos/turboism/turboism-plugin-directory/releases/901/assets{?name,label}",
+            assets: [],
+          }),
+          { status: 201 },
+        );
+      }
+      if (
+        url.startsWith(
+          "https://uploads.github.com/repos/turboism/turboism-plugin-directory/releases/901/assets?name=",
+        )
+      ) {
+        const assetName = new URL(url).searchParams.get("name");
+        const uploadedBytes = Buffer.from(init.body);
+        return new Response(
+          JSON.stringify({
+            id: 902,
+            name: assetName,
+            size: uploadedBytes.byteLength,
+          }),
+          { status: 201 },
+        );
+      }
+      if (
+        url.startsWith(
+          "https://api.github.com/repos/turboism/turboism-plugin-directory/git/ref/tags/",
+        )
+      ) {
+        throw new Error(`Unexpected tag ref lookup on newly created release: ${url}`);
+      }
+      if (
+        url.startsWith(
+          "https://api.github.com/repos/turboism/turboism-plugin-directory/git/ref/heads/submission/",
+        ) &&
+        method === "GET"
+      ) {
+        return new Response(JSON.stringify({ message: "Not Found" }), { status: 404 });
+      }
+      if (
+        url === "https://api.github.com/repos/turboism/turboism-plugin-directory/git/refs" &&
+        method === "POST"
+      ) {
+        return new Response(JSON.stringify({ ref: "refs/heads/submission/x" }), { status: 201 });
+      }
+      if (
+        url.startsWith(
+          "https://api.github.com/repos/turboism/turboism-plugin-directory/contents/catalog/v2/submissions/",
+        ) &&
+        method === "GET"
+      ) {
+        return new Response(JSON.stringify({ message: "Not Found" }), { status: 404 });
+      }
+      if (
+        url.startsWith(
+          "https://api.github.com/repos/turboism/turboism-plugin-directory/contents/catalog/v2/submissions/",
+        ) &&
+        method === "PUT"
+      ) {
+        return new Response(JSON.stringify({ content: { path: url } }), { status: 201 });
+      }
+      if (
+        url === "https://api.github.com/repos/turboism/turboism-plugin-directory/pulls" &&
+        method === "POST"
+      ) {
+        return new Response(
+          JSON.stringify({ number: 79, html_url: `${DIRECTORY_HOSTED_REPO_URL}/pull/79` }),
+          { status: 201 },
+        );
+      }
+      if (
+        url ===
+          "https://api.github.com/repos/turboism/turboism-plugin-directory/issues/79/labels" &&
+        method === "POST"
+      ) {
+        return new Response(JSON.stringify([]), { status: 200 });
+      }
+      if (
+        url === "https://api.github.com/repos/turboism/turboism-plugin-directory/pulls/79/merge" &&
+        method === "PUT"
+      ) {
+        return new Response(JSON.stringify({ sha: "e".repeat(40), merged: true }), { status: 200 });
+      }
+      if (
+        url.startsWith(
+          "https://api.github.com/repos/turboism/turboism-plugin-directory/git/refs/heads/submission/",
+        ) &&
+        method === "DELETE"
+      ) {
+        return new Response(null, { status: 204 });
+      }
+      throw new Error(`Unhandled fetch ${method} ${url}`);
+    } finally {
+      if (method === "GET") {
+        inFlightGets -= 1;
+      }
+    }
+  };
+
+  const res = await handleSubmissionsSubmit(
+    new Request(`${PUBLIC_ORIGIN}/plugins/api/submissions/submit`, {
+      method: "POST",
+      headers: {
+        origin: PUBLIC_ORIGIN,
+        cookie: `${SESSION_COOKIE_NAME}=${sessionToken}`,
+      },
+      body: form,
+    }),
+    {
+      env,
+      catalog: makeBaseCatalog(),
+      ownership: makeBaseOwnership(),
+      fetchImpl: mockGitHubFetch,
+    },
+  );
+  assert.equal(res.status, 201);
+  const body = await res.json();
+  assert.equal(body.ok, true);
+  assert.equal(body.manifest.repository.sourceRevision, "e".repeat(40));
+
+  // Verify independent read-only pre-checks executed concurrently and no GET URL was duplicated.
+  assert.ok(
+    maxConcurrentGets >= 4,
+    `expected concurrent pre-check GETs (>=4), observed ${maxConcurrentGets}`,
+  );
+  const uniqueGetUrls = new Set(requestedGetUrls);
+  assert.equal(
+    requestedGetUrls.length,
+    uniqueGetUrls.size,
+    `expected zero duplicate GET URLs, got: ${JSON.stringify(requestedGetUrls)}`,
+  );
 });

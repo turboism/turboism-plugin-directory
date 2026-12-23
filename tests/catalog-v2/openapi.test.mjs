@@ -87,3 +87,12 @@ test("limits in the OpenAPI match the implementation", () => {
   assert.deepEqual(spec.components.schemas.Locale.enum, ["en", "zh-Hans", "zh-Hant", "ja", "ko"]);
   assert.deepEqual(Object.keys(spec.components.schemas.Localizations.properties), ["zh-Hans", "zh-Hant", "ja", "ko"]);
 });
+
+test("Artifact schema allows both .jar and .zip filenames and media types", () => {
+  const artifact = spec.components.schemas.Artifact.properties;
+  const fileNameRe = new RegExp(artifact.fileName.pattern);
+  assert.ok(fileNameRe.test("demo-1.0.0.jar"));
+  assert.ok(fileNameRe.test("demo-1.0.0.zip"));
+  assert.ok(!fileNameRe.test("demo-1.0.0.tar.gz"));
+  assert.deepEqual(artifact.mediaType.enum, ["application/java-archive", "application/zip"]);
+});

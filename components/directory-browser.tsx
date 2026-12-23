@@ -49,7 +49,11 @@ import { IconButton } from "@/components/ui/icon-button";
 import { LiveRegion } from "@/components/ui/live-region";
 import { StatusBanner } from "@/components/ui/status-banner";
 import { useVersionedReadme } from "@/components/use-versioned-readme";
-import { renderSafeReadmeMarkdown, selectLocalizedReadme } from "@/lib/readme-renderer";
+import {
+  deriveGitRefFromReleaseUrl,
+  renderSafeReadmeMarkdown,
+  selectLocalizedReadme,
+} from "@/lib/readme-renderer";
 import { PLUGIN_CARD_MAX_TILT_DEG, applyTiltVariables, resetTiltVariables } from "@/lib/tilt-3d";
 
 const REPORT_URL =
@@ -1174,6 +1178,7 @@ export function PluginDetailView({
   const activeRequiresCubism = activeRelease ? activeRelease.requiresCubism : plugin.requiresCubism;
   const activeCubismVersions = activeRelease ? activeRelease.cubismVersions : plugin.cubismVersions;
   const activeFileName = activeRelease?.fileName ?? plugin.fileName;
+  const isZipArchive = /\.zip$/i.test(activeFileName ?? "");
   const activeSha256 = activeRelease?.sha256 ?? plugin.sha256;
   const activePermissions = activeRelease?.permissions ?? plugin.permissions;
   const activeDependencies = activeRelease?.dependencies ?? plugin.dependencies;
@@ -1200,9 +1205,21 @@ export function PluginDetailView({
     initialReadmes: readmes,
   });
   const { content: readmeContent } = selectLocalizedReadme(activeReadmes, catalogLocale);
+  const readmeGitRef = useMemo(
+    () =>
+      deriveGitRefFromReleaseUrl(
+        plugin.repository,
+        activeRelease?.releaseUrl,
+        activeRelease?.sourceRevision,
+      ),
+    [plugin.repository, activeRelease?.releaseUrl, activeRelease?.sourceRevision],
+  );
   const readmeHtml = useMemo(
-    () => (readmeContent ? renderSafeReadmeMarkdown(readmeContent, plugin.repository) : ""),
-    [readmeContent, plugin.repository],
+    () =>
+      readmeContent
+        ? renderSafeReadmeMarkdown(readmeContent, plugin.repository, { gitRef: readmeGitRef })
+        : "",
+    [readmeContent, plugin.repository, readmeGitRef],
   );
   const formattedDownloads = formatMetricCount(metric.downloads);
   const formattedLikes = formatMetricCount(metric.likes);
@@ -1650,6 +1667,7 @@ export function PluginDetailView({
           </section>
         )}
 
+        {!isZipArchive && (
         <section
           aria-labelledby="plugin-install-guide-heading"
           className="mb-8 rounded-xl border border-[var(--tb-border)] bg-white p-5"
@@ -1692,6 +1710,7 @@ export function PluginDetailView({
             </li>
           </ol>
         </section>
+        )}
 
         {!isOfficial && (
           <div
@@ -1815,7 +1834,6 @@ export function PluginDetailView({
                 <button
                   type="button"
                   onClick={() => void handleCopySha256()}
-                  aria-label={copy.copySha256}
                   className={`tb-focus-ring inline-flex items-center justify-center gap-1.5 shrink-0 rounded-lg border px-2.5 py-1.5 font-sans text-xs font-medium transition-colors cursor-pointer ${
                     effectiveCopyStatus === "copied"
                       ? "border-emerald-300 bg-emerald-50 text-emerald-800"
@@ -2135,11 +2153,11 @@ export function PluginDetailView({
           >
             <div
               className="prose prose-slate max-w-none text-[var(--tb-ink)] leading-relaxed
-                [&>h2]:text-2xl [&>h2]:font-bold [&>h2]:text-[var(--tb-ink)] [&>h2]:mt-8 [&>h2]:mb-3 [&>h2]:pb-2 [&>h2]:border-b [&>h2]:border-[var(--tb-border)]
-                [&>h3]:text-xl [&>h3]:font-semibold [&>h3]:text-[var(--tb-ink)] [&>h3]:mt-7 [&>h3]:mb-2.5
-                [&>h4]:text-base [&>h4]:font-semibold [&>h4]:text-[var(--tb-ink)] [&>h4]:mt-5 [&>h4]:mb-2
-                [&>h5]:text-sm [&>h5]:font-semibold [&>h5]:text-[var(--tb-ink)] [&>h5]:mt-4 [&>h5]:mb-1.5
-                [&>h6]:text-xs [&>h6]:font-semibold [&>h6]:uppercase [&>h6]:tracking-wider [&>h6]:text-[var(--tb-muted)] [&>h6]:mt-4 [&>h6]:mb-1.5
+                [&>h2]:text-2xl [&>h2]:font-bold [&>h2]:text-[var(--tb-ink)] [&>h2]:mt-8 [&>h2]:mb-3 [&>h2]:pb-2 [&>h2]:border-b [&>h2]:border-[var(--tb-border)] [&>h2]:scroll-mt-24
+                [&>h3]:text-xl [&>h3]:font-semibold [&>h3]:text-[var(--tb-ink)] [&>h3]:mt-7 [&>h3]:mb-2.5 [&>h3]:scroll-mt-24
+                [&>h4]:text-base [&>h4]:font-semibold [&>h4]:text-[var(--tb-ink)] [&>h4]:mt-5 [&>h4]:mb-2 [&>h4]:scroll-mt-24
+                [&>h5]:text-sm [&>h5]:font-semibold [&>h5]:text-[var(--tb-ink)] [&>h5]:mt-4 [&>h5]:mb-1.5 [&>h5]:scroll-mt-24
+                [&>h6]:text-xs [&>h6]:font-semibold [&>h6]:uppercase [&>h6]:tracking-wider [&>h6]:text-[var(--tb-muted)] [&>h6]:mt-4 [&>h6]:mb-1.5 [&>h6]:scroll-mt-24
                 [&>p]:my-4 [&>p]:leading-relaxed
                 [&>ul]:my-4 [&>ul]:list-disc [&>ul]:pl-6 [&>ul]:space-y-1.5
                 [&>ol]:my-4 [&>ol]:list-decimal [&>ol]:pl-6 [&>ol]:space-y-1.5

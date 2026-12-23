@@ -627,10 +627,14 @@
             "type": "string",
             "minLength": 5,
             "maxLength": 255,
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*\\.jar$"
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*\\.(?:jar|zip)$"
           },
           "mediaType": {
-            "const": "application/java-archive"
+            "type": "string",
+            "enum": [
+              "application/java-archive",
+              "application/zip"
+            ]
           },
           "url": {
             "type": "string",

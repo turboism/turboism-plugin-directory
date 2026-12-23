@@ -6,7 +6,10 @@ import {
   loadPluginReadmes,
 } from "../../lib/catalog-v2/readme.mjs";
 import {
+  createSafeMarkedParser,
+  deriveGitRefFromReleaseUrl,
   renderSafeReadmeMarkdown,
+  resolveImageSrc,
   sanitizeMarkdownSource,
   resolveLinkHref,
   selectLocalizedReadme,
@@ -83,7 +86,7 @@ test("renderSafeReadmeMarkdown neutralizes nested-tag link bypasses and preserve
     '# Demo Plugin\n\n[<<a >span data-xss-marker="injected">click](https://example.com)\n';
   const html = renderSafeReadmeMarkdown(inertMarkdown, "https://github.com/example/demo");
   assert.equal(html.includes('<span data-xss-marker="injected">'), false);
-  assert.match(html, /<h2>Demo Plugin<\/h2>/);
+  assert.match(html, /<h2 id="readme-demo-plugin">Demo Plugin<\/h2>/);
   assert.match(html, /<a href="https:\/\/example\.com"/);
 
   const nestedPayloads = [
@@ -202,7 +205,7 @@ test("renderSafeReadmeMarkdown demotes headings from h1 to h2, caps at h6, and n
 `;
   const rendered = renderSafeReadmeMarkdown(input);
   assert.equal(rendered.includes("<h1"), false, "README must never emit <h1>");
-  const levels = [...rendered.matchAll(/<h([1-6])>/g)].map((match) => Number(match[1]));
+  const levels = [...rendered.matchAll(/<h([1-6])\b[^>]*>/g)].map((match) => Number(match[1]));
   assert.deepEqual(levels, [2, 3, 4, 5, 6, 4, 3]);
 
   // Verify no skipped heading levels (each step increases by at most 1 from previous)
@@ -215,8 +218,180 @@ test("renderSafeReadmeMarkdown demotes headings from h1 to h2, caps at h6, and n
 
   // Verify README starting at ## still starts at h2 and preserves sibling levels
   const noH1 = renderSafeReadmeMarkdown("## First\n\n### Child\n\n## Second");
-  const noH1Levels = [...noH1.matchAll(/<h([1-6])>/g)].map((match) => Number(match[1]));
+  const noH1Levels = [...noH1.matchAll(/<h([1-6])\b[^>]*>/g)].map((match) => Number(match[1]));
   assert.deepEqual(noH1Levels, [2, 3, 2]);
+});
+
+test("renderSafeReadmeMarkdown generates deterministic deduplicated heading IDs and resets state per parse", () => {
+  const input = `
+# Overview
+
+## Setup
+
+### Setup
+
+## Setup
+
+## Configuration & Usage
+`;
+  const rendered = renderSafeReadmeMarkdown(input);
+  assert.match(rendered, /<h2 id="readme-overview">Overview<\/h2>/);
+  assert.match(rendered, /<h3 id="readme-setup">Setup<\/h3>/);
+  assert.match(rendered, /<h4 id="readme-setup-1">Setup<\/h4>/);
+  assert.match(rendered, /<h3 id="readme-setup-2">Setup<\/h3>/);
+  assert.match(rendered, /<h3 id="readme-configuration-usage">Configuration &amp; Usage<\/h3>/);
+
+  // Custom idPrefix is honored
+  const customPrefixed = renderSafeReadmeMarkdown("## Setup", undefined, { idPrefix: "preview-" });
+  assert.match(customPrefixed, /<h2 id="preview-setup">Setup<\/h2>/);
+
+  // Reusing parser resets slug deduplication in hooks.preprocess
+  const parser = createSafeMarkedParser();
+  const firstRun = parser.parse("## Setup");
+  const secondRun = parser.parse("## Setup");
+  assert.equal(typeof firstRun, "string");
+  assert.equal(typeof secondRun, "string");
+  assert.match(firstRun, /<h2 id="readme-setup">Setup<\/h2>/);
+  assert.match(secondRun, /<h2 id="readme-setup">Setup<\/h2>/);
+});
+
+test("renderSafeReadmeMarkdown rewrites #anchor links for same-tab navigation with Violet V4 styling", () => {
+  const input = `
+- [Jump to Configuration](#configuration)
+- [Jump to Second Setup](#setup-1)
+- [Back to Top](#)
+- [External Docs](https://turboism.dev/docs)
+
+## Configuration
+
+## Setup
+
+## Setup
+`;
+  const rendered = renderSafeReadmeMarkdown(input, "https://github.com/turboism/Turboism");
+
+  // In-page anchor links rewrite to #readme-<slug> and stay in the same tab (no target or rel)
+  const configLinkMatch = rendered.match(/<a[^>]*href="#readme-configuration"[^>]*>Jump to Configuration<\/a>/);
+  assert.ok(configLinkMatch, "anchor link must be rewritten to #readme-configuration");
+  assert.equal(configLinkMatch[0].includes('target="_blank"'), false, "anchor link must not open in a new tab");
+  assert.equal(configLinkMatch[0].includes("rel="), false, "anchor link must not include rel attribute");
+
+  const dupLinkMatch = rendered.match(/<a[^>]*href="#readme-setup-1"[^>]*>Jump to Second Setup<\/a>/);
+  assert.ok(dupLinkMatch, "duplicate heading anchor link must match #readme-setup-1");
+  assert.equal(dupLinkMatch[0].includes('target="_blank"'), false);
+
+  const topLinkMatch = rendered.match(/<a[^>]*href="#"[^>]*>Back to Top<\/a>/);
+  assert.ok(topLinkMatch, "bare # link must stay #");
+  assert.equal(topLinkMatch[0].includes('target="_blank"'), false);
+
+  // External link still opens in a new tab with rel="noreferrer noopener"
+  const externalLinkMatch = rendered.match(/<a[^>]*href="https:\/\/turboism\.dev\/docs"[^>]*>External Docs<\/a>/);
+  assert.ok(externalLinkMatch, "external link must render");
+  assert.match(externalLinkMatch[0], /target="_blank"/);
+  assert.match(externalLinkMatch[0], /rel="noreferrer noopener"/);
+
+  // All links use Violet V4 tokens and never legacy text-blue-600
+  assert.equal(rendered.includes("text-blue-600"), false, "legacy text-blue-600 must not appear");
+  assert.match(configLinkMatch[0], /text-\[var\(--tb-violet\)\]/);
+  assert.match(configLinkMatch[0], /hover:text-\[var\(--tb-deep\)\]/);
+  assert.match(configLinkMatch[0], /hover:underline/);
+  assert.match(configLinkMatch[0], /transition-colors/);
+  assert.match(externalLinkMatch[0], /text-\[var\(--tb-violet\)\]/);
+  assert.match(externalLinkMatch[0], /hover:text-\[var\(--tb-deep\)\]/);
+});
+
+test("renderSafeReadmeMarkdown and resolveImageSrc resolve relative GitHub images with default and custom gitRef", () => {
+  const repo = "https://github.com/alice/my-plugin";
+  const input = `
+![Demo](./docs/demo.png)
+![Shot](assets/shot.png)
+![Banner](../img/banner.png)
+![Protocol Relative](//raw.githubusercontent.com/alice/my-plugin/main/evil.png)
+![Data URI](data:image/png;base64,iVBORw0KGgo=)
+![File URI](file:///etc/passwd)
+![JS URI](javascript:alert(1))
+`;
+
+  // Default gitRef falls back to main
+  const defaultRendered = renderSafeReadmeMarkdown(input, repo);
+  assert.match(
+    defaultRendered,
+    /<img src="https:\/\/raw\.githubusercontent\.com\/alice\/my-plugin\/main\/docs\/demo\.png" alt="Demo"/,
+  );
+  assert.match(
+    defaultRendered,
+    /<img src="https:\/\/raw\.githubusercontent\.com\/alice\/my-plugin\/main\/assets\/shot\.png" alt="Shot"/,
+  );
+  assert.match(
+    defaultRendered,
+    /<img src="https:\/\/raw\.githubusercontent\.com\/alice\/my-plugin\/main\/img\/banner\.png" alt="Banner"/,
+  );
+  assert.equal(defaultRendered.includes("evil.png"), false, "protocol-relative image must be blocked");
+  assert.equal(defaultRendered.includes("data:image/png"), false, "data URI image must be blocked");
+  assert.equal(defaultRendered.includes("file://"), false, "file URI image must be blocked");
+  assert.equal(defaultRendered.includes("javascript:"), false, "javascript URI image must be blocked");
+
+  // Custom gitRef (e.g. release tag) is used for raw.githubusercontent.com URLs
+  const taggedRendered = renderSafeReadmeMarkdown("![Demo](./docs/demo.png)", repo, { gitRef: "v1.2.3" });
+  assert.match(
+    taggedRendered,
+    /<img src="https:\/\/raw\.githubusercontent\.com\/alice\/my-plugin\/v1\.2\.3\/docs\/demo\.png" alt="Demo"/,
+  );
+
+  // Without a valid GitHub repository URL, relative images fall back safely to [Image: alt]
+  const noRepoRendered = renderSafeReadmeMarkdown("![Demo](./docs/demo.png)");
+  assert.equal(noRepoRendered.includes("<img"), false);
+  assert.match(noRepoRendered, /\[Image: Demo\]/);
+
+  const nonGitHubRendered = renderSafeReadmeMarkdown("![Demo](./docs/demo.png)", "https://example.com/alice/my-plugin");
+  assert.equal(nonGitHubRendered.includes("<img"), false);
+  assert.match(nonGitHubRendered, /\[Image: Demo\]/);
+
+  // Direct resolveImageSrc checks
+  assert.equal(
+    resolveImageSrc("./docs/demo.png", repo, "v2.0.0"),
+    "https://raw.githubusercontent.com/alice/my-plugin/v2.0.0/docs/demo.png",
+  );
+  assert.equal(resolveImageSrc("//raw.githubusercontent.com/alice/my-plugin/main/a.png", repo), null);
+  assert.equal(resolveImageSrc("http://raw.githubusercontent.com/alice/my-plugin/main/a.png", repo), null);
+  assert.equal(resolveImageSrc("https://evil.example.com/a.png", repo), null);
+});
+
+test("deriveGitRefFromReleaseUrl extracts tag only when releaseUrl matches plugin repository", () => {
+  assert.equal(
+    deriveGitRefFromReleaseUrl(
+      "https://github.com/alice/my-plugin",
+      "https://github.com/alice/my-plugin/releases/tag/v1.4.0",
+    ),
+    "v1.4.0",
+  );
+  assert.equal(
+    deriveGitRefFromReleaseUrl(
+      "https://github.com/turboism/Turboism",
+      "https://github.com/turboism/turboism-plugin-directory/releases/tag/plugins-0.67.0",
+    ),
+    "main",
+  );
+  assert.equal(
+    deriveGitRefFromReleaseUrl(
+      "https://github.com/turboism/Turboism",
+      "https://github.com/turboism/turboism-plugin-directory/releases/tag/plugins-0.67.0",
+      "d02abb3d96c3070da2da2013b3605a0a375c8950",
+    ),
+    "d02abb3d96c3070da2da2013b3605a0a375c8950",
+  );
+  assert.equal(
+    deriveGitRefFromReleaseUrl("https://github.com/alice/my-plugin", undefined, "not-a-sha"),
+    "main",
+  );
+  assert.equal(deriveGitRefFromReleaseUrl("https://github.com/alice/my-plugin", undefined), "main");
+  assert.equal(
+    deriveGitRefFromReleaseUrl(
+      "https://github.com/alice/my-plugin",
+      "https://github.com/alice/my-plugin/releases/latest",
+    ),
+    "main",
+  );
 });
 
 test("selectLocalizedReadme selects active locale and falls back to English", () => {

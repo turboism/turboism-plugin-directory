@@ -31,6 +31,7 @@ import {
   createGitHubAppJwt,
   createOrUpdateSubmissionPr,
   downloadGitHubReleaseJar,
+  stageDirectUploadReleaseAsset,
   verifyRemoteRepositoryPublisher,
 } from "../../lib/submissions/github-client.mjs";
 import {
@@ -3504,4 +3505,167 @@ test("handleSubmissionsMine preserves optional fallbacks, required 503 errors, a
     neonConfig.fetchFunction = previousFetch;
     resetSubmissionSourceCacheForTest();
   }
+});
+
+test("stageDirectUploadReleaseAsset runs pre-checks concurrently, reuses artifactSha256, and skips tag lookup only on new releases", async () => {
+  const jarBytes = buildValidTestJarBytes();
+  const baseSha = "a".repeat(40);
+  const existingTagSha = "f".repeat(40);
+  const precomputedSha256 = createHash("sha256").update(jarBytes).digest("hex");
+  const api = "https://api.github.com/repos/turboism/turboism-plugin-directory";
+
+  let inFlight = 0;
+  let maxInFlight = 0;
+  let tagRefCalls = 0;
+
+  const makeMockFetch =
+    (existingRelease) =>
+    async (rawUrl, init = {}) => {
+      const url = String(rawUrl);
+      const method = (init.method ?? "GET").toUpperCase();
+      if (method === "GET") {
+        inFlight += 1;
+        maxInFlight = Math.max(maxInFlight, inFlight);
+      }
+      try {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        if (
+          url.startsWith(`${api}/pulls?state=open`) ||
+          url.startsWith(`${api}/issues?state=open`)
+        ) {
+          return new Response(JSON.stringify([]), { status: 200 });
+        }
+        if (url === api && method === "GET") {
+          return new Response(JSON.stringify({ id: 555123 }), { status: 200 });
+        }
+        if (url === `${api}/git/ref/heads/main`) {
+          return new Response(JSON.stringify({ object: { sha: baseSha } }), { status: 200 });
+        }
+        if (url.startsWith(`${api}/releases/tags/`) && method === "GET") {
+          if (existingRelease) {
+            return new Response(
+              JSON.stringify({
+                id: 801,
+                tag_name: "third-party-mesh-helper-v1.0.0",
+                body: `<!-- submitter-github-id:${TEST_USER.githubId} -->`,
+                published_at: TEST_PUBLISHED_AT,
+                upload_url:
+                  "https://uploads.github.com/repos/turboism/turboism-plugin-directory/releases/801/assets{?name,label}",
+                assets: [{ id: 802, name: TEST_ASSET_NAME, size: jarBytes.byteLength }],
+              }),
+              { status: 200 },
+            );
+          }
+          return new Response(JSON.stringify({ message: "Not Found" }), { status: 404 });
+        }
+        if (url === `${api}/releases` && method === "POST") {
+          const body = JSON.parse(init.body);
+          assert.ok(body.body.includes(precomputedSha256));
+          return new Response(
+            JSON.stringify({
+              id: 801,
+              tag_name: body.tag_name,
+              published_at: TEST_PUBLISHED_AT,
+              upload_url:
+                "https://uploads.github.com/repos/turboism/turboism-plugin-directory/releases/801/assets{?name,label}",
+              assets: [],
+            }),
+            { status: 201 },
+          );
+        }
+        if (
+          url.startsWith(
+            "https://uploads.github.com/repos/turboism/turboism-plugin-directory/releases/801/assets?name=",
+          )
+        ) {
+          return new Response(
+            JSON.stringify({ id: 802, name: TEST_ASSET_NAME, size: jarBytes.byteLength }),
+            { status: 201 },
+          );
+        }
+        if (url.startsWith(`${api}/git/ref/tags/`)) {
+          tagRefCalls += 1;
+          return new Response(JSON.stringify({ object: { type: "commit", sha: existingTagSha } }), {
+            status: 200,
+          });
+        }
+        throw new Error(`Unexpected fetch ${method} ${url}`);
+      } finally {
+        if (method === "GET") {
+          inFlight -= 1;
+        }
+      }
+    };
+
+  // New release: parallel pre-checks, reuses artifactSha256, skips resolveReleaseTagCommitSha
+  const newReleaseResult = await stageDirectUploadReleaseAsset({
+    slug: "mesh-helper",
+    pluginId: "com.acme.mesh-helper",
+    pluginName: "Mesh Helper",
+    version: "1.0.0",
+    channel: "stable",
+    assetFileName: TEST_ASSET_NAME,
+    jarBytes,
+    artifactSha256: precomputedSha256,
+    submitter: { githubId: TEST_USER.githubId, login: TEST_USER.login },
+    installationToken: "ghs_test_token",
+    fetchImpl: makeMockFetch(false),
+  });
+  assert.equal(newReleaseResult.ok, true);
+  assert.ok(maxInFlight >= 4, `expected concurrent pre-checks (>=4), got ${maxInFlight}`);
+  assert.equal(tagRefCalls, 0);
+  assert.equal(newReleaseResult.sourceRevision, baseSha);
+  assert.equal(newReleaseResult.sha256, precomputedSha256);
+  assert.deepEqual(newReleaseResult.precheckContext, {
+    existingPr: null,
+    baseSha,
+    slugCollisionVerified: true,
+    rateLimitChecked: true,
+  });
+
+  // Existing release: calls resolveReleaseTagCommitSha to get existing tag's commit SHA
+  const reusedReleaseResult = await stageDirectUploadReleaseAsset({
+    slug: "mesh-helper",
+    pluginId: "com.acme.mesh-helper",
+    pluginName: "Mesh Helper",
+    version: "1.0.0",
+    channel: "stable",
+    assetFileName: TEST_ASSET_NAME,
+    jarBytes,
+    artifactSha256: precomputedSha256,
+    submitter: { githubId: TEST_USER.githubId, login: TEST_USER.login },
+    installationToken: "ghs_test_token",
+    fetchImpl: makeMockFetch(true),
+  });
+  assert.equal(reusedReleaseResult.ok, true);
+  assert.equal(tagRefCalls, 1);
+  assert.equal(reusedReleaseResult.sourceRevision, existingTagSha);
+});
+
+test("stageDirectUploadReleaseAsset rejects an artifactSha256 that does not match the archive bytes", async () => {
+  const jarBytes = buildValidTestJarBytes();
+  let fetchCalls = 0;
+  const fetchImpl = async () => {
+    fetchCalls += 1;
+    throw new Error("stageDirectUploadReleaseAsset must reject before any network call");
+  };
+
+  await assert.rejects(
+    () =>
+      stageDirectUploadReleaseAsset({
+        slug: "mesh-helper",
+        pluginId: "com.acme.mesh-helper",
+        pluginName: "Mesh Helper",
+        version: "1.0.0",
+        channel: "stable",
+        assetFileName: TEST_ASSET_NAME,
+        jarBytes,
+        artifactSha256: "1".repeat(64),
+        submitter: { githubId: TEST_USER.githubId, login: TEST_USER.login },
+        installationToken: "ghs_test_token",
+        fetchImpl,
+      }),
+    (error) => error.code === "artifact_hash_conflict",
+  );
+  assert.equal(fetchCalls, 0, "mismatched artifactSha256 must fail before any GitHub call");
 });

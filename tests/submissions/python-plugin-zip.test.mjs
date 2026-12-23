@@ -347,7 +347,7 @@ test("Python ZIP direct upload submit stages a hosted .zip release and commits a
   assert.equal(committedManifest.release.runtime, "python");
   assert.equal(committedManifest.release.artifact.mediaType, "application/zip");
   assert.match(committedManifest.release.artifact.fileName, /\.zip$/);
-  assert.equal(committedManifest.repository.sourceRevision, "d".repeat(40));
+  assert.equal(committedManifest.repository.sourceRevision, "c".repeat(40));
   assert.equal(committedManifest.submittedAt, "2026-10-15T12:00:00Z");
 });
 

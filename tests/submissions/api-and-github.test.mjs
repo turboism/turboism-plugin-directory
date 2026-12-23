@@ -3093,6 +3093,34 @@ test("stageDirectUploadReleaseAsset runs pre-checks concurrently, reuses artifac
   assert.equal(reusedReleaseResult.sourceRevision, existingTagSha);
 });
 
+test("stageDirectUploadReleaseAsset rejects an artifactSha256 that does not match the archive bytes", async () => {
+  const jarBytes = buildValidTestJarBytes();
+  let fetchCalls = 0;
+  const fetchImpl = async () => {
+    fetchCalls += 1;
+    throw new Error("stageDirectUploadReleaseAsset must reject before any network call");
+  };
+
+  await assert.rejects(
+    () =>
+      stageDirectUploadReleaseAsset({
+        slug: "mesh-helper",
+        pluginId: "com.acme.mesh-helper",
+        pluginName: "Mesh Helper",
+        version: "1.0.0",
+        channel: "stable",
+        assetFileName: TEST_ASSET_NAME,
+        jarBytes,
+        artifactSha256: "1".repeat(64),
+        submitter: { githubId: TEST_USER.githubId, login: TEST_USER.login },
+        installationToken: "ghs_test_token",
+        fetchImpl,
+      }),
+    (error) => error.code === "artifact_hash_conflict",
+  );
+  assert.equal(fetchCalls, 0, "mismatched artifactSha256 must fail before any GitHub call");
+});
+
 test("createOrUpdateSubmissionPr skips 4 duplicate pre-check GETs when precheckContext is supplied and runs them concurrently when omitted", async () => {
   const jarBytes = buildValidTestJarBytes();
   const preflight = runSubmissionPreflight({

@@ -146,43 +146,51 @@ export function slugifyHeading(text: string): string {
 }
 
 /**
- * Derives the Git tag ref from a GitHub release URL when it belongs to the same repository,
- * falling back to "main".
+ * Derives a Git ref from a matching GitHub release tag, or falls back to the
+ * verified catalog source revision and finally to "main".
  */
-export function deriveGitRefFromReleaseUrl(repositoryUrl?: string, releaseUrl?: string): string {
+export function deriveGitRefFromReleaseUrl(
+  repositoryUrl?: string,
+  releaseUrl?: string,
+  sourceRevision?: string,
+): string {
   const repoInfo = parseGitHubRepoUrl(repositoryUrl);
-  if (!repoInfo || typeof releaseUrl !== "string" || !releaseUrl.trim()) {
+  if (!repoInfo) {
     return DEFAULT_GIT_REF;
   }
-  try {
-    const parsed = new URL(releaseUrl.trim());
-    if (parsed.protocol !== "https:" || parsed.hostname !== "github.com") {
-      return DEFAULT_GIT_REF;
-    }
-    const segments = parsed.pathname.split("/").filter(Boolean);
-    if (
-      segments.length < 5 ||
-      segments[0].toLowerCase() !== repoInfo.owner.toLowerCase() ||
-      segments[1].toLowerCase() !== repoInfo.repo.toLowerCase() ||
-      segments[2] !== "releases" ||
-      segments[3] !== "tag"
-    ) {
-      return DEFAULT_GIT_REF;
-    }
-    const rawTag = segments
-      .slice(4)
-      .map((segment) => {
-        try {
-          return decodeURIComponent(segment);
-        } catch {
-          return segment;
+  if (typeof releaseUrl === "string" && releaseUrl.trim()) {
+    try {
+      const parsed = new URL(releaseUrl.trim());
+      if (parsed.protocol === "https:" && parsed.hostname === "github.com") {
+        const segments = parsed.pathname.split("/").filter(Boolean);
+        if (
+          segments.length >= 5 &&
+          segments[0].toLowerCase() === repoInfo.owner.toLowerCase() &&
+          segments[1].toLowerCase() === repoInfo.repo.toLowerCase() &&
+          segments[2] === "releases" &&
+          segments[3] === "tag"
+        ) {
+          const rawTag = segments
+            .slice(4)
+            .map((segment) => {
+              try {
+                return decodeURIComponent(segment);
+              } catch {
+                return segment;
+              }
+            })
+            .join("/");
+          return normalizeGitRef(rawTag);
         }
-      })
-      .join("/");
-    return normalizeGitRef(rawTag);
-  } catch {
-    return DEFAULT_GIT_REF;
+      }
+    } catch {
+      // Fall through to the verified source revision.
+    }
   }
+  if (typeof sourceRevision === "string" && /^[a-f0-9]{40}$/.test(sourceRevision.trim())) {
+    return sourceRevision.trim();
+  }
+  return DEFAULT_GIT_REF;
 }
 
 /**

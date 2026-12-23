@@ -264,6 +264,17 @@ export type Copy = {
   releaseDiffChanged: string;
   releaseDiffUnchanged: string;
   readmeUnavailable: string;
+  readmeLoading: string;
+  copySha256: string;
+  sha256Copied: string;
+  sha256CopiedAnnouncement: string;
+  sha256CopyFailed: string;
+  installGuideTitle: string;
+  installGuideStepDownload: string;
+  installGuideStepPlace: string;
+  installGuideStepApplyHotReload: string;
+  installGuideStepApplyRestart: string;
+  installGuideDocsLink: string;
   pluginDocumentationLabel: string;
   downloadsCountLabel: string;
   likePluginLabel: string;
@@ -377,6 +388,17 @@ const copy: Record<Language, Copy> = {
     releaseDiffChanged: "변경됨",
     releaseDiffUnchanged: "동일",
     readmeUnavailable: "이 버전의 문서를 불러올 수 없습니다.",
+    readmeLoading: "이 버전의 문서를 불러오는 중...",
+    copySha256: "SHA-256 복사",
+    sha256Copied: "복사됨",
+    sha256CopiedAnnouncement: "SHA-256 체크섬이 클립보드에 복사되었습니다.",
+    sha256CopyFailed: "복사 실패",
+    installGuideTitle: "설치 방법",
+    installGuideStepDownload: "위에서 JAR 파일을 다운로드하고 필요 시 아래 SHA-256 체크섬을 확인하세요.",
+    installGuideStepPlace: "다운로드한 .jar 파일을 Turboism의 plugins 폴더에 넣으세요.",
+    installGuideStepApplyHotReload: "핫 업데이트 지원: Cubism을 재시작하지 않고도 이 플러그인을 로드하거나 업데이트할 수 있습니다.",
+    installGuideStepApplyRestart: "재시작 필요: 이 JAR을 배치하거나 업데이트한 후 변경 사항을 적용하려면 Cubism Editor를 재시작하세요.",
+    installGuideDocsLink: "설치 문서 보기",
     pluginDocumentationLabel: "플러그인 문서",
     downloadsCountLabel: "다운로드: {count}",
     likePluginLabel: "{name} 좋아요 ({count})",
@@ -733,6 +755,17 @@ const copy: Record<Language, Copy> = {
     releaseDiffChanged: "Changed",
     releaseDiffUnchanged: "Unchanged",
     readmeUnavailable: "Documentation is unavailable for this version.",
+    readmeLoading: "Loading documentation for this version...",
+    copySha256: "Copy SHA-256",
+    sha256Copied: "Copied",
+    sha256CopiedAnnouncement: "SHA-256 checksum copied to clipboard.",
+    sha256CopyFailed: "Copy failed",
+    installGuideTitle: "How to install",
+    installGuideStepDownload: "Download the JAR file above and optionally verify its SHA-256 checksum below.",
+    installGuideStepPlace: "Place the downloaded .jar file into your Turboism plugins folder.",
+    installGuideStepApplyHotReload: "Hot update supported: Turboism can load or update this plugin without restarting Cubism.",
+    installGuideStepApplyRestart: "Restart required: restart Cubism Editor after placing or updating this JAR to apply changes.",
+    installGuideDocsLink: "Installation docs",
     pluginDocumentationLabel: "Plugin documentation",
     downloadsCountLabel: "Downloads: {count}",
     likePluginLabel: "Like {name} ({count})",
@@ -1089,6 +1122,17 @@ const copy: Record<Language, Copy> = {
     releaseDiffChanged: "有变化",
     releaseDiffUnchanged: "无变化",
     readmeUnavailable: "此版本文档暂不可用。",
+    readmeLoading: "正在加载此版本的文档...",
+    copySha256: "复制 SHA-256",
+    sha256Copied: "已复制",
+    sha256CopiedAnnouncement: "SHA-256 校验和已复制到剪贴板。",
+    sha256CopyFailed: "复制失败",
+    installGuideTitle: "如何安装",
+    installGuideStepDownload: "在上方下载 JAR 文件，并可核对下方的 SHA-256 校验和。",
+    installGuideStepPlace: "将下载的 .jar 文件放入 Turboism 的 plugins 文件夹中。",
+    installGuideStepApplyHotReload: "支持热更新：无需重启 Cubism，Turboism 即可加载或更新此插件。",
+    installGuideStepApplyRestart: "需要重启：放入或更新此 JAR 后，请重启 Cubism Editor 以使更改生效。",
+    installGuideDocsLink: "查看安装文档",
     pluginDocumentationLabel: "插件文档",
     downloadsCountLabel: "下载量：{count}",
     likePluginLabel: "点赞 {name}（{count}）",
@@ -1445,6 +1489,17 @@ const copy: Record<Language, Copy> = {
     releaseDiffChanged: "変更あり",
     releaseDiffUnchanged: "変更なし",
     readmeUnavailable: "このバージョンのドキュメントは利用できません。",
+    readmeLoading: "このバージョンのドキュメントを読み込み中...",
+    copySha256: "SHA-256 をコピー",
+    sha256Copied: "コピーしました",
+    sha256CopiedAnnouncement: "SHA-256 チェックサムをクリップボードにコピーしました。",
+    sha256CopyFailed: "コピー失敗",
+    installGuideTitle: "インストール方法",
+    installGuideStepDownload: "上のボタンから JAR ファイルをダウンロードし、必要に応じて下の SHA-256 チェックサムを確認します。",
+    installGuideStepPlace: "ダウンロードした .jar ファイルを Turboism の plugins フォルダに配置します。",
+    installGuideStepApplyHotReload: "ホットアップデート対応：Cubism を再起動せずにプラグインの読み込み・更新が可能です。",
+    installGuideStepApplyRestart: "再起動が必要：この JAR を配置または更新した後、変更を反映するには Cubism Editor を再起動してください。",
+    installGuideDocsLink: "インストールガイド",
     pluginDocumentationLabel: "プラグインドキュメント",
     downloadsCountLabel: "ダウンロード数：{count}",
     likePluginLabel: "{name}にいいね ({count})",

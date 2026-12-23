@@ -372,6 +372,18 @@ test("deriveGitRefFromReleaseUrl extracts tag only when releaseUrl matches plugi
     ),
     "main",
   );
+  assert.equal(
+    deriveGitRefFromReleaseUrl(
+      "https://github.com/turboism/Turboism",
+      "https://github.com/turboism/turboism-plugin-directory/releases/tag/plugins-0.67.0",
+      "d02abb3d96c3070da2da2013b3605a0a375c8950",
+    ),
+    "d02abb3d96c3070da2da2013b3605a0a375c8950",
+  );
+  assert.equal(
+    deriveGitRefFromReleaseUrl("https://github.com/alice/my-plugin", undefined, "not-a-sha"),
+    "main",
+  );
   assert.equal(deriveGitRefFromReleaseUrl("https://github.com/alice/my-plugin", undefined), "main");
   assert.equal(
     deriveGitRefFromReleaseUrl(

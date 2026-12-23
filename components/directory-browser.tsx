@@ -8,11 +8,16 @@ import {
   ArrowLeft,
   ArrowLeftRight,
   ArrowUpRight,
+  BookOpen,
+  Check,
   CheckCircle2,
   ChevronDown,
+  Copy,
   Download,
   Heart,
+  Loader2,
   PlusCircle,
+  RotateCcw,
   Search,
   ShieldAlert,
   SlidersHorizontal,
@@ -43,6 +48,7 @@ import { ScrollRegion } from "@/components/scroll-region";
 import { IconButton } from "@/components/ui/icon-button";
 import { LiveRegion } from "@/components/ui/live-region";
 import { StatusBanner } from "@/components/ui/status-banner";
+import { useVersionedReadme } from "@/components/use-versioned-readme";
 import {
   deriveGitRefFromReleaseUrl,
   renderSafeReadmeMarkdown,
@@ -52,21 +58,34 @@ import { PLUGIN_CARD_MAX_TILT_DEG, applyTiltVariables, resetTiltVariables } from
 
 const REPORT_URL =
   "https://github.com/turboism/turboism-plugin-directory/issues/new?template=directory-report.md";
+const TURBOISM_DOCS_URL = "https://turboism.dev/docs";
 
-/** README file per documentation locale; mirrors the published generation layout. */
-const README_LOCALE_FILES: Record<string, string> = {
-  en: "README.md",
-  zh: "README_zh.md",
-  ja: "README_ja.md",
-  ko: "README_ko.md",
-};
-
-/** Maps a catalog locale onto the documentation locale used by README files. */
-function readmeLocaleOf(catalogLocale: string): string {
-  if (catalogLocale.startsWith("zh")) return "zh";
-  if (catalogLocale.startsWith("ja")) return "ja";
-  if (catalogLocale.startsWith("ko")) return "ko";
-  return "en";
+async function copyTextToClipboard(text: string): Promise<boolean> {
+  if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // Fall through to execCommand fallback when clipboard API is blocked.
+    }
+  }
+  if (typeof document === "undefined") return false;
+  try {
+    const textarea = document.createElement("textarea");
+    textarea.value = text;
+    textarea.setAttribute("readonly", "");
+    textarea.style.position = "fixed";
+    textarea.style.top = "-9999px";
+    textarea.style.opacity = "0";
+    document.body.appendChild(textarea);
+    textarea.focus();
+    textarea.select();
+    const ok = document.execCommand("copy");
+    document.body.removeChild(textarea);
+    return ok;
+  } catch {
+    return false;
+  }
 }
 
 function normalizeTrustParam(rawTrust: string | null): PluginTrust | null {
@@ -1073,12 +1092,24 @@ export function PluginDetailView({
   const [compareOpen, setCompareOpen] = useState(false);
   const [permissionsOpen, setPermissionsOpen] = useState(false);
   const [versionHistoryOpen, setVersionHistoryOpen] = useState(false);
-  const [versionReadmes, setVersionReadmes] = useState<Record<string, string> | null>(null);
-  const [readmeFailed, setReadmeFailed] = useState(false);
   const [metric, setMetric] = useState<PluginMetricCounts>(initialMetric);
   const [liked, setLiked] = useState(false);
   const [liking, setLiking] = useState(false);
   const [likeError, setLikeError] = useState(false);
+  const [copyFeedback, setCopyFeedback] = useState<{
+    sha256: string;
+    status: "copied" | "failed";
+  } | null>(null);
+  const [copyAnnouncement, setCopyAnnouncement] = useState("");
+  const copyResetTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyResetTimerRef.current !== null) {
+        window.clearTimeout(copyResetTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -1147,6 +1178,7 @@ export function PluginDetailView({
   const activeRequiresCubism = activeRelease ? activeRelease.requiresCubism : plugin.requiresCubism;
   const activeCubismVersions = activeRelease ? activeRelease.cubismVersions : plugin.cubismVersions;
   const activeFileName = activeRelease?.fileName ?? plugin.fileName;
+  const isZipArchive = /\.zip$/i.test(activeFileName ?? "");
   const activeSha256 = activeRelease?.sha256 ?? plugin.sha256;
   const activePermissions = activeRelease?.permissions ?? plugin.permissions;
   const activeDependencies = activeRelease?.dependencies ?? plugin.dependencies;
@@ -1161,11 +1193,26 @@ export function PluginDetailView({
     [isComparingAvailable, activeRelease, recommendedRelease, frameworkChannels],
   );
 
-  const activeReadmes = versionReadmes ?? readmes;
+  const {
+    status: readmeStatus,
+    readmes: activeReadmes,
+    retry: retryReadme,
+  } = useVersionedReadme({
+    selectedVersion,
+    recommendedVersion: plugin.recommendedVersion,
+    catalogLocale,
+    readmeBasePath,
+    initialReadmes: readmes,
+  });
   const { content: readmeContent } = selectLocalizedReadme(activeReadmes, catalogLocale);
   const readmeGitRef = useMemo(
-    () => deriveGitRefFromReleaseUrl(plugin.repository, activeRelease?.releaseUrl),
-    [plugin.repository, activeRelease?.releaseUrl],
+    () =>
+      deriveGitRefFromReleaseUrl(
+        plugin.repository,
+        activeRelease?.releaseUrl,
+        activeRelease?.sourceRevision,
+      ),
+    [plugin.repository, activeRelease?.releaseUrl, activeRelease?.sourceRevision],
   );
   const readmeHtml = useMemo(
     () =>
@@ -1177,33 +1224,37 @@ export function PluginDetailView({
   const formattedDownloads = formatMetricCount(metric.downloads);
   const formattedLikes = formatMetricCount(metric.likes);
 
-  const selectVersion = async (version: string) => {
+  function selectVersion(version: string) {
     if (version === selectedVersion) return;
     setSelectedVersion(version);
     if (version === plugin.recommendedVersion) {
       setCompareOpen(false);
     }
-    setReadmeFailed(false);
-    if (version === plugin.recommendedVersion || !readmeBasePath) {
-      setVersionReadmes(null);
-      return;
+  }
+
+  const effectiveCopyStatus =
+    copyFeedback && copyFeedback.sha256 === activeSha256 ? copyFeedback.status : "idle";
+
+  const handleCopySha256 = useCallback(async () => {
+    if (!activeSha256) return;
+    if (copyResetTimerRef.current !== null) {
+      window.clearTimeout(copyResetTimerRef.current);
+      copyResetTimerRef.current = null;
     }
-    const locale = readmeLocaleOf(catalogLocale);
-    // A version may ship without the visitor's language; English is the documented fallback.
-    const candidates = locale === "en" ? ["en"] : [locale, "en"];
-    for (const candidate of candidates) {
-      try {
-        const response = await fetch(`${readmeBasePath}/${version}/${README_LOCALE_FILES[candidate]}`);
-        if (!response.ok) continue;
-        setVersionReadmes({ [candidate]: await response.text() });
-        return;
-      } catch {
-        // Try the next documentation locale.
-      }
+    const copied = await copyTextToClipboard(activeSha256);
+    if (copied) {
+      setCopyFeedback({ sha256: activeSha256, status: "copied" });
+      setCopyAnnouncement(copy.sha256CopiedAnnouncement);
+    } else {
+      setCopyFeedback({ sha256: activeSha256, status: "failed" });
+      setCopyAnnouncement(copy.sha256CopyFailed);
     }
-    setVersionReadmes({});
-    setReadmeFailed(true);
-  };
+    copyResetTimerRef.current = window.setTimeout(() => {
+      setCopyFeedback(null);
+      setCopyAnnouncement("");
+      copyResetTimerRef.current = null;
+    }, 2000);
+  }, [activeSha256, copy.sha256CopiedAnnouncement, copy.sha256CopyFailed]);
 
   return (
     <div className="flex flex-col min-h-screen pt-12 pb-16">
@@ -1287,7 +1338,7 @@ export function PluginDetailView({
                 id="plugin-version-selector"
                 aria-label={copy.selectVersionLabel}
                 value={selectedVersion}
-                onChange={(event) => void selectVersion(event.target.value)}
+                onChange={(event) => selectVersion(event.target.value)}
                 className="appearance-none h-10 pl-3.5 pr-9 rounded-full border border-[var(--tb-border)] bg-white font-mono text-xs font-semibold text-[var(--tb-ink)] hover:border-[var(--tb-violet)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tb-violet)]/50 transition-colors cursor-pointer"
               >
                 {plugin.releases.map((release) => (
@@ -1616,6 +1667,51 @@ export function PluginDetailView({
           </section>
         )}
 
+        {!isZipArchive && (
+        <section
+          aria-labelledby="plugin-install-guide-heading"
+          className="mb-8 rounded-xl border border-[var(--tb-border)] bg-white p-5"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <div className="flex items-center gap-2">
+              <BookOpen size={16} className="text-[var(--tb-violet)] shrink-0" aria-hidden="true" />
+              <h2
+                id="plugin-install-guide-heading"
+                className="text-xs font-mono font-bold uppercase tracking-widest text-[var(--tb-ink)]"
+              >
+                {copy.installGuideTitle}
+              </h2>
+            </div>
+            <a
+              href={TURBOISM_DOCS_URL}
+              target="_blank"
+              rel="noreferrer"
+              className="tb-focus-ring inline-flex items-center gap-1 rounded-sm text-xs font-medium text-[var(--tb-violet)] hover:text-[var(--tb-deep)] hover:underline transition-colors"
+            >
+              {copy.installGuideDocsLink}
+              <ArrowUpRight size={14} aria-hidden="true" />
+            </a>
+          </div>
+          <ol className="space-y-2 text-sm text-[var(--tb-muted)] list-decimal pl-5 leading-relaxed">
+            <li>{copy.installGuideStepDownload}</li>
+            <li>{copy.installGuideStepPlace}</li>
+            <li className="text-[var(--tb-ink)]">
+              <span className="inline-flex items-center gap-2">
+                <span
+                  className={`inline-block w-2 h-2 rounded-full shrink-0 ${activeHotReload ? "bg-emerald-500" : "bg-amber-500"}`}
+                  aria-hidden="true"
+                />
+                <span>
+                  {activeHotReload
+                    ? copy.installGuideStepApplyHotReload
+                    : copy.installGuideStepApplyRestart}
+                </span>
+              </span>
+            </li>
+          </ol>
+        </section>
+        )}
+
         {!isOfficial && (
           <div
             role="note"
@@ -1732,8 +1828,35 @@ export function PluginDetailView({
             <dt className="text-xs font-mono font-bold text-[var(--tb-muted)] uppercase tracking-widest mb-1.5">
               {copy.sha256Label} ({activeFileName})
             </dt>
-            <dd className="font-mono text-sm text-[var(--tb-ink)] bg-white px-3 py-2.5 rounded-xl border border-[var(--tb-border)] break-all">
-              {activeSha256}
+            <dd className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 font-mono text-sm text-[var(--tb-ink)] bg-white px-3 py-2.5 rounded-xl border border-[var(--tb-border)]">
+              <code className="break-all select-all min-w-0">{activeSha256}</code>
+              {activeSha256 && (
+                <button
+                  type="button"
+                  onClick={() => void handleCopySha256()}
+                  className={`tb-focus-ring inline-flex items-center justify-center gap-1.5 shrink-0 rounded-lg border px-2.5 py-1.5 font-sans text-xs font-medium transition-colors cursor-pointer ${
+                    effectiveCopyStatus === "copied"
+                      ? "border-emerald-300 bg-emerald-50 text-emerald-800"
+                      : effectiveCopyStatus === "failed"
+                        ? "border-rose-300 bg-rose-50 text-rose-800"
+                        : "border-[var(--tb-border)] bg-[var(--tb-soft)]/70 text-[var(--tb-ink)] hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)]"
+                  }`}
+                >
+                  {effectiveCopyStatus === "copied" ? (
+                    <Check size={14} aria-hidden="true" />
+                  ) : (
+                    <Copy size={14} aria-hidden="true" />
+                  )}
+                  <span>
+                    {effectiveCopyStatus === "copied"
+                      ? copy.sha256Copied
+                      : effectiveCopyStatus === "failed"
+                        ? copy.sha256CopyFailed
+                        : copy.copySha256}
+                  </span>
+                </button>
+              )}
+              <LiveRegion message={copyAnnouncement} debounceMs={0} />
             </dd>
           </div>
           <div>
@@ -1884,7 +2007,7 @@ export function PluginDetailView({
                           >
                             <button
                               type="button"
-                              onClick={() => void selectVersion(release.version)}
+                              onClick={() => selectVersion(release.version)}
                               aria-pressed={isSelected}
                               className="tb-focus-ring inline-flex items-center gap-1.5 rounded-sm hover:text-[var(--tb-violet)] focus-visible:underline cursor-pointer"
                             >
@@ -1972,16 +2095,58 @@ export function PluginDetailView({
           </div>
         )}
 
-        {readmeFailed && (
+        {readmeStatus === "loading" && (
+          <section
+            className="mt-14 pt-10 border-t border-[var(--tb-border)]"
+            aria-label={copy.readmeLoading}
+            aria-busy="true"
+          >
+            <StatusBanner tone="loading" className="mb-6">
+              <Loader2 size={15} className="animate-spin shrink-0 text-[var(--tb-violet)]" aria-hidden="true" />
+              <span>{copy.readmeLoading}</span>
+            </StatusBanner>
+            <div className="space-y-3" aria-hidden="true">
+              <div className="h-6 w-2/5 rounded-lg bg-[var(--tb-soft)] animate-pulse" />
+              <div className="h-4 w-full rounded-lg bg-[var(--tb-soft)] animate-pulse" />
+              <div className="h-4 w-11/12 rounded-lg bg-[var(--tb-soft)] animate-pulse" />
+              <div className="h-4 w-3/4 rounded-lg bg-[var(--tb-soft)] animate-pulse" />
+            </div>
+          </section>
+        )}
+
+        {readmeStatus === "error" && (
           <StatusBanner
             tone="warning"
-            className="mt-8 border-amber-200/70 bg-amber-50/60 text-amber-800"
+            className="mt-8 border-amber-200/70 bg-amber-50/60 text-amber-900"
           >
-            {copy.readmeUnavailable}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <span>{copy.readmeUnavailable}</span>
+              <div className="flex flex-wrap items-center gap-3 shrink-0">
+                <button
+                  type="button"
+                  onClick={retryReadme}
+                  className="tb-focus-ring inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-semibold text-amber-950 hover:bg-amber-100/70 transition-colors cursor-pointer"
+                >
+                  <RotateCcw size={13} aria-hidden="true" />
+                  <span>{copy.retryAction}</span>
+                </button>
+                {resolvedRepositoryUrl && (
+                  <a
+                    href={resolvedRepositoryUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="tb-focus-ring inline-flex items-center gap-1 rounded-sm text-xs font-semibold text-[var(--tb-violet)] hover:text-[var(--tb-deep)] hover:underline transition-colors"
+                  >
+                    <span>{isGitHubSource ? copy.openRepository : copy.openProjectHomepage}</span>
+                    <ArrowUpRight size={14} aria-hidden="true" />
+                  </a>
+                )}
+              </div>
+            </div>
           </StatusBanner>
         )}
 
-        {readmeHtml ? (
+        {readmeStatus !== "loading" && readmeHtml ? (
           <section
             className="mt-14 pt-10 border-t border-[var(--tb-border)]"
             aria-label={copy.pluginDocumentationLabel}

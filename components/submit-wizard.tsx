@@ -57,11 +57,14 @@ const FIXED_PLUGIN_CATEGORIES = [
 ] as const;
 import {
   CHUNK_BYTE_SIZE,
+  CHUNK_UPLOAD_CONCURRENCY,
   CHUNK_UPLOAD_THRESHOLD_BYTES,
   MAX_TOTAL_UPLOAD_BYTES,
   packDirectoryEntriesToZipBytes,
   sha256HexBrowser,
   sliceBytesIntoChunks,
+  toArrayBufferView,
+  uploadChunksConcurrently,
 } from "@/lib/submissions/client-chunk-packer";
 import type { ChunkedUploadDescriptor } from "@/lib/submissions/chunk-staging.d.mts";
 
@@ -593,50 +596,57 @@ export function SubmitWizard() {
         .map((b) => b.toString(16).padStart(2, "0"))
         .join("");
       const uploadId = `up_${Date.now().toString(36)}_${randomHex}`;
-      const receipts: string[] = [];
+      setUploadProgressText(
+        copy.submit.uploadingChunksProgress
+          .replace("{current}", "0")
+          .replace("{total}", String(slices.length)),
+      );
 
-      for (let idx = 0; idx < slices.length; idx += 1) {
-        setUploadProgressText(
-          copy.submit.uploadingChunksProgress
-            .replace("{current}", String(idx + 1))
-            .replace("{total}", String(slices.length)),
-        );
-        const slice = slices[idx];
-        const chunkSha256 = await sha256HexBrowser(slice);
-        const chunkCopy = new Uint8Array(slice.byteLength);
-        chunkCopy.set(slice);
-
-        const params = new URLSearchParams({
-          uploadId,
-          chunkIndex: String(idx),
-          totalChunks: String(slices.length),
-          sha256: chunkSha256,
-        });
-        const chunkResp = await fetch(
-          withBasePath(`/api/submissions/upload-chunk?${params.toString()}`),
-          {
-            method: "POST",
-            credentials: "same-origin",
-            headers: {
-              "Content-Type": "application/octet-stream",
+      const receipts = await uploadChunksConcurrently({
+        slices,
+        concurrency: CHUNK_UPLOAD_CONCURRENCY,
+        uploadChunk: async ({ slice, chunkIndex, totalChunks, signal }) => {
+          const chunkSha256 = await sha256HexBrowser(slice);
+          const params = new URLSearchParams({
+            uploadId,
+            chunkIndex: String(chunkIndex),
+            totalChunks: String(totalChunks),
+            sha256: chunkSha256,
+          });
+          const chunkResp = await fetch(
+            withBasePath(`/api/submissions/upload-chunk?${params.toString()}`),
+            {
+              method: "POST",
+              credentials: "same-origin",
+              headers: {
+                "Content-Type": "application/octet-stream",
+              },
+              body: toArrayBufferView(slice),
+              signal,
             },
-            body: chunkCopy.buffer,
-          },
-        );
-        const chunkJson = (await chunkResp.json().catch(() => ({}))) as {
-          ok?: boolean;
-          receipt?: string;
-          error?: { code?: string; message?: string };
-        };
-        if (!chunkResp.ok || !chunkJson.ok || typeof chunkJson.receipt !== "string") {
-          const err = new Error(chunkJson.error?.message || "Chunk upload failed") as Error & {
-            apiCode?: string;
+          );
+          const chunkJson = (await chunkResp.json().catch(() => ({}))) as {
+            ok?: boolean;
+            receipt?: string;
+            error?: { code?: string; message?: string };
           };
-          err.apiCode = chunkJson.error?.code;
-          throw err;
-        }
-        receipts.push(chunkJson.receipt);
-      }
+          if (!chunkResp.ok || !chunkJson.ok || typeof chunkJson.receipt !== "string") {
+            const err = new Error(chunkJson.error?.message || "Chunk upload failed") as Error & {
+              apiCode?: string;
+            };
+            err.apiCode = chunkJson.error?.code;
+            throw err;
+          }
+          return chunkJson.receipt;
+        },
+        onChunkComplete: (completed, total) => {
+          setUploadProgressText(
+            copy.submit.uploadingChunksProgress
+              .replace("{current}", String(completed))
+              .replace("{total}", String(total)),
+          );
+        },
+      });
 
       const descriptor: ChunkedUploadDescriptor = {
         fileName: archiveFileName,

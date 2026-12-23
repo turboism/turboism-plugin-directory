@@ -240,6 +240,7 @@ export type Copy = {
   hotUpdateRequiredRestart: string;
   activeFiltersLabel: string;
   clearAllFilters: string;
+  removeFilterLabel: string;
   authorFilterLabel: string;
   licenseFilterLabel: string;
   permissionsLabel: string;
@@ -263,6 +264,9 @@ export type Copy = {
   releaseDiffChanged: string;
   releaseDiffUnchanged: string;
   readmeUnavailable: string;
+  pluginDocumentationLabel: string;
+  downloadsCountLabel: string;
+  likePluginLabel: string;
   likeToggleFailed: string;
   retryAction: string;
   categoryNames: Record<string, string>;
@@ -346,6 +350,7 @@ const copy: Record<Language, Copy> = {
     hotUpdateRequiredRestart: "업데이트를 적용하려면 Cubism 재시작 필요",
     activeFiltersLabel: "적용된 필터:",
     clearAllFilters: "모두 지우기",
+    removeFilterLabel: "{filter} 필터 제거",
     authorFilterLabel: "작성자",
     licenseFilterLabel: "라이선스",
     permissionsLabel: "권한",
@@ -372,6 +377,9 @@ const copy: Record<Language, Copy> = {
     releaseDiffChanged: "변경됨",
     releaseDiffUnchanged: "동일",
     readmeUnavailable: "이 버전의 문서를 불러올 수 없습니다.",
+    pluginDocumentationLabel: "플러그인 문서",
+    downloadsCountLabel: "다운로드: {count}",
+    likePluginLabel: "{name} 좋아요 ({count})",
     likeToggleFailed: "좋아요 상태를 업데이트하지 못했습니다. 다시 시도해 주세요.",
     retryAction: "다시 시도",
     categoryNames: {
@@ -698,6 +706,7 @@ const copy: Record<Language, Copy> = {
     hotUpdateRequiredRestart: "Restart Cubism to apply updates",
     activeFiltersLabel: "Active filters:",
     clearAllFilters: "Clear all",
+    removeFilterLabel: "Remove {filter} filter",
     authorFilterLabel: "Author",
     licenseFilterLabel: "License",
     permissionsLabel: "Permissions",
@@ -724,6 +733,9 @@ const copy: Record<Language, Copy> = {
     releaseDiffChanged: "Changed",
     releaseDiffUnchanged: "Unchanged",
     readmeUnavailable: "Documentation is unavailable for this version.",
+    pluginDocumentationLabel: "Plugin documentation",
+    downloadsCountLabel: "Downloads: {count}",
+    likePluginLabel: "Like {name} ({count})",
     likeToggleFailed: "Couldn't update like. Please try again.",
     retryAction: "Retry",
     categoryNames: {
@@ -1050,6 +1062,7 @@ const copy: Record<Language, Copy> = {
     hotUpdateRequiredRestart: "更新后需重启 Cubism",
     activeFiltersLabel: "已启用的筛选：",
     clearAllFilters: "清除全部",
+    removeFilterLabel: "移除{filter}筛选",
     authorFilterLabel: "作者",
     licenseFilterLabel: "许可证",
     permissionsLabel: "声明权限",
@@ -1076,6 +1089,9 @@ const copy: Record<Language, Copy> = {
     releaseDiffChanged: "有变化",
     releaseDiffUnchanged: "无变化",
     readmeUnavailable: "此版本文档暂不可用。",
+    pluginDocumentationLabel: "插件文档",
+    downloadsCountLabel: "下载量：{count}",
+    likePluginLabel: "点赞 {name}（{count}）",
     likeToggleFailed: "点赞状态更新失败，请重试。",
     retryAction: "重试",
     categoryNames: {
@@ -1402,6 +1418,7 @@ const copy: Record<Language, Copy> = {
     hotUpdateRequiredRestart: "更新の適用には Cubism の再起動が必要",
     activeFiltersLabel: "適用中のフィルター：",
     clearAllFilters: "すべてクリア",
+    removeFilterLabel: "{filter}フィルターを削除",
     authorFilterLabel: "作成者",
     licenseFilterLabel: "ライセンス",
     permissionsLabel: "権限",
@@ -1428,6 +1445,9 @@ const copy: Record<Language, Copy> = {
     releaseDiffChanged: "変更あり",
     releaseDiffUnchanged: "変更なし",
     readmeUnavailable: "このバージョンのドキュメントは利用できません。",
+    pluginDocumentationLabel: "プラグインドキュメント",
+    downloadsCountLabel: "ダウンロード数：{count}",
+    likePluginLabel: "{name}にいいね ({count})",
     likeToggleFailed: "いいねの更新に失敗しました。もう一度お試しください。",
     retryAction: "再試行",
     categoryNames: {

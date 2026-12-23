@@ -78,7 +78,12 @@ export interface DevMockSimulatedPr {
 }
 
 export function buildDevMockJarBytes(): Buffer;
-export function getDevMockUser(): { githubId: number; login: string; name: string; avatarUrl: string };
+export function getDevMockUser(): {
+  githubId: number;
+  login: string;
+  name: string;
+  avatarUrl: string;
+};
 export function isDevMockRepository(fullName: string): boolean;
 export function getDevMockRepositoryByFullName(fullName: string): DevMockRepository | null;
 export function getDevMockRepositories(): DevMockRepository[];

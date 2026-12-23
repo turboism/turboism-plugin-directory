@@ -11,10 +11,7 @@ export interface PreflightIssue {
 }
 
 export type SubmissionVerificationReason =
-  | "repo_owner"
-  | "org_public_member"
-  | "publishers_manifest"
-  | "direct_package_upload";
+  "repo_owner" | "org_public_member" | "publishers_manifest" | "direct_package_upload";
 
 export interface SubmissionSubmitterInput {
   githubId: number;
@@ -93,8 +90,7 @@ export type SubmissionPreflightResult =
   | { ok: false; errors: PreflightIssue[] };
 
 export type ValidateSubmissionManifestResult =
-  | { ok: true; manifest: SubmissionManifest }
-  | { ok: false; errors: PreflightIssue[] };
+  { ok: true; manifest: SubmissionManifest } | { ok: false; errors: PreflightIssue[] };
 
 export type NormalizeOverridesResult =
   | {

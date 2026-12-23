@@ -142,12 +142,16 @@ test("findStrictZipEocd rejects trailing junk, ZIP64 locator, multi-disk, and ZI
   multiDisk.writeUInt16LE(1, multiDisk.byteLength - ZIP_EOCD_SIZE + 4);
   assert.throws(
     () => findStrictZipEocd(multiDisk),
-    (err) => err instanceof ZipArchiveError && err.code === ZIP_ERROR_CODES.MULTI_DISK_NOT_SUPPORTED,
+    (err) =>
+      err instanceof ZipArchiveError && err.code === ZIP_ERROR_CODES.MULTI_DISK_NOT_SUPPORTED,
   );
 
   // Central directory does not end at EOCD
   const badCdBounds = Buffer.from(base);
-  badCdBounds.writeUInt32LE(badCdBounds.readUInt32LE(badCdBounds.byteLength - ZIP_EOCD_SIZE + 12) + 4, badCdBounds.byteLength - ZIP_EOCD_SIZE + 12);
+  badCdBounds.writeUInt32LE(
+    badCdBounds.readUInt32LE(badCdBounds.byteLength - ZIP_EOCD_SIZE + 12) + 4,
+    badCdBounds.byteLength - ZIP_EOCD_SIZE + 12,
+  );
   assert.throws(
     () => findStrictZipEocd(badCdBounds),
     (err) => err instanceof ZipArchiveError && err.code === ZIP_ERROR_CODES.CD_BOUNDS_INVALID,
@@ -181,7 +185,8 @@ test("parseZipCentralDirectory enforces entry count, encryption, ZIP64 entries, 
   encrypted.writeUInt16LE(0x0001, eocd.cdOffset + 8);
   assert.throws(
     () => parseZipCentralDirectory(encrypted),
-    (err) => err instanceof ZipArchiveError && err.code === ZIP_ERROR_CODES.ENCRYPTED_ENTRY_NOT_ALLOWED,
+    (err) =>
+      err instanceof ZipArchiveError && err.code === ZIP_ERROR_CODES.ENCRYPTED_ENTRY_NOT_ALLOWED,
   );
 
   // ZIP64 entry sentinel rejected
@@ -208,10 +213,16 @@ test("readZipEntryBytes validates local/central header agreement, ratio limits, 
 
   // Happy paths: STORED, DEFLATE, and 0-byte DEFLATE
   const storedEntry = parseZipCentralDirectory(storedZip).entries[0];
-  assert.equal(readZipEntryBytes(storedZip, storedEntry, { maxBytes: 1024 }).toString("utf8"), "hello stored");
+  assert.equal(
+    readZipEntryBytes(storedZip, storedEntry, { maxBytes: 1024 }).toString("utf8"),
+    "hello stored",
+  );
 
   const deflatedEntry = parseZipCentralDirectory(deflatedZip).entries[0];
-  assert.equal(readZipEntryBytes(deflatedZip, deflatedEntry, { maxBytes: 1024 }).toString("utf8"), "hello deflated");
+  assert.equal(
+    readZipEntryBytes(deflatedZip, deflatedEntry, { maxBytes: 1024 }).toString("utf8"),
+    "hello deflated",
+  );
 
   const emptyEntry = parseZipCentralDirectory(emptyDeflatedZip).entries[0];
   assert.equal(readZipEntryBytes(emptyDeflatedZip, emptyEntry, { maxBytes: 0 }).byteLength, 0);
@@ -245,15 +256,23 @@ test("readZipEntryBytes validates local/central header agreement, ratio limits, 
   nameMismatch.write("xxxxxxxx.txt", 30, "utf8");
   assert.throws(
     () => readZipEntryBytes(nameMismatch, deflatedEntry, { maxBytes: 1024 }),
-    (err) => err instanceof ZipArchiveError && err.code === ZIP_ERROR_CODES.LOCAL_CENTRAL_NAME_MISMATCH,
+    (err) =>
+      err instanceof ZipArchiveError && err.code === ZIP_ERROR_CODES.LOCAL_CENTRAL_NAME_MISMATCH,
   );
 
   // Compression ratio cap
-  const highlyCompressible = makeZip([{ name: "zeros.bin", data: Buffer.alloc(100_000, 0), method: 8 }]);
+  const highlyCompressible = makeZip([
+    { name: "zeros.bin", data: Buffer.alloc(100_000, 0), method: 8 },
+  ]);
   const zeroEntry = parseZipCentralDirectory(highlyCompressible).entries[0];
   assert.throws(
-    () => readZipEntryBytes(highlyCompressible, zeroEntry, { maxBytes: 200_000, maxCompressionRatio: 100 }),
-    (err) => err instanceof ZipArchiveError && err.code === ZIP_ERROR_CODES.COMPRESSION_RATIO_EXCEEDED,
+    () =>
+      readZipEntryBytes(highlyCompressible, zeroEntry, {
+        maxBytes: 200_000,
+        maxCompressionRatio: 100,
+      }),
+    (err) =>
+      err instanceof ZipArchiveError && err.code === ZIP_ERROR_CODES.COMPRESSION_RATIO_EXCEEDED,
   );
 
   // Exact uncompressed size mismatch
@@ -261,7 +280,8 @@ test("readZipEntryBytes validates local/central header agreement, ratio limits, 
   const badSizeEntry = { ...deflatedEntry, uncompressedSize: deflatedEntry.uncompressedSize + 5 };
   assert.throws(
     () => readZipEntryBytes(badSizeZip, badSizeEntry, { maxBytes: 1024 }),
-    (err) => err instanceof ZipArchiveError && err.code === ZIP_ERROR_CODES.UNCOMPRESSED_SIZE_MISMATCH,
+    (err) =>
+      err instanceof ZipArchiveError && err.code === ZIP_ERROR_CODES.UNCOMPRESSED_SIZE_MISMATCH,
   );
 
   // Unsupported method
@@ -270,7 +290,8 @@ test("readZipEntryBytes validates local/central header agreement, ratio limits, 
   const unsupportedEntry = { ...storedEntry, method: 99 };
   assert.throws(
     () => readZipEntryBytes(unsupportedMethodZip, unsupportedEntry, { maxBytes: 1024 }),
-    (err) => err instanceof ZipArchiveError && err.code === ZIP_ERROR_CODES.UNSUPPORTED_COMPRESSION_METHOD,
+    (err) =>
+      err instanceof ZipArchiveError && err.code === ZIP_ERROR_CODES.UNSUPPORTED_COMPRESSION_METHOD,
   );
 });
 

@@ -8,10 +8,7 @@ import {
   buildDeterministicJarBytes,
   normalizeUploadedArchive,
 } from "../../lib/submissions/archive-normalizer.mjs";
-import {
-  sealChunkReceipt,
-  verifyChunkReceipt,
-} from "../../lib/submissions/chunk-staging.mjs";
+import { sealChunkReceipt, verifyChunkReceipt } from "../../lib/submissions/chunk-staging.mjs";
 import {
   filterAndCleanDirectoryEntryPath,
   packDirectoryEntriesToZipBytes,
@@ -128,7 +125,10 @@ function buildLargePluginArchiveZip() {
 
   return makeZip([
     { name: "heavy-atlas-folder/build/libs/heavy-atlas-packer-2.1.0.jar", data: innerJar },
-    { name: "heavy-atlas-folder/README.md", data: "# Heavy Atlas Packer\n\nUploaded via 3 MiB stateless chunks!\n" },
+    {
+      name: "heavy-atlas-folder/README.md",
+      data: "# Heavy Atlas Packer\n\nUploaded via 3 MiB stateless chunks!\n",
+    },
   ]);
 }
 
@@ -248,7 +248,10 @@ test("end-to-end multi-request >5 MiB chunked upload: stages 3 MiB Git Blobs, re
   const sessionToken = sealSession(TEST_USER, TEST_SESSION_SECRET);
 
   const archiveBytes = buildLargePluginArchiveZip();
-  assert.ok(archiveBytes.byteLength > 5 * 1024 * 1024, "Archive must exceed Vercel 4.5 MB single-request limit");
+  assert.ok(
+    archiveBytes.byteLength > 5 * 1024 * 1024,
+    "Archive must exceed Vercel 4.5 MB single-request limit",
+  );
 
   const TWO_MIB = 2 * 1024 * 1024;
   const slices = sliceBytesIntoChunks(new Uint8Array(archiveBytes), TWO_MIB);
@@ -263,10 +266,16 @@ test("end-to-end multi-request >5 MiB chunked upload: stages 3 MiB Git Blobs, re
     const url = String(rawUrl);
     const method = (init.method ?? "GET").toUpperCase();
 
-    if (url === "https://api.github.com/app/installations/54321/access_tokens" && method === "POST") {
+    if (
+      url === "https://api.github.com/app/installations/54321/access_tokens" &&
+      method === "POST"
+    ) {
       return new Response(JSON.stringify({ token: "ghs_chunk_tok" }), { status: 201 });
     }
-    if (url === "https://api.github.com/repos/turboism/turboism-plugin-directory/git/blobs" && method === "POST") {
+    if (
+      url === "https://api.github.com/repos/turboism/turboism-plugin-directory/git/blobs" &&
+      method === "POST"
+    ) {
       const parsed = JSON.parse(init.body);
       assert.equal(parsed.encoding, "base64");
       const rawBuf = Buffer.from(parsed.content, "base64");
@@ -274,7 +283,12 @@ test("end-to-end multi-request >5 MiB chunked upload: stages 3 MiB Git Blobs, re
       githubBlobs.set(blobSha, rawBuf);
       return new Response(JSON.stringify({ sha: blobSha }), { status: 201 });
     }
-    if (url.startsWith("https://api.github.com/repos/turboism/turboism-plugin-directory/git/blobs/") && method === "GET") {
+    if (
+      url.startsWith(
+        "https://api.github.com/repos/turboism/turboism-plugin-directory/git/blobs/",
+      ) &&
+      method === "GET"
+    ) {
       const sha = url.split("/").pop();
       const stored = githubBlobs.get(sha);
       if (!stored) {
@@ -285,38 +299,66 @@ test("end-to-end multi-request >5 MiB chunked upload: stages 3 MiB Git Blobs, re
         headers: { "Content-Type": "application/octet-stream" },
       });
     }
-    if (url.startsWith("https://api.github.com/repos/turboism/turboism-plugin-directory/pulls?state=open")) {
+    if (
+      url.startsWith(
+        "https://api.github.com/repos/turboism/turboism-plugin-directory/pulls?state=open",
+      )
+    ) {
       return new Response(JSON.stringify([]), { status: 200 });
     }
-    if (url.startsWith("https://api.github.com/repos/turboism/turboism-plugin-directory/issues?state=open")) {
+    if (
+      url.startsWith(
+        "https://api.github.com/repos/turboism/turboism-plugin-directory/issues?state=open",
+      )
+    ) {
       return new Response(JSON.stringify([]), { status: 200 });
     }
-    if (url === "https://api.github.com/repos/turboism/turboism-plugin-directory" && method === "GET") {
+    if (
+      url === "https://api.github.com/repos/turboism/turboism-plugin-directory" &&
+      method === "GET"
+    ) {
       return new Response(
-        JSON.stringify({ id: DIRECTORY_HOSTED_REPO_ID, full_name: "turboism/turboism-plugin-directory" }),
+        JSON.stringify({
+          id: DIRECTORY_HOSTED_REPO_ID,
+          full_name: "turboism/turboism-plugin-directory",
+        }),
         { status: 200 },
       );
     }
-    if (url === "https://api.github.com/repos/turboism/turboism-plugin-directory/git/ref/heads/main") {
+    if (
+      url === "https://api.github.com/repos/turboism/turboism-plugin-directory/git/ref/heads/main"
+    ) {
       return new Response(JSON.stringify({ object: { sha: "f".repeat(40) } }), { status: 200 });
     }
-    if (url === "https://api.github.com/repos/turboism/turboism-plugin-directory/releases/tags/third-party-heavy-asset-creator-atlas-packer-v2.1.0" && method === "GET") {
+    if (
+      url ===
+        "https://api.github.com/repos/turboism/turboism-plugin-directory/releases/tags/third-party-heavy-asset-creator-atlas-packer-v2.1.0" &&
+      method === "GET"
+    ) {
       return new Response(JSON.stringify({ message: "Not Found" }), { status: 404 });
     }
-    if (url === "https://api.github.com/repos/turboism/turboism-plugin-directory/releases" && method === "POST") {
+    if (
+      url === "https://api.github.com/repos/turboism/turboism-plugin-directory/releases" &&
+      method === "POST"
+    ) {
       const body = JSON.parse(init.body);
       return new Response(
         JSON.stringify({
           id: 955,
           tag_name: body.tag_name,
           published_at: "2026-12-21T04:00:00Z",
-          upload_url: "https://uploads.github.com/repos/turboism/turboism-plugin-directory/releases/955/assets{?name,label}",
+          upload_url:
+            "https://uploads.github.com/repos/turboism/turboism-plugin-directory/releases/955/assets{?name,label}",
           assets: [],
         }),
         { status: 201 },
       );
     }
-    if (url.startsWith("https://uploads.github.com/repos/turboism/turboism-plugin-directory/releases/955/assets?name=")) {
+    if (
+      url.startsWith(
+        "https://uploads.github.com/repos/turboism/turboism-plugin-directory/releases/955/assets?name=",
+      )
+    ) {
       const assetName = new URL(url).searchParams.get("name");
       uploadedReleaseJar = Buffer.from(init.body);
       return new Response(
@@ -329,36 +371,75 @@ test("end-to-end multi-request >5 MiB chunked upload: stages 3 MiB Git Blobs, re
         { status: 201 },
       );
     }
-    if (url === "https://api.github.com/repos/turboism/turboism-plugin-directory/git/ref/tags/third-party-heavy-asset-creator-atlas-packer-v2.1.0") {
-      return new Response(JSON.stringify({ object: { type: "commit", sha: "f".repeat(40) } }), { status: 200 });
+    if (
+      url ===
+      "https://api.github.com/repos/turboism/turboism-plugin-directory/git/ref/tags/third-party-heavy-asset-creator-atlas-packer-v2.1.0"
+    ) {
+      return new Response(JSON.stringify({ object: { type: "commit", sha: "f".repeat(40) } }), {
+        status: 200,
+      });
     }
-    if (url.startsWith("https://api.github.com/repos/turboism/turboism-plugin-directory/git/ref/heads/submission/")) {
+    if (
+      url.startsWith(
+        "https://api.github.com/repos/turboism/turboism-plugin-directory/git/ref/heads/submission/",
+      )
+    ) {
       return new Response(JSON.stringify({ message: "Not Found" }), { status: 404 });
     }
-    if (url === "https://api.github.com/repos/turboism/turboism-plugin-directory/git/refs" && method === "POST") {
-      return new Response(JSON.stringify({ ref: "refs/heads/submission/heavy-asset-creator-atlas-packer-v2.1.0" }), { status: 201 });
+    if (
+      url === "https://api.github.com/repos/turboism/turboism-plugin-directory/git/refs" &&
+      method === "POST"
+    ) {
+      return new Response(
+        JSON.stringify({ ref: "refs/heads/submission/heavy-asset-creator-atlas-packer-v2.1.0" }),
+        { status: 201 },
+      );
     }
-    if (url.startsWith("https://api.github.com/repos/turboism/turboism-plugin-directory/contents/catalog/v2/submissions/") && method === "GET") {
+    if (
+      url.startsWith(
+        "https://api.github.com/repos/turboism/turboism-plugin-directory/contents/catalog/v2/submissions/",
+      ) &&
+      method === "GET"
+    ) {
       return new Response(JSON.stringify({ message: "Not Found" }), { status: 404 });
     }
-    if (url.startsWith("https://api.github.com/repos/turboism/turboism-plugin-directory/contents/catalog/v2/submissions/") && method === "PUT") {
+    if (
+      url.startsWith(
+        "https://api.github.com/repos/turboism/turboism-plugin-directory/contents/catalog/v2/submissions/",
+      ) &&
+      method === "PUT"
+    ) {
       const putPayload = JSON.parse(init.body);
       committedManifest = JSON.parse(Buffer.from(putPayload.content, "base64").toString("utf8"));
       return new Response(JSON.stringify({ content: { path: url } }), { status: 201 });
     }
-    if (url === "https://api.github.com/repos/turboism/turboism-plugin-directory/pulls" && method === "POST") {
+    if (
+      url === "https://api.github.com/repos/turboism/turboism-plugin-directory/pulls" &&
+      method === "POST"
+    ) {
       return new Response(
         JSON.stringify({ number: 88, html_url: `${DIRECTORY_HOSTED_REPO_URL}/pull/88` }),
         { status: 201 },
       );
     }
-    if (url === "https://api.github.com/repos/turboism/turboism-plugin-directory/issues/88/labels" && method === "POST") {
+    if (
+      url === "https://api.github.com/repos/turboism/turboism-plugin-directory/issues/88/labels" &&
+      method === "POST"
+    ) {
       return new Response(JSON.stringify([]), { status: 200 });
     }
-    if (url === "https://api.github.com/repos/turboism/turboism-plugin-directory/pulls/88/merge" && method === "PUT") {
+    if (
+      url === "https://api.github.com/repos/turboism/turboism-plugin-directory/pulls/88/merge" &&
+      method === "PUT"
+    ) {
       return new Response(JSON.stringify({ sha: "f".repeat(40), merged: true }), { status: 200 });
     }
-    if (url.startsWith("https://api.github.com/repos/turboism/turboism-plugin-directory/git/refs/heads/submission/") && method === "DELETE") {
+    if (
+      url.startsWith(
+        "https://api.github.com/repos/turboism/turboism-plugin-directory/git/refs/heads/submission/",
+      ) &&
+      method === "DELETE"
+    ) {
       return new Response(null, { status: 204 });
     }
     throw new Error(`Unhandled mock fetch ${method} ${url}`);
@@ -463,7 +544,11 @@ test("end-to-end multi-request >5 MiB chunked upload: stages 3 MiB Git Blobs, re
   assert.equal(committedManifest.plugin.slug, "heavy-asset-creator-atlas-packer");
   assert.equal(committedManifest.release.category, "workflow");
   assert.deepEqual(committedManifest.release.tags, ["lut", "hd-atlas"]);
-  assert.equal(githubBlobs.size, blobsBeforeSubmit, "Submit must reuse staged chunk blobs without creating new blobs");
+  assert.equal(
+    githubBlobs.size,
+    blobsBeforeSubmit,
+    "Submit must reuse staged chunk blobs without creating new blobs",
+  );
   assert.ok(uploadedReleaseJar && uploadedReleaseJar.byteLength > 5 * 1024 * 1024);
   assert.equal(committedManifest.release.artifact.sha256, sha256Hex(uploadedReleaseJar));
 });

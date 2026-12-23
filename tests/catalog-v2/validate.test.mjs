@@ -51,13 +51,39 @@ test("catalog localizations accept optional zh-Hant and ko in canonical order", 
   const localizations = {
     "zh-Hans": { name: "项目检查器", summary: "检查当前 Cubism 项目与工作区。" },
     "zh-Hant": { name: "專案檢查器", summary: "檢查目前 Cubism 專案與工作區。" },
-    ja: { name: "プロジェクトインスペクター", summary: "アクティブな Cubism プロジェクトを検査します。" },
+    ja: {
+      name: "プロジェクトインスペクター",
+      summary: "アクティブな Cubism プロジェクトを検査します。",
+    },
     ko: { name: "프로젝트 인스펙터", summary: "활성 Cubism 프로젝트와 작업 공간을 검사합니다." },
   };
-  const catalog = ok(Buffer.from(JSON.stringify(makeCatalog({ plugins: [makePlugin({ localizations })] }))));
-  assert.deepEqual(Object.keys(catalog.plugins[0].localizations), ["zh-Hans", "zh-Hant", "ja", "ko"]);
-  invalid(Buffer.from(JSON.stringify(makeCatalog({ plugins: [makePlugin({ localizations: { ko: { name: "", summary: "b" } } })] }))));
-  invalid(Buffer.from(JSON.stringify(makeCatalog({ plugins: [makePlugin({ localizations: { "zh-Hant": { name: "a", summary: "" } } })] }))));
+  const catalog = ok(
+    Buffer.from(JSON.stringify(makeCatalog({ plugins: [makePlugin({ localizations })] }))),
+  );
+  assert.deepEqual(Object.keys(catalog.plugins[0].localizations), [
+    "zh-Hans",
+    "zh-Hant",
+    "ja",
+    "ko",
+  ]);
+  invalid(
+    Buffer.from(
+      JSON.stringify(
+        makeCatalog({
+          plugins: [makePlugin({ localizations: { ko: { name: "", summary: "b" } } })],
+        }),
+      ),
+    ),
+  );
+  invalid(
+    Buffer.from(
+      JSON.stringify(
+        makeCatalog({
+          plugins: [makePlugin({ localizations: { "zh-Hant": { name: "a", summary: "" } } })],
+        }),
+      ),
+    ),
+  );
 });
 
 test("unknown fields reject at every object level", () => {
@@ -65,13 +91,34 @@ test("unknown fields reject at every object level", () => {
     makeCatalog({ extra: true }),
     makeCatalog({ plugins: [makePlugin({ extra: true })] }),
     makeCatalog({ plugins: [makePlugin({ releases: [makeRelease({ extra: true })] })] }),
-    makeCatalog({ plugins: [makePlugin({ releases: [makeRelease({ artifact: { ...makeRelease().artifact, extra: true } })] })] }),
-    makeCatalog({ plugins: [makePlugin({ releases: [makeRelease({ dependencies: [{ ...makeRelease().dependencies[0], extra: true }] })] })] }),
-    makeCatalog({ plugins: [makePlugin({ localizations: { "zh-Hans": { name: "a", summary: "b", extra: true } } })] }),
+    makeCatalog({
+      plugins: [
+        makePlugin({
+          releases: [makeRelease({ artifact: { ...makeRelease().artifact, extra: true } })],
+        }),
+      ],
+    }),
+    makeCatalog({
+      plugins: [
+        makePlugin({
+          releases: [
+            makeRelease({ dependencies: [{ ...makeRelease().dependencies[0], extra: true }] }),
+          ],
+        }),
+      ],
+    }),
+    makeCatalog({
+      plugins: [
+        makePlugin({ localizations: { "zh-Hans": { name: "a", summary: "b", extra: true } } }),
+      ],
+    }),
   ];
   for (const catalog of cases) {
     const errors = invalid(Buffer.from(JSON.stringify(catalog)));
-    assert.ok(errors.some((issue) => issue.message.includes("unknown field")), `expected unknown-field issue in ${JSON.stringify(errors)}`);
+    assert.ok(
+      errors.some((issue) => issue.message.includes("unknown field")),
+      `expected unknown-field issue in ${JSON.stringify(errors)}`,
+    );
   }
 });
 
@@ -98,7 +145,14 @@ test("missing required fields reject", () => {
 test("wrong format and schema version reject", () => {
   invalid(Buffer.from(JSON.stringify(makeCatalog({ format: "turboism.plugin.catalog.v2" }))));
   invalid(Buffer.from(JSON.stringify(makeCatalog({ schemaVersion: 1 }))));
-  const sig = { format: "turboism.plugin.catalog.signature", schemaVersion: 1, algorithm: "Ed25519", keyId: "a-b", catalogSha256: "0".repeat(64), signature: "A".repeat(88) };
+  const sig = {
+    format: "turboism.plugin.catalog.signature",
+    schemaVersion: 1,
+    algorithm: "Ed25519",
+    keyId: "a-b",
+    catalogSha256: "0".repeat(64),
+    signature: "A".repeat(88),
+  };
   const envelopeCheck = validateEnvelopeBytes(Buffer.from(JSON.stringify(sig)));
   assert.ok(!envelopeCheck.ok);
   assert.ok(envelopeCheck.errors.some((issue) => issue.path === "signature.schemaVersion"));
@@ -112,19 +166,32 @@ test("duplicate plugin ids, slugs, and release versions reject", () => {
   const duplicateSlug = makePlugin({ slug: "project-inspector" });
   invalid(Buffer.from(JSON.stringify(makeCatalog({ plugins: [plugin, duplicateSlug] }))));
   const releases = [makeRelease(), makeRelease({ version: "0.1.0" })];
-  const errors = invalid(Buffer.from(JSON.stringify(makeCatalog({ plugins: [makePlugin({ releases })] }))));
+  const errors = invalid(
+    Buffer.from(JSON.stringify(makeCatalog({ plugins: [makePlugin({ releases })] }))),
+  );
   assert.ok(errors.some((issue) => issue.message.includes("duplicate release version")));
 });
 
 test("release versions must be strictly ascending", () => {
-  const releases = [makeRelease({ version: "0.2.0", publishedAt: "2026-08-16T00:00:00Z" }), makeRelease({ version: "0.1.0", publishedAt: "2026-08-15T00:00:00Z" })];
-  const errors = invalid(Buffer.from(JSON.stringify(makeCatalog({ plugins: [makePlugin({ releases })] }))));
+  const releases = [
+    makeRelease({ version: "0.2.0", publishedAt: "2026-08-16T00:00:00Z" }),
+    makeRelease({ version: "0.1.0", publishedAt: "2026-08-15T00:00:00Z" }),
+  ];
+  const errors = invalid(
+    Buffer.from(JSON.stringify(makeCatalog({ plugins: [makePlugin({ releases })] }))),
+  );
   assert.ok(errors.some((issue) => issue.message.includes("strictly ascending")));
 });
 
 test("version grammar rejects prerelease and leading zeros", () => {
   for (const version of ["0.1.0-beta", "01.0.0", "1.0", "1.0.0.1", "v1.0.0"]) {
-    invalid(Buffer.from(JSON.stringify(makeCatalog({ plugins: [makePlugin({ releases: [makeRelease({ version })] })] }))));
+    invalid(
+      Buffer.from(
+        JSON.stringify(
+          makeCatalog({ plugins: [makePlugin({ releases: [makeRelease({ version })] })] }),
+        ),
+      ),
+    );
   }
 });
 
@@ -153,14 +220,24 @@ test("plugin count cap: 10,000 (unreachable through bytes; checked on the parsed
 test("release count cap: 100 per plugin", () => {
   const releases = [];
   for (let i = 0; i < 101; i += 1) {
-    releases.push(makeRelease({ version: `0.1.${i}`, publishedAt: `2026-08-15T00:00:0${i % 10}Z` }));
+    releases.push(
+      makeRelease({ version: `0.1.${i}`, publishedAt: `2026-08-15T00:00:0${i % 10}Z` }),
+    );
   }
-  const errors = invalid(Buffer.from(JSON.stringify(makeCatalog({ plugins: [makePlugin({ releases })] }))));
+  const errors = invalid(
+    Buffer.from(JSON.stringify(makeCatalog({ plugins: [makePlugin({ releases })] }))),
+  );
   assert.ok(errors.some((issue) => issue.message.includes("between 1 and 100 items")));
 });
 
 test("tag bounds: count, length, duplicate, grammar; empty tags are valid", () => {
-  ok(Buffer.from(JSON.stringify(makeCatalog({ plugins: [makePlugin({ releases: [makeRelease({ tags: [] })] })] }))));
+  ok(
+    Buffer.from(
+      JSON.stringify(
+        makeCatalog({ plugins: [makePlugin({ releases: [makeRelease({ tags: [] })] })] }),
+      ),
+    ),
+  );
   const tagCases = [
     { tags: ["a"] },
     { tags: ["x".repeat(33)] },
@@ -169,34 +246,111 @@ test("tag bounds: count, length, duplicate, grammar; empty tags are valid", () =
     { tags: Array.from({ length: 13 }, (_, i) => `tag-${i}`) },
   ];
   for (const overrides of tagCases) {
-    invalid(Buffer.from(JSON.stringify(makeCatalog({ plugins: [makePlugin({ releases: [makeRelease(overrides)] })] }))));
+    invalid(
+      Buffer.from(
+        JSON.stringify(
+          makeCatalog({ plugins: [makePlugin({ releases: [makeRelease(overrides)] })] }),
+        ),
+      ),
+    );
   }
 });
 
 test("category bounds and grammar", () => {
   for (const category of ["a", "x".repeat(33), "Development", "dev tools"]) {
-    invalid(Buffer.from(JSON.stringify(makeCatalog({ plugins: [makePlugin({ releases: [makeRelease({ category })] })] }))));
+    invalid(
+      Buffer.from(
+        JSON.stringify(
+          makeCatalog({ plugins: [makePlugin({ releases: [makeRelease({ category })] })] }),
+        ),
+      ),
+    );
   }
 });
 
 test("official trust requires a registered category; reviewed third-party accepts unknown valid tokens", () => {
   for (const category of OFFICIAL_CATEGORIES) {
-    ok(Buffer.from(JSON.stringify(makeCatalog({ plugins: [makePlugin({ releases: [makeRelease({ category })] })] }))));
+    ok(
+      Buffer.from(
+        JSON.stringify(
+          makeCatalog({ plugins: [makePlugin({ releases: [makeRelease({ category })] })] }),
+        ),
+      ),
+    );
   }
-  const outside = invalid(Buffer.from(JSON.stringify(makeCatalog({ plugins: [makePlugin({ releases: [makeRelease({ category: "rendering" })] })] }))));
+  const outside = invalid(
+    Buffer.from(
+      JSON.stringify(
+        makeCatalog({
+          plugins: [makePlugin({ releases: [makeRelease({ category: "rendering" })] })],
+        }),
+      ),
+    ),
+  );
   assert.ok(outside.some((issue) => issue.message.includes("reviewed registry")));
   ok(
     Buffer.from(
-      JSON.stringify(makeCatalog({ plugins: [makePlugin({ trust: "reviewed-third-party", releases: [makeRelease({ category: "rendering" })] })] })),
+      JSON.stringify(
+        makeCatalog({
+          plugins: [
+            makePlugin({
+              trust: "reviewed-third-party",
+              releases: [makeRelease({ category: "rendering" })],
+            }),
+          ],
+        }),
+      ),
     ),
   );
 });
 
 test("requiresCubism / cubismVersions agreement", () => {
-  invalid(Buffer.from(JSON.stringify(makeCatalog({ plugins: [makePlugin({ releases: [makeRelease({ requiresCubism: true, cubismVersions: [] })] })] }))));
-  invalid(Buffer.from(JSON.stringify(makeCatalog({ plugins: [makePlugin({ releases: [makeRelease({ requiresCubism: false, cubismVersions: ["5.3.02"] })] })] }))));
-  invalid(Buffer.from(JSON.stringify(makeCatalog({ plugins: [makePlugin({ releases: [makeRelease({ cubismVersions: ["5.3.02", "5.3.02"] })] })] }))));
-  ok(Buffer.from(JSON.stringify(makeCatalog({ plugins: [makePlugin({ releases: [makeRelease({ requiresCubism: false, cubismVersions: [] })] })] }))));
+  invalid(
+    Buffer.from(
+      JSON.stringify(
+        makeCatalog({
+          plugins: [
+            makePlugin({ releases: [makeRelease({ requiresCubism: true, cubismVersions: [] })] }),
+          ],
+        }),
+      ),
+    ),
+  );
+  invalid(
+    Buffer.from(
+      JSON.stringify(
+        makeCatalog({
+          plugins: [
+            makePlugin({
+              releases: [makeRelease({ requiresCubism: false, cubismVersions: ["5.3.02"] })],
+            }),
+          ],
+        }),
+      ),
+    ),
+  );
+  invalid(
+    Buffer.from(
+      JSON.stringify(
+        makeCatalog({
+          plugins: [
+            makePlugin({ releases: [makeRelease({ cubismVersions: ["5.3.02", "5.3.02"] })] }),
+          ],
+        }),
+      ),
+    ),
+  );
+  ok(
+    Buffer.from(
+      JSON.stringify(
+        makeCatalog({
+          plugins: [
+            makePlugin({ releases: [makeRelease({ requiresCubism: false, cubismVersions: [] })] }),
+          ],
+        }),
+      ),
+    ),
+  );
 });
 
 test("artifact bounds: hashes, size, media type, file name, URL scheme", () => {
@@ -215,21 +369,65 @@ test("artifact bounds: hashes, size, media type, file name, URL scheme", () => {
     { url: "https://" },
   ];
   for (const artifact of cases) {
-    const errors = invalid(Buffer.from(JSON.stringify(makeCatalog({ plugins: [makePlugin({ releases: [makeRelease({ artifact: { ...base, ...artifact } })] })] }))));
+    const errors = invalid(
+      Buffer.from(
+        JSON.stringify(
+          makeCatalog({
+            plugins: [
+              makePlugin({ releases: [makeRelease({ artifact: { ...base, ...artifact } })] }),
+            ],
+          }),
+        ),
+      ),
+    );
     assert.ok(errors.length > 0, `expected rejection for ${JSON.stringify(artifact)}`);
   }
 });
 
 test("publishedAt rejects rollover, non-UTC, and garbage", () => {
-  for (const publishedAt of ["2026-02-30T00:00:00Z", "2026-08-15T00:00:00", "garbage", "2026-13-01T00:00:00Z", "2026-08-15T24:00:00Z"]) {
-    invalid(Buffer.from(JSON.stringify(makeCatalog({ plugins: [makePlugin({ releases: [makeRelease({ publishedAt })] })] }))));
+  for (const publishedAt of [
+    "2026-02-30T00:00:00Z",
+    "2026-08-15T00:00:00",
+    "garbage",
+    "2026-13-01T00:00:00Z",
+    "2026-08-15T24:00:00Z",
+  ]) {
+    invalid(
+      Buffer.from(
+        JSON.stringify(
+          makeCatalog({ plugins: [makePlugin({ releases: [makeRelease({ publishedAt })] })] }),
+        ),
+      ),
+    );
   }
 });
 
 test("version range must be exact, bounded [a,b) with a < b, or unbounded [a,)", () => {
-  ok(Buffer.from(JSON.stringify(makeCatalog({ plugins: [makePlugin({ releases: [makeRelease({ turboismApi: "[0.67.0,)" })] })] }))));
-  for (const turboismApi of ["[1.0.0,1.0.0)", "[2.0.0,1.0.0)", "1.0", "(1.0.0,2.0.0)", "[1.0.0,2.0.0]", "[,1.0.0)", "[01.0.0,)"]) {
-    invalid(Buffer.from(JSON.stringify(makeCatalog({ plugins: [makePlugin({ releases: [makeRelease({ turboismApi })] })] }))));
+  ok(
+    Buffer.from(
+      JSON.stringify(
+        makeCatalog({
+          plugins: [makePlugin({ releases: [makeRelease({ turboismApi: "[0.67.0,)" })] })],
+        }),
+      ),
+    ),
+  );
+  for (const turboismApi of [
+    "[1.0.0,1.0.0)",
+    "[2.0.0,1.0.0)",
+    "1.0",
+    "(1.0.0,2.0.0)",
+    "[1.0.0,2.0.0]",
+    "[,1.0.0)",
+    "[01.0.0,)",
+  ]) {
+    invalid(
+      Buffer.from(
+        JSON.stringify(
+          makeCatalog({ plugins: [makePlugin({ releases: [makeRelease({ turboismApi })] })] }),
+        ),
+      ),
+    );
   }
 });
 
@@ -243,7 +441,13 @@ test("duplicate dependency and permission ids reject", () => {
     { id: "dev.turboism.plugin.core", scope: "user", reason: "r2" },
   ];
   const errors = invalid(
-    Buffer.from(JSON.stringify(makeCatalog({ plugins: [makePlugin({ releases: [makeRelease({ dependencies, permissions })] })] }))),
+    Buffer.from(
+      JSON.stringify(
+        makeCatalog({
+          plugins: [makePlugin({ releases: [makeRelease({ dependencies, permissions })] })],
+        }),
+      ),
+    ),
   );
   assert.ok(errors.some((issue) => issue.message.includes("duplicate dependency id")));
   assert.ok(errors.some((issue) => issue.message.includes("duplicate permission id")));
@@ -261,7 +465,14 @@ test("signature envelope: 16 KiB cap", () => {
 });
 
 test("signature envelope: unknown fields and bad signature bytes reject", () => {
-  const valid = { format: "turboism.plugin.catalog.signature", schemaVersion: 2, algorithm: "Ed25519", keyId: "turboism-official-v1", catalogSha256: "0".repeat(64), signature: Buffer.alloc(64).toString("base64") };
+  const valid = {
+    format: "turboism.plugin.catalog.signature",
+    schemaVersion: 2,
+    algorithm: "Ed25519",
+    keyId: "turboism-official-v1",
+    catalogSha256: "0".repeat(64),
+    signature: Buffer.alloc(64).toString("base64"),
+  };
   assert.ok(validateEnvelopeBytes(Buffer.from(JSON.stringify(valid))).ok);
   const extra = { ...valid, extra: 1 };
   assert.ok(!validateEnvelopeBytes(Buffer.from(JSON.stringify(extra))).ok);
@@ -277,10 +488,20 @@ test("strict JSON: duplicate object keys reject at every nesting level", () => {
   const errors = invalid(Buffer.from(duplicated));
   assert.ok(errors.some((issue) => issue.message.includes("duplicate object key")));
   // Inject a duplicate key at the byte level (JSON.parse would collapse it).
-  const withDupVersion = JSON.stringify(makeCatalog()).replace('"version":"0.1.0"', '"version":"0.1.0","version":"0.1.0"');
+  const withDupVersion = JSON.stringify(makeCatalog()).replace(
+    '"version":"0.1.0"',
+    '"version":"0.1.0","version":"0.1.0"',
+  );
   const dupErrors = invalid(Buffer.from(withDupVersion));
   assert.ok(dupErrors.some((issue) => issue.message.includes("duplicate object key")));
-  const valid = { format: "turboism.plugin.catalog.signature", schemaVersion: 2, algorithm: "Ed25519", keyId: "turboism-official-v1", catalogSha256: "0".repeat(64), signature: Buffer.alloc(64).toString("base64") };
+  const valid = {
+    format: "turboism.plugin.catalog.signature",
+    schemaVersion: 2,
+    algorithm: "Ed25519",
+    keyId: "turboism-official-v1",
+    catalogSha256: "0".repeat(64),
+    signature: Buffer.alloc(64).toString("base64"),
+  };
   const dupEnvelope = `{"format":"turboism.plugin.catalog.signature","format":"turboism.plugin.catalog.signature",${JSON.stringify(valid).slice(1)}`;
   const envelopeCheck = validateEnvelopeBytes(Buffer.from(dupEnvelope));
   assert.ok(!envelopeCheck.ok);
@@ -290,11 +511,25 @@ test("strict JSON: duplicate object keys reject at every nesting level", () => {
 test("fatal UTF-8: invalid byte sequences reject instead of being replaced", () => {
   const catalog = makeCatalog();
   const bytes = Buffer.from(JSON.stringify(catalog), "utf8");
-  const corrupted = Buffer.concat([bytes.subarray(0, 40), Buffer.from([0xc3, 0x28]), bytes.subarray(40)]);
+  const corrupted = Buffer.concat([
+    bytes.subarray(0, 40),
+    Buffer.from([0xc3, 0x28]),
+    bytes.subarray(40),
+  ]);
   const errors = invalid(corrupted);
   assert.ok(errors.some((issue) => issue.message.includes("valid UTF-8")));
-  const envelope = Buffer.from('{"format":"turboism.plugin.catalog.signature","schemaVersion":2,"algorithm":"Ed25519","keyId":"a","catalogSha256":"' + "0".repeat(64) + '","signature":"' + Buffer.alloc(64).toString("base64") + '"}');
-  const badEnvelope = Buffer.concat([envelope.subarray(0, 20), Buffer.from([0xff]), envelope.subarray(20)]);
+  const envelope = Buffer.from(
+    '{"format":"turboism.plugin.catalog.signature","schemaVersion":2,"algorithm":"Ed25519","keyId":"a","catalogSha256":"' +
+      "0".repeat(64) +
+      '","signature":"' +
+      Buffer.alloc(64).toString("base64") +
+      '"}',
+  );
+  const badEnvelope = Buffer.concat([
+    envelope.subarray(0, 20),
+    Buffer.from([0xff]),
+    envelope.subarray(20),
+  ]);
   const envelopeCheck = validateEnvelopeBytes(badEnvelope);
   assert.ok(!envelopeCheck.ok);
 });
@@ -312,17 +547,53 @@ test("artifact URL must be an exact GitHub releases download URL matching fileNa
     { url: "https://github.com/turboism/turboism-releases/releases/tag/v0.1.0" },
     { url: "https://github.com/turboism/turboism-releases/releases/download/v0.1.0/plugin.zip" },
     { url: "https://github.com/turboism/turboism-releases/releases/download/v0.1.0/other.jar" },
-    { url: "https://github.com/turboism/turboism-releases/releases/download/v0.1.0/plugin.jar?download=1" },
-    { url: "https://github.com/turboism/turboism-releases/releases/download/v0.1.0/plugin.jar#frag" },
-    { url: "https://user:pass@github.com/turboism/turboism-releases/releases/download/v0.1.0/plugin.jar" },
+    {
+      url: "https://github.com/turboism/turboism-releases/releases/download/v0.1.0/plugin.jar?download=1",
+    },
+    {
+      url: "https://github.com/turboism/turboism-releases/releases/download/v0.1.0/plugin.jar#frag",
+    },
+    {
+      url: "https://user:pass@github.com/turboism/turboism-releases/releases/download/v0.1.0/plugin.jar",
+    },
     { url: "http://github.com/turboism/turboism-releases/releases/download/v0.1.0/plugin.jar" },
   ];
   for (const artifact of cases) {
-    const errors = invalid(Buffer.from(JSON.stringify(makeCatalog({ plugins: [makePlugin({ releases: [makeRelease({ artifact: { ...base, ...artifact } })] })] }))));
+    const errors = invalid(
+      Buffer.from(
+        JSON.stringify(
+          makeCatalog({
+            plugins: [
+              makePlugin({ releases: [makeRelease({ artifact: { ...base, ...artifact } })] }),
+            ],
+          }),
+        ),
+      ),
+    );
     assert.ok(errors.length > 0, `expected rejection for ${artifact.url}`);
   }
   // Matching fileName in the URL is required and accepted.
-  ok(Buffer.from(JSON.stringify(makeCatalog({ plugins: [makePlugin({ releases: [makeRelease({ artifact: { ...base, fileName: "plugin.jar", url: "https://github.com/turboism/turboism-releases/releases/download/v0.1.0/plugin.jar" } })] })] }))));
+  ok(
+    Buffer.from(
+      JSON.stringify(
+        makeCatalog({
+          plugins: [
+            makePlugin({
+              releases: [
+                makeRelease({
+                  artifact: {
+                    ...base,
+                    fileName: "plugin.jar",
+                    url: "https://github.com/turboism/turboism-releases/releases/download/v0.1.0/plugin.jar",
+                  },
+                }),
+              ],
+            }),
+          ],
+        }),
+      ),
+    ),
+  );
 });
 
 test("trusted-keys manifest: mandatory purpose, bounds, duplicate keys, and strict JSON", async () => {
@@ -334,13 +605,22 @@ test("trusted-keys manifest: mandatory purpose, bounds, duplicate keys, and stri
     write("no-purpose.json", JSON.stringify({ "turboism-test-v2": { pem: publicKey } }));
     assert.ok(!loadTrustedKeys(path.join(dir, "no-purpose.json")).ok);
     // Explicit test purpose is accepted.
-    write("test-purpose.json", JSON.stringify({ "turboism-test-v2": { pem: publicKey, purpose: "test" } }));
+    write(
+      "test-purpose.json",
+      JSON.stringify({ "turboism-test-v2": { pem: publicKey, purpose: "test" } }),
+    );
     assert.ok(loadTrustedKeys(path.join(dir, "test-purpose.json")).ok);
     // Duplicate keys reject.
-    write("dup.json", `{"turboism-test-v2":${JSON.stringify({ pem: publicKey, purpose: "test" })},\n"turboism-test-v2":${JSON.stringify({ pem: publicKey, purpose: "test" })}}`);
+    write(
+      "dup.json",
+      `{"turboism-test-v2":${JSON.stringify({ pem: publicKey, purpose: "test" })},\n"turboism-test-v2":${JSON.stringify({ pem: publicKey, purpose: "test" })}}`,
+    );
     assert.ok(!loadTrustedKeys(path.join(dir, "dup.json")).ok);
     // Invalid purpose rejects.
-    write("bad-purpose.json", JSON.stringify({ "turboism-test-v2": { pem: publicKey, purpose: "preview" } }));
+    write(
+      "bad-purpose.json",
+      JSON.stringify({ "turboism-test-v2": { pem: publicKey, purpose: "preview" } }),
+    );
     assert.ok(!loadTrustedKeys(path.join(dir, "bad-purpose.json")).ok);
     // Invalid key id rejects.
     write("bad-id.json", JSON.stringify({ "Turboism!": { pem: publicKey, purpose: "test" } }));

@@ -27,11 +27,7 @@ const IGNORED_PATH_SEGMENTS = new Set([
   "__pycache__",
 ]);
 
-const IGNORED_BASENAMES = new Set([
-  ".ds_store",
-  "thumbs.db",
-  "desktop.ini",
-]);
+const IGNORED_BASENAMES = new Set([".ds_store", "thumbs.db", "desktop.ini"]);
 
 const CRC32_TABLE = (() => {
   const table = new Uint32Array(256);
@@ -92,7 +88,8 @@ export async function packDirectoryEntriesToZipBytes(
   entries: ReadonlyArray<{ file: File; relativePath: string }>,
 ): Promise<{ zipBytes: Uint8Array; includedCount: number }> {
   const encoder = new TextEncoder();
-  const prepared: Array<{ path: string; pathBytes: Uint8Array; data: Uint8Array; crc: number }> = [];
+  const prepared: Array<{ path: string; pathBytes: Uint8Array; data: Uint8Array; crc: number }> =
+    [];
 
   let runningBytes = 0;
   for (const item of entries) {

@@ -4,7 +4,10 @@ import test from "node:test";
 import { makeZip } from "../catalog-v2/fixtures.mjs";
 import { SESSION_COOKIE_NAME, sealSession } from "../../lib/auth/session.mjs";
 import { normalizeUploadedArchive } from "../../lib/submissions/archive-normalizer.mjs";
-import { handleSubmissionsPreflight, handleSubmissionsSubmit } from "../../lib/submissions/http.mjs";
+import {
+  handleSubmissionsPreflight,
+  handleSubmissionsSubmit,
+} from "../../lib/submissions/http.mjs";
 import {
   DIRECTORY_HOSTED_REPO_ID,
   DIRECTORY_HOSTED_REPO_URL,
@@ -105,14 +108,19 @@ function postPreflight(form) {
 test("Python ZIP preflight rejects a non reverse-domain plugin id", async () => {
   const zipBytes = makePythonPluginZip({ id: "py-quick-hello" });
   const result = runSubmissionPreflight({
-    jarPathOrBytes: normalizeUploadedArchive({ bytes: zipBytes, fileName: "py-quick-hello.zip" }).jarBytes,
+    jarPathOrBytes: normalizeUploadedArchive({ bytes: zipBytes, fileName: "py-quick-hello.zip" })
+      .jarBytes,
     slug: "py-quick-hello-fixed",
     assetFileName: "py-quick-hello.zip",
     artifactUrl: `https://github.com/${DIRECTORY_REPO}/releases/download/third-party-py-quick-hello-fixed-v1.0.0/py-quick-hello.zip`,
     releaseUrl: `https://github.com/${DIRECTORY_REPO}/releases/tag/third-party-py-quick-hello-fixed-v1.0.0`,
     publishedAt: "2026-09-01T00:00:00Z",
     sourceRevision: "a".repeat(40),
-    submitter: { githubId: 889002, login: "py-samples", verificationReason: "direct_package_upload" },
+    submitter: {
+      githubId: 889002,
+      login: "py-samples",
+      verificationReason: "direct_package_upload",
+    },
     repository: {
       id: 1309015710,
       url: `https://github.com/${DIRECTORY_REPO}`,
@@ -187,7 +195,10 @@ test("Python ZIP direct upload returns a canonical SubmissionManifest that inges
 
   const registry = parseOwnershipRegistry(ingested.ownershipText);
   assert.equal(registry.ok, true);
-  assert.equal(registry.registry.claims["com.example.quick-hello"].ownerGithubId, TEST_USER.githubId);
+  assert.equal(
+    registry.registry.claims["com.example.quick-hello"].ownerGithubId,
+    TEST_USER.githubId,
+  );
 });
 
 test("Python ZIP direct upload submit stages a hosted .zip release and commits a python manifest", async () => {
@@ -212,12 +223,19 @@ test("Python ZIP direct upload submit stages a hosted .zip release and commits a
   const mockGitHubFetch = async (rawUrl, init = {}) => {
     const url = String(rawUrl);
     const method = (init.method ?? "GET").toUpperCase();
-    if (url === "https://api.github.com/app/installations/54321/access_tokens" && method === "POST") {
+    if (
+      url === "https://api.github.com/app/installations/54321/access_tokens" &&
+      method === "POST"
+    ) {
       return new Response(JSON.stringify({ token: "ghs_python" }), { status: 201 });
     }
     if (url === api && method === "GET") {
       return new Response(
-        JSON.stringify({ id: DIRECTORY_HOSTED_REPO_ID, full_name: DIRECTORY_REPO, default_branch: "main" }),
+        JSON.stringify({
+          id: DIRECTORY_HOSTED_REPO_ID,
+          full_name: DIRECTORY_REPO,
+          default_branch: "main",
+        }),
         { status: 200 },
       );
     }
@@ -240,7 +258,9 @@ test("Python ZIP direct upload submit stages a hosted .zip release and commits a
         { status: 201 },
       );
     }
-    if (url.startsWith(`https://uploads.github.com/repos/${DIRECTORY_REPO}/releases/901/assets?name=`)) {
+    if (
+      url.startsWith(`https://uploads.github.com/repos/${DIRECTORY_REPO}/releases/901/assets?name=`)
+    ) {
       uploadedAssetName = new URL(url).searchParams.get("name");
       uploadedAssetBytes = Buffer.from(init.body);
       return new Response(
@@ -254,7 +274,9 @@ test("Python ZIP direct upload submit stages a hosted .zip release and commits a
       );
     }
     if (url.startsWith(`${api}/git/ref/tags/`)) {
-      return new Response(JSON.stringify({ object: { type: "commit", sha: "d".repeat(40) } }), { status: 200 });
+      return new Response(JSON.stringify({ object: { type: "commit", sha: "d".repeat(40) } }), {
+        status: 200,
+      });
     }
     if (url.startsWith(`${api}/git/ref/heads/submission/`) && method === "GET") {
       return new Response(JSON.stringify({ message: "Not Found" }), { status: 404 });
@@ -317,7 +339,11 @@ test("Python ZIP direct upload submit stages a hosted .zip release and commits a
   // A .zip asset must be staged and uploaded, not rejected by the JAR-only filename check.
   assert.match(releaseTag, /^third-party-[a-z0-9]+-v1\.0\.0$/);
   assert.match(uploadedAssetName, /\.zip$/);
-  assert.equal(uploadedAssetBytes.byteLength, normalizeUploadedArchive({ bytes: zipBytes, fileName: "py-quick-hello.zip" }).jarBytes.byteLength);
+  assert.equal(
+    uploadedAssetBytes.byteLength,
+    normalizeUploadedArchive({ bytes: zipBytes, fileName: "py-quick-hello.zip" }).jarBytes
+      .byteLength,
+  );
   assert.equal(committedManifest.release.runtime, "python");
   assert.equal(committedManifest.release.artifact.mediaType, "application/zip");
   assert.match(committedManifest.release.artifact.fileName, /\.zip$/);
@@ -365,10 +391,10 @@ test("listEligibleRepositoryReleases accepts Python .zip release assets and comp
         );
       }
       if (String(url).includes("/tags?")) {
-        return new Response(
-          JSON.stringify([{ name: "v1.0.0", commit: { sha: tagSha } }]),
-          { status: 200, headers: { "content-type": "application/json" } },
-        );
+        return new Response(JSON.stringify([{ name: "v1.0.0", commit: { sha: tagSha } }]), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
       }
       throw new Error(`Unexpected GitHub URL: ${url}`);
     },
@@ -389,7 +415,11 @@ test("listEligibleRepositoryReleases accepts Python .zip release assets and comp
     releaseUrl: releases[0].htmlUrl,
     publishedAt: releases[0].publishedAt,
     sourceRevision: releases[0].sourceRevision,
-    submitter: { githubId: TEST_USER.githubId, login: TEST_USER.login, verificationReason: "repo_owner" },
+    submitter: {
+      githubId: TEST_USER.githubId,
+      login: TEST_USER.login,
+      verificationReason: "repo_owner",
+    },
     repository: {
       id: 999111,
       url: "https://github.com/py-samples/quick-hello",
@@ -442,11 +472,16 @@ test("Python ZIP preflight preserves archive READMEs across en/zh/ja/ko and read
     jarPathOrBytes: zipBytes,
     slug: "cubism-py",
     assetFileName: "cubism-py-1.0.0.zip",
-    artifactUrl: "https://github.com/py-samples/cubism-py/releases/download/v1.0.0/cubism-py-1.0.0.zip",
+    artifactUrl:
+      "https://github.com/py-samples/cubism-py/releases/download/v1.0.0/cubism-py-1.0.0.zip",
     releaseUrl: "https://github.com/py-samples/cubism-py/releases/tag/v1.0.0",
     publishedAt: "2026-10-15T12:00:00Z",
     sourceRevision: "c".repeat(40),
-    submitter: { githubId: TEST_USER.githubId, login: TEST_USER.login, verificationReason: "repo_owner" },
+    submitter: {
+      githubId: TEST_USER.githubId,
+      login: TEST_USER.login,
+      verificationReason: "repo_owner",
+    },
     repository: {
       id: 999112,
       url: "https://github.com/py-samples/cubism-py",
@@ -467,7 +502,17 @@ test("Python ZIP preflight preserves archive READMEs across en/zh/ja/ko and read
 
 test("extractJarReadmes supports root Python ZIP READMEs and rejects traversal or symlinks", () => {
   const rootZip = makeZip([
-    { name: "plugin.json", data: JSON.stringify({ schemaVersion: 2, id: "com.example.root", name: "Root", version: "1.0.0", language: "py", entry: "main.py" }) },
+    {
+      name: "plugin.json",
+      data: JSON.stringify({
+        schemaVersion: 2,
+        id: "com.example.root",
+        name: "Root",
+        version: "1.0.0",
+        language: "py",
+        entry: "main.py",
+      }),
+    },
     { name: "README.md", data: "Root EN" },
     { name: "README_ja.md", data: "Root JA" },
   ]);
@@ -504,8 +549,16 @@ test("bindReleaseToDescriptor verifies Python turboismApi, requiresCubism, permi
     turboismApi: "[0.70.0,1.0.0)",
     requiresCubism: true,
     permissions: [
-      { id: "turboism.action.register", scope: "application", reason: "Declared by Python plugin manifest." },
-      { id: "turboism.config.plugin.read", scope: "user", reason: "Declared by Python plugin manifest." },
+      {
+        id: "turboism.action.register",
+        scope: "application",
+        reason: "Declared by Python plugin manifest.",
+      },
+      {
+        id: "turboism.config.plugin.read",
+        scope: "user",
+        reason: "Declared by Python plugin manifest.",
+      },
     ],
     dependencies: [
       { id: "com.example.dep", version: "[1.0.0,2.0.0)", type: "optional", ordering: "after" },
@@ -513,21 +566,39 @@ test("bindReleaseToDescriptor verifies Python turboismApi, requiresCubism, permi
     hotReload: true,
   };
 
-  assert.deepEqual(bindReleaseToDescriptor(release, "com.example.py-bind", descriptor), { ok: true });
+  assert.deepEqual(bindReleaseToDescriptor(release, "com.example.py-bind", descriptor), {
+    ok: true,
+  });
 
-  const badApi = bindReleaseToDescriptor({ ...release, turboismApi: "[0.80.0,1.0.0)" }, "com.example.py-bind", descriptor);
+  const badApi = bindReleaseToDescriptor(
+    { ...release, turboismApi: "[0.80.0,1.0.0)" },
+    "com.example.py-bind",
+    descriptor,
+  );
   assert.equal(badApi.ok, false);
   assert.ok(badApi.issues.some((i) => i.path === "descriptor.turboismApi"));
 
-  const badCubism = bindReleaseToDescriptor({ ...release, requiresCubism: false }, "com.example.py-bind", descriptor);
+  const badCubism = bindReleaseToDescriptor(
+    { ...release, requiresCubism: false },
+    "com.example.py-bind",
+    descriptor,
+  );
   assert.equal(badCubism.ok, false);
   assert.ok(badCubism.issues.some((i) => i.path === "descriptor.environment.requiresCubism"));
 
-  const badPerms = bindReleaseToDescriptor({ ...release, permissions: [] }, "com.example.py-bind", descriptor);
+  const badPerms = bindReleaseToDescriptor(
+    { ...release, permissions: [] },
+    "com.example.py-bind",
+    descriptor,
+  );
   assert.equal(badPerms.ok, false);
   assert.ok(badPerms.issues.some((i) => i.path === "descriptor.permissions"));
 
-  const badDeps = bindReleaseToDescriptor({ ...release, dependencies: [] }, "com.example.py-bind", descriptor);
+  const badDeps = bindReleaseToDescriptor(
+    { ...release, dependencies: [] },
+    "com.example.py-bind",
+    descriptor,
+  );
   assert.equal(badDeps.ok, false);
   assert.ok(badDeps.issues.some((i) => i.path === "descriptor.dependencies"));
 });

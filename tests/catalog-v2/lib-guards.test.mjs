@@ -240,11 +240,23 @@ test("fs-guards: runCliIfMain invokes mainFn only when argv[1] resolves to metaU
   const fakeScript = path.resolve("/tmp/fake-cli-entry.mjs");
   const metaUrl = pathToFileURL(fakeScript).href;
 
-  assert.equal(runCliIfMain(metaUrl, async () => { called += 1; }, ["node"]), false);
-  assert.equal(runCliIfMain(metaUrl, async () => { called += 1; }, ["node", "/tmp/other.mjs"]), false);
+  assert.equal(
+    runCliIfMain(metaUrl, async () => {
+      called += 1;
+    }, ["node"]),
+    false,
+  );
+  assert.equal(
+    runCliIfMain(metaUrl, async () => {
+      called += 1;
+    }, ["node", "/tmp/other.mjs"]),
+    false,
+  );
   assert.equal(called, 0);
 
-  const ran = runCliIfMain(metaUrl, async () => { called += 1; }, ["node", fakeScript]);
+  const ran = runCliIfMain(metaUrl, async () => {
+    called += 1;
+  }, ["node", fakeScript]);
   assert.equal(ran, true);
   assert.equal(called, 1);
 });
@@ -370,11 +382,17 @@ test("http-guards: uploadTarget and downloadTarget validate hosts and remapping"
   );
 
   assert.equal(
-    downloadTarget("https://github.com/turboism/repo/releases/download/v1/a.jar", "https://github.com"),
+    downloadTarget(
+      "https://github.com/turboism/repo/releases/download/v1/a.jar",
+      "https://github.com",
+    ),
     "https://github.com/turboism/repo/releases/download/v1/a.jar",
   );
   assert.equal(
-    downloadTarget("https://github.com/turboism/repo/releases/download/v1/a.jar", "http://127.0.0.1:8080"),
+    downloadTarget(
+      "https://github.com/turboism/repo/releases/download/v1/a.jar",
+      "http://127.0.0.1:8080",
+    ),
     "http://127.0.0.1:8080/turboism/repo/releases/download/v1/a.jar",
   );
   assert.throws(
@@ -407,7 +425,8 @@ test("http-guards: readResponseBounded enforces Content-Length, stream caps, nul
   const declaredOverMock = makeMockResponse({ contentLength: 100 });
   await assert.rejects(
     () => readResponseBounded(declaredOverMock.response, 10, "https://example.com/big"),
-    (error) => error.exited === true && /declares 100 bytes, exceeding the 10-byte cap/.test(error.message),
+    (error) =>
+      error.exited === true && /declares 100 bytes, exceeding the 10-byte cap/.test(error.message),
   );
   assert.equal(declaredOverMock.wasCancelled(), true);
 
@@ -421,9 +440,15 @@ test("http-guards: readResponseBounded enforces Content-Length, stream caps, nul
   assert.equal(streamOverMock.wasReaderCancelled(), true);
 
   const nullBodyMock = makeMockResponse({ nullBody: true });
-  assert.equal((await readResponseBounded(nullBodyMock.response, 10, "https://example.com/empty")).byteLength, 0);
+  assert.equal(
+    (await readResponseBounded(nullBodyMock.response, 10, "https://example.com/empty")).byteLength,
+    0,
+  );
   await assert.rejects(
-    () => readResponseBounded(nullBodyMock.response, 10, "https://example.com/empty", { allowNullBody: false }),
+    () =>
+      readResponseBounded(nullBodyMock.response, 10, "https://example.com/empty", {
+        allowNullBody: false,
+      }),
     (error) => error.exited === true && /response body is missing/.test(error.message),
   );
 
@@ -437,7 +462,10 @@ test("http-guards: readResponseBounded enforces Content-Length, stream caps, nul
 
   const rawErrMock = makeMockResponse({ streamError: rawErr });
   await assert.rejects(
-    () => readResponseBounded(rawErrMock.response, 10, "https://example.com/err", { wrapStreamError: false }),
+    () =>
+      readResponseBounded(rawErrMock.response, 10, "https://example.com/err", {
+        wrapStreamError: false,
+      }),
     (error) => error === rawErr,
   );
   assert.equal(rawErrMock.wasReaderCancelled(), true);
@@ -465,7 +493,8 @@ test("http-guards: fetchBounded uses injectable fetch transport and cancels body
       fetchBounded("https://api.github.com/fail", 16, {
         fetchImpl: async () => errMock.response,
       }),
-    (error) => error.exited === true && /download failed: 503 Service Unavailable/.test(error.message),
+    (error) =>
+      error.exited === true && /download failed: 503 Service Unavailable/.test(error.message),
   );
   assert.equal(errMock.wasCancelled(), true);
 });

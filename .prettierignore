@@ -1,0 +1,16 @@
+.next
+.vercel
+out
+build
+node_modules
+package-lock.json
+next-env.d.ts
+artifacts
+*.tsbuildinfo
+# Signed catalog artifacts (whitespace changes invalidate signatures)
+catalog/
+public/api/
+# Checked for exact formatting/tokens in baseline tests
+brand/brand.css
+app/layout.tsx
+scripts/catalog-v2/ingest-official-release.mjs

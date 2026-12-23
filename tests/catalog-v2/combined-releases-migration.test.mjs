@@ -19,7 +19,11 @@ import {
   syncCombinedRelease,
   pollProductionLive,
 } from "../../scripts/catalog-v2/migrate-combined-release.mjs";
-import { validateCatalogBytes, stringifyCanonical, sha256Hex } from "../../lib/catalog-v2/catalog.mjs";
+import {
+  validateCatalogBytes,
+  stringifyCanonical,
+  sha256Hex,
+} from "../../lib/catalog-v2/catalog.mjs";
 import { makeZip, makeDescriptor } from "./fixtures.mjs";
 
 function tempDir() {
@@ -38,15 +42,24 @@ test("combinedReleaseTag and title resolve framework version or fallback to revi
     source: { revision: "a".repeat(40) },
     artifacts: [],
   };
-  assert.equal(combinedReleaseTag(bundleWithFlag, { "source-version": "0.68.0" }), "plugins-0.68.0");
-  assert.equal(combinedReleaseTitle(bundleWithFlag, { "source-version": "0.68.0" }), "Turboism plugins · 0.68.0");
+  assert.equal(
+    combinedReleaseTag(bundleWithFlag, { "source-version": "0.68.0" }),
+    "plugins-0.68.0",
+  );
+  assert.equal(
+    combinedReleaseTitle(bundleWithFlag, { "source-version": "0.68.0" }),
+    "Turboism plugins · 0.68.0",
+  );
 
   const bundleRevisionFallback = {
     source: { revision: "b".repeat(40) },
     artifacts: [],
   };
   assert.equal(combinedReleaseTag(bundleRevisionFallback), `plugins-${"b".repeat(40)}`);
-  assert.equal(combinedReleaseTitle(bundleRevisionFallback), `Turboism plugins · ${"b".repeat(40)}`);
+  assert.equal(
+    combinedReleaseTitle(bundleRevisionFallback),
+    `Turboism plugins · ${"b".repeat(40)}`,
+  );
 });
 
 test("generateCombinedReleaseBody lists plugin id, version, and SHA-256 in markdown table", () => {
@@ -108,14 +121,16 @@ test("migrate-artifact-urls repoints matching releases to combined release and b
               platforms: ["windows-x64"],
               dependencies: [],
               permissions: [],
-              releaseUrl: "https://github.com/turboism/turboism-plugin-directory/releases/tag/plugin-history-panel-v0.67.0",
+              releaseUrl:
+                "https://github.com/turboism/turboism-plugin-directory/releases/tag/plugin-history-panel-v0.67.0",
               sourceRevision: "d02abb3d96c3070da2da2013b3605a0a375c8954",
               artifact: {
                 mediaType: "application/java-archive",
                 fileName: "history-panel-0.67.0.jar",
                 url: "https://github.com/turboism/turboism-plugin-directory/releases/download/plugin-history-panel-v0.67.0/history-panel-0.67.0.jar",
                 sha256: "1b3cf60780d2dc20c1d84a2433936120676c1e8cb6576b1c5c142ba1748ed0ee",
-                descriptorSha256: "81a57d8df0d025139e45891d2afc73a52516fb039012280045447032ba09baff",
+                descriptorSha256:
+                  "81a57d8df0d025139e45891d2afc73a52516fb039012280045447032ba09baff",
                 size: 48884,
               },
             },
@@ -126,21 +141,34 @@ test("migrate-artifact-urls repoints matching releases to combined release and b
     writeFileSync(catalogPath, Buffer.from(stringifyCanonical(initialCatalog, "catalog"), "utf8"));
 
     const outPath = path.join(dir, "migrated-catalog.json");
-    await mainMigrateArtifactUrls(["--catalog", catalogPath, "--target-tag", "plugins-0.67.0", "--out", outPath]);
+    await mainMigrateArtifactUrls([
+      "--catalog",
+      catalogPath,
+      "--target-tag",
+      "plugins-0.67.0",
+      "--out",
+      outPath,
+    ]);
 
     const migratedBytes = readFileSync(outPath);
     const validated = validateCatalogBytes(migratedBytes);
     assert.ok(validated.ok, JSON.stringify(validated.errors));
     assert.equal(validated.catalog.catalogVersion, 3);
     const release = validated.catalog.plugins[0].releases[0];
-    assert.equal(release.releaseUrl, "https://github.com/turboism/turboism-plugin-directory/releases/tag/plugins-0.67.0");
+    assert.equal(
+      release.releaseUrl,
+      "https://github.com/turboism/turboism-plugin-directory/releases/tag/plugins-0.67.0",
+    );
     assert.equal(
       release.artifact.url,
       "https://github.com/turboism/turboism-plugin-directory/releases/download/plugins-0.67.0/history-panel-0.67.0.jar",
     );
     // Integrity fields must be strictly preserved
     assert.equal(release.artifact.sha256, initialCatalog.plugins[0].releases[0].artifact.sha256);
-    assert.equal(release.artifact.descriptorSha256, initialCatalog.plugins[0].releases[0].artifact.descriptorSha256);
+    assert.equal(
+      release.artifact.descriptorSha256,
+      initialCatalog.plugins[0].releases[0].artifact.descriptorSha256,
+    );
     assert.equal(release.artifact.size, initialCatalog.plugins[0].releases[0].artifact.size);
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -148,19 +176,33 @@ test("migrate-artifact-urls repoints matching releases to combined release and b
 });
 
 test("buildMigrationPlan builds canonical plan and markdown body from the immutable pre-migration snapshot", () => {
-  const rootCatalog = JSON.parse(readFileSync(path.join(process.cwd(), "public", "api", "v2", "generations", "00000002", "catalog.json"), "utf8"));
+  const rootCatalog = JSON.parse(
+    readFileSync(
+      path.join(process.cwd(), "public", "api", "v2", "generations", "00000002", "catalog.json"),
+      "utf8",
+    ),
+  );
   const plan = buildMigrationPlan(rootCatalog, { version: "0.67.0", targetTag: "plugins-0.67.0" });
   assert.equal(plan.targetTag, "plugins-0.67.0");
   assert.equal(plan.title, "Turboism plugins · 0.67.0");
   assert.equal(plan.releases.length, 24);
   assert.match(plan.body, /\| Plugin ID \| Version \| SHA-256 \|/);
-  assert.match(plan.body, /`dev\.turboism\.plugin\.acp` \| `0\.67\.0` \| `e28ef9ff836309d5a1025100a70572271ea79d3dc92584704a0c3d230610f526`/);
-  assert.match(plan.body, /`dev\.turboism\.plugin\.webdav` \| `0\.67\.0` \| `d69d5ee8a08c40cb4d1841cd1b77b3834c99f11aebd17a5e35745815232ef752`/);
+  assert.match(
+    plan.body,
+    /`dev\.turboism\.plugin\.acp` \| `0\.67\.0` \| `e28ef9ff836309d5a1025100a70572271ea79d3dc92584704a0c3d230610f526`/,
+  );
+  assert.match(
+    plan.body,
+    /`dev\.turboism\.plugin\.webdav` \| `0\.67\.0` \| `d69d5ee8a08c40cb4d1841cd1b77b3834c99f11aebd17a5e35745815232ef752`/,
+  );
 
   // Check first release structure
   const first = plan.releases[0];
   assert.equal(first.pluginId, "dev.turboism.plugin.acp");
-  assert.equal(first.newReleaseUrl, "https://github.com/turboism/turboism-plugin-directory/releases/tag/plugins-0.67.0");
+  assert.equal(
+    first.newReleaseUrl,
+    "https://github.com/turboism/turboism-plugin-directory/releases/tag/plugins-0.67.0",
+  );
   assert.equal(
     first.newArtifactUrl,
     "https://github.com/turboism/turboism-plugin-directory/releases/download/plugins-0.67.0/acp-0.67.0.jar",
@@ -171,22 +213,30 @@ test("buildMigrationPlan builds canonical plan and markdown body from the immuta
   for (const plugin of migrated.plugins) {
     for (const release of plugin.releases) {
       if (release.version === "0.67.0") {
-        release.releaseUrl = "https://github.com/turboism/turboism-plugin-directory/releases/tag/plugins-0.67.0";
+        release.releaseUrl =
+          "https://github.com/turboism/turboism-plugin-directory/releases/tag/plugins-0.67.0";
         release.artifact.url = `https://github.com/turboism/turboism-plugin-directory/releases/download/plugins-0.67.0/${release.artifact.fileName}`;
       }
     }
   }
-  assert.equal(buildMigrationPlan(migrated, { version: "0.67.0", targetTag: "plugins-0.67.0" }).releases.length, 0);
+  assert.equal(
+    buildMigrationPlan(migrated, { version: "0.67.0", targetTag: "plugins-0.67.0" }).releases
+      .length,
+    0,
+  );
 });
 
 test("assertUrlOnlyDiff passes on valid URL migration and rejects non-URL changes", () => {
-  const rootCatalog = JSON.parse(readFileSync(path.join(process.cwd(), "catalog", "v2", "catalog.json"), "utf8"));
+  const rootCatalog = JSON.parse(
+    readFileSync(path.join(process.cwd(), "catalog", "v2", "catalog.json"), "utf8"),
+  );
   const migrated = structuredClone(rootCatalog);
   migrated.catalogVersion += 1;
   for (const plugin of migrated.plugins) {
     for (const release of plugin.releases) {
       if (release.version === "0.67.0") {
-        release.releaseUrl = "https://github.com/turboism/turboism-plugin-directory/releases/tag/plugins-0.67.0";
+        release.releaseUrl =
+          "https://github.com/turboism/turboism-plugin-directory/releases/tag/plugins-0.67.0";
         release.artifact.url = `https://github.com/turboism/turboism-plugin-directory/releases/download/plugins-0.67.0/${release.artifact.fileName}`;
       }
     }
@@ -194,14 +244,21 @@ test("assertUrlOnlyDiff passes on valid URL migration and rejects non-URL change
 
   // 1. Valid diff must pass cleanly
   assert.doesNotThrow(() => {
-    assertUrlOnlyDiff(rootCatalog, migrated, { targetVersion: "0.67.0", targetTag: "plugins-0.67.0" });
+    assertUrlOnlyDiff(rootCatalog, migrated, {
+      targetVersion: "0.67.0",
+      targetTag: "plugins-0.67.0",
+    });
   });
 
   // 2. catalogVersion not bumped by exactly 1 fails
   const badVersion = structuredClone(migrated);
   badVersion.catalogVersion = rootCatalog.catalogVersion;
   assert.throws(
-    () => assertUrlOnlyDiff(rootCatalog, badVersion, { targetVersion: "0.67.0", targetTag: "plugins-0.67.0" }),
+    () =>
+      assertUrlOnlyDiff(rootCatalog, badVersion, {
+        targetVersion: "0.67.0",
+        targetTag: "plugins-0.67.0",
+      }),
     /catalogVersion must advance by exactly 1/,
   );
 
@@ -209,7 +266,11 @@ test("assertUrlOnlyDiff passes on valid URL migration and rejects non-URL change
   const badTime = structuredClone(migrated);
   badTime.publishedAt = "2020-01-01T00:00:00Z";
   assert.throws(
-    () => assertUrlOnlyDiff(rootCatalog, badTime, { targetVersion: "0.67.0", targetTag: "plugins-0.67.0" }),
+    () =>
+      assertUrlOnlyDiff(rootCatalog, badTime, {
+        targetVersion: "0.67.0",
+        targetTag: "plugins-0.67.0",
+      }),
     /publishedAt must not move backward/,
   );
 
@@ -217,7 +278,11 @@ test("assertUrlOnlyDiff passes on valid URL migration and rejects non-URL change
   const tamperedSha = structuredClone(migrated);
   tamperedSha.plugins[0].releases[0].artifact.sha256 = "f".repeat(64);
   assert.throws(
-    () => assertUrlOnlyDiff(rootCatalog, tamperedSha, { targetVersion: "0.67.0", targetTag: "plugins-0.67.0" }),
+    () =>
+      assertUrlOnlyDiff(rootCatalog, tamperedSha, {
+        targetVersion: "0.67.0",
+        targetTag: "plugins-0.67.0",
+      }),
     /unexpected changed fields besides releaseUrl and artifact\.url/,
   );
 
@@ -225,7 +290,11 @@ test("assertUrlOnlyDiff passes on valid URL migration and rejects non-URL change
   const tamperedSize = structuredClone(migrated);
   tamperedSize.plugins[0].releases[0].artifact.size += 10;
   assert.throws(
-    () => assertUrlOnlyDiff(rootCatalog, tamperedSize, { targetVersion: "0.67.0", targetTag: "plugins-0.67.0" }),
+    () =>
+      assertUrlOnlyDiff(rootCatalog, tamperedSize, {
+        targetVersion: "0.67.0",
+        targetTag: "plugins-0.67.0",
+      }),
     /unexpected changed fields besides releaseUrl and artifact\.url/,
   );
 
@@ -233,7 +302,11 @@ test("assertUrlOnlyDiff passes on valid URL migration and rejects non-URL change
   const tamperedDesc = structuredClone(migrated);
   tamperedDesc.plugins[0].releases[0].artifact.descriptorSha256 = "e".repeat(64);
   assert.throws(
-    () => assertUrlOnlyDiff(rootCatalog, tamperedDesc, { targetVersion: "0.67.0", targetTag: "plugins-0.67.0" }),
+    () =>
+      assertUrlOnlyDiff(rootCatalog, tamperedDesc, {
+        targetVersion: "0.67.0",
+        targetTag: "plugins-0.67.0",
+      }),
     /unexpected changed fields besides releaseUrl and artifact\.url/,
   );
 
@@ -241,7 +314,11 @@ test("assertUrlOnlyDiff passes on valid URL migration and rejects non-URL change
   const tamperedStatus = structuredClone(migrated);
   tamperedStatus.plugins[0].releases[0].status = "yanked";
   assert.throws(
-    () => assertUrlOnlyDiff(rootCatalog, tamperedStatus, { targetVersion: "0.67.0", targetTag: "plugins-0.67.0" }),
+    () =>
+      assertUrlOnlyDiff(rootCatalog, tamperedStatus, {
+        targetVersion: "0.67.0",
+        targetTag: "plugins-0.67.0",
+      }),
     /unexpected changed fields besides releaseUrl and artifact\.url/,
   );
 
@@ -249,7 +326,11 @@ test("assertUrlOnlyDiff passes on valid URL migration and rejects non-URL change
   const tamperedPlugin = structuredClone(migrated);
   tamperedPlugin.plugins[0].name = "Different Name";
   assert.throws(
-    () => assertUrlOnlyDiff(rootCatalog, tamperedPlugin, { targetVersion: "0.67.0", targetTag: "plugins-0.67.0" }),
+    () =>
+      assertUrlOnlyDiff(rootCatalog, tamperedPlugin, {
+        targetVersion: "0.67.0",
+        targetTag: "plugins-0.67.0",
+      }),
     /field "name" changed/,
   );
 
@@ -257,7 +338,11 @@ test("assertUrlOnlyDiff passes on valid URL migration and rejects non-URL change
   const missingPlugin = structuredClone(migrated);
   missingPlugin.plugins.pop();
   assert.throws(
-    () => assertUrlOnlyDiff(rootCatalog, missingPlugin, { targetVersion: "0.67.0", targetTag: "plugins-0.67.0" }),
+    () =>
+      assertUrlOnlyDiff(rootCatalog, missingPlugin, {
+        targetVersion: "0.67.0",
+        targetTag: "plugins-0.67.0",
+      }),
     /plugin count changed/,
   );
 });
@@ -285,7 +370,10 @@ test("downloadAndVerifyOldJars downloads, verifies integrity and bindings, and w
   const server = http.createServer((req, res) => {
     if (req.url.endsWith("/releases/download/plugin-sample-v0.67.0/sample-0.67.0.jar")) {
       downloadCount += 1;
-      res.writeHead(200, { "Content-Type": "application/java-archive", "Content-Length": jarBytes.byteLength });
+      res.writeHead(200, {
+        "Content-Type": "application/java-archive",
+        "Content-Length": jarBytes.byteLength,
+      });
       res.end(jarBytes);
       return;
     }
@@ -330,7 +418,8 @@ test("downloadAndVerifyOldJars downloads, verifies integrity and bindings, and w
               platforms: ["windows-x64"],
               dependencies: [],
               permissions: [],
-              releaseUrl: "https://github.com/turboism/turboism-plugin-directory/releases/tag/plugin-sample-v0.67.0",
+              releaseUrl:
+                "https://github.com/turboism/turboism-plugin-directory/releases/tag/plugin-sample-v0.67.0",
               sourceRevision: "d02abb3d96c3070da2da2013b3605a0a375c8954",
               artifact: {
                 mediaType: "application/java-archive",
@@ -400,7 +489,10 @@ test("syncCombinedRelease creates release, uploads asset, re-downloads anonymous
     const url = new URL(req.url, "http://127.0.0.1");
 
     // 1. Release inspection (GET)
-    if (req.method === "GET" && url.pathname === "/repos/turboism/turboism-plugin-directory/releases/tags/plugins-0.67.0") {
+    if (
+      req.method === "GET" &&
+      url.pathname === "/repos/turboism/turboism-plugin-directory/releases/tags/plugins-0.67.0"
+    ) {
       if (!releaseData) {
         res.writeHead(404, { "Content-Type": "application/json" });
         res.end(JSON.stringify({ message: "Not Found" }));
@@ -412,7 +504,10 @@ test("syncCombinedRelease creates release, uploads asset, re-downloads anonymous
     }
 
     // 2. Release creation (POST)
-    if (req.method === "POST" && url.pathname === "/repos/turboism/turboism-plugin-directory/releases") {
+    if (
+      req.method === "POST" &&
+      url.pathname === "/repos/turboism/turboism-plugin-directory/releases"
+    ) {
       releaseCreated = true;
       releaseData = {
         id: 999,
@@ -420,7 +515,8 @@ test("syncCombinedRelease creates release, uploads asset, re-downloads anonymous
         name: "Turboism plugins · 0.67.0",
         draft: false,
         prerelease: false,
-        html_url: "https://github.com/turboism/turboism-plugin-directory/releases/tag/plugins-0.67.0",
+        html_url:
+          "https://github.com/turboism/turboism-plugin-directory/releases/tag/plugins-0.67.0",
         upload_url: `http://127.0.0.1:${server.address().port}/repos/turboism/turboism-plugin-directory/releases/999/assets{?name,label}`,
         assets: [],
       };
@@ -430,7 +526,10 @@ test("syncCombinedRelease creates release, uploads asset, re-downloads anonymous
     }
 
     // 3. Asset upload (POST)
-    if (req.method === "POST" && url.pathname.startsWith("/repos/turboism/turboism-plugin-directory/releases/999/assets")) {
+    if (
+      req.method === "POST" &&
+      url.pathname.startsWith("/repos/turboism/turboism-plugin-directory/releases/999/assets")
+    ) {
       assetUploaded = true;
       const chunks = [];
       for await (const chunk of req) chunks.push(chunk);
@@ -451,9 +550,16 @@ test("syncCombinedRelease creates release, uploads asset, re-downloads anonymous
 
     // 4. Anonymous asset download (GET)
     if (req.method === "GET" && url.pathname === "/download/plugins-0.67.0/sample-0.67.0.jar") {
-      assert.equal(req.headers.authorization, undefined, "anonymous download must have no Authorization header");
+      assert.equal(
+        req.headers.authorization,
+        undefined,
+        "anonymous download must have no Authorization header",
+      );
       anonymousDownloadCount += 1;
-      res.writeHead(200, { "Content-Type": "application/java-archive", "Content-Length": jarBytes.byteLength });
+      res.writeHead(200, {
+        "Content-Type": "application/java-archive",
+        "Content-Length": jarBytes.byteLength,
+      });
       res.end(jarBytes);
       return;
     }
@@ -499,7 +605,8 @@ test("syncCombinedRelease creates release, uploads asset, re-downloads anonymous
               platforms: ["windows-x64"],
               dependencies: [],
               permissions: [],
-              releaseUrl: "https://github.com/turboism/turboism-plugin-directory/releases/tag/plugin-sample-v0.67.0",
+              releaseUrl:
+                "https://github.com/turboism/turboism-plugin-directory/releases/tag/plugin-sample-v0.67.0",
               sourceRevision: "d02abb3d96c3070da2da2013b3605a0a375c8954",
               artifact: {
                 mediaType: "application/java-archive",
@@ -520,7 +627,10 @@ test("syncCombinedRelease creates release, uploads asset, re-downloads anonymous
     const jarFilePath = path.join(dir, "sample-0.67.0.jar");
     writeFileSync(jarFilePath, jarBytes);
     const jarsManifestPath = path.join(dir, "jars.json");
-    writeFileSync(jarsManifestPath, JSON.stringify({ "dev.turboism.plugin.sample@0.67.0": jarFilePath }));
+    writeFileSync(
+      jarsManifestPath,
+      JSON.stringify({ "dev.turboism.plugin.sample@0.67.0": jarFilePath }),
+    );
 
     // 1. Dry run should make zero network calls
     const dryRunResult = await syncCombinedRelease({
@@ -578,8 +688,16 @@ test("pollProductionLive resolves when expected catalogVersion appears and times
     if (req.url === "/api/v2/catalog.json") {
       callCount += 1;
       const version = callCount >= 2 ? 3 : 2;
-      res.writeHead(200, { "Content-Type": "application/vnd.turboism.plugin-catalog+json;version=2" });
-      res.end(JSON.stringify({ format: "turboism.plugin.catalog", schemaVersion: 2, catalogVersion: version }));
+      res.writeHead(200, {
+        "Content-Type": "application/vnd.turboism.plugin-catalog+json;version=2",
+      });
+      res.end(
+        JSON.stringify({
+          format: "turboism.plugin.catalog",
+          schemaVersion: 2,
+          catalogVersion: version,
+        }),
+      );
       return;
     }
     res.writeHead(404);
@@ -618,7 +736,12 @@ test("pollProductionLive resolves when expected catalogVersion appears and times
 });
 
 test("migration workflow YAML parses cleanly and validates structure", () => {
-  const workflowPath = path.join(process.cwd(), ".github", "workflows", "migrate-combined-release.yml");
+  const workflowPath = path.join(
+    process.cwd(),
+    ".github",
+    "workflows",
+    "migrate-combined-release.yml",
+  );
 
   // Validate YAML parsing via python3 pyyaml
   const pyScript = `
@@ -643,7 +766,12 @@ print('YAML validation passed')
 });
 
 test("migration workflow static assertions: trigger, concurrency, single-step key lifetime, dry-run safety", () => {
-  const workflowPath = path.join(process.cwd(), ".github", "workflows", "migrate-combined-release.yml");
+  const workflowPath = path.join(
+    process.cwd(),
+    ".github",
+    "workflows",
+    "migrate-combined-release.yml",
+  );
   const workflow = readFileSync(workflowPath, "utf8");
 
   // Step blocks: each "- name:" line until next at same indent
@@ -672,7 +800,10 @@ test("migration workflow static assertions: trigger, concurrency, single-step ke
   const permissions = workflow.match(/permissions:\n((?:[ \t]+\S[^\n]*\n)+)/);
   assert.ok(permissions, "permissions block must be present");
   assert.deepEqual(
-    permissions[1].trim().split("\n").map((l) => l.trim()),
+    permissions[1]
+      .trim()
+      .split("\n")
+      .map((l) => l.trim()),
     ["contents: write"],
   );
 
@@ -713,11 +844,19 @@ test("migration workflow static assertions: trigger, concurrency, single-step ke
   ]) {
     const step = stepBlocks.find((s) => s.name === liveStepName);
     assert.ok(step, `step "${liveStepName}" must exist`);
-    assert.match(step.body, /inputs\.dry_run\s*==\s*false/, `step "${liveStepName}" must be guarded with dry_run == false`);
+    assert.match(
+      step.body,
+      /inputs\.dry_run\s*==\s*false/,
+      `step "${liveStepName}" must be guarded with dry_run == false`,
+    );
   }
 
   // Never delete releases inside workflow
-  assert.doesNotMatch(workflow, /release delete|--cleanup-tag/, "workflow must not delete releases");
+  assert.doesNotMatch(
+    workflow,
+    /release delete|--cleanup-tag/,
+    "workflow must not delete releases",
+  );
   // Non-force push only
   assert.doesNotMatch(workflow, /git push[^\n]*(--force|\s-f(\s|$))/);
 });

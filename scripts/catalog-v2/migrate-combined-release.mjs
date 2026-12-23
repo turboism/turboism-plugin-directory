@@ -37,7 +37,8 @@ const MIGRATE_READ_OPTIONS = {
   wrapStreamError: false,
   messages: {
     invalidContentLength: (url) => `malformed Content-Length for ${url}`,
-    declaredExceedsCap: (declared, cap, url) => `response size ${declared} exceeds cap of ${cap} bytes for ${url}`,
+    declaredExceedsCap: (declared, cap, url) =>
+      `response size ${declared} exceeds cap of ${cap} bytes for ${url}`,
     missingBody: (url) => `response body is missing for ${url}`,
     streamExceedsCap: (cap, url) => `streamed response exceeded cap of ${cap} bytes for ${url}`,
   },
@@ -62,7 +63,10 @@ export const fetchBounded = (url, cap, { approvedHosts, allowHttp } = {}) =>
 // 1. Plan Building
 // ---------------------------------------------------------------------------
 
-export function buildMigrationPlan(catalog, { version = "0.67.0", targetTag = "plugins-0.67.0", repo = DEFAULT_PUBLIC_REPO } = {}) {
+export function buildMigrationPlan(
+  catalog,
+  { version = "0.67.0", targetTag = "plugins-0.67.0", repo = DEFAULT_PUBLIC_REPO } = {},
+) {
   const [owner, repository] = repo.split("/");
   if (!owner || !repository) fail(`invalid repo "${repo}", expected owner/repo`);
 
@@ -77,7 +81,8 @@ export function buildMigrationPlan(catalog, { version = "0.67.0", targetTag = "p
         const isPerPlugin =
           release.releaseUrl.includes("/releases/tag/plugin-") ||
           release.artifact.url.includes("/releases/download/plugin-");
-        const needsUpdate = release.releaseUrl !== expectedReleaseUrl || release.artifact.url !== expectedArtifactUrl;
+        const needsUpdate =
+          release.releaseUrl !== expectedReleaseUrl || release.artifact.url !== expectedArtifactUrl;
 
         if (isPerPlugin || needsUpdate) {
           targetReleases.push({
@@ -101,10 +106,7 @@ export function buildMigrationPlan(catalog, { version = "0.67.0", targetTag = "p
   // Sort canonical list by pluginId
   targetReleases.sort((a, b) => a.pluginId.localeCompare(b.pluginId));
 
-  const lines = [
-    "| Plugin ID | Version | SHA-256 |",
-    "|---|---|---|",
-  ];
+  const lines = ["| Plugin ID | Version | SHA-256 |", "|---|---|---|"];
   for (const rel of targetReleases) {
     lines.push(`| \`${rel.pluginId}\` | \`${rel.version}\` | \`${rel.sha256}\` |`);
   }
@@ -123,7 +125,11 @@ export function buildMigrationPlan(catalog, { version = "0.67.0", targetTag = "p
 // 2. URL-Only Diff Assertion (No Other Field Changed)
 // ---------------------------------------------------------------------------
 
-export function assertUrlOnlyDiff(beforeCatalog, afterCatalog, { targetVersion = "0.67.0", targetTag = "plugins-0.67.0", repo = DEFAULT_PUBLIC_REPO } = {}) {
+export function assertUrlOnlyDiff(
+  beforeCatalog,
+  afterCatalog,
+  { targetVersion = "0.67.0", targetTag = "plugins-0.67.0", repo = DEFAULT_PUBLIC_REPO } = {},
+) {
   const [owner, repository] = repo.split("/");
   const expectedReleaseUrl = `https://github.com/${owner}/${repository}/releases/tag/${targetTag}`;
 
@@ -131,16 +137,27 @@ export function assertUrlOnlyDiff(beforeCatalog, afterCatalog, { targetVersion =
     fail(`format changed: expected "${beforeCatalog.format}", got "${afterCatalog.format}"`);
   }
   if (afterCatalog.schemaVersion !== beforeCatalog.schemaVersion) {
-    fail(`schemaVersion changed: expected ${beforeCatalog.schemaVersion}, got ${afterCatalog.schemaVersion}`);
+    fail(
+      `schemaVersion changed: expected ${beforeCatalog.schemaVersion}, got ${afterCatalog.schemaVersion}`,
+    );
   }
   if (afterCatalog.catalogVersion !== beforeCatalog.catalogVersion + 1) {
-    fail(`catalogVersion must advance by exactly 1: expected ${beforeCatalog.catalogVersion + 1}, got ${afterCatalog.catalogVersion}`);
+    fail(
+      `catalogVersion must advance by exactly 1: expected ${beforeCatalog.catalogVersion + 1}, got ${afterCatalog.catalogVersion}`,
+    );
   }
   if (afterCatalog.publishedAt < beforeCatalog.publishedAt) {
-    fail(`publishedAt must not move backward: before ${beforeCatalog.publishedAt}, after ${afterCatalog.publishedAt}`);
+    fail(
+      `publishedAt must not move backward: before ${beforeCatalog.publishedAt}, after ${afterCatalog.publishedAt}`,
+    );
   }
-  if (!Array.isArray(afterCatalog.plugins) || afterCatalog.plugins.length !== beforeCatalog.plugins.length) {
-    fail(`plugin count changed: before ${beforeCatalog.plugins.length}, after ${afterCatalog.plugins?.length}`);
+  if (
+    !Array.isArray(afterCatalog.plugins) ||
+    afterCatalog.plugins.length !== beforeCatalog.plugins.length
+  ) {
+    fail(
+      `plugin count changed: before ${beforeCatalog.plugins.length}, after ${afterCatalog.plugins?.length}`,
+    );
   }
 
   const beforeMap = new Map(beforeCatalog.plugins.map((p) => [p.id, p]));
@@ -151,9 +168,21 @@ export function assertUrlOnlyDiff(beforeCatalog, afterCatalog, { targetVersion =
     if (!afterPlugin) fail(`plugin ${id} missing in migrated catalog`);
 
     // Plugin-level metadata must be 100% identical
-    for (const field of ["id", "slug", "name", "summary", "trust", "author", "license", "repository", "support"]) {
+    for (const field of [
+      "id",
+      "slug",
+      "name",
+      "summary",
+      "trust",
+      "author",
+      "license",
+      "repository",
+      "support",
+    ]) {
       if (beforePlugin[field] !== afterPlugin[field]) {
-        fail(`plugin ${id} field "${field}" changed: before "${beforePlugin[field]}", after "${afterPlugin[field]}"`);
+        fail(
+          `plugin ${id} field "${field}" changed: before "${beforePlugin[field]}", after "${afterPlugin[field]}"`,
+        );
       }
     }
     if (JSON.stringify(beforePlugin.localizations) !== JSON.stringify(afterPlugin.localizations)) {
@@ -161,7 +190,9 @@ export function assertUrlOnlyDiff(beforeCatalog, afterCatalog, { targetVersion =
     }
 
     if (beforePlugin.releases.length !== afterPlugin.releases.length) {
-      fail(`plugin ${id} releases count changed: before ${beforePlugin.releases.length}, after ${afterPlugin.releases.length}`);
+      fail(
+        `plugin ${id} releases count changed: before ${beforePlugin.releases.length}, after ${afterPlugin.releases.length}`,
+      );
     }
 
     for (let i = 0; i < beforePlugin.releases.length; i += 1) {
@@ -169,16 +200,22 @@ export function assertUrlOnlyDiff(beforeCatalog, afterCatalog, { targetVersion =
       const aRel = afterPlugin.releases[i];
 
       if (bRel.version !== aRel.version) {
-        fail(`plugin ${id} release[${i}] version mismatch: before "${bRel.version}", after "${aRel.version}"`);
+        fail(
+          `plugin ${id} release[${i}] version mismatch: before "${bRel.version}", after "${aRel.version}"`,
+        );
       }
 
       if (bRel.version === targetVersion) {
         const expectedArtifactUrl = `https://github.com/${owner}/${repository}/releases/download/${targetTag}/${bRel.artifact.fileName}`;
         if (aRel.releaseUrl !== expectedReleaseUrl) {
-          fail(`plugin ${id}@${bRel.version} releaseUrl incorrect: expected "${expectedReleaseUrl}", got "${aRel.releaseUrl}"`);
+          fail(
+            `plugin ${id}@${bRel.version} releaseUrl incorrect: expected "${expectedReleaseUrl}", got "${aRel.releaseUrl}"`,
+          );
         }
         if (aRel.artifact.url !== expectedArtifactUrl) {
-          fail(`plugin ${id}@${bRel.version} artifact.url incorrect: expected "${expectedArtifactUrl}", got "${aRel.artifact.url}"`);
+          fail(
+            `plugin ${id}@${bRel.version} artifact.url incorrect: expected "${expectedArtifactUrl}", got "${aRel.artifact.url}"`,
+          );
         }
 
         // Compare every other field by equalizing the URLs on a clone
@@ -190,7 +227,9 @@ export function assertUrlOnlyDiff(beforeCatalog, afterCatalog, { targetVersion =
         const bCanonical = JSON.stringify(bClone);
         const aCanonical = JSON.stringify(aClone);
         if (bCanonical !== aCanonical) {
-          fail(`plugin ${id}@${bRel.version} has unexpected changed fields besides releaseUrl and artifact.url`);
+          fail(
+            `plugin ${id}@${bRel.version} has unexpected changed fields besides releaseUrl and artifact.url`,
+          );
         }
       } else {
         // Untouched release must be byte-for-byte identical
@@ -225,7 +264,9 @@ export async function downloadAndVerifyOldJars({
 
   const assetNetwork = allowedRequestHosts(
     assetBase,
-    ...(assetBase === DEFAULT_ASSET_BASE ? GITHUB_RELEASE_REDIRECT_HOSTS.map((host) => `https://${host}`) : []),
+    ...(assetBase === DEFAULT_ASSET_BASE
+      ? GITHUB_RELEASE_REDIRECT_HOSTS.map((host) => `https://${host}`)
+      : []),
   );
 
   const manifest = {};
@@ -260,7 +301,9 @@ export async function downloadAndVerifyOldJars({
         fail(`asset ${key} inspection failed: ${inspected.errors[0]?.message}`);
       }
       if (inspected.descriptorSha256 !== artifact.descriptorSha256) {
-        fail(`asset ${key} descriptorSha256 mismatch: got ${inspected.descriptorSha256}, expected ${artifact.descriptorSha256}`);
+        fail(
+          `asset ${key} descriptorSha256 mismatch: got ${inspected.descriptorSha256}, expected ${artifact.descriptorSha256}`,
+        );
       }
       const bound = checkJarBinding(targetPath, release, plugin.id);
       if (!bound.ok) {
@@ -269,12 +312,16 @@ export async function downloadAndVerifyOldJars({
 
       manifest[key] = targetPath;
       verifiedCount += 1;
-      console.log(`verified ${key} (${bytes.byteLength} bytes, sha256: ${actualSha.slice(0, 16)}..., descriptorSha256: ${inspected.descriptorSha256.slice(0, 16)}...)`);
+      console.log(
+        `verified ${key} (${bytes.byteLength} bytes, sha256: ${actualSha.slice(0, 16)}..., descriptorSha256: ${inspected.descriptorSha256.slice(0, 16)}...)`,
+      );
     }
   }
 
   writeFileSync(manifestOut, JSON.stringify(manifest, null, 2) + "\n", "utf8");
-  console.log(`downloaded and verified ${verifiedCount} JAR(s); manifest written to ${manifestOut}`);
+  console.log(
+    `downloaded and verified ${verifiedCount} JAR(s); manifest written to ${manifestOut}`,
+  );
   return { manifest, verifiedCount, plan };
 }
 
@@ -311,7 +358,9 @@ export async function syncCombinedRelease({
   if (dryRun) {
     console.log(`[DRY RUN] Target tag: ${targetTag}`);
     console.log(`[DRY RUN] Release title: ${plan.title}`);
-    console.log(`[DRY RUN] Planned assets to stage into combined release (${plan.releases.length} total):`);
+    console.log(
+      `[DRY RUN] Planned assets to stage into combined release (${plan.releases.length} total):`,
+    );
     for (const rel of plan.releases) {
       const jarPath = manifest[`${rel.pluginId}@${rel.version}`];
       if (!jarPath) fail(`manifest missing JAR for ${rel.pluginId}@${rel.version}`);
@@ -327,7 +376,9 @@ export async function syncCombinedRelease({
   const apiNetwork = allowedRequestHosts(apiUrl);
   const assetNetwork = allowedRequestHosts(
     assetBase,
-    ...(assetBase === DEFAULT_ASSET_BASE ? GITHUB_RELEASE_REDIRECT_HOSTS.map((host) => `https://${host}`) : []),
+    ...(assetBase === DEFAULT_ASSET_BASE
+      ? GITHUB_RELEASE_REDIRECT_HOSTS.map((host) => `https://${host}`)
+      : []),
   );
 
   const releaseUrl = `${apiUrl}/repos/${owner}/${repository}/releases/tags/${encodeURIComponent(targetTag)}`;
@@ -346,34 +397,47 @@ export async function syncCombinedRelease({
 
   if (checkResponse.status === 404) {
     console.log(`Release tag ${targetTag} not found, creating new Release...`);
-    const createResponse = await redirectSafeFetch(`${apiUrl}/repos/${owner}/${repository}/releases`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        Accept: "application/vnd.github+json",
-        "Content-Type": "application/json",
-        "X-GitHub-Api-Version": "2022-11-28",
+    const createResponse = await redirectSafeFetch(
+      `${apiUrl}/repos/${owner}/${repository}/releases`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: "application/vnd.github+json",
+          "Content-Type": "application/json",
+          "X-GitHub-Api-Version": "2022-11-28",
+        },
+        body: JSON.stringify({
+          tag_name: targetTag,
+          name: plan.title,
+          body: plan.body,
+          draft: false,
+          prerelease: false,
+        }),
+        approvedHosts: apiNetwork.hosts,
+        allowHttp: apiNetwork.allowHttp,
       },
-      body: JSON.stringify({
-        tag_name: targetTag,
-        name: plan.title,
-        body: plan.body,
-        draft: false,
-        prerelease: false,
-      }),
-      approvedHosts: apiNetwork.hosts,
-      allowHttp: apiNetwork.allowHttp,
-    });
+    );
     if (!createResponse.ok) {
       const err = await createResponse.text().catch(() => "");
       fail(`failed to create release ${targetTag}: ${createResponse.status} ${err}`);
     }
-    const createBytes = await sharedReadResponseBounded(createResponse, MAX_CATALOG_BYTES, "create release", MIGRATE_READ_OPTIONS);
+    const createBytes = await sharedReadResponseBounded(
+      createResponse,
+      MAX_CATALOG_BYTES,
+      "create release",
+      MIGRATE_READ_OPTIONS,
+    );
     release = JSON.parse(createBytes.toString("utf8"));
     created = true;
     console.log(`created release ${targetTag} -> ${release.html_url}`);
   } else if (checkResponse.ok) {
-    const existingBytes = await sharedReadResponseBounded(checkResponse, MAX_CATALOG_BYTES, "get release", MIGRATE_READ_OPTIONS);
+    const existingBytes = await sharedReadResponseBounded(
+      checkResponse,
+      MAX_CATALOG_BYTES,
+      "get release",
+      MIGRATE_READ_OPTIONS,
+    );
     release = JSON.parse(existingBytes.toString("utf8"));
     console.log(`resumed existing release ${targetTag} -> ${release.html_url}`);
     if (release.draft) fail(`release ${targetTag} is a draft; refusing to operate`);
@@ -389,23 +453,36 @@ export async function syncCombinedRelease({
     if (!jarPath) fail(`manifest missing JAR for ${rel.pluginId}@${rel.version}`);
     const localJarBytes = readFileSync(jarPath);
     if (localJarBytes.byteLength !== rel.size || sha256Hex(localJarBytes) !== rel.sha256) {
-      fail(`local jar ${jarPath} does not match expected size/sha256 for ${rel.pluginId}@${rel.version}`);
+      fail(
+        `local jar ${jarPath} does not match expected size/sha256 for ${rel.pluginId}@${rel.version}`,
+      );
     }
 
     const matchedAsset = existingAssets.find((a) => a.name === rel.fileName);
     let assetDownloadUrl = rel.newArtifactUrl;
 
     if (matchedAsset) {
-      console.log(`asset ${rel.fileName} already present on ${targetTag}, checking byte-identity...`);
+      console.log(
+        `asset ${rel.fileName} already present on ${targetTag}, checking byte-identity...`,
+      );
       if (matchedAsset.size !== rel.size) {
-        fail(`asset ${rel.fileName} exists with size ${matchedAsset.size}, expected ${rel.size}; refusing to overwrite`);
+        fail(
+          `asset ${rel.fileName} exists with size ${matchedAsset.size}, expected ${rel.size}; refusing to overwrite`,
+        );
       }
       assetDownloadUrl = matchedAsset.browser_download_url;
     } else {
       console.log(`uploading ${rel.fileName} (${rel.size} bytes) to release ${targetTag}...`);
-      const targetUploadUrl = uploadTarget(release.upload_url, owner, repository, rel.fileName, apiUrl, {
-        invalidEndpointLabel: "valid upload endpoint",
-      });
+      const targetUploadUrl = uploadTarget(
+        release.upload_url,
+        owner,
+        repository,
+        rel.fileName,
+        apiUrl,
+        {
+          invalidEndpointLabel: "valid upload endpoint",
+        },
+      );
       const uploadResp = await redirectSafeFetch(targetUploadUrl, {
         method: "POST",
         headers: {
@@ -423,7 +500,14 @@ export async function syncCombinedRelease({
         fail(`upload failed for ${rel.fileName}: ${uploadResp.status} ${err}`);
       }
       const uploadedData = JSON.parse(
-        (await sharedReadResponseBounded(uploadResp, MAX_CATALOG_BYTES, "upload asset", MIGRATE_READ_OPTIONS)).toString("utf8"),
+        (
+          await sharedReadResponseBounded(
+            uploadResp,
+            MAX_CATALOG_BYTES,
+            "upload asset",
+            MIGRATE_READ_OPTIONS,
+          )
+        ).toString("utf8"),
       );
       if (uploadedData.size !== rel.size) {
         fail(`uploaded asset size ${uploadedData.size} != expected ${rel.size}`);
@@ -440,13 +524,19 @@ export async function syncCombinedRelease({
       allowHttp: assetNetwork.allowHttp,
     });
     if (downloadedBytes.byteLength !== rel.size) {
-      fail(`re-downloaded asset ${rel.fileName} size mismatch: got ${downloadedBytes.byteLength}, expected ${rel.size}`);
+      fail(
+        `re-downloaded asset ${rel.fileName} size mismatch: got ${downloadedBytes.byteLength}, expected ${rel.size}`,
+      );
     }
     const downloadedSha = sha256Hex(downloadedBytes);
     if (downloadedSha !== rel.sha256) {
-      fail(`re-downloaded asset ${rel.fileName} sha256 mismatch: got ${downloadedSha}, expected ${rel.sha256}`);
+      fail(
+        `re-downloaded asset ${rel.fileName} sha256 mismatch: got ${downloadedSha}, expected ${rel.sha256}`,
+      );
     }
-    console.log(`asset ${rel.fileName} byte-identical verified (${rel.size} bytes, sha256: ${rel.sha256})`);
+    console.log(
+      `asset ${rel.fileName} byte-identical verified (${rel.size} bytes, sha256: ${rel.sha256})`,
+    );
   }
 
   console.log(`all ${plan.releases.length} asset(s) verified on combined release ${targetTag}`);
@@ -470,7 +560,9 @@ export async function pollProductionLive({
   const catalogUrl = `${cleanBase}/api/v2/catalog.json`;
   const baseNetwork = allowedRequestHosts(cleanBase);
 
-  console.log(`polling ${catalogUrl} for catalogVersion >= ${expectedVersion} (timeout ${timeoutSeconds}s, interval ${intervalSeconds}s)...`);
+  console.log(
+    `polling ${catalogUrl} for catalogVersion >= ${expectedVersion} (timeout ${timeoutSeconds}s, interval ${intervalSeconds}s)...`,
+  );
   const startTime = Date.now();
   const maxTime = startTime + timeoutSeconds * 1000;
 
@@ -486,9 +578,16 @@ export async function pollProductionLive({
       });
 
       if (response.ok) {
-        const bytes = await sharedReadResponseBounded(response, MAX_CATALOG_BYTES, catalogUrl, MIGRATE_READ_OPTIONS);
+        const bytes = await sharedReadResponseBounded(
+          response,
+          MAX_CATALOG_BYTES,
+          catalogUrl,
+          MIGRATE_READ_OPTIONS,
+        );
         const data = JSON.parse(bytes.toString("utf8"));
-        console.log(`current live catalogVersion: ${data.catalogVersion} (looking for ${expectedVersion})`);
+        console.log(
+          `current live catalogVersion: ${data.catalogVersion} (looking for ${expectedVersion})`,
+        );
         if (data.catalogVersion >= Number(expectedVersion)) {
           console.log(`production catalogVersion ${data.catalogVersion} is live!`);
           return true;
@@ -506,7 +605,9 @@ export async function pollProductionLive({
     await new Promise((resolve) => setTimeout(resolve, wait * 1000));
   }
 
-  fail(`timeout waiting for catalogVersion ${expectedVersion} on ${baseUrl} after ${timeoutSeconds}s`);
+  fail(
+    `timeout waiting for catalogVersion ${expectedVersion} on ${baseUrl} after ${timeoutSeconds}s`,
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -532,7 +633,9 @@ async function main() {
   try {
     switch (subcommand) {
       case "plan": {
-        const flags = parseFlags(args, { strings: ["catalog", "version", "target-tag", "repo", "out"] });
+        const flags = parseFlags(args, {
+          strings: ["catalog", "version", "target-tag", "repo", "out"],
+        });
         const catalogPath = requireFlag(flags, "catalog");
         const catalog = JSON.parse(readFileSync(catalogPath, "utf8"));
         const plan = buildMigrationPlan(catalog, {
@@ -543,13 +646,25 @@ async function main() {
         if (flags["out"]) {
           writeFileSync(flags["out"], JSON.stringify(plan, null, 2) + "\n", "utf8");
         }
-        console.log(`Migration plan for ${plan.version} -> ${plan.targetTag} (${plan.releases.length} releases):`);
+        console.log(
+          `Migration plan for ${plan.version} -> ${plan.targetTag} (${plan.releases.length} releases):`,
+        );
         console.log(plan.body);
         break;
       }
 
       case "download-and-verify": {
-        const flags = parseFlags(args, { strings: ["catalog", "version", "target-tag", "dir", "manifest-out", "asset-base", "repo"] });
+        const flags = parseFlags(args, {
+          strings: [
+            "catalog",
+            "version",
+            "target-tag",
+            "dir",
+            "manifest-out",
+            "asset-base",
+            "repo",
+          ],
+        });
         const catalogPath = requireFlag(flags, "catalog");
         const dir = requireFlag(flags, "dir");
         const manifestOut = requireFlag(flags, "manifest-out");
@@ -567,7 +682,16 @@ async function main() {
 
       case "sync-combined-release": {
         const flags = parseFlags(args, {
-          strings: ["catalog", "version", "target-tag", "jars", "repo", "api-url", "asset-base", "token-env"],
+          strings: [
+            "catalog",
+            "version",
+            "target-tag",
+            "jars",
+            "repo",
+            "api-url",
+            "asset-base",
+            "token-env",
+          ],
           booleans: ["dry-run"],
         });
         const catalogPath = requireFlag(flags, "catalog");
@@ -589,7 +713,9 @@ async function main() {
       }
 
       case "assert-diff": {
-        const flags = parseFlags(args, { strings: ["before", "after", "version", "target-tag", "repo"] });
+        const flags = parseFlags(args, {
+          strings: ["before", "after", "version", "target-tag", "repo"],
+        });
         const before = JSON.parse(readFileSync(requireFlag(flags, "before"), "utf8"));
         const after = JSON.parse(readFileSync(requireFlag(flags, "after"), "utf8"));
         assertUrlOnlyDiff(before, after, {
@@ -597,12 +723,16 @@ async function main() {
           targetTag: flags["target-tag"] ?? "plugins-0.67.0",
           repo: flags["repo"] ?? DEFAULT_PUBLIC_REPO,
         });
-        console.log(`assert-diff OK: catalog diff is strictly URL-only for ${flags["version"] ?? "0.67.0"} -> ${flags["target-tag"] ?? "plugins-0.67.0"}`);
+        console.log(
+          `assert-diff OK: catalog diff is strictly URL-only for ${flags["version"] ?? "0.67.0"} -> ${flags["target-tag"] ?? "plugins-0.67.0"}`,
+        );
         break;
       }
 
       case "poll-production": {
-        const flags = parseFlags(args, { strings: ["expected-version", "base-url", "timeout-seconds", "interval-seconds"] });
+        const flags = parseFlags(args, {
+          strings: ["expected-version", "base-url", "timeout-seconds", "interval-seconds"],
+        });
         const expectedVersion = requireFlag(flags, "expected-version");
         await pollProductionLive({
           expectedVersion: Number(expectedVersion),

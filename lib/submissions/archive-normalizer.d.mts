@@ -18,9 +18,7 @@ export const ARCHIVE_ERROR_CODES: Readonly<{
 }>;
 
 export type ArchiveNormalizationMode =
-  | "passthrough-jar"
-  | "unwrapped-nested-jar"
-  | "repacked-archive";
+  "passthrough-jar" | "unwrapped-nested-jar" | "repacked-archive";
 
 export type ArchiveNormalizationResult =
   | {
@@ -39,12 +37,12 @@ export type ArchiveNormalizationResult =
 
 export function extractZipEntriesToMap(
   bytes: Buffer,
-): { ok: true; files: Map<string, Buffer>; hasRawJunk: boolean } | { ok: false; code: string; message: string };
+):
+  | { ok: true; files: Map<string, Buffer>; hasRawJunk: boolean }
+  | { ok: false; code: string; message: string };
 
 export function buildDeterministicJarBytes(
-  entriesInput:
-    | Map<string, Buffer>
-    | Array<{ name: string; data: Buffer | Uint8Array | string }>,
+  entriesInput: Map<string, Buffer> | Array<{ name: string; data: Buffer | Uint8Array | string }>,
 ): Buffer;
 
 export interface DescriptorClassificationOverrides {

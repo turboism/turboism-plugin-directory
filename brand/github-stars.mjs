@@ -1,13 +1,13 @@
 /** Shared GitHub repository star count loader and formatter for React and static SDK headers. */
-export const GITHUB_REPO_FULL_NAME = 'turboism/Turboism';
-export const GITHUB_STARS_ENDPOINT = 'https://turboism.dev/api/github-stars';
-export const GITHUB_STARS_LOCAL_PATH = '/api/github-stars';
+export const GITHUB_REPO_FULL_NAME = "turboism/Turboism";
+export const GITHUB_STARS_ENDPOINT = "https://turboism.dev/api/github-stars";
+export const GITHUB_STARS_LOCAL_PATH = "/api/github-stars";
 export const GITHUB_REPO_API_URL = `https://api.github.com/repos/${GITHUB_REPO_FULL_NAME}`;
-export const STAR_CACHE_STORAGE_KEY = 'turboism-github-stars-v1';
+export const STAR_CACHE_STORAGE_KEY = "turboism-github-stars-v1";
 export const STAR_CACHE_TTL_MS = 15 * 60 * 1000;
 export const STAR_FETCH_TIMEOUT_MS = 5000;
 
-const APEX_ORIGINS = ['https://turboism.dev', 'https://www.turboism.dev'];
+const APEX_ORIGINS = ["https://turboism.dev", "https://www.turboism.dev"];
 const THOUSAND_THRESHOLD = 1000;
 const COMPACT_HUNDRED_THOUSAND = 100000;
 const MILLION_THRESHOLD = 1000000;
@@ -17,32 +17,32 @@ const LOCALHOST_ORIGIN_PATTERN = /^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)
 let inFlightStarsPromise = null;
 
 export function isValidStarCount(value) {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 }
 
 /** Formats repository stars in compact GitHub notation (e.g. 20, 1.2k, 28.7k). */
 export function formatGitHubStars(count) {
-  if (!isValidStarCount(count)) return '';
+  if (!isValidStarCount(count)) return "";
   if (count < THOUSAND_THRESHOLD) return String(count);
   if (count < MILLION_ROUNDING_BOUNDARY) {
     if (count >= COMPACT_HUNDRED_THOUSAND) {
       return `${Math.round(count / THOUSAND_THRESHOLD)}k`;
     }
     const scaled = (count / THOUSAND_THRESHOLD).toFixed(1);
-    return `${scaled.endsWith('.0') ? scaled.slice(0, -2) : scaled}k`;
+    return `${scaled.endsWith(".0") ? scaled.slice(0, -2) : scaled}k`;
   }
   const scaled = (count / MILLION_THRESHOLD).toFixed(1);
-  return `${scaled.endsWith('.0') ? scaled.slice(0, -2) : scaled}m`;
+  return `${scaled.endsWith(".0") ? scaled.slice(0, -2) : scaled}m`;
 }
 
 export function extractStarCount(payload) {
-  if (!payload || typeof payload !== 'object') return null;
+  if (!payload || typeof payload !== "object") return null;
   if (isValidStarCount(payload.stars)) return payload.stars;
   if (isValidStarCount(payload.stargazers_count)) return payload.stargazers_count;
   return null;
 }
 
-export function resolveStarEndpoints(locationOrigin = '') {
+export function resolveStarEndpoints(locationOrigin = "") {
   if (APEX_ORIGINS.includes(locationOrigin)) {
     return [GITHUB_STARS_LOCAL_PATH, GITHUB_REPO_API_URL];
   }
@@ -53,13 +53,13 @@ export function resolveStarEndpoints(locationOrigin = '') {
 }
 
 export function readCachedGitHubStars(storage, nowMs = Date.now()) {
-  if (!storage || typeof storage.getItem !== 'function') return null;
+  if (!storage || typeof storage.getItem !== "function") return null;
   try {
     const raw = storage.getItem(STAR_CACHE_STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     if (!parsed || !isValidStarCount(parsed.stars)) return null;
-    if (typeof parsed.fetchedAt !== 'number' || !Number.isFinite(parsed.fetchedAt)) return null;
+    if (typeof parsed.fetchedAt !== "number" || !Number.isFinite(parsed.fetchedAt)) return null;
     const age = nowMs - parsed.fetchedAt;
     return {
       stars: parsed.stars,
@@ -71,7 +71,7 @@ export function readCachedGitHubStars(storage, nowMs = Date.now()) {
 }
 
 export function writeCachedGitHubStars(storage, stars, nowMs = Date.now()) {
-  if (!storage || typeof storage.setItem !== 'function' || !isValidStarCount(stars)) return;
+  if (!storage || typeof storage.setItem !== "function" || !isValidStarCount(stars)) return;
   try {
     storage.setItem(STAR_CACHE_STORAGE_KEY, JSON.stringify({ stars, fetchedAt: nowMs }));
   } catch {
@@ -80,11 +80,11 @@ export function writeCachedGitHubStars(storage, stars, nowMs = Date.now()) {
 }
 
 async function fetchEndpointStarCount(url, fetcher, timeoutMs) {
-  const controller = typeof AbortController === 'function' ? new AbortController() : null;
+  const controller = typeof AbortController === "function" ? new AbortController() : null;
   const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
   try {
     const response = await fetcher(url, {
-      headers: { Accept: 'application/json' },
+      headers: { Accept: "application/json" },
       signal: controller?.signal,
     });
     if (!response || !response.ok) {
@@ -102,12 +102,13 @@ async function fetchEndpointStarCount(url, fetcher, timeoutMs) {
 
 export async function fetchGitHubStars({
   fetcher = globalThis.fetch,
-  locationOrigin = globalThis.location?.origin ?? '',
+  locationOrigin = globalThis.location?.origin ?? "",
   endpoints,
   timeoutMs = STAR_FETCH_TIMEOUT_MS,
 } = {}) {
-  if (typeof fetcher !== 'function') return null;
-  const useSharedDedupe = fetcher === globalThis.fetch && !endpoints && timeoutMs === STAR_FETCH_TIMEOUT_MS;
+  if (typeof fetcher !== "function") return null;
+  const useSharedDedupe =
+    fetcher === globalThis.fetch && !endpoints && timeoutMs === STAR_FETCH_TIMEOUT_MS;
   if (useSharedDedupe && inFlightStarsPromise) return inFlightStarsPromise;
 
   const targetEndpoints = endpoints ?? resolveStarEndpoints(locationOrigin);
@@ -140,7 +141,7 @@ function getDefaultStorage() {
 export async function loadGitHubStars({
   storage = getDefaultStorage(),
   fetcher = globalThis.fetch,
-  locationOrigin = globalThis.location?.origin ?? '',
+  locationOrigin = globalThis.location?.origin ?? "",
   endpoints,
   nowMs = Date.now(),
   onUpdate,
@@ -162,21 +163,23 @@ export async function loadGitHubStars({
 export function applyGitHubStarsToLink(link, count) {
   if (!link || !isValidStarCount(count)) return;
   const formatted = formatGitHubStars(count);
-  const exact = count.toLocaleString('en-US');
-  const badge = link.querySelector?.('[data-tb-github-stars]');
+  const exact = count.toLocaleString("en-US");
+  const badge = link.querySelector?.("[data-tb-github-stars]");
   if (badge) badge.textContent = formatted;
-  link.setAttribute?.('data-stars-loaded', 'true');
-  link.setAttribute?.('aria-label', `Turboism GitHub (${exact} stars)`);
-  link.setAttribute?.('title', `GitHub (${exact} stars)`);
+  link.setAttribute?.("data-stars-loaded", "true");
+  link.setAttribute?.("aria-label", `Turboism GitHub (${exact} stars)`);
+  link.setAttribute?.("title", `GitHub (${exact} stars)`);
 }
 
 export function attachGitHubStars(root, options = {}) {
-  const link = root?.matches?.('[data-tb-github]') ? root : root?.querySelector?.('[data-tb-github]');
+  const link = root?.matches?.("[data-tb-github]")
+    ? root
+    : root?.querySelector?.("[data-tb-github]");
   if (!link) return () => {};
   let active = true;
   void loadGitHubStars({
     ...options,
-    onUpdate: count => {
+    onUpdate: (count) => {
       if (active) applyGitHubStarsToLink(link, count);
     },
   });

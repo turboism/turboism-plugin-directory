@@ -24,7 +24,12 @@ import {
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { DependencyPluginTarget, DirectoryListingEntry, PluginEntry, PluginTrust } from "@/lib/directory";
+import type {
+  DependencyPluginTarget,
+  DirectoryListingEntry,
+  PluginEntry,
+  PluginTrust,
+} from "@/lib/directory";
 import {
   type PluginMetricCounts,
   fetchPluginMetrics,
@@ -128,7 +133,8 @@ export function DirectoryBrowser({
 }) {
   const { copy, catalogLocale } = useLanguage();
   const searchParams = useSearchParams();
-  const [metricsById, setMetricsById] = useState<Record<string, PluginMetricCounts>>(initialMetrics);
+  const [metricsById, setMetricsById] =
+    useState<Record<string, PluginMetricCounts>>(initialMetrics);
   const [likedIds, setLikedIds] = useState<Set<string>>(() => new Set());
   const [togglingLikeId, setTogglingLikeId] = useState<string | null>(null);
   const [likeErrorById, setLikeErrorById] = useState<Record<string, boolean>>({});
@@ -404,7 +410,12 @@ export function DirectoryBrowser({
   ].filter(Boolean).length;
 
   const hasActiveFilters = Boolean(
-    trimmedQuery || selectedAuthor || selectedLicense || selectedCategory || selectedTag || selectedTrust,
+    trimmedQuery ||
+    selectedAuthor ||
+    selectedLicense ||
+    selectedCategory ||
+    selectedTag ||
+    selectedTrust,
   );
   const hasAnyFilter = Boolean(query || hasActiveFilters);
   const liveStatusMessage =
@@ -544,7 +555,9 @@ export function DirectoryBrowser({
                                   : "bg-white border-[var(--tb-border)] text-[var(--tb-ink)] hover:border-[var(--tb-violet)]/60"
                               }`}
                             >
-                              <span className="truncate">{copy.categoryNames[category] ?? category}</span>
+                              <span className="truncate">
+                                {copy.categoryNames[category] ?? category}
+                              </span>
                               <span className="font-mono text-[11px] text-[var(--tb-muted)] shrink-0">
                                 {count}
                               </span>
@@ -833,7 +846,12 @@ function EmptyDirectory({
 }) {
   const { copy } = useLanguage();
   const hasFilter = Boolean(
-    query.trim() || selectedTag || selectedCategory || selectedTrust || selectedAuthor || selectedLicense,
+    query.trim() ||
+    selectedTag ||
+    selectedCategory ||
+    selectedTrust ||
+    selectedAuthor ||
+    selectedLicense,
   );
 
   return (
@@ -916,7 +934,9 @@ function PluginCard({
   return (
     <article
       className="tb-plugin-card-3d group flex flex-col p-6 rounded-2xl border border-[var(--tb-border)] bg-white"
-      onPointerMove={(event) => applyTiltVariables(event.currentTarget, event, PLUGIN_CARD_MAX_TILT_DEG)}
+      onPointerMove={(event) =>
+        applyTiltVariables(event.currentTarget, event, PLUGIN_CARD_MAX_TILT_DEG)
+      }
       onPointerLeave={(event) => resetTiltVariables(event.currentTarget)}
     >
       <span className="tb-plugin-card-sheen" aria-hidden="true" />
@@ -958,7 +978,10 @@ function PluginCard({
       </div>
 
       <h2 className="text-xl font-bold text-[var(--tb-ink)] group-hover:text-[var(--tb-violet)] transition-colors mb-1.5 leading-snug">
-        <Link href={plugin.routePath ?? `/${plugin.slug}`} className="tb-focus-ring rounded-sm focus-visible:underline">
+        <Link
+          href={plugin.routePath ?? `/${plugin.slug}`}
+          className="tb-focus-ring rounded-sm focus-visible:underline"
+        >
           {localized.name}
         </Link>
       </h2>
@@ -1086,7 +1109,9 @@ export function PluginDetailView({
     trust: plugin.trust,
     verifiedOwnerLogin,
   });
-  const isGitHubSource = resolvedRepositoryUrl ? isGitHubRepositoryUrl(resolvedRepositoryUrl) : false;
+  const isGitHubSource = resolvedRepositoryUrl
+    ? isGitHubRepositoryUrl(resolvedRepositoryUrl)
+    : false;
 
   const [selectedVersion, setSelectedVersion] = useState(plugin.recommendedVersion);
   const [compareOpen, setCompareOpen] = useState(false);
@@ -1166,7 +1191,9 @@ export function PluginDetailView({
     [plugin.releases, selectedVersion],
   );
   const recommendedRelease = useMemo(
-    () => plugin.releases.find((release) => release.version === plugin.recommendedVersion) ?? plugin.releases[0],
+    () =>
+      plugin.releases.find((release) => release.version === plugin.recommendedVersion) ??
+      plugin.releases[0],
     [plugin.releases, plugin.recommendedVersion],
   );
   const activeVersion = activeRelease?.version ?? plugin.recommendedVersion;
@@ -1344,7 +1371,9 @@ export function PluginDetailView({
                 {plugin.releases.map((release) => (
                   <option key={release.version} value={release.version}>
                     v{release.version}
-                    {release.version === plugin.recommendedVersion ? ` (${copy.recommendedLabel})` : ""}
+                    {release.version === plugin.recommendedVersion
+                      ? ` (${copy.recommendedLabel})`
+                      : ""}
                   </option>
                 ))}
               </select>
@@ -1668,48 +1697,52 @@ export function PluginDetailView({
         )}
 
         {!isZipArchive && (
-        <section
-          aria-labelledby="plugin-install-guide-heading"
-          className="mb-8 rounded-xl border border-[var(--tb-border)] bg-white p-5"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-            <div className="flex items-center gap-2">
-              <BookOpen size={16} className="text-[var(--tb-violet)] shrink-0" aria-hidden="true" />
-              <h2
-                id="plugin-install-guide-heading"
-                className="text-xs font-mono font-bold uppercase tracking-widest text-[var(--tb-ink)]"
-              >
-                {copy.installGuideTitle}
-              </h2>
-            </div>
-            <a
-              href={TURBOISM_DOCS_URL}
-              target="_blank"
-              rel="noreferrer"
-              className="tb-focus-ring inline-flex items-center gap-1 rounded-sm text-xs font-medium text-[var(--tb-violet)] hover:text-[var(--tb-deep)] hover:underline transition-colors"
-            >
-              {copy.installGuideDocsLink}
-              <ArrowUpRight size={14} aria-hidden="true" />
-            </a>
-          </div>
-          <ol className="space-y-2 text-sm text-[var(--tb-muted)] list-decimal pl-5 leading-relaxed">
-            <li>{copy.installGuideStepDownload}</li>
-            <li>{copy.installGuideStepPlace}</li>
-            <li className="text-[var(--tb-ink)]">
-              <span className="inline-flex items-center gap-2">
-                <span
-                  className={`inline-block w-2 h-2 rounded-full shrink-0 ${activeHotReload ? "bg-emerald-500" : "bg-amber-500"}`}
+          <section
+            aria-labelledby="plugin-install-guide-heading"
+            className="mb-8 rounded-xl border border-[var(--tb-border)] bg-white p-5"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <div className="flex items-center gap-2">
+                <BookOpen
+                  size={16}
+                  className="text-[var(--tb-violet)] shrink-0"
                   aria-hidden="true"
                 />
-                <span>
-                  {activeHotReload
-                    ? copy.installGuideStepApplyHotReload
-                    : copy.installGuideStepApplyRestart}
+                <h2
+                  id="plugin-install-guide-heading"
+                  className="text-xs font-mono font-bold uppercase tracking-widest text-[var(--tb-ink)]"
+                >
+                  {copy.installGuideTitle}
+                </h2>
+              </div>
+              <a
+                href={TURBOISM_DOCS_URL}
+                target="_blank"
+                rel="noreferrer"
+                className="tb-focus-ring inline-flex items-center gap-1 rounded-sm text-xs font-medium text-[var(--tb-violet)] hover:text-[var(--tb-deep)] hover:underline transition-colors"
+              >
+                {copy.installGuideDocsLink}
+                <ArrowUpRight size={14} aria-hidden="true" />
+              </a>
+            </div>
+            <ol className="space-y-2 text-sm text-[var(--tb-muted)] list-decimal pl-5 leading-relaxed">
+              <li>{copy.installGuideStepDownload}</li>
+              <li>{copy.installGuideStepPlace}</li>
+              <li className="text-[var(--tb-ink)]">
+                <span className="inline-flex items-center gap-2">
+                  <span
+                    className={`inline-block w-2 h-2 rounded-full shrink-0 ${activeHotReload ? "bg-emerald-500" : "bg-amber-500"}`}
+                    aria-hidden="true"
+                  />
+                  <span>
+                    {activeHotReload
+                      ? copy.installGuideStepApplyHotReload
+                      : copy.installGuideStepApplyRestart}
+                  </span>
                 </span>
-              </span>
-            </li>
-          </ol>
-        </section>
+              </li>
+            </ol>
+          </section>
         )}
 
         {!isOfficial && (
@@ -1752,8 +1785,7 @@ export function PluginDetailView({
                   title={copy.verifiedGitHubAccountLabel}
                   className="inline-flex items-center gap-1 rounded-full border border-emerald-300 bg-emerald-50 px-2.5 py-0.5 font-mono text-xs font-medium text-emerald-800 hover:bg-emerald-100 transition-colors"
                 >
-                  <CheckCircle2 size={12} />
-                  @{verifiedOwnerLogin}
+                  <CheckCircle2 size={12} />@{verifiedOwnerLogin}
                 </a>
               )}
             </dd>
@@ -1798,7 +1830,10 @@ export function PluginDetailView({
                 href={`/?category=${encodeURIComponent(plugin.category)}`}
                 className="text-[var(--tb-violet)] font-medium hover:text-[var(--tb-deep)] hover:underline transition-colors"
               >
-                {categoryLabel} <span className="font-mono text-xs text-[var(--tb-muted)]">({plugin.category})</span>
+                {categoryLabel}{" "}
+                <span className="font-mono text-xs text-[var(--tb-muted)]">
+                  ({plugin.category})
+                </span>
               </Link>
             </dd>
           </div>
@@ -1811,7 +1846,9 @@ export function PluginDetailView({
                 className={`inline-block w-2.5 h-2.5 rounded-full ${activeHotReload ? "bg-emerald-500" : "bg-amber-500"}`}
                 aria-hidden="true"
               />
-              <span>{activeHotReload ? copy.hotUpdateSupported : copy.hotUpdateRequiredRestart}</span>
+              <span>
+                {activeHotReload ? copy.hotUpdateSupported : copy.hotUpdateRequiredRestart}
+              </span>
             </dd>
           </div>
           <div>
@@ -1930,7 +1967,9 @@ export function PluginDetailView({
                     className="text-sm bg-white rounded-xl border border-[var(--tb-border)] px-4 py-3 flex flex-col md:flex-row md:items-center md:justify-between gap-2"
                   >
                     <div className="flex flex-wrap items-center gap-2">
-                      <code className="font-mono text-xs font-semibold text-[var(--tb-ink)]">{perm.id}</code>
+                      <code className="font-mono text-xs font-semibold text-[var(--tb-ink)]">
+                        {perm.id}
+                      </code>
                       <span className="rounded-full border border-[var(--tb-border)] bg-[var(--tb-soft)] px-2 py-0.5 font-mono text-[11px] text-[var(--tb-violet)]">
                         {copy.permissionScopeLabels[perm.scope] ?? perm.scope}
                       </span>
@@ -1978,11 +2017,21 @@ export function PluginDetailView({
                   <caption className="sr-only">{copy.versionHistoryLabel}</caption>
                   <thead>
                     <tr className="border-b border-[var(--tb-border)] text-left text-[11px] font-mono font-bold uppercase tracking-widest text-[var(--tb-muted)]">
-                      <th scope="col" className="px-4 py-2.5">{copy.versionColumnLabel}</th>
-                      <th scope="col" className="px-4 py-2.5">{copy.channelLabel}</th>
-                      <th scope="col" className="px-4 py-2.5">{copy.frameworkRequirementLabel}</th>
-                      <th scope="col" className="px-4 py-2.5">{copy.cubismVersionsLabel}</th>
-                      <th scope="col" className="px-4 py-2.5">{copy.publishedColumnLabel}</th>
+                      <th scope="col" className="px-4 py-2.5">
+                        {copy.versionColumnLabel}
+                      </th>
+                      <th scope="col" className="px-4 py-2.5">
+                        {copy.channelLabel}
+                      </th>
+                      <th scope="col" className="px-4 py-2.5">
+                        {copy.frameworkRequirementLabel}
+                      </th>
+                      <th scope="col" className="px-4 py-2.5">
+                        {copy.cubismVersionsLabel}
+                      </th>
+                      <th scope="col" className="px-4 py-2.5">
+                        {copy.publishedColumnLabel}
+                      </th>
                       <th scope="col" className="px-4 py-2.5">
                         <span className="sr-only">{copy.downloadColumnLabel}</span>
                       </th>
@@ -2087,7 +2136,9 @@ export function PluginDetailView({
                         {dep.id} {dep.version} ({dep.type})
                       </code>
                     </div>
-                    {dep.reason && <span className="text-[var(--tb-muted)] text-xs">{dep.reason}</span>}
+                    {dep.reason && (
+                      <span className="text-[var(--tb-muted)] text-xs">{dep.reason}</span>
+                    )}
                   </li>
                 );
               })}
@@ -2102,7 +2153,11 @@ export function PluginDetailView({
             aria-busy="true"
           >
             <StatusBanner tone="loading" className="mb-6">
-              <Loader2 size={15} className="animate-spin shrink-0 text-[var(--tb-violet)]" aria-hidden="true" />
+              <Loader2
+                size={15}
+                className="animate-spin shrink-0 text-[var(--tb-violet)]"
+                aria-hidden="true"
+              />
               <span>{copy.readmeLoading}</span>
             </StatusBanner>
             <div className="space-y-3" aria-hidden="true">

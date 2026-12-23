@@ -65,7 +65,8 @@ test("parseOwnershipRegistry and serializeOwnershipRegistry validate strict sche
   assert.equal(reparsed.ok, true);
   assert.deepEqual(reparsed.registry, populated);
 
-  const duplicateKeys = '{"format":"turboism.plugin.ownership","schemaVersion":1,"claims":{},"claims":{}}';
+  const duplicateKeys =
+    '{"format":"turboism.plugin.ownership","schemaVersion":1,"claims":{},"claims":{}}';
   assert.equal(parseOwnershipRegistry(duplicateKeys).ok, false);
 
   const nonPositiveId = {
@@ -138,7 +139,11 @@ test("validatePluginNamespaceAndOwnership blocks reserved namespaces, retired id
   const catalog = makeSampleCatalog();
   const ownership = makeEmptyOwnership();
 
-  for (const forbiddenId of ["dev.turboism.core", "dev.turboism.plugin.custom", RETIRED_CLIENT_PLUGIN_IDS[0]]) {
+  for (const forbiddenId of [
+    "dev.turboism.core",
+    "dev.turboism.plugin.custom",
+    RETIRED_CLIENT_PLUGIN_IDS[0],
+  ]) {
     const res = validatePluginNamespaceAndOwnership({
       pluginId: forbiddenId,
       slug: "custom-plugin",
@@ -161,7 +166,11 @@ test("validatePluginNamespaceAndOwnership blocks reserved namespaces, retired id
       catalog,
       ownership,
     });
-    assert.equal(reservedSlugResult.ok, false, `expected rejection for reserved route slug ${reservedSlug}`);
+    assert.equal(
+      reservedSlugResult.ok,
+      false,
+      `expected rejection for reserved route slug ${reservedSlug}`,
+    );
   }
 
   const officialSlugCollision = validatePluginNamespaceAndOwnership({
@@ -315,20 +324,32 @@ test("verifyRepositoryPublisher rejects non-GitHub providers even when owner, or
       submitter: { githubId: 77, login: "g-alice", provider },
       repo: { private: false, archived: false, owner: { id: 77, type: "User" } },
     });
-    assert.equal(ownerMatch.ok, false, `expected owner match rejection for provider=${String(provider)}`);
+    assert.equal(
+      ownerMatch.ok,
+      false,
+      `expected owner match rejection for provider=${String(provider)}`,
+    );
 
     const orgMatch = verifyRepositoryPublisher({
       submitter: { githubId: 77, login: "g-alice", provider },
       repo: { private: false, archived: false, owner: { id: 888, type: "Organization" } },
       isPublicOrgMember: true,
     });
-    assert.equal(orgMatch.ok, false, `expected org match rejection for provider=${String(provider)}`);
+    assert.equal(
+      orgMatch.ok,
+      false,
+      `expected org match rejection for provider=${String(provider)}`,
+    );
 
     const manifestMatch = verifyRepositoryPublisher({
       submitter: { githubId: 77, login: "dc-bob", provider },
       repo: { private: false, archived: false, owner: { id: 999, type: "User" } },
       publishersFileContent: JSON.stringify({ publishers: ["dc-bob", 77] }),
     });
-    assert.equal(manifestMatch.ok, false, `expected manifest match rejection for provider=${String(provider)}`);
+    assert.equal(
+      manifestMatch.ok,
+      false,
+      `expected manifest match rejection for provider=${String(provider)}`,
+    );
   }
 });

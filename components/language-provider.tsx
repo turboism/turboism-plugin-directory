@@ -394,10 +394,13 @@ const copy: Record<Language, Copy> = {
     sha256CopiedAnnouncement: "SHA-256 체크섬이 클립보드에 복사되었습니다.",
     sha256CopyFailed: "복사 실패",
     installGuideTitle: "설치 방법",
-    installGuideStepDownload: "위에서 JAR 파일을 다운로드하고 필요 시 아래 SHA-256 체크섬을 확인하세요.",
+    installGuideStepDownload:
+      "위에서 JAR 파일을 다운로드하고 필요 시 아래 SHA-256 체크섬을 확인하세요.",
     installGuideStepPlace: "다운로드한 .jar 파일을 Turboism의 plugins 폴더에 넣으세요.",
-    installGuideStepApplyHotReload: "핫 업데이트 지원: Cubism을 재시작하지 않고도 이 플러그인을 로드하거나 업데이트할 수 있습니다.",
-    installGuideStepApplyRestart: "재시작 필요: 이 JAR을 배치하거나 업데이트한 후 변경 사항을 적용하려면 Cubism Editor를 재시작하세요.",
+    installGuideStepApplyHotReload:
+      "핫 업데이트 지원: Cubism을 재시작하지 않고도 이 플러그인을 로드하거나 업데이트할 수 있습니다.",
+    installGuideStepApplyRestart:
+      "재시작 필요: 이 JAR을 배치하거나 업데이트한 후 변경 사항을 적용하려면 Cubism Editor를 재시작하세요.",
     installGuideDocsLink: "설치 문서 보기",
     pluginDocumentationLabel: "플러그인 문서",
     downloadsCountLabel: "다운로드: {count}",
@@ -438,7 +441,8 @@ const copy: Record<Language, Copy> = {
       step2Label: "2단계 · 사전 검사 리포트 및 자동 게시",
       modeSwitchLabel: "제출 방식 선택",
       modeDirectUploadTitle: "패키지 직접 업로드 (.jar / .zip / 폴더)",
-      modeDirectUploadSubtitle: "Git 저장소나 Release 태그를 만들 필요 없이 빌드된 파일을 바로 업로드합니다",
+      modeDirectUploadSubtitle:
+        "Git 저장소나 Release 태그를 만들 필요 없이 빌드된 파일을 바로 업로드합니다",
       modeDirectUploadBadge: "간편 제출",
       modeGitHubReleaseTitle: "GitHub Release에서 가져오기",
       modeGitHubReleaseSubtitle: "공개 GitHub 저장소의 기존 Release 태그와 JAR 자산을 연결합니다",
@@ -458,10 +462,12 @@ const copy: Record<Language, Copy> = {
       },
       authorOverrideLabel: "표시 닉네임 / 스튜디오명 (선택)",
       authorOverridePlaceholder: "예: Studio Aria (비워 두면 plugin.json 작성자명 사용)",
-      authorOverrideHint: "공개 목록에 표시되는 이름입니다. 소유권은 인증된 GitHub 계정에 안전하게 귀속됩니다.",
+      authorOverrideHint:
+        "공개 목록에 표시되는 이름입니다. 소유권은 인증된 GitHub 계정에 안전하게 귀속됩니다.",
       homepageUrlLabel: "사용자 지정 홈페이지 / 프로젝트 URL (선택)",
       homepageUrlPlaceholder: "https://example.com 또는 Bilibili / Booth / 문서 페이지",
-      homepageUrlHint: "HTTPS URL만 허용됩니다. GitHub 저장소가 없는 직접 업로드 시 소개 페이지로 표시됩니다.",
+      homepageUrlHint:
+        "HTTPS URL만 허용됩니다. GitHub 저장소가 없는 직접 업로드 시 소개 페이지로 표시됩니다.",
       loginRequiredTitle: "계속하려면 GitHub로 로그인하세요",
       loginRequiredIntro:
         "Turboism 플러그인 디렉터리는 검토 기반 큐레이션 디렉터리입니다. Git을 몰라도 로그인 후 .jar / .zip / 폴더를 직접 업로드하면 봇이 심사 PR을 자동으로 생성합니다.",
@@ -491,9 +497,11 @@ const copy: Record<Language, Copy> = {
       },
       publisherFailHelpTitle: "저장소 게시 권한을 확인할 수 없습니다",
       publisherFailHelpBody:
-        "조직이 비공개 멤버십을 사용하거나 공동 메인테이너인 경우, 기본 브랜치의 .github/turboism-publishers.json 파일에 { \"publishers\": [\"your-github-login\"] } 형식으로 등록하세요.",
-      existingPluginNotice: "이미 등록된 플러그인({pluginId}, slug: {slug})이 감지되었습니다. 새 상위 버전 릴리스를 제출합니다.",
-      noEligibleReleases: "100 MiB 이하의 .jar 자산이 포함된 공개(non-draft) GitHub 릴리스가 없습니다.",
+        '조직이 비공개 멤버십을 사용하거나 공동 메인테이너인 경우, 기본 브랜치의 .github/turboism-publishers.json 파일에 { "publishers": ["your-github-login"] } 형식으로 등록하세요.',
+      existingPluginNotice:
+        "이미 등록된 플러그인({pluginId}, slug: {slug})이 감지되었습니다. 새 상위 버전 릴리스를 제출합니다.",
+      noEligibleReleases:
+        "100 MiB 이하의 .jar 자산이 포함된 공개(non-draft) GitHub 릴리스가 없습니다.",
       selectReleaseLabel: "대상 릴리스 태그",
       selectAssetLabel: "JAR 자산",
       optionalFieldsTitle: "플러그인 라우팅 및 표시 정보",
@@ -502,7 +510,8 @@ const copy: Record<Language, Copy> = {
       categoryFromManifestOption: "plugin.json 기본값 유지",
       tagsInputLabel: "커스텀 태그 (선택, 쉼표 구분)",
       tagsInputPlaceholder: "예: rigging, symmetry, helper (최대 12개)",
-      slugOverrideHint: "소문자 kebab-case. 비워 두면 플러그인 ID 또는 저장소 이름에서 자동 생성됩니다.",
+      slugOverrideHint:
+        "소문자 kebab-case. 비워 두면 플러그인 ID 또는 저장소 이름에서 자동 생성됩니다.",
       supportUrlLabel: "지원 / 피드백 URL (선택)",
       supportUrlHint: "HTTPS URL만 허용됩니다 (예: 피드백 폼, 커뮤니티, Issues 링크).",
       summaryOverridesLabel: "I18N 한 줄 소개",
@@ -531,7 +540,8 @@ const copy: Record<Language, Copy> = {
       projectUrlLabel: "프로젝트 / 홈페이지 URL",
       sourceRevisionLabel: "소스 / 스테이징 커밋 SHA",
       artifactSizeLabel: "패키지 크기 / SHA-256",
-      pythonAuditNotice: "Python 패키지이므로 JVM 바이트코드가 없어 L2 바이트코드 감사를 건너뜁니다.",
+      pythonAuditNotice:
+        "Python 패키지이므로 JVM 바이트코드가 없어 L2 바이트코드 감사를 건너뜁니다.",
       l2AuditTitle: "L2 바이트코드 정적 권한 감사",
       scannedClassesLabel: "검사된 클래스 수",
       riskLevelLabel: "위험 등급",
@@ -609,49 +619,66 @@ const copy: Record<Language, Copy> = {
       visibilityShowButton: "다시 표시",
       visibilityUpdatingLabel: "저장 중...",
       visibilityHiddenHint: "현재 공개 플러그인 마켓에서 숨겨져 있습니다.",
-      visibilityUpdatedHiddenNotice: "플러그인을 마켓에서 숨김 처리했습니다. 카탈로그 동기화 후 반영됩니다.",
-      visibilityUpdatedVisibleNotice: "플러그인을 마켓에 다시 표시하도록 설정했습니다. 카탈로그 동기화 후 반영됩니다.",
+      visibilityUpdatedHiddenNotice:
+        "플러그인을 마켓에서 숨김 처리했습니다. 카탈로그 동기화 후 반영됩니다.",
+      visibilityUpdatedVisibleNotice:
+        "플러그인을 마켓에 다시 표시하도록 설정했습니다. 카탈로그 동기화 후 반영됩니다.",
       visibilitySimulatedSuffix: "(로컬 미리보기 시뮬레이션)",
     },
     submissionErrors: {
       unauthorized: "로그인이 만료되었거나 인증되지 않았습니다. 다시 로그인해 주세요.",
       csrf_origin_mismatch: "요청 출처 검증에 실패했습니다. 페이지를 새로 고친 후 다시 시도하세요.",
-      invalid_repository: "저장소 형식이 올바르지 않습니다. owner/repo 또는 https://github.com/owner/repo 형식을 사용하세요.",
+      invalid_repository:
+        "저장소 형식이 올바르지 않습니다. owner/repo 또는 https://github.com/owner/repo 형식을 사용하세요.",
       invalid_release_tag: "대상 릴리스 태그를 선택해 주세요.",
-      invalid_preview_overrides: "닉네임(공식 사칭 금지), 홈페이지/지원 HTTPS URL 또는 요약 형식을 확인해 주세요.",
+      invalid_preview_overrides:
+        "닉네임(공식 사칭 금지), 홈페이지/지원 HTTPS URL 또는 요약 형식을 확인해 주세요.",
       publisher_verification_failed: "이 저장소에 대한 게시 권한 검증에 실패했습니다.",
       release_not_found: "선택한 태그의 공개 릴리스를 찾을 수 없습니다.",
       asset_not_found: "선택한 .jar 자산을 릴리스에서 찾을 수 없습니다.",
       ambiguous_asset: "릴리스에 여러 .jar 자산이 있습니다. 하나를 명시적으로 선택하세요.",
-      preflight_failed: "플러그인 패키지가 하나 이상의 계약 또는 보안 사전 검사를 통과하지 못했습니다.",
-      submission_rate_limited: "열려 있는 제출 PR 수가 한도를 초과했습니다. 기존 PR 처리 후 다시 시도하세요.",
+      preflight_failed:
+        "플러그인 패키지가 하나 이상의 계약 또는 보안 사전 검사를 통과하지 못했습니다.",
+      submission_rate_limited:
+        "열려 있는 제출 PR 수가 한도를 초과했습니다. 기존 PR 처리 후 다시 시도하세요.",
       github_oauth_config_missing: "서버에 GitHub OAuth가 구성되어 있지 않습니다.",
       github_app_config_missing: "서버에 제출용 GitHub App 봇이 구성되어 있지 않습니다.",
       github_api_error: "GitHub API 통신 중 오류가 발생했습니다. 잠시 후 다시 시도하세요.",
-      untrusted_download_host: "릴리스 자산 다운로드 호스트가 신뢰할 수 있는 GitHub 도메인이 아닙니다.",
+      untrusted_download_host:
+        "릴리스 자산 다운로드 호스트가 신뢰할 수 있는 GitHub 도메인이 아닙니다.",
       redirect_limit_exceeded: "다운로드 리디렉션 횟수 제한을 초과했습니다.",
       artifact_size_invalid: "JAR 파일 크기가 허용 범위(1B–100 MiB)를 벗어났습니다.",
-      artifact_hash_conflict: "동일 버전의 호스팅 릴리스가 이미 다른 바이트로 존재합니다. plugin.json 버전을 올려 주세요.",
+      artifact_hash_conflict:
+        "동일 버전의 호스팅 릴리스가 이미 다른 바이트로 존재합니다. plugin.json 버전을 올려 주세요.",
       tag_resolution_failed: "릴리스 태그의 40자리 커밋 SHA를 확인할 수 없습니다.",
-      unsupported_rar_archive: "RAR는 독점 압축 포맷입니다. 빌드된 .jar 파일, .zip 압축 파일 또는 압축 해제된 폴더를 직접 업로드해 주세요.",
-      unsupported_7z_archive: "7z 압축은 지원되지 않습니다. .jar, .zip 또는 폴더를 직접 업로드해 주세요.",
-      unsupported_tar_gz_archive: "tar.gz 압축은 지원되지 않습니다. .jar, .zip 또는 폴더를 직접 업로드해 주세요.",
+      unsupported_rar_archive:
+        "RAR는 독점 압축 포맷입니다. 빌드된 .jar 파일, .zip 압축 파일 또는 압축 해제된 폴더를 직접 업로드해 주세요.",
+      unsupported_7z_archive:
+        "7z 압축은 지원되지 않습니다. .jar, .zip 또는 폴더를 직접 업로드해 주세요.",
+      unsupported_tar_gz_archive:
+        "tar.gz 압축은 지원되지 않습니다. .jar, .zip 또는 폴더를 직접 업로드해 주세요.",
       empty_package: "업로드된 패키지가 비어 있습니다.",
       package_too_large: "업로드된 패키지가 100 MiB 한도를 초과했습니다.",
       invalid_archive_format: "올바른 .jar 또는 .zip 아카이브 파일이 아닙니다.",
-      ambiguous_nested_jars: "압축 파일/폴더 안에 여러 개의 플러그인 .jar가 있습니다. 제출할 .jar 하나만 선택해 주세요.",
-      uncompiled_java_source: "컴파일되지 않은 .java 소스 폴더입니다. 먼저 ./gradlew build (또는 gradlew.bat build)를 실행한 뒤 build/libs/의 .jar 파일을 업로드해 주세요.",
-      python_script_not_standalone_plugin: "독립 플러그인 매니페스트(META-INF/turboism/plugin.json)가 없는 스크립트 파일입니다.",
-      missing_plugin_descriptor: "패키지 내부에서 META-INF/turboism/plugin.json을 찾을 수 없습니다.",
+      ambiguous_nested_jars:
+        "압축 파일/폴더 안에 여러 개의 플러그인 .jar가 있습니다. 제출할 .jar 하나만 선택해 주세요.",
+      uncompiled_java_source:
+        "컴파일되지 않은 .java 소스 폴더입니다. 먼저 ./gradlew build (또는 gradlew.bat build)를 실행한 뒤 build/libs/의 .jar 파일을 업로드해 주세요.",
+      python_script_not_standalone_plugin:
+        "독립 플러그인 매니페스트(META-INF/turboism/plugin.json)가 없는 스크립트 파일입니다.",
+      missing_plugin_descriptor:
+        "패키지 내부에서 META-INF/turboism/plugin.json을 찾을 수 없습니다.",
       unsafe_entry_path: "아카이브 내부에 허용되지 않는 상대 경로가 포함되어 있습니다.",
       invalid_chunk_upload: "분할 업로드 요청 매개변수가 올바르지 않습니다.",
       invalid_chunked_upload: "분할 업로드 메타데이터가 올바르지 않습니다.",
-      invalid_chunk_receipt: "분할 업로드 토큰이 만료되었거나 유효하지 않습니다. 다시 검증해 주세요.",
+      invalid_chunk_receipt:
+        "분할 업로드 토큰이 만료되었거나 유효하지 않습니다. 다시 검증해 주세요.",
       chunk_integrity_failed: "분할 업로드 SHA-256 무결성 검증에 실패했습니다. 다시 시도해 주세요.",
       invalid_visibility_request: "공개 상태 변경 요청 형식이 올바르지 않습니다.",
       plugin_not_found: "디렉터리에서 해당 플러그인을 찾을 수 없습니다.",
       not_plugin_owner: "이 플러그인의 공개 상태를 변경할 권한이 없습니다.",
-      slug_collision: "해당 디렉터리 슬러그는 이미 다른 작성자가 사용 중입니다. 다른 슬러그를 입력해 주세요.",
+      slug_collision:
+        "해당 디렉터리 슬러그는 이미 다른 작성자가 사용 중입니다. 다른 슬러그를 입력해 주세요.",
       unknown: "요청을 처리하는 중 예기치 않은 오류가 발생했습니다.",
     },
   },
@@ -761,10 +788,13 @@ const copy: Record<Language, Copy> = {
     sha256CopiedAnnouncement: "SHA-256 checksum copied to clipboard.",
     sha256CopyFailed: "Copy failed",
     installGuideTitle: "How to install",
-    installGuideStepDownload: "Download the JAR file above and optionally verify its SHA-256 checksum below.",
+    installGuideStepDownload:
+      "Download the JAR file above and optionally verify its SHA-256 checksum below.",
     installGuideStepPlace: "Place the downloaded .jar file into your Turboism plugins folder.",
-    installGuideStepApplyHotReload: "Hot update supported: Turboism can load or update this plugin without restarting Cubism.",
-    installGuideStepApplyRestart: "Restart required: restart Cubism Editor after placing or updating this JAR to apply changes.",
+    installGuideStepApplyHotReload:
+      "Hot update supported: Turboism can load or update this plugin without restarting Cubism.",
+    installGuideStepApplyRestart:
+      "Restart required: restart Cubism Editor after placing or updating this JAR to apply changes.",
     installGuideDocsLink: "Installation docs",
     pluginDocumentationLabel: "Plugin documentation",
     downloadsCountLabel: "Downloads: {count}",
@@ -805,10 +835,12 @@ const copy: Record<Language, Copy> = {
       step2Label: "Step 2 · Preflight & Auto-Publish",
       modeSwitchLabel: "Submission method",
       modeDirectUploadTitle: "Direct Package Upload (.jar / .zip / Folder)",
-      modeDirectUploadSubtitle: "No Git repository or Release tag needed. Drop your built package directly",
+      modeDirectUploadSubtitle:
+        "No Git repository or Release tag needed. Drop your built package directly",
       modeDirectUploadBadge: "Zero-Git",
       modeGitHubReleaseTitle: "Import from GitHub Release",
-      modeGitHubReleaseSubtitle: "Link an existing tag and .jar asset from your public GitHub repository",
+      modeGitHubReleaseSubtitle:
+        "Link an existing tag and .jar asset from your public GitHub repository",
       directDropzoneTitle: "Drop a .jar file, .zip archive, or unpacked plugin folder here",
       directDropzoneHint: "Total file size must be <= 16MiB",
       selectArchiveButton: "Choose .jar / .zip",
@@ -825,10 +857,12 @@ const copy: Record<Language, Copy> = {
       },
       authorOverrideLabel: "Custom display nickname / studio name (optional)",
       authorOverridePlaceholder: "e.g. Studio Aria (defaults to plugin.json author)",
-      authorOverrideHint: "Shown publicly on directory cards while keeping ownership bound to your verified GitHub ID.",
+      authorOverrideHint:
+        "Shown publicly on directory cards while keeping ownership bound to your verified GitHub ID.",
       homepageUrlLabel: "Custom project / homepage URL (optional)",
       homepageUrlPlaceholder: "https://example.com, Booth, Bilibili, docs, or GitHub URL",
-      homepageUrlHint: "Any public HTTPS URL. Defaults to your repository or plugin.json website when omitted.",
+      homepageUrlHint:
+        "Any public HTTPS URL. Defaults to your repository or plugin.json website when omitted.",
       loginRequiredTitle: "Sign in with GitHub to continue",
       loginRequiredIntro:
         "Turboism Plugins is a Curated Plugin Directory. Sign in once to verify your identity—you can then upload a .jar, .zip, or folder directly without knowing Git, and our bot opens the review pull request for you.",
@@ -858,9 +892,11 @@ const copy: Record<Language, Copy> = {
       },
       publisherFailHelpTitle: "Repository publishing authority could not be verified",
       publisherFailHelpBody:
-        "If your organization membership is private or you are a collaborator, commit .github/turboism-publishers.json on the default branch with { \"publishers\": [\"your-github-login\"] }.",
-      existingPluginNotice: "Existing cataloged plugin detected ({pluginId}, slug: {slug}). Submitting a new higher release version.",
-      noEligibleReleases: "No eligible non-draft releases with a .jar asset (<= 100 MiB) were found.",
+        'If your organization membership is private or you are a collaborator, commit .github/turboism-publishers.json on the default branch with { "publishers": ["your-github-login"] }.',
+      existingPluginNotice:
+        "Existing cataloged plugin detected ({pluginId}, slug: {slug}). Submitting a new higher release version.",
+      noEligibleReleases:
+        "No eligible non-draft releases with a .jar asset (<= 100 MiB) were found.",
       selectReleaseLabel: "Target release tag",
       selectAssetLabel: "JAR asset",
       optionalFieldsTitle: "Plugin routing & creator profile",
@@ -869,7 +905,8 @@ const copy: Record<Language, Copy> = {
       categoryFromManifestOption: "Use category from plugin.json",
       tagsInputLabel: "Custom tags (optional, comma-separated)",
       tagsInputPlaceholder: "e.g. rigging, symmetry, helper (up to 12)",
-      slugOverrideHint: "Lowercase kebab-case. Derived automatically from plugin ID or repo name if left blank.",
+      slugOverrideHint:
+        "Lowercase kebab-case. Derived automatically from plugin ID or repo name if left blank.",
       supportUrlLabel: "Custom support / feedback URL (optional)",
       supportUrlHint: "Public HTTPS URL (e.g. feedback page, community link, or GitHub Issues).",
       summaryOverridesLabel: "I18N single-sentence summary",
@@ -898,7 +935,8 @@ const copy: Record<Language, Copy> = {
       projectUrlLabel: "Project / Homepage URL",
       sourceRevisionLabel: "Source / Staging commit SHA",
       artifactSizeLabel: "Package size / SHA-256",
-      pythonAuditNotice: "This is a Python package. It contains no JVM bytecode, so the L2 bytecode audit is skipped.",
+      pythonAuditNotice:
+        "This is a Python package. It contains no JVM bytecode, so the L2 bytecode audit is skipped.",
       l2AuditTitle: "L2 Bytecode Capability Audit",
       scannedClassesLabel: "Scanned .class files",
       riskLevelLabel: "Risk level",
@@ -945,7 +983,8 @@ const copy: Record<Language, Copy> = {
     },
     dashboard: {
       pageTitle: "Publisher Console",
-      pageSubtitle: "Track your submission pull requests and manage third-party plugins claimed by your GitHub account.",
+      pageSubtitle:
+        "Track your submission pull requests and manage third-party plugins claimed by your GitHub account.",
       loginRequiredTitle: "Sign in to view your publisher console",
       loginRequiredBody:
         "Authenticate with GitHub to inspect your active review pull requests and release updates for plugins claimed under your account.",
@@ -976,46 +1015,62 @@ const copy: Record<Language, Copy> = {
       visibilityShowButton: "Show",
       visibilityUpdatingLabel: "Saving...",
       visibilityHiddenHint: "Currently hidden from the public plugin directory.",
-      visibilityUpdatedHiddenNotice: "Plugin marked as hidden. The public directory will update after catalog sync completes.",
-      visibilityUpdatedVisibleNotice: "Plugin marked as visible. The public directory will update after catalog sync completes.",
+      visibilityUpdatedHiddenNotice:
+        "Plugin marked as hidden. The public directory will update after catalog sync completes.",
+      visibilityUpdatedVisibleNotice:
+        "Plugin marked as visible. The public directory will update after catalog sync completes.",
       visibilitySimulatedSuffix: "(local preview simulation)",
     },
     submissionErrors: {
       unauthorized: "Authentication required or session expired. Please sign in again.",
       csrf_origin_mismatch: "Same-origin check failed. Reload the page and retry.",
-      invalid_repository: "Invalid repository format. Use owner/repo or https://github.com/owner/repo.",
+      invalid_repository:
+        "Invalid repository format. Use owner/repo or https://github.com/owner/repo.",
       invalid_release_tag: "Please select a target release tag.",
-      invalid_preview_overrides: "Check your custom nickname (no official brand impersonation), HTTPS homepage/support URLs, or summary overrides.",
+      invalid_preview_overrides:
+        "Check your custom nickname (no official brand impersonation), HTTPS homepage/support URLs, or summary overrides.",
       publisher_verification_failed: "Publisher verification failed for this repository.",
       release_not_found: "Eligible non-draft release for this tag was not found.",
       asset_not_found: "Selected .jar asset was not found on this release.",
       ambiguous_asset: "Multiple .jar assets exist on this release. Select one explicitly.",
       preflight_failed: "Plugin package failed one or more preflight contract or security checks.",
-      submission_rate_limited: "You have reached the maximum number of open submission pull requests.",
+      submission_rate_limited:
+        "You have reached the maximum number of open submission pull requests.",
       github_oauth_config_missing: "GitHub OAuth credentials are not configured on this server.",
-      github_app_config_missing: "GitHub submission bot credentials are not configured on this server.",
+      github_app_config_missing:
+        "GitHub submission bot credentials are not configured on this server.",
       github_api_error: "GitHub API request failed. Please try again shortly.",
       untrusted_download_host: "Release download redirected to an untrusted host.",
       redirect_limit_exceeded: "Release download exceeded the redirect limit.",
       artifact_size_invalid: "JAR asset size is outside the allowed 1 B–100 MiB range.",
-      artifact_hash_conflict: "A hosted release for this version already exists with different bytes. Bump the version in plugin.json first.",
+      artifact_hash_conflict:
+        "A hosted release for this version already exists with different bytes. Bump the version in plugin.json first.",
       tag_resolution_failed: "Could not resolve the 40-character commit SHA for this release tag.",
-      unsupported_rar_archive: "RAR uses proprietary compression. Please upload the built .jar file, a .zip archive, or drop the unpacked plugin folder directly.",
-      unsupported_7z_archive: "7z archives are not supported. Please upload a .jar file, a .zip archive, or drop the unpacked plugin folder directly.",
-      unsupported_tar_gz_archive: "Gzip/tar archives are not supported. Please upload a .jar file, a .zip archive, or drop the unpacked plugin folder directly.",
+      unsupported_rar_archive:
+        "RAR uses proprietary compression. Please upload the built .jar file, a .zip archive, or drop the unpacked plugin folder directly.",
+      unsupported_7z_archive:
+        "7z archives are not supported. Please upload a .jar file, a .zip archive, or drop the unpacked plugin folder directly.",
+      unsupported_tar_gz_archive:
+        "Gzip/tar archives are not supported. Please upload a .jar file, a .zip archive, or drop the unpacked plugin folder directly.",
       empty_package: "Uploaded package contains no plugin files.",
       package_too_large: "Uploaded package exceeds the 100 MiB limit.",
       invalid_archive_format: "Uploaded file is not a valid .jar or .zip archive.",
-      ambiguous_nested_jars: "Multiple plugin .jar files were found inside the archive/folder. Please upload only the target .jar file.",
-      uncompiled_java_source: "This package contains uncompiled .java source files without compiled .class bytecode. Run './gradlew build' (or 'gradlew.bat build') first and upload the .jar from build/libs/.",
-      python_script_not_standalone_plugin: "Detected script files without META-INF/turboism/plugin.json. Standalone directory plugins require a valid plugin descriptor and entrypoint.",
-      missing_plugin_descriptor: "Missing required META-INF/turboism/plugin.json inside the uploaded package.",
+      ambiguous_nested_jars:
+        "Multiple plugin .jar files were found inside the archive/folder. Please upload only the target .jar file.",
+      uncompiled_java_source:
+        "This package contains uncompiled .java source files without compiled .class bytecode. Run './gradlew build' (or 'gradlew.bat build') first and upload the .jar from build/libs/.",
+      python_script_not_standalone_plugin:
+        "Detected script files without META-INF/turboism/plugin.json. Standalone directory plugins require a valid plugin descriptor and entrypoint.",
+      missing_plugin_descriptor:
+        "Missing required META-INF/turboism/plugin.json inside the uploaded package.",
       unsafe_entry_path: "Archive or folder contains an unsafe relative file path.",
       invalid_chunk_upload: "Chunk upload parameters are invalid or out of bounds.",
       invalid_chunked_upload: "Chunked upload manifest is invalid.",
-      invalid_chunk_receipt: "Staged upload receipt expired or is invalid. Please re-run verification.",
+      invalid_chunk_receipt:
+        "Staged upload receipt expired or is invalid. Please re-run verification.",
       chunk_integrity_failed: "Chunk SHA-256 integrity check failed during transfer. Please retry.",
-      slug_collision: "This directory slug is already claimed by another author. Please choose a unique slug.",
+      slug_collision:
+        "This directory slug is already claimed by another author. Please choose a unique slug.",
       invalid_visibility_request: "Invalid visibility update request payload.",
       plugin_not_found: "This plugin could not be found in the directory registry.",
       not_plugin_owner: "You do not have permission to change visibility for this plugin.",
@@ -1131,7 +1186,8 @@ const copy: Record<Language, Copy> = {
     installGuideStepDownload: "在上方下载 JAR 文件，并可核对下方的 SHA-256 校验和。",
     installGuideStepPlace: "将下载的 .jar 文件放入 Turboism 的 plugins 文件夹中。",
     installGuideStepApplyHotReload: "支持热更新：无需重启 Cubism，Turboism 即可加载或更新此插件。",
-    installGuideStepApplyRestart: "需要重启：放入或更新此 JAR 后，请重启 Cubism Editor 以使更改生效。",
+    installGuideStepApplyRestart:
+      "需要重启：放入或更新此 JAR 后，请重启 Cubism Editor 以使更改生效。",
     installGuideDocsLink: "查看安装文档",
     pluginDocumentationLabel: "插件文档",
     downloadsCountLabel: "下载量：{count}",
@@ -1172,7 +1228,8 @@ const copy: Record<Language, Copy> = {
       step2Label: "第二步 · 预检报告与自动发布",
       modeSwitchLabel: "选择提交方式",
       modeDirectUploadTitle: "直接上传插件包（.jar / .zip / 文件夹）",
-      modeDirectUploadSubtitle: "无需自己建 GitHub 仓库或打 Release 标签，拖入本地构建包即可一键提交",
+      modeDirectUploadSubtitle:
+        "无需自己建 GitHub 仓库或打 Release 标签，拖入本地构建包即可一键提交",
       modeDirectUploadBadge: "零 Git 门槛",
       modeGitHubReleaseTitle: "从 GitHub Release 导入",
       modeGitHubReleaseSubtitle: "关联您公开 GitHub 仓库中已发布的 Release 标签与 .jar 资产",
@@ -1192,10 +1249,12 @@ const copy: Record<Language, Copy> = {
       },
       authorOverrideLabel: "自定义展示昵称 / 社团工作室名（可选）",
       authorOverridePlaceholder: "例如：星海建模工坊（留空则默认使用 plugin.json 作者名）",
-      authorOverrideHint: "在插件市场与桌面端公开展示的创作者昵称；底层归属权仍安全绑定至您登录的 GitHub 账号 ID。",
+      authorOverrideHint:
+        "在插件市场与桌面端公开展示的创作者昵称；底层归属权仍安全绑定至您登录的 GitHub 账号 ID。",
       homepageUrlLabel: "自定义项目主页 URL（可选）",
       homepageUrlPlaceholder: "https://...（支持 Bilibili、Booth、个人主页、文档页或 GitHub 链接）",
-      homepageUrlHint: "支持任意公开 HTTPS 网址；未建 GitHub 仓库直接上传时可用于展示您的作品主页或发布帖。",
+      homepageUrlHint:
+        "支持任意公开 HTTPS 网址；未建 GitHub 仓库直接上传时可用于展示您的作品主页或发布帖。",
       loginRequiredTitle: "请先使用 GitHub 登录",
       loginRequiredIntro:
         "本站点是经审核的插件目录（Curated Plugin Directory）。只需登录一次核验创作者身份，无需会用 Git 命令行或建库发版，直接上传 .jar / .zip / 文件夹即可由机器人自动创建审核 PR。",
@@ -1225,8 +1284,9 @@ const copy: Record<Language, Copy> = {
       },
       publisherFailHelpTitle: "无法核验该仓库的发布归属权",
       publisherFailHelpBody:
-        "若您属于组织私有成员或协作者，请在仓库默认分支根目录提交 .github/turboism-publishers.json，内容格式为 { \"publishers\": [\"your-github-login\"] }。",
-      existingPluginNotice: "检测到已收录插件（{pluginId}，slug: {slug}），本次提交将作为更高版本更新审核。",
+        '若您属于组织私有成员或协作者，请在仓库默认分支根目录提交 .github/turboism-publishers.json，内容格式为 { "publishers": ["your-github-login"] }。',
+      existingPluginNotice:
+        "检测到已收录插件（{pluginId}，slug: {slug}），本次提交将作为更高版本更新审核。",
       noEligibleReleases: "未找到包含 <= 100 MiB .jar 资产的非草稿 GitHub Release。",
       selectReleaseLabel: "目标 Release Tag",
       selectAssetLabel: "JAR 构建产物",
@@ -1352,7 +1412,8 @@ const copy: Record<Language, Copy> = {
       csrf_origin_mismatch: "同源校验未通过，请刷新页面后重试。",
       invalid_repository: "仓库格式无效，请输入 owner/repo 或 https://github.com/owner/repo。",
       invalid_release_tag: "请选择目标 Release Tag。",
-      invalid_preview_overrides: "请检查自定义昵称（禁止包含官方保留字样）、自定义 HTTPS 网址或多语言简介格式。",
+      invalid_preview_overrides:
+        "请检查自定义昵称（禁止包含官方保留字样）、自定义 HTTPS 网址或多语言简介格式。",
       publisher_verification_failed: "无法核验您对该仓库的发布归属权限。",
       release_not_found: "未找到对应 Tag 的可用公开 Release。",
       asset_not_found: "在该 Release 下未找到所选 .jar 资产。",
@@ -1365,17 +1426,23 @@ const copy: Record<Language, Copy> = {
       untrusted_download_host: "Release 下载重定向到了不受信任的主机。",
       redirect_limit_exceeded: "Release 资产下载重定向次数超出安全限制。",
       artifact_size_invalid: "JAR 资产大小超出 1 B – 100 MiB 允许范围。",
-      artifact_hash_conflict: "该版本的托管 Release 已存在且文件内容不同，请先在 plugin.json 中升级版本号后再提交。",
+      artifact_hash_conflict:
+        "该版本的托管 Release 已存在且文件内容不同，请先在 plugin.json 中升级版本号后再提交。",
       tag_resolution_failed: "无法解析该 Release Tag 对应的 40 位提交 SHA。",
-      unsupported_rar_archive: "RAR 属于私有压缩格式；请直接上传编译好的 .jar、改压为 .zip，或解压后直接拖入整个插件文件夹！",
+      unsupported_rar_archive:
+        "RAR 属于私有压缩格式；请直接上传编译好的 .jar、改压为 .zip，或解压后直接拖入整个插件文件夹！",
       unsupported_7z_archive: "暂不支持 7z 压缩格式；请直接上传 .jar、.zip 或解压后的插件文件夹。",
-      unsupported_tar_gz_archive: "暂不支持 tar.gz 压缩格式；请直接上传 .jar、.zip 或解压后的插件文件夹。",
+      unsupported_tar_gz_archive:
+        "暂不支持 tar.gz 压缩格式；请直接上传 .jar、.zip 或解压后的插件文件夹。",
       empty_package: "上传的文件或文件夹为空，未找到有效插件文件。",
       package_too_large: "上传的插件包超过 100 MiB 体积上限。",
       invalid_archive_format: "上传的文件不是有效的 .jar 或 .zip 压缩归档。",
-      ambiguous_nested_jars: "压缩包或文件夹内检测到多个插件 .jar 文件，请仅选择您需要提交的那一个 .jar 文件。",
-      uncompiled_java_source: "检测到未编译的 .java 源码工程（缺少 .class 字节码与构建清单）。请先运行 ./gradlew build（Windows 下运行 gradlew.bat build），然后上传 build/libs/ 目录下的 .jar 文件。",
-      python_script_not_standalone_plugin: "检测到脚本文件但缺少独立插件清单 META-INF/turboism/plugin.json。",
+      ambiguous_nested_jars:
+        "压缩包或文件夹内检测到多个插件 .jar 文件，请仅选择您需要提交的那一个 .jar 文件。",
+      uncompiled_java_source:
+        "检测到未编译的 .java 源码工程（缺少 .class 字节码与构建清单）。请先运行 ./gradlew build（Windows 下运行 gradlew.bat build），然后上传 build/libs/ 目录下的 .jar 文件。",
+      python_script_not_standalone_plugin:
+        "检测到脚本文件但缺少独立插件清单 META-INF/turboism/plugin.json。",
       missing_plugin_descriptor: "在上传的包或文件夹中未找到必需的 META-INF/turboism/plugin.json。",
       unsafe_entry_path: "压缩包或文件夹中包含不安全的相对路径条目。",
       invalid_chunk_upload: "分片上传参数无效或超出分片大小上限。",
@@ -1495,10 +1562,14 @@ const copy: Record<Language, Copy> = {
     sha256CopiedAnnouncement: "SHA-256 チェックサムをクリップボードにコピーしました。",
     sha256CopyFailed: "コピー失敗",
     installGuideTitle: "インストール方法",
-    installGuideStepDownload: "上のボタンから JAR ファイルをダウンロードし、必要に応じて下の SHA-256 チェックサムを確認します。",
-    installGuideStepPlace: "ダウンロードした .jar ファイルを Turboism の plugins フォルダに配置します。",
-    installGuideStepApplyHotReload: "ホットアップデート対応：Cubism を再起動せずにプラグインの読み込み・更新が可能です。",
-    installGuideStepApplyRestart: "再起動が必要：この JAR を配置または更新した後、変更を反映するには Cubism Editor を再起動してください。",
+    installGuideStepDownload:
+      "上のボタンから JAR ファイルをダウンロードし、必要に応じて下の SHA-256 チェックサムを確認します。",
+    installGuideStepPlace:
+      "ダウンロードした .jar ファイルを Turboism の plugins フォルダに配置します。",
+    installGuideStepApplyHotReload:
+      "ホットアップデート対応：Cubism を再起動せずにプラグインの読み込み・更新が可能です。",
+    installGuideStepApplyRestart:
+      "再起動が必要：この JAR を配置または更新した後、変更を反映するには Cubism Editor を再起動してください。",
     installGuideDocsLink: "インストールガイド",
     pluginDocumentationLabel: "プラグインドキュメント",
     downloadsCountLabel: "ダウンロード数：{count}",
@@ -1539,10 +1610,12 @@ const copy: Record<Language, Copy> = {
       step2Label: "ステップ 2 · 事前検査レポートと自動公開",
       modeSwitchLabel: "提出方法を選択",
       modeDirectUploadTitle: "パッケージを直接アップロード（.jar / .zip / フォルダ）",
-      modeDirectUploadSubtitle: "GitHub リポジトリやリリースタグの作成は不要。ビルド済みファイルをそのままドロップできます",
+      modeDirectUploadSubtitle:
+        "GitHub リポジトリやリリースタグの作成は不要。ビルド済みファイルをそのままドロップできます",
       modeDirectUploadBadge: "Git 不要",
       modeGitHubReleaseTitle: "GitHub リリースからインポート",
-      modeGitHubReleaseSubtitle: "公開 GitHub リポジトリの既存リリースタグと .jar アセットを連携します",
+      modeGitHubReleaseSubtitle:
+        "公開 GitHub リポジトリの既存リリースタグと .jar アセットを連携します",
       directDropzoneTitle: ".jar、.zip ファイル、またはパッケージ済みフォルダをここにドロップ",
       directDropzoneHint: "ファイル合計サイズは 16MiB 以下である必要があります",
       selectArchiveButton: ".jar / .zip を選択",
@@ -1559,10 +1632,12 @@ const copy: Record<Language, Copy> = {
       },
       authorOverrideLabel: "カスタム表示ニックネーム / サークル・スタジオ名（任意）",
       authorOverridePlaceholder: "例: Studio Aria（空欄時は plugin.json の作成者名を使用）",
-      authorOverrideHint: "ディレクトリ上で公開表示される名前です。所有権は認証済み GitHub ID に安全に紐づきます。",
+      authorOverrideHint:
+        "ディレクトリ上で公開表示される名前です。所有権は認証済み GitHub ID に安全に紐づきます。",
       homepageUrlLabel: "カスタムホームページ / プロジェクト URL（任意）",
       homepageUrlPlaceholder: "https://example.com（Booth、Bilibili、ドキュメント、GitHub など）",
-      homepageUrlHint: "任意の公開 HTTPS URL を指定できます。GitHub リポジトリを使わない直接アップロード時に便利です。",
+      homepageUrlHint:
+        "任意の公開 HTTPS URL を指定できます。GitHub リポジトリを使わない直接アップロード時に便利です。",
       loginRequiredTitle: "続行するには GitHub でサインインしてください",
       loginRequiredIntro:
         "GitHub でサインインして本人確認を行えば、Git の知識がなくても .jar / .zip / フォルダを直接アップロードして App Bot 経由で自動公開できます。",
@@ -1592,8 +1667,9 @@ const copy: Record<Language, Copy> = {
       },
       publisherFailHelpTitle: "リポジトリの公開権限を確認できませんでした",
       publisherFailHelpBody:
-        "組織メンバーシップが非公開の場合や共同メンテナーの場合は、デフォルトブランチに .github/turboism-publishers.json を { \"publishers\": [\"your-github-login\"] } 形式で配置してください。",
-      existingPluginNotice: "既存の掲載プラグイン（{pluginId}、slug: {slug}）を検出しました。より新しいバージョンの提出として扱われます。",
+        '組織メンバーシップが非公開の場合や共同メンテナーの場合は、デフォルトブランチに .github/turboism-publishers.json を { "publishers": ["your-github-login"] } 形式で配置してください。',
+      existingPluginNotice:
+        "既存の掲載プラグイン（{pluginId}、slug: {slug}）を検出しました。より新しいバージョンの提出として扱われます。",
       noEligibleReleases: "100 MiB 以下の .jar を含む非ドラフトリリースが見つかりませんでした。",
       selectReleaseLabel: "対象リリースタグ",
       selectAssetLabel: "JAR アセット",
@@ -1603,9 +1679,11 @@ const copy: Record<Language, Copy> = {
       categoryFromManifestOption: "plugin.json の分類を使用",
       tagsInputLabel: "カスタムタグ（任意・カンマ区切り）",
       tagsInputPlaceholder: "例: rigging, symmetry, helper（最大 12 個）",
-      slugOverrideHint: "小文字の kebab-case。空欄の場合はプラグイン ID またはリポジトリ名から自動生成されます。",
+      slugOverrideHint:
+        "小文字の kebab-case。空欄の場合はプラグイン ID またはリポジトリ名から自動生成されます。",
       supportUrlLabel: "カスタムサポート / フィードバック URL（任意）",
-      supportUrlHint: "公開 HTTPS URL のみ有効です（フィードバックフォーム、コミュニティ、Issues など）。",
+      supportUrlHint:
+        "公開 HTTPS URL のみ有効です（フィードバックフォーム、コミュニティ、Issues など）。",
       summaryOverridesLabel: "I18N 一文紹介",
       summaryOverridePlaceholder: "これは私の最初のプラグインで、Hello World 機能を提供します。",
       summaryLocaleLabels: { zh: "中国語", en: "英語", ja: "日本語", ko: "韓国語" },
@@ -1632,7 +1710,8 @@ const copy: Record<Language, Copy> = {
       projectUrlLabel: "プロジェクト / ホームページ URL",
       sourceRevisionLabel: "ソース / ステージング SHA",
       artifactSizeLabel: "パッケージサイズ / SHA-256",
-      pythonAuditNotice: "Python パッケージのため JVM バイトコードは含まれず、L2 バイトコード監査はスキップされます。",
+      pythonAuditNotice:
+        "Python パッケージのため JVM バイトコードは含まれず、L2 バイトコード監査はスキップされます。",
       l2AuditTitle: "L2 バイトコード静的権限監査",
       scannedClassesLabel: "検査済み .class 数",
       riskLevelLabel: "リスクレベル",
@@ -1679,7 +1758,8 @@ const copy: Record<Language, Copy> = {
     },
     dashboard: {
       pageTitle: "パブリッシャーコンソール",
-      pageSubtitle: "提出した審査 Pull Request と、あなたの GitHub アカウントに紐づく掲載プラグインを管理します。",
+      pageSubtitle:
+        "提出した審査 Pull Request と、あなたの GitHub アカウントに紐づく掲載プラグインを管理します。",
       loginRequiredTitle: "コンソールを表示するにはサインインしてください",
       loginRequiredBody:
         "GitHub でサインインすると、審査中の PR 状況や所有登録済みプラグインの新バージョン提出を行えます。",
@@ -1710,21 +1790,26 @@ const copy: Record<Language, Copy> = {
       visibilityShowButton: "再表示する",
       visibilityUpdatingLabel: "保存中...",
       visibilityHiddenHint: "現在、公開プラグインディレクトリでは非表示です。",
-      visibilityUpdatedHiddenNotice: "プラグインを非表示に設定しました。カタログ同期後に反映されます。",
-      visibilityUpdatedVisibleNotice: "プラグインを再表示に設定しました。カタログ同期後に反映されます。",
+      visibilityUpdatedHiddenNotice:
+        "プラグインを非表示に設定しました。カタログ同期後に反映されます。",
+      visibilityUpdatedVisibleNotice:
+        "プラグインを再表示に設定しました。カタログ同期後に反映されます。",
       visibilitySimulatedSuffix: "（ローカルプレビュー）",
     },
     submissionErrors: {
       unauthorized: "認証が必要かセッションの有効期限が切れています。再度サインインしてください。",
       csrf_origin_mismatch: "同一オリジン検証に失敗しました。ページを再読み込みしてください。",
-      invalid_repository: "リポジトリ形式が無効です。owner/repo または https://github.com/owner/repo を指定してください。",
+      invalid_repository:
+        "リポジトリ形式が無効です。owner/repo または https://github.com/owner/repo を指定してください。",
       invalid_release_tag: "対象リリースタグを選択してください。",
-      invalid_preview_overrides: "カスタム表示名（公式ブランドの詐称禁止）、HTTPS URL、またはサマリー上書きを確認してください。",
+      invalid_preview_overrides:
+        "カスタム表示名（公式ブランドの詐称禁止）、HTTPS URL、またはサマリー上書きを確認してください。",
       publisher_verification_failed: "このリポジトリに対する公開権限を確認できませんでした。",
       release_not_found: "該当タグの非ドラフトリリースが見つかりませんでした。",
       asset_not_found: "選択された .jar アセットが見つかりませんでした。",
       ambiguous_asset: "複数の .jar アセットが存在します。1 つを明示的に選択してください。",
-      preflight_failed: "プラグインパッケージが事前検査の契約またはセキュリティ要件を満たしていません。",
+      preflight_failed:
+        "プラグインパッケージが事前検査の契約またはセキュリティ要件を満たしていません。",
       submission_rate_limited: "オープン中の提出 PR 数が上限に達しています。",
       github_oauth_config_missing: "サーバーに GitHub OAuth 認証情報が設定されていません。",
       github_app_config_missing: "サーバーに提出ボット用 GitHub App が設定されていません。",
@@ -1732,24 +1817,35 @@ const copy: Record<Language, Copy> = {
       untrusted_download_host: "ダウンロードリダイレクト先が信頼されたホストではありません。",
       redirect_limit_exceeded: "ダウンロードのリダイレクト回数が上限を超えました。",
       artifact_size_invalid: "JAR ファイルサイズが許可範囲（1 B〜100 MiB）外です。",
-      artifact_hash_conflict: "同じバージョンのホスティング済みリリースが異なる内容で既に存在します。plugin.json のバージョンを上げてください。",
+      artifact_hash_conflict:
+        "同じバージョンのホスティング済みリリースが異なる内容で既に存在します。plugin.json のバージョンを上げてください。",
       tag_resolution_failed: "リリースタグの 40 文字コミット SHA を解決できませんでした。",
-      unsupported_rar_archive: "RAR は独自圧縮形式のためサポートされていません。ビルド済み .jar、.zip ファイル、または解凍したフォルダを直接アップロードしてください。",
-      unsupported_7z_archive: "7z 形式はサポートされていません。.jar、.zip、または解凍済みフォルダをアップロードしてください。",
-      unsupported_tar_gz_archive: "tar.gz 形式はサポートされていません。.jar、.zip、または解凍済みフォルダをアップロードしてください。",
+      unsupported_rar_archive:
+        "RAR は独自圧縮形式のためサポートされていません。ビルド済み .jar、.zip ファイル、または解凍したフォルダを直接アップロードしてください。",
+      unsupported_7z_archive:
+        "7z 形式はサポートされていません。.jar、.zip、または解凍済みフォルダをアップロードしてください。",
+      unsupported_tar_gz_archive:
+        "tar.gz 形式はサポートされていません。.jar、.zip、または解凍済みフォルダをアップロードしてください。",
       empty_package: "アップロードされたパッケージに有効なファイルがありません。",
       package_too_large: "アップロードされたパッケージが 100 MiB の上限を超えています。",
       invalid_archive_format: "有効な .jar または .zip アーカイブではありません。",
-      ambiguous_nested_jars: "複数のプラグイン .jar が検出されました。提出する .jar ファイル 1 つだけを選択してください。",
-      uncompiled_java_source: "未コンパイルの .java ソースが含まれています。先に ./gradlew build（Windows は gradlew.bat build）を実行し、build/libs/ 内の .jar をアップロードしてください。",
-      python_script_not_standalone_plugin: "META-INF/turboism/plugin.json を持たないスクリプトファイルが検出されました。",
-      missing_plugin_descriptor: "パッケージ内に必須の META-INF/turboism/plugin.json が見つかりません。",
+      ambiguous_nested_jars:
+        "複数のプラグイン .jar が検出されました。提出する .jar ファイル 1 つだけを選択してください。",
+      uncompiled_java_source:
+        "未コンパイルの .java ソースが含まれています。先に ./gradlew build（Windows は gradlew.bat build）を実行し、build/libs/ 内の .jar をアップロードしてください。",
+      python_script_not_standalone_plugin:
+        "META-INF/turboism/plugin.json を持たないスクリプトファイルが検出されました。",
+      missing_plugin_descriptor:
+        "パッケージ内に必須の META-INF/turboism/plugin.json が見つかりません。",
       unsafe_entry_path: "アーカイブまたはフォルダ内に安全でない相対パスが含まれています。",
       invalid_chunk_upload: "分割アップロードのパラメータが無効です。",
       invalid_chunked_upload: "分割アップロードのマニフェストが無効です。",
-      invalid_chunk_receipt: "分割アップロードのトークンの有効期限が切れました。再度検証を実行してください。",
-      chunk_integrity_failed: "チャンク転送中の SHA-256 整合性チェックに失敗しました。再試行してください。",
-      slug_collision: "このディレクトリスラッグは既に他の作成者に使用されています。別のスラッグを指定してください。",
+      invalid_chunk_receipt:
+        "分割アップロードのトークンの有効期限が切れました。再度検証を実行してください。",
+      chunk_integrity_failed:
+        "チャンク転送中の SHA-256 整合性チェックに失敗しました。再試行してください。",
+      slug_collision:
+        "このディレクトリスラッグは既に他の作成者に使用されています。別のスラッグを指定してください。",
       invalid_visibility_request: "公開設定のリクエスト内容が無効です。",
       plugin_not_found: "対象のプラグインがディレクトリに見つかりませんでした。",
       not_plugin_owner: "このプラグインの公開設定を変更する権限がありません。",
@@ -1827,7 +1923,9 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
   const catalogLocale = normalizeCatalogLocale(language, browserHint);
 
   return (
-    <LanguageContext.Provider value={{ language, catalogLocale, copy: copy[language], setLanguage: changeLanguage }}>
+    <LanguageContext.Provider
+      value={{ language, catalogLocale, copy: copy[language], setLanguage: changeLanguage }}
+    >
       {children}
     </LanguageContext.Provider>
   );

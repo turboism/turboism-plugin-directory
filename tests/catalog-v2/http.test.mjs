@@ -79,7 +79,10 @@ test("catalog endpoint serves exact identity bytes with v2 media type, ETag, and
     assert.equal(response.headers.get("content-type"), CATALOG_CONTENT_TYPE);
     assert.equal(CATALOG_CACHE_CONTROL, "public, max-age=60, stale-while-revalidate=86400");
     assert.equal(response.headers.get("cache-control"), CATALOG_CACHE_CONTROL);
-    assert.equal(response.headers.get("etag"), `"${createHash("sha256").update(deployed.catalogBytes).digest("hex")}"`);
+    assert.equal(
+      response.headers.get("etag"),
+      `"${createHash("sha256").update(deployed.catalogBytes).digest("hex")}"`,
+    );
     assert.equal(response.headers.get("access-control-allow-origin"), "*");
     assert.equal(response.headers.get("x-content-type-options"), "nosniff");
     assert.equal(response.headers.get("vary"), NEGOTIATION_VARY);
@@ -96,7 +99,10 @@ test("signature endpoint serves exact envelope bytes", async () => {
     const response = serveSignature(request("/api/v2/catalog.json.sig"), storage);
     assert.equal(response.status, 200);
     const body = Buffer.from(await response.arrayBuffer());
-    assert.equal(body.toString("utf8"), readFileSync(path.join(dir, "generations", "00000001", "catalog.json.sig"), "utf8"));
+    assert.equal(
+      body.toString("utf8"),
+      readFileSync(path.join(dir, "generations", "00000001", "catalog.json.sig"), "utf8"),
+    );
     assert.equal(response.headers.get("content-type"), SIGNATURE_CONTENT_TYPE);
     assert.equal(response.headers.get("cache-control"), CATALOG_CACHE_CONTROL);
     assert.ok(response.headers.get("etag"));
@@ -156,9 +162,25 @@ test("If-None-Match with a weak or star value also revalidates", async () => {
     deployPair(dir);
     const storage = storageFor(dir);
     const etag = serveCatalog(request("/api/v2/catalog.json"), storage).headers.get("etag");
-    assert.equal(serveCatalog(request("/api/v2/catalog.json", { headers: { "If-None-Match": `W/${etag}` } }), storage).status, 304);
-    assert.equal(serveCatalog(request("/api/v2/catalog.json", { headers: { "If-None-Match": "*" } }), storage).status, 304);
-    assert.equal(serveCatalog(request("/api/v2/catalog.json", { headers: { "If-None-Match": '"not-the-tag"' } }), storage).status, 200);
+    assert.equal(
+      serveCatalog(
+        request("/api/v2/catalog.json", { headers: { "If-None-Match": `W/${etag}` } }),
+        storage,
+      ).status,
+      304,
+    );
+    assert.equal(
+      serveCatalog(request("/api/v2/catalog.json", { headers: { "If-None-Match": "*" } }), storage)
+        .status,
+      304,
+    );
+    assert.equal(
+      serveCatalog(
+        request("/api/v2/catalog.json", { headers: { "If-None-Match": '"not-the-tag"' } }),
+        storage,
+      ).status,
+      200,
+    );
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -169,18 +191,37 @@ test("Accept negotiation: version=1 and unrelated media types return 406 not_acc
   try {
     deployPair(dir);
     const storage = storageFor(dir);
-    const versionOne = serveCatalog(request("/api/v2/catalog.json", { headers: { Accept: "application/vnd.turboism.plugin-catalog+json;version=1" } }), storage);
+    const versionOne = serveCatalog(
+      request("/api/v2/catalog.json", {
+        headers: { Accept: "application/vnd.turboism.plugin-catalog+json;version=1" },
+      }),
+      storage,
+    );
     assert.equal(versionOne.status, 406);
     const envelope = JSON.parse(await versionOne.text());
     assert.equal(envelope.error.code, "not_acceptable");
     assert.equal(versionOne.headers.get("vary"), NEGOTIATION_VARY);
-    const html = serveSearch(request("/api/v2/plugins", { headers: { Accept: "text/html" } }), storage);
+    const html = serveSearch(
+      request("/api/v2/plugins", { headers: { Accept: "text/html" } }),
+      storage,
+    );
     assert.equal(html.status, 406);
-    const json = serveSearch(request("/api/v2/plugins", { headers: { Accept: "application/json" } }), storage);
+    const json = serveSearch(
+      request("/api/v2/plugins", { headers: { Accept: "application/json" } }),
+      storage,
+    );
     assert.equal(json.status, 200);
-    const star = serveCatalog(request("/api/v2/catalog.json", { headers: { Accept: "*/*" } }), storage);
+    const star = serveCatalog(
+      request("/api/v2/catalog.json", { headers: { Accept: "*/*" } }),
+      storage,
+    );
     assert.equal(star.status, 200);
-    const v2 = serveCatalog(request("/api/v2/catalog.json", { headers: { Accept: "application/vnd.turboism.plugin-catalog+json;version=2" } }), storage);
+    const v2 = serveCatalog(
+      request("/api/v2/catalog.json", {
+        headers: { Accept: "application/vnd.turboism.plugin-catalog+json;version=2" },
+      }),
+      storage,
+    );
     assert.equal(v2.status, 200);
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -203,7 +244,17 @@ test("search endpoint returns the canonical discovery response and 400 invalid_q
         name: "Palette Helper",
         trust: "reviewed-third-party",
         author: "Acme Studio",
-        releases: [makeRelease({ version: "0.1.0", channel: "stable", publishedAt: "2026-08-12T00:00:00Z", category: "rendering", tags: ["color", "palette"], requiresCubism: false, cubismVersions: [] })],
+        releases: [
+          makeRelease({
+            version: "0.1.0",
+            channel: "stable",
+            publishedAt: "2026-08-12T00:00:00Z",
+            category: "rendering",
+            tags: ["color", "palette"],
+            requiresCubism: false,
+            cubismVersions: [],
+          }),
+        ],
       }),
     ];
     deployPair(dir, { plugins });
@@ -217,7 +268,14 @@ test("search endpoint returns the canonical discovery response and 400 invalid_q
     assert.equal(body.format, "turboism.plugin.search");
     assert.equal(body.schemaVersion, 2);
     assert.equal(body.query.q, "palette");
-    assert.deepEqual(body.pagination, { page: 1, pageSize: 1, totalItems: 1, totalPages: 1, hasPrevious: false, hasNext: false });
+    assert.deepEqual(body.pagination, {
+      page: 1,
+      pageSize: 1,
+      totalItems: 1,
+      totalPages: 1,
+      hasPrevious: false,
+      hasNext: false,
+    });
     assert.equal(body.items[0].id, "dev.acme.plugin.palette-helper");
     assert.equal(body.items[0].latestCompatibleRelease.category, "rendering");
     assert.ok(!("category" in body.items[0]));
@@ -225,7 +283,11 @@ test("search endpoint returns the canonical discovery response and 400 invalid_q
     const invalid = serveSearch(request("/api/v2/plugins?unknown=1"), storage);
     assert.equal(invalid.status, 400);
     const errorEnvelope = JSON.parse(await invalid.text());
-    assert.deepEqual(errorEnvelope.error, { code: "invalid_query", message: "unknown query parameter", field: "unknown" });
+    assert.deepEqual(errorEnvelope.error, {
+      code: "invalid_query",
+      message: "unknown query parameter",
+      field: "unknown",
+    });
     assert.deepEqual(Object.keys(errorEnvelope), ["error"]);
     assert.equal(invalid.headers.get("vary"), NEGOTIATION_VARY);
   } finally {
@@ -273,7 +335,9 @@ test("a pair signed with a test-purpose key is rejected by production routes", a
 });
 
 test("the committed production allowlist carries exactly the reviewed turboism-official-v1 and v2 public keys", async () => {
-  const allowlist = JSON.parse(readFileSync(path.join(process.cwd(), "lib", "catalog-v2", "trusted-keys.json"), "utf8"));
+  const allowlist = JSON.parse(
+    readFileSync(path.join(process.cwd(), "lib", "catalog-v2", "trusted-keys.json"), "utf8"),
+  );
   const expectedFingerprints = {
     "turboism-official-v1": {
       pemSha256: "7d143588b7402d233d374e6701b7dd818503c899f69aa28f7ae21461ef639718",
@@ -290,11 +354,18 @@ test("the committed production allowlist carries exactly the reviewed turboism-o
     assert.equal(entry.purpose, "production");
     assert.equal(typeof entry.pem, "string");
     // Public-only: no private-key marker may exist in the allowlist.
-    assert.doesNotMatch(entry.pem, /PRIVATE KEY/, "the committed allowlist must never carry private-key material");
+    assert.doesNotMatch(
+      entry.pem,
+      /PRIVATE KEY/,
+      "the committed allowlist must never carry private-key material",
+    );
     const publicKey = createPublicKey(entry.pem);
     assert.equal(publicKey.asymmetricKeyType, "ed25519");
     assert.equal(createHash("sha256").update(entry.pem).digest("hex"), fingerprints.pemSha256);
-    const spkiDer = Buffer.from(entry.pem.replace(/-----[^-]+-----/g, "").replace(/\s+/g, ""), "base64");
+    const spkiDer = Buffer.from(
+      entry.pem.replace(/-----[^-]+-----/g, "").replace(/\s+/g, ""),
+      "base64",
+    );
     assert.equal(createHash("sha256").update(spkiDer).digest("hex"), fingerprints.derSha256);
   }
 });
@@ -340,7 +411,13 @@ test("catalog key order in deployed bytes is canonical and deterministic", async
     const second = deployPair(path.join(dir, "again"));
     assert.equal(first.catalogBytes.toString("utf8"), second.catalogBytes.toString("utf8"));
     const parsed = JSON.parse(first.catalogBytes.toString("utf8"));
-    assert.deepEqual(Object.keys(parsed), ["format", "schemaVersion", "catalogVersion", "publishedAt", "plugins"]);
+    assert.deepEqual(Object.keys(parsed), [
+      "format",
+      "schemaVersion",
+      "catalogVersion",
+      "publishedAt",
+      "plugins",
+    ]);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -357,7 +434,14 @@ test("hostile CATALOG_V2_* environment variables are NEVER consulted by routes",
       catalog: makeCatalog({
         catalogVersion: 99,
         publishedAt: "2026-08-15T00:00:00Z",
-        plugins: [makePlugin({ id: "dev.turboism.plugin.hostile-decoy", slug: "hostile-decoy", name: "Hostile Decoy", summary: "hostile env decoy" })],
+        plugins: [
+          makePlugin({
+            id: "dev.turboism.plugin.hostile-decoy",
+            slug: "hostile-decoy",
+            name: "Hostile Decoy",
+            summary: "hostile env decoy",
+          }),
+        ],
       }),
     });
     // The fixture is genuinely distinguishable from the default production
@@ -377,7 +461,10 @@ test("hostile CATALOG_V2_* environment variables are NEVER consulted by routes",
     const baselineSearch = serveSearch(request("/api/v2/plugins"));
     const baselineCatalogBytes = Buffer.from(await baselineCatalog.arrayBuffer());
     const baselineSearchBytes = Buffer.from(await baselineSearch.arrayBuffer());
-    assert.ok(!baselineCatalogBytes.equals(decoyBytes), "hostile fixture must be distinguishable from the default production root");
+    assert.ok(
+      !baselineCatalogBytes.equals(decoyBytes),
+      "hostile fixture must be distinguishable from the default production root",
+    );
 
     const previousStorage = process.env.CATALOG_V2_STORAGE_DIR;
     const previousKeys = process.env.CATALOG_V2_TRUSTED_KEYS_FILE;
@@ -390,20 +477,41 @@ test("hostile CATALOG_V2_* environment variables are NEVER consulted by routes",
       // baseline is a provisioned 200 or an unprovisioned 503.
       const catalog = serveCatalog(request("/api/v2/catalog.json"));
       assert.equal(catalog.status, baselineCatalog.status);
-      assert.equal(catalog.headers.get("content-type"), baselineCatalog.headers.get("content-type"));
-      assert.equal(catalog.headers.get("cache-control"), baselineCatalog.headers.get("cache-control"));
+      assert.equal(
+        catalog.headers.get("content-type"),
+        baselineCatalog.headers.get("content-type"),
+      );
+      assert.equal(
+        catalog.headers.get("cache-control"),
+        baselineCatalog.headers.get("cache-control"),
+      );
       assert.equal(catalog.headers.get("etag"), baselineCatalog.headers.get("etag"));
-      assert.equal(catalog.headers.get("access-control-allow-origin"), baselineCatalog.headers.get("access-control-allow-origin"));
-      assert.equal(catalog.headers.get("x-content-type-options"), baselineCatalog.headers.get("x-content-type-options"));
+      assert.equal(
+        catalog.headers.get("access-control-allow-origin"),
+        baselineCatalog.headers.get("access-control-allow-origin"),
+      );
+      assert.equal(
+        catalog.headers.get("x-content-type-options"),
+        baselineCatalog.headers.get("x-content-type-options"),
+      );
       assert.ok(Buffer.from(await catalog.arrayBuffer()).equals(baselineCatalogBytes));
 
       const search = serveSearch(request("/api/v2/plugins"));
       assert.equal(search.status, baselineSearch.status);
       assert.equal(search.headers.get("content-type"), baselineSearch.headers.get("content-type"));
-      assert.equal(search.headers.get("cache-control"), baselineSearch.headers.get("cache-control"));
+      assert.equal(
+        search.headers.get("cache-control"),
+        baselineSearch.headers.get("cache-control"),
+      );
       assert.equal(search.headers.get("etag"), baselineSearch.headers.get("etag"));
-      assert.equal(search.headers.get("access-control-allow-origin"), baselineSearch.headers.get("access-control-allow-origin"));
-      assert.equal(search.headers.get("x-content-type-options"), baselineSearch.headers.get("x-content-type-options"));
+      assert.equal(
+        search.headers.get("access-control-allow-origin"),
+        baselineSearch.headers.get("access-control-allow-origin"),
+      );
+      assert.equal(
+        search.headers.get("x-content-type-options"),
+        baselineSearch.headers.get("x-content-type-options"),
+      );
       assert.ok(Buffer.from(await search.arrayBuffer()).equals(baselineSearchBytes));
     } finally {
       if (previousStorage === undefined) delete process.env.CATALOG_V2_STORAGE_DIR;
@@ -432,9 +540,16 @@ test("HEAD mirrors GET for error responses: same status, Content-Length, no body
     deployPair(dir);
     const getSearch = serveSearch(request("/api/v2/plugins?unknown=1"), storage);
     assert.equal(getSearch.status, 400);
-    const headSearch = serveSearch(request("/api/v2/plugins?unknown=1", { method: "HEAD" }), storage, true);
+    const headSearch = serveSearch(
+      request("/api/v2/plugins?unknown=1", { method: "HEAD" }),
+      storage,
+      true,
+    );
     assert.equal(headSearch.status, 400);
-    assert.equal(headSearch.headers.get("content-length"), String(Buffer.byteLength(await getSearch.text())));
+    assert.equal(
+      headSearch.headers.get("content-length"),
+      String(Buffer.byteLength(await getSearch.text())),
+    );
     // 500: provisioned storage with a tampered catalog.
     const catalogFile = path.join(dir, "generations", "00000001", "catalog.json");
     const bytes = Buffer.from(readFileSync(catalogFile, "utf8"));
@@ -442,9 +557,16 @@ test("HEAD mirrors GET for error responses: same status, Content-Length, no body
     writeFileSync(catalogFile, bytes);
     const getBroken = serveCatalog(request("/api/v2/catalog.json"), storage);
     assert.equal(getBroken.status, 500);
-    const headBroken = serveCatalog(request("/api/v2/catalog.json", { method: "HEAD" }), storage, true);
+    const headBroken = serveCatalog(
+      request("/api/v2/catalog.json", { method: "HEAD" }),
+      storage,
+      true,
+    );
     assert.equal(headBroken.status, 500);
-    assert.equal(headBroken.headers.get("content-length"), String(Buffer.byteLength(await getBroken.text())));
+    assert.equal(
+      headBroken.headers.get("content-length"),
+      String(Buffer.byteLength(await getBroken.text())),
+    );
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -486,7 +608,8 @@ test("Accept negotiation honors q=0, malformed qvalues, and requires vendor vers
 test("generation pointer: missing, torn, escaping, and symlinked pointers fail closed", async () => {
   const dir = tempDir();
   try {
-    const { commitPointer, loadCurrentGeneration, POINTER_FILE } = await import("../../lib/catalog-v2/storage.mjs");
+    const { commitPointer, loadCurrentGeneration, POINTER_FILE } =
+      await import("../../lib/catalog-v2/storage.mjs");
     deployPair(dir);
     const storage = storageFor(dir);
     assert.equal(serveCatalog(request("/api/v2/catalog.json"), storage).status, 200);
@@ -541,7 +664,10 @@ test("replacement and rollback: the pointer is the single atomic switch", async 
     const signed = signCatalogBytes(secondBytes, secondKeys.privateKey, "turboism-test-v2-b");
     assert.ok(signed.ok);
     const secondSig = Buffer.from(stringifyCanonical(signed.envelope, "envelope"), "utf8");
-    const combinedAllowlist = { ...first.allowlist, "turboism-test-v2-b": { pem: secondKeys.publicKey, purpose: "production" } };
+    const combinedAllowlist = {
+      ...first.allowlist,
+      "turboism-test-v2-b": { pem: secondKeys.publicKey, purpose: "production" },
+    };
     writeFileSync(path.join(dir, "trusted-keys.json"), JSON.stringify(combinedAllowlist));
     const staged = stageGeneration(dir, "00000002", secondBytes, secondSig);
     assert.ok(staged.ok);

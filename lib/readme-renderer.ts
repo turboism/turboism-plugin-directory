@@ -27,11 +27,7 @@ const README_LINK_BASE_CLASSES = [
   "transition-colors",
 ] as const;
 
-const README_EXTERNAL_LINK_EXTRA_CLASSES = [
-  "inline-flex",
-  "items-center",
-  "gap-1",
-] as const;
+const README_EXTERNAL_LINK_EXTRA_CLASSES = ["inline-flex", "items-center", "gap-1"] as const;
 
 const README_LINK_BASE_CLASS_NAME = README_LINK_BASE_CLASSES.join(" ");
 const README_EXTERNAL_LINK_CLASS_NAME = [
@@ -507,7 +503,9 @@ export function createSafeMarkedParser(repositoryUrl?: string, options?: ReadmeR
           const altAttr = text ? ` alt="${escapeHtml(text)}"` : ' alt=""';
           return `<img src="${escapeHtml(resolvedSrc)}"${altAttr}${titleAttr} class="max-w-full h-auto rounded-lg my-4" />`;
         }
-        return text ? `<span class="italic text-slate-500 text-sm">[Image: ${escapeHtml(text)}]</span>` : "";
+        return text
+          ? `<span class="italic text-slate-500 text-sm">[Image: ${escapeHtml(text)}]</span>`
+          : "";
       },
     },
   });
@@ -581,11 +579,7 @@ const README_SANITIZE_OPTIONS: SanitizeHtmlOptions = {
       { name: "align", values: ["left", "center", "right"] },
     ],
     td: [{ name: "align", values: ["left", "center", "right"] }],
-    pre: [
-      { name: "tabindex", values: ["0"] },
-      { name: "role", values: ["region"] },
-      "aria-label",
-    ],
+    pre: [{ name: "tabindex", values: ["0"] }, { name: "role", values: ["region"] }, "aria-label"],
     code: ["class"],
   },
   allowedClasses: {

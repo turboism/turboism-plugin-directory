@@ -177,7 +177,10 @@ test("archive-normalizer: preserves clean JAR bytes, unwraps nested JAR inside Z
     { name: "my-plugin-release/libs/turboism-sdk-0.67.0.jar", data: cleanJar },
     { name: "my-plugin-release/build/libs/rig-helper-1.0.0-sources.jar", data: cleanJar },
     { name: "my-plugin-release/build/libs/rig-helper-1.0.0.jar", data: cleanJar },
-    { name: "my-plugin-release/README_zh.md", data: "# 星光绑骨助手使用说明\n\n支持拖拽文件夹直接上传。\n" },
+    {
+      name: "my-plugin-release/README_zh.md",
+      data: "# 星光绑骨助手使用说明\n\n支持拖拽文件夹直接上传。\n",
+    },
   ]);
   const unwrappedRes = normalizeUploadedArchive({
     bytes: wrappedZip,
@@ -226,7 +229,10 @@ test("archive-normalizer: preserves clean JAR bytes, unwraps nested JAR inside Z
   // 6. Uncompiled .java source folder produces clear Gradle build guidance
   const rawSourceZip = makeZip([
     { name: "my-src/build.gradle.kts", data: "plugins { java }" },
-    { name: "my-src/src/main/java/com/acme/Foo.java", data: "package com.acme; public class Foo {}" },
+    {
+      name: "my-src/src/main/java/com/acme/Foo.java",
+      data: "package com.acme; public class Foo {}",
+    },
   ]);
   const rawSourceRes = normalizeUploadedArchive({ bytes: rawSourceZip, fileName: "my-src.zip" });
   assert.equal(rawSourceRes.ok, false);
@@ -434,7 +440,10 @@ test("multipart Direct Package Upload preflight & submit stage immutable hosted 
   const entries = buildSamplePluginEntries("1.2.0");
   const folderZipBytes = makeZip([
     ...entries.map((e) => ({ name: `my-packaged-folder/${e.name}`, data: e.data })),
-    { name: "my-packaged-folder/README.md", data: "# Starlight Rig Helper v1.2.0\n\nZero-Git direct upload!\n" },
+    {
+      name: "my-packaged-folder/README.md",
+      data: "# Starlight Rig Helper v1.2.0\n\nZero-Git direct upload!\n",
+    },
   ]);
 
   const makeMultipartForm = () => {
@@ -477,7 +486,9 @@ test("multipart Direct Package Upload preflight & submit stage immutable hosted 
       catalog: makeBaseCatalog(),
       ownership: makeBaseOwnership(),
       fetchImpl: () => {
-        throw new Error("Direct upload preflight must not depend on external GitHub repository calls");
+        throw new Error(
+          "Direct upload preflight must not depend on external GitHub repository calls",
+        );
       },
     },
   );
@@ -501,38 +512,72 @@ test("multipart Direct Package Upload preflight & submit stage immutable hosted 
     const url = String(rawUrl);
     const method = (init.method ?? "GET").toUpperCase();
 
-    if (url === "https://api.github.com/app/installations/54321/access_tokens" && method === "POST") {
+    if (
+      url === "https://api.github.com/app/installations/54321/access_tokens" &&
+      method === "POST"
+    ) {
       return new Response(JSON.stringify({ token: "ghs_direct_tok" }), { status: 201 });
     }
-    if (url.startsWith("https://api.github.com/repos/turboism/turboism-plugin-directory/pulls?state=open")) {
+    if (
+      url.startsWith(
+        "https://api.github.com/repos/turboism/turboism-plugin-directory/pulls?state=open",
+      )
+    ) {
       return new Response(JSON.stringify([]), { status: 200 });
     }
-    if (url.startsWith("https://api.github.com/repos/turboism/turboism-plugin-directory/issues?state=open")) {
+    if (
+      url.startsWith(
+        "https://api.github.com/repos/turboism/turboism-plugin-directory/issues?state=open",
+      )
+    ) {
       return new Response(JSON.stringify([]), { status: 200 });
     }
-    if (url === "https://api.github.com/repos/turboism/turboism-plugin-directory" && method === "GET") {
-      return new Response(JSON.stringify({ id: DIRECTORY_HOSTED_REPO_ID, full_name: "turboism/turboism-plugin-directory" }), { status: 200 });
+    if (
+      url === "https://api.github.com/repos/turboism/turboism-plugin-directory" &&
+      method === "GET"
+    ) {
+      return new Response(
+        JSON.stringify({
+          id: DIRECTORY_HOSTED_REPO_ID,
+          full_name: "turboism/turboism-plugin-directory",
+        }),
+        { status: 200 },
+      );
     }
-    if (url === "https://api.github.com/repos/turboism/turboism-plugin-directory/git/ref/heads/main") {
+    if (
+      url === "https://api.github.com/repos/turboism/turboism-plugin-directory/git/ref/heads/main"
+    ) {
       return new Response(JSON.stringify({ object: { sha: "e".repeat(40) } }), { status: 200 });
     }
-    if (url === "https://api.github.com/repos/turboism/turboism-plugin-directory/releases/tags/third-party-starlight-creator-rig-helper-v1.2.0" && method === "GET") {
+    if (
+      url ===
+        "https://api.github.com/repos/turboism/turboism-plugin-directory/releases/tags/third-party-starlight-creator-rig-helper-v1.2.0" &&
+      method === "GET"
+    ) {
       return new Response(JSON.stringify({ message: "Not Found" }), { status: 404 });
     }
-    if (url === "https://api.github.com/repos/turboism/turboism-plugin-directory/releases" && method === "POST") {
+    if (
+      url === "https://api.github.com/repos/turboism/turboism-plugin-directory/releases" &&
+      method === "POST"
+    ) {
       createdReleaseBody = JSON.parse(init.body);
       return new Response(
         JSON.stringify({
           id: 901,
           tag_name: createdReleaseBody.tag_name,
           published_at: "2026-10-15T12:00:00Z",
-          upload_url: "https://uploads.github.com/repos/turboism/turboism-plugin-directory/releases/901/assets{?name,label}",
+          upload_url:
+            "https://uploads.github.com/repos/turboism/turboism-plugin-directory/releases/901/assets{?name,label}",
           assets: [],
         }),
         { status: 201 },
       );
     }
-    if (url.startsWith("https://uploads.github.com/repos/turboism/turboism-plugin-directory/releases/901/assets?name=")) {
+    if (
+      url.startsWith(
+        "https://uploads.github.com/repos/turboism/turboism-plugin-directory/releases/901/assets?name=",
+      )
+    ) {
       const assetName = new URL(url).searchParams.get("name");
       uploadedAssetBytes = Buffer.from(init.body);
       return new Response(
@@ -545,38 +590,77 @@ test("multipart Direct Package Upload preflight & submit stage immutable hosted 
         { status: 201 },
       );
     }
-    if (url === "https://api.github.com/repos/turboism/turboism-plugin-directory/git/ref/tags/third-party-starlight-creator-rig-helper-v1.2.0") {
-      return new Response(JSON.stringify({ object: { type: "commit", sha: "e".repeat(40) } }), { status: 200 });
+    if (
+      url ===
+      "https://api.github.com/repos/turboism/turboism-plugin-directory/git/ref/tags/third-party-starlight-creator-rig-helper-v1.2.0"
+    ) {
+      return new Response(JSON.stringify({ object: { type: "commit", sha: "e".repeat(40) } }), {
+        status: 200,
+      });
     }
-    if (url.startsWith("https://api.github.com/repos/turboism/turboism-plugin-directory/git/ref/heads/submission/")) {
+    if (
+      url.startsWith(
+        "https://api.github.com/repos/turboism/turboism-plugin-directory/git/ref/heads/submission/",
+      )
+    ) {
       return new Response(JSON.stringify({ message: "Not Found" }), { status: 404 });
     }
-    if (url === "https://api.github.com/repos/turboism/turboism-plugin-directory/git/refs" && method === "POST") {
-      return new Response(JSON.stringify({ ref: "refs/heads/submission/starlight-creator-rig-helper-v1.2.0" }), { status: 201 });
+    if (
+      url === "https://api.github.com/repos/turboism/turboism-plugin-directory/git/refs" &&
+      method === "POST"
+    ) {
+      return new Response(
+        JSON.stringify({ ref: "refs/heads/submission/starlight-creator-rig-helper-v1.2.0" }),
+        { status: 201 },
+      );
     }
-    if (url.startsWith("https://api.github.com/repos/turboism/turboism-plugin-directory/contents/catalog/v2/submissions/") && method === "GET") {
+    if (
+      url.startsWith(
+        "https://api.github.com/repos/turboism/turboism-plugin-directory/contents/catalog/v2/submissions/",
+      ) &&
+      method === "GET"
+    ) {
       return new Response(JSON.stringify({ message: "Not Found" }), { status: 404 });
     }
-    if (url.startsWith("https://api.github.com/repos/turboism/turboism-plugin-directory/contents/catalog/v2/submissions/") && method === "PUT") {
+    if (
+      url.startsWith(
+        "https://api.github.com/repos/turboism/turboism-plugin-directory/contents/catalog/v2/submissions/",
+      ) &&
+      method === "PUT"
+    ) {
       const putPayload = JSON.parse(init.body);
       committedManifest = JSON.parse(Buffer.from(putPayload.content, "base64").toString("utf8"));
       return new Response(JSON.stringify({ content: { path: url } }), { status: 201 });
     }
-    if (url === "https://api.github.com/repos/turboism/turboism-plugin-directory/pulls" && method === "POST") {
+    if (
+      url === "https://api.github.com/repos/turboism/turboism-plugin-directory/pulls" &&
+      method === "POST"
+    ) {
       createdPr = JSON.parse(init.body);
       return new Response(
         JSON.stringify({ number: 77, html_url: `${DIRECTORY_HOSTED_REPO_URL}/pull/77` }),
         { status: 201 },
       );
     }
-    if (url === "https://api.github.com/repos/turboism/turboism-plugin-directory/issues/77/labels" && method === "POST") {
+    if (
+      url === "https://api.github.com/repos/turboism/turboism-plugin-directory/issues/77/labels" &&
+      method === "POST"
+    ) {
       appliedLabels = JSON.parse(init.body);
       return new Response(JSON.stringify([]), { status: 200 });
     }
-    if (url === "https://api.github.com/repos/turboism/turboism-plugin-directory/pulls/77/merge" && method === "PUT") {
+    if (
+      url === "https://api.github.com/repos/turboism/turboism-plugin-directory/pulls/77/merge" &&
+      method === "PUT"
+    ) {
       return new Response(JSON.stringify({ sha: "e".repeat(40), merged: true }), { status: 200 });
     }
-    if (url.startsWith("https://api.github.com/repos/turboism/turboism-plugin-directory/git/refs/heads/submission/") && method === "DELETE") {
+    if (
+      url.startsWith(
+        "https://api.github.com/repos/turboism/turboism-plugin-directory/git/refs/heads/submission/",
+      ) &&
+      method === "DELETE"
+    ) {
       return new Response(null, { status: 204 });
     }
     throw new Error(`Unhandled fetch ${method} ${url}`);
@@ -668,7 +752,8 @@ test("multipart Direct Package Upload preflight & submit stage immutable hosted 
 });
 
 test("author-namespaced slugs allow authorA/plugin-x and authorB/plugin-x to coexist without colliding", async () => {
-  const { buildNamespacedThirdPartySlug, resolvePluginPublicRoutePath } = await import("../../lib/submissions/ownership.mjs");
+  const { buildNamespacedThirdPartySlug, resolvePluginPublicRoutePath } =
+    await import("../../lib/submissions/ownership.mjs");
 
   const slugA = buildNamespacedThirdPartySlug("authorA", "pluginX");
   const slugB = buildNamespacedThirdPartySlug("authorB", "pluginX");
@@ -689,10 +774,7 @@ test("author-namespaced slugs allow authorA/plugin-x and authorB/plugin-x to coe
     resolvePluginPublicRoutePath({ slug: slugB, trust: "reviewed-third-party" }, "authorB"),
     "/authorB/pluginx",
   );
-  assert.equal(
-    resolvePluginPublicRoutePath({ slug: "mcp", trust: "official" }, null),
-    "/mcp",
-  );
+  assert.equal(resolvePluginPublicRoutePath({ slug: "mcp", trust: "official" }, null), "/mcp");
 });
 
 test("handleSubmissionsPreflight sanitizes nested-tag HTML payloads in README preview HTML", async () => {
@@ -745,7 +827,9 @@ test("handleSubmissionsPreflight sanitizes nested-tag HTML payloads in README pr
       catalog: makeBaseCatalog(),
       ownership: makeBaseOwnership(),
       fetchImpl: () => {
-        throw new Error("Direct upload preflight must not depend on external GitHub repository calls");
+        throw new Error(
+          "Direct upload preflight must not depend on external GitHub repository calls",
+        );
       },
     },
   );
@@ -758,4 +842,3 @@ test("handleSubmissionsPreflight sanitizes nested-tag HTML payloads in README pr
   assert.match(renderedHtml, /<h2 id="readme-demo-plugin">Demo Plugin<\/h2>/);
   assert.match(renderedHtml, /<strong>Safe<\/strong> <code>docs<\/code>/);
 });
-

@@ -59,12 +59,9 @@ export interface VerifyTokenOptions {
 }
 
 export type VerifyOAuthFlowResult =
-  | { ok: true; flow: OAuthFlowPayload }
-  | { ok: false; error: string };
+  { ok: true; flow: OAuthFlowPayload } | { ok: false; error: string };
 
-export type VerifySessionResult =
-  | { ok: true; session: AuthSession }
-  | { ok: false; error: string };
+export type VerifySessionResult = { ok: true; session: AuthSession } | { ok: false; error: string };
 
 export interface AuthCookieOptions {
   maxAgeSeconds?: number;
@@ -82,17 +79,37 @@ export type HeaderSource =
   | Record<string, string | string[] | undefined>;
 
 export function createOAuthPkcePair(): OAuthPkcePair;
-export function sealOAuthFlow(payload: OAuthFlowInput, secret: string, options?: SealTokenOptions): string;
-export function verifyOAuthFlow(token: string, secret: string, options?: VerifyTokenOptions): VerifyOAuthFlowResult;
-export function sealSession(user: SessionUserInput, secret: string, options?: SealTokenOptions): string;
-export function verifySession(token: string, secret: string, options?: VerifyTokenOptions): VerifySessionResult;
+export function sealOAuthFlow(
+  payload: OAuthFlowInput,
+  secret: string,
+  options?: SealTokenOptions,
+): string;
+export function verifyOAuthFlow(
+  token: string,
+  secret: string,
+  options?: VerifyTokenOptions,
+): VerifyOAuthFlowResult;
+export function sealSession(
+  user: SessionUserInput,
+  secret: string,
+  options?: SealTokenOptions,
+): string;
+export function verifySession(
+  token: string,
+  secret: string,
+  options?: VerifyTokenOptions,
+): VerifySessionResult;
 export function isDevMockAuthEnabled(env?: Record<string, string | undefined>): boolean;
 export function resolvePublicOrigin(
   requestOrHeaders?: HeaderSource,
   env?: Record<string, string | undefined>,
 ): string;
 export function sanitizeReturnTo(input: unknown): string;
-export function serializeAuthCookie(name: string, value: string, options?: AuthCookieOptions): string;
+export function serializeAuthCookie(
+  name: string,
+  value: string,
+  options?: AuthCookieOptions,
+): string;
 export function clearAuthCookie(
   name: string,
   options?: Pick<AuthCookieOptions, "secure" | "origin" | "path">,

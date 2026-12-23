@@ -86,29 +86,52 @@ test("directory-browser.tsx avoids prohibited aria-label on spans/divs, enforces
   // All 6 filter chip remove buttons use localized copy.removeFilterLabel instead of hardcoded English
   assert.doesNotMatch(browser, /aria-label=\{`Remove /);
   assert.doesNotMatch(browser, /aria-label="Remove (category|tag) filter"/);
-  const removeFilterMatches = browser.match(/copy\.removeFilterLabel\.replace\("\{filter\}"/g) ?? [];
+  const removeFilterMatches =
+    browser.match(/copy\.removeFilterLabel\.replace\("\{filter\}"/g) ?? [];
   assert.equal(removeFilterMatches.length, 6, "Expected 6 localized filter chip remove labels");
 
   // Download counters omit aria-label on generic spans and use sr-only localized copy
   assert.doesNotMatch(browser, /aria-label=\{`Downloads:/);
-  const downloadsLabelMatches = browser.match(/copy\.downloadsCountLabel\.replace\("\{count\}", formattedDownloads\)/g) ?? [];
-  assert.equal(downloadsLabelMatches.length, 2, "Expected localized sr-only download labels in card and detail views");
+  const downloadsLabelMatches =
+    browser.match(/copy\.downloadsCountLabel\.replace\("\{count\}", formattedDownloads\)/g) ?? [];
+  assert.equal(
+    downloadsLabelMatches.length,
+    2,
+    "Expected localized sr-only download labels in card and detail views",
+  );
 
   // Like buttons enforce >= 24x24px target size on cards, tb-focus-ring, decorative Heart aria-hidden, and Label in Name with formattedLikes
   assert.doesNotMatch(browser, /aria-label=\{`Likes:/);
   assert.match(browser, /min-h-6 min-w-6 items-center justify-center[\s\S]*?tb-focus-ring/);
   const likeLabelMatches =
-    browser.match(/copy\.likePluginLabel\s*\.replace\("\{name\}", localized\.name\)\s*\.replace\("\{count\}", formattedLikes\)/g) ??
-    [];
-  assert.equal(likeLabelMatches.length, 2, "Expected localized likePluginLabel with plugin name and formattedLikes in card and detail views");
+    browser.match(
+      /copy\.likePluginLabel\s*\.replace\("\{name\}", localized\.name\)\s*\.replace\("\{count\}", formattedLikes\)/g,
+    ) ?? [];
+  assert.equal(
+    likeLabelMatches.length,
+    2,
+    "Expected localized likePluginLabel with plugin name and formattedLikes in card and detail views",
+  );
 
-  const formattedLikesMatches = browser.match(/const formattedLikes = formatMetricCount\(metric\.likes\);/g) ?? [];
-  assert.equal(formattedLikesMatches.length, 2, "Expected formatMetricCount(metric.likes) computed once in card and detail views");
+  const formattedLikesMatches =
+    browser.match(/const formattedLikes = formatMetricCount\(metric\.likes\);/g) ?? [];
+  assert.equal(
+    formattedLikesMatches.length,
+    2,
+    "Expected formatMetricCount(metric.likes) computed once in card and detail views",
+  );
 
   const hiddenArrowMatches = browser.match(/<ArrowDown\b[^>]*aria-hidden="true"/g) ?? [];
-  assert.equal(hiddenArrowMatches.length, 2, "Expected decorative ArrowDown icons to have aria-hidden=\"true\"");
+  assert.equal(
+    hiddenArrowMatches.length,
+    2,
+    'Expected decorative ArrowDown icons to have aria-hidden="true"',
+  );
   const hiddenHeartMatches = browser.match(/<Heart\b[\s\S]*?aria-hidden="true"/g) ?? [];
-  assert.ok(hiddenHeartMatches.length >= 2, "Expected decorative Heart icons to have aria-hidden=\"true\"");
+  assert.ok(
+    hiddenHeartMatches.length >= 2,
+    'Expected decorative Heart icons to have aria-hidden="true"',
+  );
 
   // README section uses localized label
   assert.doesNotMatch(browser, /aria-label="Plugin documentation"/);

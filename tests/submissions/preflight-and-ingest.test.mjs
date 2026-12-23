@@ -180,15 +180,33 @@ function buildPluginJarEntries({
     { name: "META-INF/MANIFEST.MF", data: "Manifest-Version: 1.0\r\n\r\n" },
     { name: "META-INF/turboism/plugin.json", data: JSON.stringify(descriptor) },
     { name: "com/acme/meshhelper/MeshHelperPlugin.class", data: classBytes },
-    { name: "assets/mesh-helper/messages.properties", data: "plugin.name=Mesh Helper\nplugin.description=Inspect and refine mesh weights.\n" },
-    { name: "assets/mesh-helper/messages_zh_Hans.properties", data: "plugin.name=网格助手\nplugin.description=检查并优化网格权重。\n" },
-    { name: "assets/mesh-helper/messages_ja.properties", data: "plugin.name=メッシュヘルパー\nplugin.description=メッシュウェイトを確認します。\n" },
-    { name: "assets/mesh-helper/messages_ko.properties", data: "plugin.name=메시 도우미\nplugin.description=메시 가중치를 확인합니다.\n" },
-    { name: "META-INF/turboism/readme/README.md", data: "# Mesh Helper\n\nDetailed documentation.\n" },
+    {
+      name: "assets/mesh-helper/messages.properties",
+      data: "plugin.name=Mesh Helper\nplugin.description=Inspect and refine mesh weights.\n",
+    },
+    {
+      name: "assets/mesh-helper/messages_zh_Hans.properties",
+      data: "plugin.name=网格助手\nplugin.description=检查并优化网格权重。\n",
+    },
+    {
+      name: "assets/mesh-helper/messages_ja.properties",
+      data: "plugin.name=メッシュヘルパー\nplugin.description=メッシュウェイトを確認します。\n",
+    },
+    {
+      name: "assets/mesh-helper/messages_ko.properties",
+      data: "plugin.name=메시 도우미\nplugin.description=메시 가중치를 확인합니다.\n",
+    },
+    {
+      name: "META-INF/turboism/readme/README.md",
+      data: "# Mesh Helper\n\nDetailed documentation.\n",
+    },
     ...extraEntries,
   ];
   if (includeCubismSidecar) {
-    entries.push({ name: "META-INF/turboism/cubism-versions.json", data: JSON.stringify(cubismSidecar) });
+    entries.push({
+      name: "META-INF/turboism/cubism-versions.json",
+      data: JSON.stringify(cubismSidecar),
+    });
   }
   return entries;
 }
@@ -224,11 +242,9 @@ test("bytecode scanner parses constant pool across two-slot Long/Double, detects
     ],
   });
 
-  const scanned = scanClassBytes(
-    classBytes,
-    "com/acme/meshhelper/MeshHelperPlugin.class",
-    [{ id: "turboism.network.fetch" }],
-  );
+  const scanned = scanClassBytes(classBytes, "com/acme/meshhelper/MeshHelperPlugin.class", [
+    { id: "turboism.network.fetch" },
+  ]);
   const categories = new Set(scanned.findings.map((f) => f.category));
   assert.ok(categories.has("process_execution"));
   assert.ok(categories.has("filesystem_io"));
@@ -265,7 +281,12 @@ test("runSubmissionPreflight validates clean third-party JAR, extracts i18n/cubi
     channel: "stable",
     publishedAt: PUBLISHED_AT,
     sourceRevision: SOURCE_REV,
-    submitter: { githubId: 4242, login: "acme-bot", name: "Acme Maintainer", verificationReason: "repo_owner" },
+    submitter: {
+      githubId: 4242,
+      login: "acme-bot",
+      name: "Acme Maintainer",
+      verificationReason: "repo_owner",
+    },
     repository: { id: 8888, url: REPO_URL, releaseTag: "v1.0.0" },
     catalog,
     ownership,
@@ -364,7 +385,9 @@ test("runSubmissionPreflight rejects contamination, undeclared resources, missin
   assert.equal(
     runSubmissionPreflight({
       ...baseArgs,
-      jarPathOrBytes: makeZip(buildPluginJarEntries({ descriptorOverrides: { category: "nonexistent-cat" } })),
+      jarPathOrBytes: makeZip(
+        buildPluginJarEntries({ descriptorOverrides: { category: "nonexistent-cat" } }),
+      ),
     }).ok,
     false,
   );
@@ -373,7 +396,11 @@ test("runSubmissionPreflight rejects contamination, undeclared resources, missin
   assert.equal(
     runSubmissionPreflight({
       ...baseArgs,
-      jarPathOrBytes: makeZip(buildPluginJarEntries({ extraEntries: [{ name: "dev/turboism/sdk/Shadow.class", data: "bad" }] })),
+      jarPathOrBytes: makeZip(
+        buildPluginJarEntries({
+          extraEntries: [{ name: "dev/turboism/sdk/Shadow.class", data: "bad" }],
+        }),
+      ),
     }).ok,
     false,
   );
@@ -384,7 +411,10 @@ test("runSubmissionPreflight rejects contamination, undeclared resources, missin
       ? { name: entry.name, data: "Manifest-Version: 1.0\r\nPremain-Class: com.acme.Agent\r\n\r\n" }
       : entry,
   );
-  assert.equal(runSubmissionPreflight({ ...baseArgs, jarPathOrBytes: makeZip(agentEntries) }).ok, false);
+  assert.equal(
+    runSubmissionPreflight({ ...baseArgs, jarPathOrBytes: makeZip(agentEntries) }).ok,
+    false,
+  );
 
   // Missing cubism-versions.json when requiresCubism is true
   assert.equal(

@@ -9,9 +9,7 @@ export interface SubmissionRouteOptions {
   ownershipPath?: string;
 }
 
-export type VerifySameOriginResult =
-  | { ok: true; origin: string }
-  | { ok: false; error: string };
+export type VerifySameOriginResult = { ok: true; origin: string } | { ok: false; error: string };
 
 export function verifySameOriginMutation(
   request: Request,

@@ -39,11 +39,11 @@ JAR assets are hosted on an approved public release host. The initial approved h
 
 ## 3. Endpoints
 
-| Method | Path | Purpose | Trust use |
-|---|---|---|---|
-| `GET` | `/api/v1/catalog.json` | Complete catalog bytes | Authoritative after signature verification |
-| `GET` | `/api/v1/catalog.json.sig` | Detached-signature envelope | Authoritative verifier input |
-| `GET` | `/api/v1/plugins` | Filtered and paginated discovery | Display/discovery only |
+| Method | Path                       | Purpose                          | Trust use                                  |
+| ------ | -------------------------- | -------------------------------- | ------------------------------------------ |
+| `GET`  | `/api/v1/catalog.json`     | Complete catalog bytes           | Authoritative after signature verification |
+| `GET`  | `/api/v1/catalog.json.sig` | Detached-signature envelope      | Authoritative verifier input               |
+| `GET`  | `/api/v1/plugins`          | Filtered and paginated discovery | Display/discovery only                     |
 
 The existing `/api/plugins` endpoint is legacy and unversioned. Turboism clients MUST NOT consume it.
 
@@ -259,19 +259,19 @@ GET /api/v1/plugins?q=theme&trust=official&tag=ui&channel=preview&turboismApi=0.
 
 ### 6.2 Query parameters
 
-| Parameter | Cardinality | Default | Constraint |
-|---|---:|---|---|
-| `q` | one | empty | trimmed string, at most 200 Unicode code points |
-| `trust` | repeated | all | `official`, `reviewed-third-party` |
-| `tag` | repeated | all | lowercase kebab-case |
-| `channel` | repeated | all | `stable`, `preview` |
-| `turboismApi` | one | unset | strict `MAJOR.MINOR.PATCH` |
-| `cubismVersion` | one | unset | exact host version |
-| `platform` | repeated | all | currently `windows-x64` |
-| `locale` | one | `en` | `en`, `zh-Hans`, `ja` |
-| `sort` | one | `published-desc` | see below |
-| `page` | one | `1` | integer 1 or greater |
-| `pageSize` | one | `20` | integer from 1 through 100 |
+| Parameter       | Cardinality | Default          | Constraint                                      |
+| --------------- | ----------: | ---------------- | ----------------------------------------------- |
+| `q`             |         one | empty            | trimmed string, at most 200 Unicode code points |
+| `trust`         |    repeated | all              | `official`, `reviewed-third-party`              |
+| `tag`           |    repeated | all              | lowercase kebab-case                            |
+| `channel`       |    repeated | all              | `stable`, `preview`                             |
+| `turboismApi`   |         one | unset            | strict `MAJOR.MINOR.PATCH`                      |
+| `cubismVersion` |         one | unset            | exact host version                              |
+| `platform`      |    repeated | all              | currently `windows-x64`                         |
+| `locale`        |         one | `en`             | `en`, `zh-Hans`, `ja`                           |
+| `sort`          |         one | `published-desc` | see below                                       |
+| `page`          |         one | `1`              | integer 1 or greater                            |
+| `pageSize`      |         one | `20`             | integer from 1 through 100                      |
 
 Repeated values within one field are OR conditions. Different fields are AND conditions.
 
@@ -390,12 +390,12 @@ Errors use this envelope:
 
 Required status behavior:
 
-| Status | Code | Meaning |
-|---|---|---|
-| `400` | `invalid_query` | Query syntax, duplicate scalar, or unsupported parameter is invalid |
-| `406` | `not_acceptable` | Requested representation is unsupported |
-| `500` | `catalog_invalid` | Deployed catalog failed local validation |
-| `503` | `catalog_unavailable` | Catalog cannot be read |
+| Status | Code                  | Meaning                                                             |
+| ------ | --------------------- | ------------------------------------------------------------------- |
+| `400`  | `invalid_query`       | Query syntax, duplicate scalar, or unsupported parameter is invalid |
+| `406`  | `not_acceptable`      | Requested representation is unsupported                             |
+| `500`  | `catalog_invalid`     | Deployed catalog failed local validation                            |
+| `503`  | `catalog_unavailable` | Catalog cannot be read                                              |
 
 Error responses MUST NOT expose filesystem paths, stack traces, secrets, or private signing details.
 

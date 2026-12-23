@@ -13,17 +13,16 @@ export interface LiveRegionProps {
  * Stays in the DOM prior to text updates so NVDA, JAWS, and VoiceOver reliably
  * announce mutations without moving focus, and debounces rapid updates (300ms default).
  */
-export function LiveRegion({
-  message,
-  debounceMs = 300,
-  className = "",
-}: LiveRegionProps) {
+export function LiveRegion({ message, debounceMs = 300, className = "" }: LiveRegionProps) {
   const [announced, setAnnounced] = useState(message);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => {
-      setAnnounced(message);
-    }, Math.max(0, debounceMs));
+    const timer = window.setTimeout(
+      () => {
+        setAnnounced(message);
+      },
+      Math.max(0, debounceMs),
+    );
     return () => window.clearTimeout(timer);
   }, [message, debounceMs]);
 

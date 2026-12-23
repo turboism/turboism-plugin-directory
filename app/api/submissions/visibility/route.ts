@@ -1,9 +1,6 @@
 import { revalidatePath, revalidateTag } from "next/cache";
 import type { NextRequest } from "next/server";
-import {
-  PLUGIN_VISIBILITY_CACHE_TAG,
-  applyLocalVisibilityOverride,
-} from "@/lib/directory";
+import { PLUGIN_VISIBILITY_CACHE_TAG, applyLocalVisibilityOverride } from "@/lib/directory";
 import { handleSubmissionsVisibility } from "@/lib/submissions/http.mjs";
 
 export const dynamic = "force-dynamic";

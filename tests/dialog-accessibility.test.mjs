@@ -2,13 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-const dialogWrapper = readFileSync(
-  new URL("../components/ui/dialog.tsx", import.meta.url),
-  "utf8"
-);
+const dialogWrapper = readFileSync(new URL("../components/ui/dialog.tsx", import.meta.url), "utf8");
 const publisherAuthBar = readFileSync(
   new URL("../components/publisher-auth-bar.tsx", import.meta.url),
-  "utf8"
+  "utf8",
 );
 
 test("Dialog wrapper uses @base-ui/react/dialog primitives", () => {
@@ -35,13 +32,14 @@ test("PublisherAuthBar uses Base UI Dialog and removes manual Escape listener", 
 test("PublisherAuthBar renders disabled buttons for unconfigured Discord and Google OAuth providers", () => {
   assert.doesNotMatch(publisherAuthBar, /pointer-events-none/);
   assert.doesNotMatch(publisherAuthBar, /aria-disabled=/);
-  const disabledButtons = publisherAuthBar.match(/<button[\s\S]*?type="button"[\s\S]*?disabled[\s\S]*?<\/button>/g) ?? [];
+  const disabledButtons =
+    publisherAuthBar.match(/<button[\s\S]*?type="button"[\s\S]*?disabled[\s\S]*?<\/button>/g) ?? [];
   assert.ok(
     disabledButtons.some((snippet) => snippet.includes("copy.auth.signInWithDiscord")),
-    "Unconfigured Discord OAuth must render a disabled button"
+    "Unconfigured Discord OAuth must render a disabled button",
   );
   assert.ok(
     disabledButtons.some((snippet) => snippet.includes("copy.auth.signInWithGoogle")),
-    "Unconfigured Google OAuth must render a disabled button"
+    "Unconfigured Google OAuth must render a disabled button",
   );
 });

@@ -1,46 +1,16 @@
 {
   "version": "1.2.0",
   "links": [
-    [
-      "home",
-      "https://turboism.dev/"
-    ],
-    [
-      "features",
-      "https://turboism.dev/features"
-    ],
-    [
-      "docs",
-      "https://turboism.dev/docs"
-    ],
-    [
-      "sdk",
-      "https://turboism.dev/sdk/index.html"
-    ],
-    [
-      "plugins",
-      "https://turboism.dev/plugins"
-    ],
-    [
-      "learn",
-      "https://turboism.dev/learn"
-    ],
-    [
-      "sponsor",
-      "https://turboism.dev/sponsor"
-    ],
-    [
-      "thanks",
-      "https://turboism.dev/thanks"
-    ],
-    [
-      "download",
-      "https://turboism.dev/download"
-    ],
-    [
-      "about",
-      "https://turboism.dev/about"
-    ]
+    ["home", "https://turboism.dev/"],
+    ["features", "https://turboism.dev/features"],
+    ["docs", "https://turboism.dev/docs"],
+    ["sdk", "https://turboism.dev/sdk/index.html"],
+    ["plugins", "https://turboism.dev/plugins"],
+    ["learn", "https://turboism.dev/learn"],
+    ["sponsor", "https://turboism.dev/sponsor"],
+    ["thanks", "https://turboism.dev/thanks"],
+    ["download", "https://turboism.dev/download"],
+    ["about", "https://turboism.dev/about"]
   ],
   "labels": {
     "en": {

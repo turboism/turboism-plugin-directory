@@ -256,7 +256,11 @@ export async function loadLiveOwnershipClaims(
 
   if (config.submissionBotConfigured) {
     const now = Date.now();
-    if (liveOwnershipCache !== null && now < liveOwnershipCache.expiresAtMs && !storage?.fetchImpl) {
+    if (
+      liveOwnershipCache !== null &&
+      now < liveOwnershipCache.expiresAtMs &&
+      !storage?.fetchImpl
+    ) {
       return mergeVisibilityOverrides(liveOwnershipCache.claims);
     }
     try {
@@ -307,9 +311,14 @@ export function loadDirectorySnapshot(storage?: DirectoryStorageOptions): Direct
   const verified = loadVerifiedCurrentGeneration(dir, trustedKeysFile);
   if (!verified.ok) {
     snapshotCache.delete(cacheKey);
-    throw new Error(`Verified catalog generation unavailable (${verified.code}): ${verified.message}`);
+    throw new Error(
+      `Verified catalog generation unavailable (${verified.code}): ${verified.message}`,
+    );
   }
-  const snapshot = projectCatalogToDirectory(verified.catalog as RawCatalogV2, verified.generationId);
+  const snapshot = projectCatalogToDirectory(
+    verified.catalog as RawCatalogV2,
+    verified.generationId,
+  );
   if (fingerprint !== null) {
     if (snapshotCache.size >= MAX_SNAPSHOT_CACHE_ENTRIES && !snapshotCache.has(cacheKey)) {
       const oldestKey = snapshotCache.keys().next().value;
@@ -323,7 +332,9 @@ export function loadDirectorySnapshot(storage?: DirectoryStorageOptions): Direct
 export function getDirectoryPlugins(storage?: DirectoryStorageOptions): PluginEntry[] {
   const { ownershipFile } = resolveStoragePaths(storage);
   const claims = loadOwnershipClaimsById(ownershipFile);
-  return loadDirectorySnapshot(storage).plugins.filter((plugin) => claims[plugin.id]?.hidden !== true);
+  return loadDirectorySnapshot(storage).plugins.filter(
+    (plugin) => claims[plugin.id]?.hidden !== true,
+  );
 }
 
 /**
@@ -331,11 +342,26 @@ export function getDirectoryPlugins(storage?: DirectoryStorageOptions): PluginEn
  * rendering. Keep the full signed release history on detail pages and APIs;
  * serializing it into every listing card bloats the HTML + React payload.
  */
-export type DirectoryListingEntry = Pick<PluginEntry,
-  "id" | "slug" | "name" | "summary" | "localizations" | "trust" |
-  "author" | "license" | "category" | "tags" | "latestVersion" |
-  "channel" | "downloadUrl" | "cubismVersions" |
-  "recommendedVersion" | "recommendedChannel" | "recommendedDownloadUrl" | "frameworkFloor"
+export type DirectoryListingEntry = Pick<
+  PluginEntry,
+  | "id"
+  | "slug"
+  | "name"
+  | "summary"
+  | "localizations"
+  | "trust"
+  | "author"
+  | "license"
+  | "category"
+  | "tags"
+  | "latestVersion"
+  | "channel"
+  | "downloadUrl"
+  | "cubismVersions"
+  | "recommendedVersion"
+  | "recommendedChannel"
+  | "recommendedDownloadUrl"
+  | "frameworkFloor"
 > & {
   routePath?: string;
 };
@@ -368,7 +394,9 @@ function mapDirectoryListingEntry(
   };
 }
 
-export function getDirectoryListingPlugins(storage?: DirectoryStorageOptions): DirectoryListingEntry[] {
+export function getDirectoryListingPlugins(
+  storage?: DirectoryStorageOptions,
+): DirectoryListingEntry[] {
   const { ownershipFile } = resolveStoragePaths(storage);
   const claims = mergeVisibilityOverrides(loadOwnershipClaimsById(ownershipFile));
   return loadDirectorySnapshot(storage)
@@ -398,7 +426,10 @@ export async function loadLiveDirectorySnapshot(
           return cached;
         }
         const snapshot = projectCatalogToDirectory(neonPair.catalog, neonPair.generationId);
-        if (liveSnapshotCache.size >= MAX_SNAPSHOT_CACHE_ENTRIES && !liveSnapshotCache.has(liveKey)) {
+        if (
+          liveSnapshotCache.size >= MAX_SNAPSHOT_CACHE_ENTRIES &&
+          !liveSnapshotCache.has(liveKey)
+        ) {
           const oldestKey = liveSnapshotCache.keys().next().value;
           if (oldestKey !== undefined) liveSnapshotCache.delete(oldestKey);
         }
@@ -460,7 +491,10 @@ function buildPluginDetailWithClaims(
 
   const byId = new Map(snapshot.plugins.map((entry) => [entry.id, entry]));
   const dependencyPlugins: Record<string, DependencyPluginTarget> = {};
-  for (const dep of [...plugin.dependencies, ...plugin.releases.flatMap((release) => release.dependencies)]) {
+  for (const dep of [
+    ...plugin.dependencies,
+    ...plugin.releases.flatMap((release) => release.dependencies),
+  ]) {
     if (dependencyPlugins[dep.id]) continue;
     const target = byId.get(dep.id);
     if (!target) continue;
@@ -500,17 +534,13 @@ export function getPluginDetail(
 }
 
 /** Reads one plugin detail view using live ownership visibility state. */
-export async function getLivePluginDetail(
-  slug: string,
-  storage?: DirectoryStorageOptions,
-) {
+export async function getLivePluginDetail(slug: string, storage?: DirectoryStorageOptions) {
   const [claims, snapshot] = await Promise.all([
     loadLiveOwnershipClaims(storage),
     loadLiveDirectorySnapshot(storage),
   ]);
   return buildPluginDetailWithClaims(slug, claims, storage, snapshot);
 }
-
 
 export function getThirdPartyOwnerSlugParams(
   storage?: DirectoryStorageOptions,
@@ -539,7 +569,12 @@ function resolvePluginDetailByOwnerAndSlugWithClaims(
   preloadedSnapshot?: DirectorySnapshot,
 ) {
   const namespacedCandidate = buildNamespacedThirdPartySlug(owner, localSlug);
-  const detail = buildPluginDetailWithClaims(namespacedCandidate, claims, storage, preloadedSnapshot);
+  const detail = buildPluginDetailWithClaims(
+    namespacedCandidate,
+    claims,
+    storage,
+    preloadedSnapshot,
+  );
   if (detail) {
     const claimOwner = claims[detail.plugin.id]?.ownerLogin;
     if (!claimOwner || claimOwner.toLowerCase() === owner.toLowerCase()) {
@@ -547,7 +582,10 @@ function resolvePluginDetailByOwnerAndSlugWithClaims(
     }
   }
   for (const [pluginId, claim] of Object.entries(claims)) {
-    if (claim.ownerLogin.toLowerCase() === owner.toLowerCase() && claim.slug === localSlug.toLowerCase()) {
+    if (
+      claim.ownerLogin.toLowerCase() === owner.toLowerCase() &&
+      claim.slug === localSlug.toLowerCase()
+    ) {
       const snapshot = preloadedSnapshot ?? loadDirectorySnapshot(storage);
       const matched = snapshot.plugins.find((p) => p.id === pluginId);
       if (matched) {
@@ -609,7 +647,10 @@ function buildLegacyPluginsResponse(
       },
     );
   }
-  const snapshot = projectCatalogToDirectory(verified.catalog as RawCatalogV2, verified.generationId);
+  const snapshot = projectCatalogToDirectory(
+    verified.catalog as RawCatalogV2,
+    verified.generationId,
+  );
   const visiblePlugins = snapshot.plugins.filter((plugin) => claims[plugin.id]?.hidden !== true);
   return Response.json(visiblePlugins, {
     headers: {

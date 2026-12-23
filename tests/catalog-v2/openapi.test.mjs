@@ -29,7 +29,10 @@ test("every local $ref resolves", () => {
   assert.ok(refs.length > 0, "expected at least one $ref");
   for (const { ref, where } of refs) {
     assert.ok(ref.startsWith("#/components/"), `external ref at ${where}: ${ref}`);
-    const target = ref.slice("#/components/".length).split("/").reduce((acc, part) => acc && acc[part], spec.components);
+    const target = ref
+      .slice("#/components/".length)
+      .split("/")
+      .reduce((acc, part) => acc && acc[part], spec.components);
     assert.ok(target !== undefined, `unresolved ref ${ref} at ${where}`);
   }
 });
@@ -55,14 +58,39 @@ test("media types are the exact v2 vendor types", () => {
 
 test("error envelope codes match the contract", () => {
   const error = spec.components.schemas.Error;
-  assert.deepEqual(error.properties.code.enum, ["invalid_query", "not_acceptable", "catalog_invalid", "catalog_unavailable"]);
+  assert.deepEqual(error.properties.code.enum, [
+    "invalid_query",
+    "not_acceptable",
+    "catalog_invalid",
+    "catalog_unavailable",
+  ]);
   assert.deepEqual(Object.keys(error.properties), ["code", "message", "field"]);
   assert.equal(error.additionalProperties, false);
 });
 
 test("strict objects forbid additional properties", () => {
-  for (const name of ["PluginCatalog", "Plugin", "PluginRelease", "Artifact", "PluginDependency", "PluginPermission", "LocalizedMetadata", "Localizations", "CatalogSignature", "SearchResponse", "NormalizedQuery", "Pagination", "SearchItem", "Error", "ErrorEnvelope"]) {
-    assert.equal(spec.components.schemas[name].additionalProperties, false, `${name} must be strict`);
+  for (const name of [
+    "PluginCatalog",
+    "Plugin",
+    "PluginRelease",
+    "Artifact",
+    "PluginDependency",
+    "PluginPermission",
+    "LocalizedMetadata",
+    "Localizations",
+    "CatalogSignature",
+    "SearchResponse",
+    "NormalizedQuery",
+    "Pagination",
+    "SearchItem",
+    "Error",
+    "ErrorEnvelope",
+  ]) {
+    assert.equal(
+      spec.components.schemas[name].additionalProperties,
+      false,
+      `${name} must be strict`,
+    );
   }
 });
 
@@ -85,7 +113,12 @@ test("limits in the OpenAPI match the implementation", () => {
   assert.equal(spec.components.schemas.Pagination.properties.pageSize.maximum, 100);
   assert.equal(spec.components.schemas.NormalizedQuery.properties.q.maxLength, 200);
   assert.deepEqual(spec.components.schemas.Locale.enum, ["en", "zh-Hans", "zh-Hant", "ja", "ko"]);
-  assert.deepEqual(Object.keys(spec.components.schemas.Localizations.properties), ["zh-Hans", "zh-Hant", "ja", "ko"]);
+  assert.deepEqual(Object.keys(spec.components.schemas.Localizations.properties), [
+    "zh-Hans",
+    "zh-Hant",
+    "ja",
+    "ko",
+  ]);
 });
 
 test("Artifact schema allows both .jar and .zip filenames and media types", () => {

@@ -7,7 +7,7 @@ console.log(`\n[dev] Starting Next.js dev server on port ${port}...\n`);
 
 const next = spawn("npx", ["next", "dev", "-p", port], {
   stdio: "inherit",
-  shell: true
+  shell: true,
 });
 
 next.on("close", (code) => {

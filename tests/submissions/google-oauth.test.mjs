@@ -30,9 +30,10 @@ const GOOGLE_PROFILE = Object.freeze({
 });
 
 function extractCookiePairs(response) {
-  const setCookies = typeof response.headers.getSetCookie === "function"
-    ? response.headers.getSetCookie()
-    : [response.headers.get("set-cookie")].filter(Boolean);
+  const setCookies =
+    typeof response.headers.getSetCookie === "function"
+      ? response.headers.getSetCookie()
+      : [response.headers.get("set-cookie")].filter(Boolean);
   const map = {};
   for (const headerValue of setCookies) {
     const firstPart = headerValue.split(";")[0];
@@ -73,7 +74,10 @@ test("Google login redirects to the consent screen with PKCE and fails closed wh
   assert.equal(authorize.origin, "https://accounts.google.com");
   assert.equal(authorize.pathname, "/o/oauth2/v2/auth");
   assert.equal(authorize.searchParams.get("client_id"), GOOGLE_ENV.GOOGLE_CLIENT_ID);
-  assert.equal(authorize.searchParams.get("redirect_uri"), `${PUBLIC_ORIGIN}/plugins/api/auth/google/callback`);
+  assert.equal(
+    authorize.searchParams.get("redirect_uri"),
+    `${PUBLIC_ORIGIN}/plugins/api/auth/google/callback`,
+  );
   assert.equal(authorize.searchParams.get("response_type"), "code");
   assert.equal(authorize.searchParams.get("scope"), "openid profile");
   assert.equal(authorize.searchParams.get("code_challenge_method"), "S256");
@@ -82,7 +86,9 @@ test("Google login redirects to the consent screen with PKCE and fails closed wh
 
   const flowCookie = extractCookiePairs(login)[OAUTH_FLOW_COOKIE_NAME];
   assert.ok(flowCookie);
-  const rawFlowCookie = login.headers.getSetCookie().find((value) => value.startsWith(`${OAUTH_FLOW_COOKIE_NAME}=`));
+  const rawFlowCookie = login.headers
+    .getSetCookie()
+    .find((value) => value.startsWith(`${OAUTH_FLOW_COOKIE_NAME}=`));
   assert.ok(rawFlowCookie.includes("Path=/plugins;"));
   assert.ok(rawFlowCookie.includes("Max-Age=600"));
   assert.ok(rawFlowCookie.includes("HttpOnly"));
@@ -131,9 +137,12 @@ test("Google callback exchanges the code, seals a Google session, and exposes it
       fetchImpl: async (url, init) => {
         calls.push({ url, init });
         if (url === "https://oauth2.googleapis.com/token") {
-          return new Response(JSON.stringify({ access_token: "ya29.access", token_type: "Bearer" }), {
-            status: 200,
-          });
+          return new Response(
+            JSON.stringify({ access_token: "ya29.access", token_type: "Bearer" }),
+            {
+              status: 200,
+            },
+          );
         }
         if (url === "https://openidconnect.googleapis.com/v1/userinfo") {
           return new Response(JSON.stringify(GOOGLE_PROFILE), { status: 200 });
@@ -156,7 +165,9 @@ test("Google callback exchanges the code, seals a Google session, and exposes it
   assert.equal(tokenBody.get("redirect_uri"), `${PUBLIC_ORIGIN}/plugins/api/auth/google/callback`);
   assert.equal(tokenBody.get("code_verifier"), verifiedFlow.flow.codeVerifier);
 
-  const userinfoCall = calls.find((call) => call.url === "https://openidconnect.googleapis.com/v1/userinfo");
+  const userinfoCall = calls.find(
+    (call) => call.url === "https://openidconnect.googleapis.com/v1/userinfo",
+  );
   assert.ok(userinfoCall);
   assert.equal(userinfoCall.init.headers.Authorization, "Bearer ya29.access");
 

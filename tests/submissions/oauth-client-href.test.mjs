@@ -44,12 +44,18 @@ test("buildDiscordLoginHref and buildGoogleLoginHref prefix returnTo with /plugi
     const discordPlugin = buildDiscordLoginHref("/p/sample-plugin");
     const discordPluginUrl = new URL(discordPlugin, TEST_ORIGIN);
     assert.equal(discordPluginUrl.searchParams.get("returnTo"), "/plugins/p/sample-plugin");
-    assert.equal(sanitizeReturnTo(discordPluginUrl.searchParams.get("returnTo")), "/plugins/p/sample-plugin");
+    assert.equal(
+      sanitizeReturnTo(discordPluginUrl.searchParams.get("returnTo")),
+      "/plugins/p/sample-plugin",
+    );
 
     const googlePlugin = buildGoogleLoginHref("/p/sample-plugin");
     const googlePluginUrl = new URL(googlePlugin, TEST_ORIGIN);
     assert.equal(googlePluginUrl.searchParams.get("returnTo"), "/plugins/p/sample-plugin");
-    assert.equal(sanitizeReturnTo(googlePluginUrl.searchParams.get("returnTo")), "/plugins/p/sample-plugin");
+    assert.equal(
+      sanitizeReturnTo(googlePluginUrl.searchParams.get("returnTo")),
+      "/plugins/p/sample-plugin",
+    );
   });
 });
 
@@ -67,8 +73,15 @@ test("OAuth login href builders match GitHub behavior for root and already-prefi
 
       const prefixedUrl = new URL(builder("/plugins/dashboard"), TEST_ORIGIN);
       assert.equal(prefixedUrl.pathname, expectedPath, `${label} prefixed pathname`);
-      assert.equal(prefixedUrl.searchParams.get("returnTo"), "/plugins/dashboard", `${label} no double prefix`);
-      assert.equal(sanitizeReturnTo(prefixedUrl.searchParams.get("returnTo")), "/plugins/dashboard");
+      assert.equal(
+        prefixedUrl.searchParams.get("returnTo"),
+        "/plugins/dashboard",
+        `${label} no double prefix`,
+      );
+      assert.equal(
+        sanitizeReturnTo(prefixedUrl.searchParams.get("returnTo")),
+        "/plugins/dashboard",
+      );
     }
 
     const defaultDiscord = new URL(buildDiscordLoginHref(), TEST_ORIGIN);

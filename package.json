@@ -14,6 +14,8 @@
     "test:catalog": "node --test tests/catalog-v2/validate.test.mjs tests/catalog-v2/query.test.mjs tests/catalog-v2/sign-verify.test.mjs tests/catalog-v2/jar-inspect.test.mjs tests/catalog-v2/ingest-official-release.test.mjs tests/catalog-v2/publish.test.mjs tests/catalog-v2/openapi.test.mjs tests/catalog-v2/directory.test.mjs",
     "test:http:catalog": "node --test tests/catalog-v2/http.test.mjs",
     "validate:directory": "node scripts/validate-directory.js",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
     "lint": "eslint --cache --cache-location .next/cache/.eslintcache",
     "typecheck": "tsc --noEmit",
     "db:seed": "node scripts/db/seed-neon.mjs",
@@ -41,6 +43,8 @@
     "eslint": "^9.0.0",
     "eslint-config-next": "16.2.9",
     "tailwindcss": "^4.1.13",
-    "typescript": "^5.9.0"
+    "typescript": "^5.9.0",
+    "eslint-config-prettier": "^10.2.0",
+    "prettier": "^3.10.3"
   }
 }

@@ -55,6 +55,5 @@ export function reassembleChunkedUpload(params: {
   fetchImpl?: typeof fetch;
   nowMs?: number;
 }): Promise<
-  | { ok: true; fileName: string; bytes: Buffer }
-  | { ok: false; code: string; error: string }
+  { ok: true; fileName: string; bytes: Buffer } | { ok: false; code: string; error: string }
 >;

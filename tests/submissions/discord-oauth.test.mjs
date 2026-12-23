@@ -30,9 +30,10 @@ const DISCORD_PROFILE = Object.freeze({
 });
 
 function extractCookiePairs(response) {
-  const setCookies = typeof response.headers.getSetCookie === "function"
-    ? response.headers.getSetCookie()
-    : [response.headers.get("set-cookie")].filter(Boolean);
+  const setCookies =
+    typeof response.headers.getSetCookie === "function"
+      ? response.headers.getSetCookie()
+      : [response.headers.get("set-cookie")].filter(Boolean);
   const map = {};
   for (const headerValue of setCookies) {
     const firstPart = headerValue.split(";")[0];
@@ -73,7 +74,10 @@ test("Discord login redirects to the consent screen with PKCE and fails closed w
   assert.equal(authorize.origin, "https://discord.com");
   assert.equal(authorize.pathname, "/oauth2/authorize");
   assert.equal(authorize.searchParams.get("client_id"), DISCORD_ENV.DISCORD_CLIENT_ID);
-  assert.equal(authorize.searchParams.get("redirect_uri"), `${PUBLIC_ORIGIN}/plugins/api/auth/discord/callback`);
+  assert.equal(
+    authorize.searchParams.get("redirect_uri"),
+    `${PUBLIC_ORIGIN}/plugins/api/auth/discord/callback`,
+  );
   assert.equal(authorize.searchParams.get("response_type"), "code");
   assert.equal(authorize.searchParams.get("scope"), "identify");
   assert.equal(authorize.searchParams.get("code_challenge_method"), "S256");
@@ -82,7 +86,9 @@ test("Discord login redirects to the consent screen with PKCE and fails closed w
 
   const flowCookie = extractCookiePairs(login)[OAUTH_FLOW_COOKIE_NAME];
   assert.ok(flowCookie);
-  const rawFlowCookie = login.headers.getSetCookie().find((value) => value.startsWith(`${OAUTH_FLOW_COOKIE_NAME}=`));
+  const rawFlowCookie = login.headers
+    .getSetCookie()
+    .find((value) => value.startsWith(`${OAUTH_FLOW_COOKIE_NAME}=`));
   assert.ok(rawFlowCookie.includes("Path=/plugins;"));
   assert.ok(rawFlowCookie.includes("Max-Age=600"));
   assert.ok(rawFlowCookie.includes("HttpOnly"));
@@ -97,12 +103,16 @@ test("Discord callback rejects a mismatched state without contacting Discord", a
   const flowCookie = extractCookiePairs(login)[OAUTH_FLOW_COOKIE_NAME];
 
   const mismatch = await handleAuthDiscordCallback(
-    new Request(`${PUBLIC_ORIGIN}/plugins/api/auth/discord/callback?code=code_1&state=wrong_state`, {
-      headers: { cookie: `${OAUTH_FLOW_COOKIE_NAME}=${flowCookie}` },
-    }),
+    new Request(
+      `${PUBLIC_ORIGIN}/plugins/api/auth/discord/callback?code=code_1&state=wrong_state`,
+      {
+        headers: { cookie: `${OAUTH_FLOW_COOKIE_NAME}=${flowCookie}` },
+      },
+    ),
     {
       env: DISCORD_ENV,
-      fetchImpl: async () => assert.fail("Discord must not be called when the state does not match"),
+      fetchImpl: async () =>
+        assert.fail("Discord must not be called when the state does not match"),
     },
   );
   assert.equal(mismatch.status, 401);
@@ -131,9 +141,12 @@ test("Discord callback exchanges the code, seals a Discord session, and exposes 
       fetchImpl: async (url, init) => {
         calls.push({ url, init });
         if (url === "https://discord.com/api/oauth2/token") {
-          return new Response(JSON.stringify({ access_token: "discord.access", token_type: "Bearer" }), {
-            status: 200,
-          });
+          return new Response(
+            JSON.stringify({ access_token: "discord.access", token_type: "Bearer" }),
+            {
+              status: 200,
+            },
+          );
         }
         if (url === "https://discord.com/api/users/@me") {
           return new Response(JSON.stringify(DISCORD_PROFILE), { status: 200 });

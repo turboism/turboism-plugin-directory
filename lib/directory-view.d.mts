@@ -170,8 +170,12 @@ export interface ReleaseComparisonResult {
 }
 
 export function collectAvailableTags(entries: readonly Pick<PluginEntry, "tags">[]): string[];
-export function collectAvailableCategories(entries: readonly Pick<PluginEntry, "category">[]): string[];
-export function collectCategoryCounts(entries: readonly Pick<PluginEntry, "category">[]): CategoryCountEntry[];
+export function collectAvailableCategories(
+  entries: readonly Pick<PluginEntry, "category">[],
+): string[];
+export function collectCategoryCounts(
+  entries: readonly Pick<PluginEntry, "category">[],
+): CategoryCountEntry[];
 export function collectTagCounts(entries: readonly Pick<PluginEntry, "tags">[]): TagCountEntry[];
 export function comparePluginReleases(
   selectedRelease: PluginReleaseEntry,
@@ -201,10 +205,22 @@ export function formatFrameworkRequirement(
   floor: string | null | undefined,
   channelHeads?: FrameworkChannelHeads,
 ): FrameworkRequirement | null;
-export function filterPlugins<T extends Pick<PluginEntry,
-  "id" | "slug" | "name" | "summary" | "localizations" | "author" |
-  "license" | "category" | "tags" | "latestVersion" | "cubismVersions"
-> & { trust?: PluginTrust }>(
+export function filterPlugins<
+  T extends Pick<
+    PluginEntry,
+    | "id"
+    | "slug"
+    | "name"
+    | "summary"
+    | "localizations"
+    | "author"
+    | "license"
+    | "category"
+    | "tags"
+    | "latestVersion"
+    | "cubismVersions"
+  > & { trust?: PluginTrust },
+>(
   entries: readonly T[],
   query: string,
   selectedTag?: string | null,

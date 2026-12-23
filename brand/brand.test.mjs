@@ -145,10 +145,22 @@ test('loadGitHubStars uses fresh cache, falls back across endpoints, and updates
  };
  const calls = [];
  const updates = [];
+ let canceled = 0;
  const now = 1_700_000_000_000;
  const fetcher = async url => {
   calls.push(url);
-  if (url.includes('turboism.dev')) return new Response('unavailable', { status: 503 });
+  if (url.includes('turboism.dev')) {
+   return {
+    ok: false,
+    status: 503,
+    body: {
+     cancel() {
+      canceled++;
+      return Promise.resolve();
+     },
+    },
+   };
+  }
   return Response.json({ stargazers_count: 28700 });
  };
 
@@ -160,6 +172,7 @@ test('loadGitHubStars uses fresh cache, falls back across endpoints, and updates
   onUpdate: count => updates.push(count),
  });
  assert.equal(first, 28700);
+ assert.equal(canceled, 1);
  assert.deepEqual(calls, resolveStarEndpoints('https://docs.turboism.dev'));
  assert.deepEqual(updates, [28700]);
  assert.ok(store.has(STAR_CACHE_STORAGE_KEY));

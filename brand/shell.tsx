@@ -1,7 +1,8 @@
 "use client";
-import { Fragment, useEffect, useMemo, useRef } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import navigation from './navigation.json';
+import { formatGitHubStars, loadGitHubStars } from './github-stars.mjs';
 import { attachMenu } from './menu.mjs';
 import { attachQQ, qqMarkup } from './qq.mjs';
 export type BrandLocale = 'en' | 'zh' | 'ja' | 'ko';
@@ -17,8 +18,19 @@ function BrandQQ({ locale }: { locale: BrandLocale }) {
   useEffect(() => { if (root.current) return attachQQ(root.current); }, [locale]);
   return <span className="tb-qq-host" ref={root} dangerouslySetInnerHTML={html}/>;
 }
+function BrandGitHubLink({ href, path }: { href: string; path: string }) {
+  const [stars, setStars] = useState<number | null>(null);
+  useEffect(() => {
+    let active = true;
+    void loadGitHubStars({ onUpdate: count => { if (active) setStars(count); } });
+    return () => { active = false; };
+  }, []);
+  const formatted = stars !== null ? formatGitHubStars(stars) : '';
+  const exact = stars !== null ? stars.toLocaleString('en-US') : '';
+  return <a className="tb-icon tb-icon-github" data-tb-github="" data-stars-loaded={formatted ? 'true' : undefined} href={href} target="_blank" rel="noopener noreferrer" aria-label={exact ? `Turboism GitHub (${exact} stars)` : 'Turboism GitHub'} title={exact ? `GitHub (${exact} stars)` : 'GitHub'}><svg viewBox="0 0 24 24" aria-hidden="true"><path d={path}/></svg><span className="tb-github-stars" data-tb-github-stars="" aria-hidden="true">{formatted}</span></a>;
+}
 export function BrandSocials({ locale = 'en' }: { locale?: BrandLocale } = {}) {
-  return <div className="tb-socials">{navigation.socials.map(social => <Fragment key={social.name}><a className="tb-icon" href={social.href} target="_blank" rel="noopener noreferrer" aria-label={`Turboism ${social.name}`} title={social.name}><svg viewBox="0 0 24 24" aria-hidden="true"><path d={social.path}/></svg></a>{social.name === 'Discord' && <BrandQQ locale={locale}/>}</Fragment>)}</div>;
+  return <div className="tb-socials">{navigation.socials.map(social => <Fragment key={social.name}>{social.name === 'GitHub' ? <BrandGitHubLink href={social.href} path={social.path}/> : <a className="tb-icon" href={social.href} target="_blank" rel="noopener noreferrer" aria-label={`Turboism ${social.name}`} title={social.name}><svg viewBox="0 0 24 24" aria-hidden="true"><path d={social.path}/></svg></a>}{social.name === 'Discord' && <BrandQQ locale={locale}/>}</Fragment>)}</div>;
 }
 export function BrandHeader({ active, locale = 'en', languageControl }: { active?: BrandSite; locale?: BrandLocale; languageControl?: ReactNode }) {
   const text = navigation.labels[locale];

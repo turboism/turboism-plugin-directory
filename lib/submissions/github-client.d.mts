@@ -1,4 +1,5 @@
 import type { OwnershipRegistry } from "./ownership.d.mts";
+import type { EditablePluginMetadata, PluginMetadataEditPayload } from "./metadata-edit.d.mts";
 import type { SubmissionManifest } from "./preflight.d.mts";
 
 export const DEFAULT_DIRECTORY_REPO: string;
@@ -14,6 +15,7 @@ export const LABEL_SLUG_PREFIX: string;
 export const SUBMISSION_BRANCH_PREFIX: string;
 export const SUBMISSION_DIR_PREFIX: string;
 export const OWNERSHIP_FILE_PATH: string;
+export const SOURCE_CATALOG_FILE_PATH: string;
 export const HOSTED_SUBMISSION_TAG_PREFIX: string;
 
 export const ERROR_CODES: Readonly<{
@@ -32,6 +34,8 @@ export const ERROR_CODES: Readonly<{
   INVALID_MANIFEST: "invalid_manifest";
   PLUGIN_NOT_FOUND: "plugin_not_found";
   NOT_PLUGIN_OWNER: "not_plugin_owner";
+  INVALID_METADATA_REQUEST: "invalid_metadata_request";
+  CATALOG_SIGNING_NOT_CONFIGURED: "catalog_signing_not_configured";
 }>;
 
 export interface SubmissionRuntimeConfig {
@@ -174,6 +178,11 @@ export interface AuthorCatalogedPlugin {
   slug: string;
   name: string;
   author?: string;
+  summary?: string;
+  support?: string;
+  category?: string;
+  tags?: string[];
+  localizations?: Record<string, { name: string; summary: string }>;
   trust: string;
   repository: string;
   releaseHostRepository?: string;
@@ -338,6 +347,32 @@ export function updatePluginVisibility(params: {
   baseBranch?: string;
   fetchImpl?: typeof fetch;
 }): Promise<UpdatePluginVisibilityResult>;
+
+export interface UpdatePluginMetadataResult {
+  ok: true;
+  changed: boolean;
+  pluginId: string;
+  metadata: EditablePluginMetadata;
+  commitSha: string | null;
+  commitUrl: string | null;
+}
+
+export function fetchRemoteSourceCatalog(params: {
+  installationToken: string;
+  directoryRepo?: string;
+  baseBranch?: string;
+  fetchImpl?: typeof fetch;
+}): Promise<{ catalog: Record<string, unknown>; sha: string }>;
+
+export function updatePluginMetadata(params: {
+  pluginId: string;
+  metadata: PluginMetadataEditPayload;
+  ownerGithubId: number;
+  installationToken: string;
+  directoryRepo?: string;
+  baseBranch?: string;
+  fetchImpl?: typeof fetch;
+}): Promise<UpdatePluginMetadataResult>;
 
 export function listAuthorSubmissions(params: {
   githubId: number;

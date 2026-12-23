@@ -6,5 +6,60 @@ import '@/brand/typography.css';
 import { LanguageProvider } from '@/components/language-provider';
 import { SiteFooter, SiteHeader, SiteActions } from '@/components/site-shell';
 import { AnnouncementBanner } from '@/components/announcement-banner';
-export const metadata:Metadata={metadataBase:new URL('https://turboism.dev'),title:{default:'Turboism Plugin Directory',template:'%s · Turboism Plugins'},description:'The curated public directory for Turboism plugins.',alternates:{canonical:'/plugins'}};
-export default function RootLayout({children}:Readonly<{children:React.ReactNode}>){return <html lang="en" className={`${brandFontVariables}`}><body className="relative flex min-h-screen flex-col overflow-x-clip"><LanguageProvider><SiteHeader/><AnnouncementBanner/><main className="tb-directory-main flex-1 relative z-10 pt-20"><SiteActions/>{children}</main><SiteFooter/></LanguageProvider></body></html>;}
+import {
+  BASE_PATH,
+  BASE_URL,
+  DEFAULT_ROBOTS,
+  SITE_DESCRIPTION,
+  SITE_KEYWORDS,
+  SITE_NAME,
+  SITE_ORIGIN,
+  TITLE_TEMPLATE,
+  buildDirectoryJsonLd,
+} from '@/lib/seo';
+
+const directoryJsonLd = JSON.stringify(buildDirectoryJsonLd());
+
+export const metadata: Metadata = {
+  metadataBase: new URL(SITE_ORIGIN),
+  applicationName: SITE_NAME,
+  title: { default: SITE_NAME, template: TITLE_TEMPLATE },
+  description: SITE_DESCRIPTION,
+  keywords: [...SITE_KEYWORDS],
+  robots: DEFAULT_ROBOTS,
+  alternates: { canonical: BASE_PATH },
+  openGraph: {
+    type: 'website',
+    siteName: SITE_NAME,
+    title: SITE_NAME,
+    description: SITE_DESCRIPTION,
+    url: BASE_URL,
+  },
+  twitter: {
+    card: 'summary',
+    title: SITE_NAME,
+    description: SITE_DESCRIPTION,
+  },
+};
+
+export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+  return (
+    <html lang="en" className={`${brandFontVariables}`}>
+      <body className="relative flex min-h-screen flex-col overflow-x-clip">
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: directoryJsonLd }}
+        />
+        <LanguageProvider>
+          <SiteHeader />
+          <AnnouncementBanner />
+          <main className="tb-directory-main flex-1 relative z-10 pt-20">
+            <SiteActions />
+            {children}
+          </main>
+          <SiteFooter />
+        </LanguageProvider>
+      </body>
+    </html>
+  );
+}

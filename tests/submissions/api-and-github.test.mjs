@@ -3669,3 +3669,163 @@ test("stageDirectUploadReleaseAsset rejects an artifactSha256 that does not matc
   );
   assert.equal(fetchCalls, 0, "mismatched artifactSha256 must fail before any GitHub call");
 });
+
+test("createOrUpdateSubmissionPr skips 4 duplicate pre-check GETs when precheckContext is supplied and runs them concurrently when omitted", async () => {
+  const jarBytes = buildValidTestJarBytes();
+  const preflight = runSubmissionPreflight({
+    jarPathOrBytes: jarBytes,
+    slug: "mesh-helper",
+    assetFileName: TEST_ASSET_NAME,
+    artifactUrl: `${TEST_REPO_URL}/releases/download/${TEST_TAG}/${TEST_ASSET_NAME}`,
+    releaseUrl: `${TEST_REPO_URL}/releases/tag/${TEST_TAG}`,
+    publishedAt: TEST_PUBLISHED_AT,
+    sourceRevision: TEST_SOURCE_SHA,
+    submitter: { ...TEST_USER, verificationReason: "repo_owner" },
+    repository: {
+      id: TEST_REPO_ID,
+      fullName: TEST_REPO_FULL_NAME,
+      url: TEST_REPO_URL,
+      defaultBranch: "main",
+      releaseTag: TEST_TAG,
+    },
+    catalog: makeBaseCatalog(),
+    ownership: makeBaseOwnership(),
+  });
+  assert.equal(preflight.ok, true);
+
+  const api = "https://api.github.com/repos/turboism/turboism-plugin-directory";
+  const baseSha = "d".repeat(40);
+
+  // 1. With precheckContext: none of the 4 pre-check GET endpoints should be called.
+  const precheckUrlsSeen = [];
+  const withContextResult = await createOrUpdateSubmissionPr({
+    manifest: preflight.manifest,
+    installationToken: "ghs_test_token",
+    precheckContext: {
+      existingPr: null,
+      baseSha,
+      slugCollisionVerified: true,
+      rateLimitChecked: true,
+    },
+    fetchImpl: async (rawUrl, init = {}) => {
+      const url = String(rawUrl);
+      const method = (init.method ?? "GET").toUpperCase();
+      if (
+        url.startsWith(`${api}/pulls?state=open`) ||
+        url.startsWith(`${api}/issues?state=open`) ||
+        url === `${api}/git/ref/heads/main`
+      ) {
+        precheckUrlsSeen.push(url);
+        throw new Error(`Pre-check GET should have been skipped: ${url}`);
+      }
+      if (url.startsWith(`${api}/git/ref/heads/submission/`) && method === "GET") {
+        return new Response(JSON.stringify({ message: "Not Found" }), { status: 404 });
+      }
+      if (url === `${api}/git/refs` && method === "POST") {
+        return new Response(JSON.stringify({ ref: "refs/heads/submission/x" }), { status: 201 });
+      }
+      if (url.startsWith(`${api}/contents/catalog/v2/submissions/`) && method === "GET") {
+        return new Response(JSON.stringify({ message: "Not Found" }), { status: 404 });
+      }
+      if (url.startsWith(`${api}/contents/catalog/v2/submissions/`) && method === "PUT") {
+        return new Response(JSON.stringify({ content: { path: url } }), { status: 201 });
+      }
+      if (url === `${api}/pulls` && method === "POST") {
+        return new Response(
+          JSON.stringify({
+            number: 88,
+            html_url: "https://github.com/turboism/turboism-plugin-directory/pull/88",
+          }),
+          { status: 201 },
+        );
+      }
+      if (url === `${api}/issues/88/labels` && method === "POST") {
+        return new Response(JSON.stringify([]), { status: 200 });
+      }
+      if (url === `${api}/pulls/88/merge` && method === "PUT") {
+        return new Response(JSON.stringify({ sha: baseSha, merged: true }), { status: 200 });
+      }
+      if (url.startsWith(`${api}/git/refs/heads/submission/`) && method === "DELETE") {
+        return new Response(null, { status: 204 });
+      }
+      throw new Error(`Unexpected fetch ${method} ${url}`);
+    },
+  });
+  assert.equal(withContextResult.ok, true);
+  assert.equal(withContextResult.prNumber, 88);
+  assert.equal(precheckUrlsSeen.length, 0);
+
+  // 2. Without precheckContext: all 4 pre-check GETs run concurrently.
+  let inFlightPrechecks = 0;
+  let maxConcurrentPrechecks = 0;
+  const withoutContextResult = await createOrUpdateSubmissionPr({
+    manifest: preflight.manifest,
+    installationToken: "ghs_test_token",
+    fetchImpl: async (rawUrl, init = {}) => {
+      const url = String(rawUrl);
+      const method = (init.method ?? "GET").toUpperCase();
+      const isPrecheck =
+        method === "GET" &&
+        (url.startsWith(`${api}/pulls?state=open`) ||
+          url.startsWith(`${api}/issues?state=open`) ||
+          url === `${api}/git/ref/heads/main`);
+      if (isPrecheck) {
+        inFlightPrechecks += 1;
+        maxConcurrentPrechecks = Math.max(maxConcurrentPrechecks, inFlightPrechecks);
+      }
+      try {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        if (
+          url.startsWith(`${api}/pulls?state=open`) ||
+          url.startsWith(`${api}/issues?state=open`)
+        ) {
+          return new Response(JSON.stringify([]), { status: 200 });
+        }
+        if (url === `${api}/git/ref/heads/main`) {
+          return new Response(JSON.stringify({ object: { sha: baseSha } }), { status: 200 });
+        }
+        if (url.startsWith(`${api}/git/ref/heads/submission/`) && method === "GET") {
+          return new Response(JSON.stringify({ message: "Not Found" }), { status: 404 });
+        }
+        if (url === `${api}/git/refs` && method === "POST") {
+          return new Response(JSON.stringify({ ref: "refs/heads/submission/x" }), { status: 201 });
+        }
+        if (url.startsWith(`${api}/contents/catalog/v2/submissions/`) && method === "GET") {
+          return new Response(JSON.stringify({ message: "Not Found" }), { status: 404 });
+        }
+        if (url.startsWith(`${api}/contents/catalog/v2/submissions/`) && method === "PUT") {
+          return new Response(JSON.stringify({ content: { path: url } }), { status: 201 });
+        }
+        if (url === `${api}/pulls` && method === "POST") {
+          return new Response(
+            JSON.stringify({
+              number: 89,
+              html_url: "https://github.com/turboism/turboism-plugin-directory/pull/89",
+            }),
+            { status: 201 },
+          );
+        }
+        if (url === `${api}/issues/89/labels` && method === "POST") {
+          return new Response(JSON.stringify([]), { status: 200 });
+        }
+        if (url === `${api}/pulls/89/merge` && method === "PUT") {
+          return new Response(JSON.stringify({ sha: baseSha, merged: true }), { status: 200 });
+        }
+        if (url.startsWith(`${api}/git/refs/heads/submission/`) && method === "DELETE") {
+          return new Response(null, { status: 204 });
+        }
+        throw new Error(`Unexpected fetch ${method} ${url}`);
+      } finally {
+        if (isPrecheck) {
+          inFlightPrechecks -= 1;
+        }
+      }
+    },
+  });
+  assert.equal(withoutContextResult.ok, true);
+  assert.equal(withoutContextResult.prNumber, 89);
+  assert.ok(
+    maxConcurrentPrechecks >= 3,
+    `expected concurrent pre-checks (>=3) when precheckContext is omitted, got ${maxConcurrentPrechecks}`,
+  );
+});

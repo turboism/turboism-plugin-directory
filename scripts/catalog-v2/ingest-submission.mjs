@@ -3,25 +3,15 @@
 // and atomically merges the entry into catalog/v2/catalog.json and catalog/v2/ownership.json.
 import {
   appendFileSync,
-  closeSync,
-  fsyncSync,
-  lstatSync,
   mkdirSync,
   mkdtempSync,
-  openSync,
-  readFileSync,
-  renameSync,
   rmSync,
-  writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
 import {
   MAX_ARTIFACT_SIZE,
-  MAX_CATALOG_BYTES,
   compareVersions,
-  parseStrictJsonBytes,
   parseStrictVersion,
   stringifyCanonical,
   validateCatalogBytes,
@@ -38,55 +28,18 @@ import {
   runSubmissionPreflight,
   validateSubmissionManifest,
 } from "../../lib/submissions/preflight.mjs";
+import {
+  loadOwnershipRegistry,
+  loadSubmissionManifest,
+  loadValidatedCatalog,
+  readBoundedRegularFile,
+  runCliIfMain,
+  writeFileAtomic,
+} from "./lib/fs-guards.mjs";
 
-const MAX_MANIFEST_BYTES = 8 * 1024 * 1024;
 const DEFAULT_CATALOG_PATH = path.join("catalog", "v2", "catalog.json");
 const DEFAULT_OWNERSHIP_PATH = path.join("catalog", "v2", "ownership.json");
 const TEMP_JAR_DIR_PREFIX = "turboism-ingest-";
-
-function isPlainObject(value) {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function readBoundedRegularFile(filePath, maxBytes, label) {
-  let lstat;
-  try {
-    lstat = lstatSync(filePath);
-  } catch {
-    throw new Error(`${label} "${filePath}" is not readable.`);
-  }
-  if (lstat.isSymbolicLink() || !lstat.isFile()) {
-    throw new Error(`${label} "${filePath}" must be a regular non-symlink file.`);
-  }
-  if (lstat.size > maxBytes) {
-    throw new Error(`${label} "${filePath}" exceeds ${maxBytes} bytes.`);
-  }
-  return readFileSync(filePath);
-}
-
-function writeFileAtomic(filePath, bytes) {
-  const resolved = path.resolve(filePath);
-  const dir = path.dirname(resolved);
-  mkdirSync(dir, { recursive: true });
-  const tempPath = path.join(dir, `.${path.basename(resolved)}.tmp-${process.pid}-${Date.now()}`);
-  try {
-    const fd = openSync(tempPath, "wx", 0o600);
-    try {
-      writeFileSync(fd, bytes);
-      fsyncSync(fd);
-    } finally {
-      closeSync(fd);
-    }
-    renameSync(tempPath, resolved);
-  } catch (error) {
-    try {
-      rmSync(tempPath, { force: true });
-    } catch {
-      // Ignore cleanup errors on temp file.
-    }
-    throw error;
-  }
-}
 
 function sameCanonicalValue(a, b) {
   return JSON.stringify(a) === JSON.stringify(b);
@@ -295,31 +248,9 @@ export async function runIngestSubmission({
   dryRun = false,
   fetchImpl = fetch,
 }) {
-  const manifestBytes = readBoundedRegularFile(manifestPath, MAX_MANIFEST_BYTES, "submission manifest");
-  const manifestParsed = parseStrictJsonBytes(manifestBytes);
-  if (!manifestParsed.ok || !isPlainObject(manifestParsed.value)) {
-    throw new Error(`Invalid submission manifest JSON: ${manifestParsed.ok ? "must be an object" : manifestParsed.message}`);
-  }
-  const manifest = manifestParsed.value;
-  const manifestValidation = validateSubmissionManifest(manifest);
-  if (!manifestValidation.ok) {
-    const detail = manifestValidation.errors.map((issue) => `${issue.path}: ${issue.message}`).join("; ");
-    throw new Error(`Invalid submission manifest structure: ${detail}`);
-  }
-
-  const catalogBytes = readBoundedRegularFile(catalogPath, MAX_CATALOG_BYTES, "catalog");
-  const catalogParsed = validateCatalogBytes(catalogBytes);
-  if (!catalogParsed.ok) {
-    const detail = catalogParsed.errors.map((issue) => `${issue.path}: ${issue.message}`).join("; ");
-    throw new Error(`Invalid source catalog: ${detail}`);
-  }
-
-  const ownershipBytes = readBoundedRegularFile(ownershipPath, MAX_MANIFEST_BYTES, "ownership registry");
-  const ownershipParsed = parseOwnershipRegistry(ownershipBytes);
-  if (!ownershipParsed.ok) {
-    const detail = ownershipParsed.errors.map((issue) => `${issue.path}: ${issue.message}`).join("; ");
-    throw new Error(`Invalid ownership registry: ${detail}`);
-  }
+  const manifest = loadSubmissionManifest(manifestPath);
+  const sourceCatalog = loadValidatedCatalog(catalogPath);
+  const sourceOwnership = loadOwnershipRegistry(ownershipPath);
 
   let tempDir = null;
   let resolvedJarPath = jarPath;
@@ -340,8 +271,8 @@ export async function runIngestSubmission({
     const result = ingestSubmissionManifest({
       manifest,
       jarPathOrBytes: resolvedJarPath,
-      catalog: catalogParsed.catalog,
-      ownership: ownershipParsed.registry,
+      catalog: sourceCatalog,
+      ownership: sourceOwnership,
     });
 
     if (!result.ok) {
@@ -467,9 +398,4 @@ async function main() {
   );
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
-  main().catch((error) => {
-    console.error(error instanceof Error ? error.message : String(error));
-    process.exit(1);
-  });
-}
+runCliIfMain(import.meta.url, main);

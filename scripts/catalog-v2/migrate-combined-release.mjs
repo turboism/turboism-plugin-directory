@@ -15,150 +15,48 @@ import {
   validateCatalogBytes,
 } from "../../lib/catalog-v2/catalog.mjs";
 import { redirectSafeFetch } from "./ingest-official-release.mjs";
+import {
+  DEFAULT_API_URL,
+  DEFAULT_ASSET_BASE,
+  allowedRequestHosts,
+  downloadTarget as sharedDownloadTarget,
+  fail,
+  fetchBounded as sharedFetchBounded,
+  parseFlags,
+  readResponseBounded as sharedReadResponseBounded,
+  requireFlag,
+  uploadTarget,
+} from "./lib/http-guards.mjs";
 
-const DEFAULT_API_URL = "https://api.github.com";
-const DEFAULT_ASSET_BASE = "https://github.com";
 const DEFAULT_PUBLIC_REPO = "turboism/turboism-plugin-directory";
-const GITHUB_UPLOAD_HOST = "uploads.github.com";
 const GITHUB_RELEASE_REDIRECT_HOSTS = ["release-assets.githubusercontent.com"];
 const PRODUCTION_CATALOG_CONTENT_TYPE = "application/vnd.turboism.plugin-catalog+json;version=2";
 
-const fail = (message) => {
-  const error = new Error(message);
-  error.exited = true;
-  throw error;
+const MIGRATE_READ_OPTIONS = {
+  allowNullBody: false,
+  wrapStreamError: false,
+  messages: {
+    invalidContentLength: (url) => `malformed Content-Length for ${url}`,
+    declaredExceedsCap: (declared, cap, url) => `response size ${declared} exceeds cap of ${cap} bytes for ${url}`,
+    missingBody: (url) => `response body is missing for ${url}`,
+    streamExceedsCap: (cap, url) => `streamed response exceeded cap of ${cap} bytes for ${url}`,
+  },
 };
 
-const usageError = (message) => {
-  const error = new Error(message);
-  error.usage = true;
-  throw error;
-};
+export { allowedRequestHosts, parseFlags, requireFlag };
 
-export function parseFlags(argv, { strings = [], booleans = [] } = {}) {
-  const flags = {};
-  const known = new Set([...strings, ...booleans]);
-  for (let i = 0; i < argv.length; i += 1) {
-    const arg = argv[i];
-    if (!arg.startsWith("--")) usageError(`unexpected positional argument "${arg}"`);
-    const name = arg.slice(2);
-    if (!known.has(name)) usageError(`unknown flag --${name}`);
-    if (booleans.includes(name)) {
-      flags[name] = true;
-    } else {
-      const value = argv[i + 1];
-      if (value === undefined || value.startsWith("--")) usageError(`flag --${name} requires a value`);
-      flags[name] = value;
-      i += 1;
-    }
-  }
-  return flags;
-}
+export const downloadTarget = (url, assetBase) =>
+  sharedDownloadTarget(url, assetBase, { allowAlreadyRemapped: true });
 
-export function requireFlag(flags, name) {
-  const val = flags[name];
-  if (val === undefined || val === null || val === "") usageError(`missing required flag --${name}`);
-  return val;
-}
-
-export function allowedRequestHosts(...values) {
-  const hosts = new Set();
-  let allowHttp = false;
-  for (const value of values) {
-    let parsed;
-    try {
-      parsed = new URL(value);
-    } catch {
-      usageError(`network base URL ${JSON.stringify(value)} must be absolute`);
-    }
-    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
-      usageError(`network base URL ${JSON.stringify(value)} must use HTTP or HTTPS`);
-    }
-    if (parsed.username !== "" || parsed.password !== "") {
-      usageError(`network base URL ${JSON.stringify(value)} must not contain credentials`);
-    }
-    if (parsed.protocol === "http:" && parsed.hostname !== "127.0.0.1" && parsed.hostname !== "localhost") {
-      usageError(`network base URL ${JSON.stringify(value)} may use HTTP only for a local test endpoint`);
-    }
-    hosts.add(parsed.host);
-    if (parsed.protocol === "http:") allowHttp = true;
-  }
-  return { hosts, allowHttp };
-}
-
-function uploadTarget(uploadUrlTemplate, owner, repository, assetName, apiUrl) {
-  if (typeof uploadUrlTemplate !== "string" || uploadUrlTemplate.length === 0) fail("release response is missing upload_url");
-  const template = uploadUrlTemplate.replace(/\{[^}]*\}$/, "");
-  let parsed;
-  try {
-    parsed = new URL(template);
-  } catch {
-    parsed = null;
-  }
-  const apiIsHttp = typeof apiUrl === "string" && apiUrl.startsWith("http://");
-  const expectedPrefix = `/repos/${owner}/${repository}/releases/`;
-  if (
-    parsed === null ||
-    (parsed.protocol !== "https:" && !(apiIsHttp && parsed.protocol === "http:")) ||
-    !parsed.pathname.startsWith(expectedPrefix) ||
-    !parsed.pathname.endsWith("/assets")
-  ) {
-    fail(`release upload_url "${uploadUrlTemplate}" is not a valid upload endpoint`);
-  }
-  const expectedHost = apiUrl === DEFAULT_API_URL ? GITHUB_UPLOAD_HOST : new URL(apiUrl).host;
-  if (parsed.host !== expectedHost || parsed.username !== "" || parsed.password !== "") {
-    fail(`release upload_url host "${parsed.host}" is not the approved upload host "${expectedHost}"`);
-  }
-  return `${template}?name=${encodeURIComponent(assetName)}`;
-}
-
-export function downloadTarget(url, assetBase) {
-  if (assetBase === DEFAULT_ASSET_BASE) return url;
-  if (url.startsWith(assetBase + "/") || url === assetBase) return url;
-  if (!url.startsWith(DEFAULT_ASSET_BASE + "/")) fail(`cannot remap download URL ${url}`);
-  return assetBase + url.slice(DEFAULT_ASSET_BASE.length);
-}
-
-async function readResponseBounded(response, cap, url) {
-  const declaredText = response.headers.get("content-length");
-  if (declaredText !== null) {
-    const declared = Number(declaredText);
-    if (!Number.isSafeInteger(declared) || declared < 0) {
-      await response.body?.cancel().catch(() => {});
-      fail(`malformed Content-Length for ${url}`);
-    }
-    if (declared > cap) {
-      await response.body?.cancel().catch(() => {});
-      fail(`response size ${declared} exceeds cap of ${cap} bytes for ${url}`);
-    }
-  }
-  const reader = response.body?.getReader();
-  if (!reader) fail(`response body is missing for ${url}`);
-  const chunks = [];
-  let total = 0;
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      total += value.byteLength;
-      if (total > cap) fail(`streamed response exceeded cap of ${cap} bytes for ${url}`);
-      chunks.push(value);
-    }
-  } catch (error) {
-    await reader.cancel().catch(() => {});
-    throw error;
-  }
-  return Buffer.concat(chunks, total);
-}
-
-export async function fetchBounded(url, cap, { approvedHosts, allowHttp }) {
-  const response = await redirectSafeFetch(url, { approvedHosts, allowHttp });
-  if (!response.ok) {
-    await response.body?.cancel().catch(() => {});
-    fail(`fetch failed (${response.status} ${response.statusText}) for ${url}`);
-  }
-  return readResponseBounded(response, cap, url);
-}
+export const fetchBounded = (url, cap, { approvedHosts, allowHttp } = {}) =>
+  sharedFetchBounded(url, cap, {
+    fetchImpl: redirectSafeFetch,
+    approvedHosts,
+    allowHttp,
+    formatStatusError: (response, targetUrl) =>
+      `fetch failed (${response.status} ${response.statusText}) for ${targetUrl}`,
+    readOptions: MIGRATE_READ_OPTIONS,
+  });
 
 // ---------------------------------------------------------------------------
 // 1. Plan Building
@@ -470,12 +368,12 @@ export async function syncCombinedRelease({
       const err = await createResponse.text().catch(() => "");
       fail(`failed to create release ${targetTag}: ${createResponse.status} ${err}`);
     }
-    const createBytes = await readResponseBounded(createResponse, MAX_CATALOG_BYTES, "create release");
+    const createBytes = await sharedReadResponseBounded(createResponse, MAX_CATALOG_BYTES, "create release", MIGRATE_READ_OPTIONS);
     release = JSON.parse(createBytes.toString("utf8"));
     created = true;
     console.log(`created release ${targetTag} -> ${release.html_url}`);
   } else if (checkResponse.ok) {
-    const existingBytes = await readResponseBounded(checkResponse, MAX_CATALOG_BYTES, "get release");
+    const existingBytes = await sharedReadResponseBounded(checkResponse, MAX_CATALOG_BYTES, "get release", MIGRATE_READ_OPTIONS);
     release = JSON.parse(existingBytes.toString("utf8"));
     console.log(`resumed existing release ${targetTag} -> ${release.html_url}`);
     if (release.draft) fail(`release ${targetTag} is a draft; refusing to operate`);
@@ -505,7 +403,9 @@ export async function syncCombinedRelease({
       assetDownloadUrl = matchedAsset.browser_download_url;
     } else {
       console.log(`uploading ${rel.fileName} (${rel.size} bytes) to release ${targetTag}...`);
-      const targetUploadUrl = uploadTarget(release.upload_url, owner, repository, rel.fileName, apiUrl);
+      const targetUploadUrl = uploadTarget(release.upload_url, owner, repository, rel.fileName, apiUrl, {
+        invalidEndpointLabel: "valid upload endpoint",
+      });
       const uploadResp = await redirectSafeFetch(targetUploadUrl, {
         method: "POST",
         headers: {
@@ -522,7 +422,9 @@ export async function syncCombinedRelease({
         const err = await uploadResp.text().catch(() => "");
         fail(`upload failed for ${rel.fileName}: ${uploadResp.status} ${err}`);
       }
-      const uploadedData = JSON.parse((await readResponseBounded(uploadResp, MAX_CATALOG_BYTES, "upload asset")).toString("utf8"));
+      const uploadedData = JSON.parse(
+        (await sharedReadResponseBounded(uploadResp, MAX_CATALOG_BYTES, "upload asset", MIGRATE_READ_OPTIONS)).toString("utf8"),
+      );
       if (uploadedData.size !== rel.size) {
         fail(`uploaded asset size ${uploadedData.size} != expected ${rel.size}`);
       }
@@ -584,7 +486,7 @@ export async function pollProductionLive({
       });
 
       if (response.ok) {
-        const bytes = await readResponseBounded(response, MAX_CATALOG_BYTES, catalogUrl);
+        const bytes = await sharedReadResponseBounded(response, MAX_CATALOG_BYTES, catalogUrl, MIGRATE_READ_OPTIONS);
         const data = JSON.parse(bytes.toString("utf8"));
         console.log(`current live catalogVersion: ${data.catalogVersion} (looking for ${expectedVersion})`);
         if (data.catalogVersion >= Number(expectedVersion)) {

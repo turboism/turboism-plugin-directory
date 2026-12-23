@@ -30,6 +30,7 @@ import {
   type PluginLocalizations,
   type PluginPermissionEntry,
   type PluginReleaseEntry,
+  type PluginRuntime,
   type PluginTrust,
   type RawCatalogV2,
   type ReleaseComparisonResult,
@@ -78,6 +79,7 @@ export {
   type PluginLocalizations,
   type PluginPermissionEntry,
   type PluginReleaseEntry,
+  type PluginRuntime,
   type PluginTrust,
   type RawCatalogV2,
   type ReleaseComparisonResult,
@@ -367,6 +369,7 @@ export type DirectoryListingEntry = Pick<
   | "recommendedChannel"
   | "recommendedDownloadUrl"
   | "frameworkFloor"
+  | "runtime"
 > & {
   routePath?: string;
 };
@@ -396,6 +399,7 @@ function mapDirectoryListingEntry(
     recommendedChannel: plugin.recommendedChannel,
     recommendedDownloadUrl: plugin.recommendedDownloadUrl,
     frameworkFloor: plugin.frameworkFloor,
+    runtime: plugin.runtime,
   };
 }
 

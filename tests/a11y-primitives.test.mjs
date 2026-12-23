@@ -54,7 +54,7 @@ test("directory-browser.tsx adopts LiveRegion, StatusBanner, IconButton, and tb-
   assert.match(browser, /<LiveRegion message=\{liveStatusMessage\} \/>/);
 
   const iconButtonMatches = browser.match(/<IconButton\b/g) ?? [];
-  assert.equal(iconButtonMatches.length, 6, "Expected 6 filter chip IconButtons");
+  assert.equal(iconButtonMatches.length, 7, "Expected 7 filter chip IconButtons");
 
   assert.doesNotMatch(browser, /focus-visible:outline-none focus-visible:underline/);
   const focusRingMatches = browser.match(/tb-focus-ring/g) ?? [];
@@ -83,12 +83,12 @@ test("directory-browser.tsx avoids prohibited aria-label on spans/divs, enforces
   assert.match(browser, /role="group"\s+aria-labelledby="active-filters-label"/);
   assert.match(browser, /id="active-filters-label"/);
 
-  // All 6 filter chip remove buttons use localized copy.removeFilterLabel instead of hardcoded English
+  // All 7 filter chip remove buttons use localized copy.removeFilterLabel instead of hardcoded English
   assert.doesNotMatch(browser, /aria-label=\{`Remove /);
   assert.doesNotMatch(browser, /aria-label="Remove (category|tag) filter"/);
   const removeFilterMatches =
     browser.match(/copy\.removeFilterLabel\.replace\("\{filter\}"/g) ?? [];
-  assert.equal(removeFilterMatches.length, 6, "Expected 6 localized filter chip remove labels");
+  assert.equal(removeFilterMatches.length, 7, "Expected 7 localized filter chip remove labels");
 
   // Download counters omit aria-label on generic spans and use sr-only localized copy
   assert.doesNotMatch(browser, /aria-label=\{`Downloads:/);

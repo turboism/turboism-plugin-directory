@@ -28,6 +28,7 @@ import type {
   DependencyPluginTarget,
   DirectoryListingEntry,
   PluginEntry,
+  PluginRuntime,
   PluginTrust,
 } from "@/lib/directory";
 import {
@@ -98,6 +99,20 @@ function normalizeTrustParam(rawTrust: string | null): PluginTrust | null {
     return rawTrust;
   }
   return null;
+}
+
+function normalizeRuntimeParam(rawRuntime: string | null): PluginRuntime | null {
+  if (rawRuntime === "java" || rawRuntime === "python") {
+    return rawRuntime;
+  }
+  return null;
+}
+
+export function runtimeBadgeClassName(runtime: PluginRuntime): string {
+  if (runtime === "python") {
+    return "border-sky-300 bg-sky-50 text-sky-900";
+  }
+  return "border-slate-200 bg-slate-50 text-slate-700";
 }
 
 function isGitHubRepositoryUrl(rawUrl: string): boolean {
@@ -248,6 +263,7 @@ export function DirectoryBrowser({
   const categoryParam = searchParams.get("category") || null;
   const tagParam = searchParams.get("tag") || null;
   const trustParam = normalizeTrustParam(searchParams.get("trust"));
+  const runtimeParam = normalizeRuntimeParam(searchParams.get("runtime"));
   const qParam = searchParams.get("q") || "";
 
   const [query, setQuery] = useState(qParam);
@@ -367,6 +383,7 @@ export function DirectoryBrowser({
   const selectedAuthor = authorParam;
   const selectedLicense = licenseParam;
   const selectedTrust = trustParam;
+  const selectedRuntime = runtimeParam;
   const trimmedQuery = query.trim();
 
   const categoryCounts = useMemo(() => collectCategoryCounts(plugins), [plugins]);
@@ -388,6 +405,7 @@ export function DirectoryBrowser({
         selectedAuthor,
         selectedLicense,
         selectedTrust,
+        selectedRuntime,
       ),
     [
       plugins,
@@ -398,11 +416,13 @@ export function DirectoryBrowser({
       selectedAuthor,
       selectedLicense,
       selectedTrust,
+      selectedRuntime,
     ],
   );
 
   const activeFacetCount = [
     selectedTrust,
+    selectedRuntime,
     selectedCategory,
     selectedTag,
     selectedAuthor,
@@ -415,7 +435,8 @@ export function DirectoryBrowser({
     selectedLicense ||
     selectedCategory ||
     selectedTag ||
-    selectedTrust,
+    selectedTrust ||
+    selectedRuntime,
   );
   const hasAnyFilter = Boolean(query || hasActiveFilters);
   const liveStatusMessage =
@@ -518,6 +539,42 @@ export function DirectoryBrowser({
                             type="button"
                             aria-pressed={active}
                             onClick={() => updateParam("trust", option.value)}
+                            className={`py-1.5 px-2 rounded-lg text-xs font-medium text-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tb-violet)]/50 cursor-pointer ${
+                              active
+                                ? "bg-[var(--tb-soft)] text-[var(--tb-violet)] font-semibold shadow-xs"
+                                : "text-[var(--tb-muted)] hover:text-[var(--tb-ink)]"
+                            }`}
+                          >
+                            {option.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="mb-5">
+                    <div className="font-mono text-[11px] font-bold uppercase tracking-wider text-[var(--tb-muted)] mb-2.5">
+                      {copy.runtimeFilterLabel}
+                    </div>
+                    <div
+                      role="group"
+                      aria-label={copy.runtimeFilterLabel}
+                      className="grid grid-cols-3 gap-1 p-1 rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)]"
+                    >
+                      {(
+                        [
+                          { value: null, label: copy.allRuntimes },
+                          { value: "java", label: copy.runtimeJava },
+                          { value: "python", label: copy.runtimePython },
+                        ] as const
+                      ).map((option) => {
+                        const active = selectedRuntime === option.value;
+                        return (
+                          <button
+                            key={option.value ?? "all"}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => updateParam("runtime", option.value)}
                             className={`py-1.5 px-2 rounded-lg text-xs font-medium text-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tb-violet)]/50 cursor-pointer ${
                               active
                                 ? "bg-[var(--tb-soft)] text-[var(--tb-violet)] font-semibold shadow-xs"
@@ -704,6 +761,21 @@ export function DirectoryBrowser({
                 </IconButton>
               </span>
             )}
+            {selectedRuntime && (
+              <span className="inline-flex items-center gap-1 pl-3 pr-1 py-0.5 rounded-full text-xs font-medium bg-[var(--tb-soft)] text-[var(--tb-violet)] border border-[var(--tb-violet)]/40">
+                <span>
+                  {copy.runtimeFilterLabel}:{" "}
+                  {selectedRuntime === "python" ? copy.runtimePython : copy.runtimeJava}
+                </span>
+                <IconButton
+                  onClick={() => updateParam("runtime", null)}
+                  aria-label={copy.removeFilterLabel.replace("{filter}", copy.runtimeFilterLabel)}
+                  className="text-[var(--tb-violet)] hover:text-[var(--tb-deep)] hover:bg-white/60"
+                >
+                  <X size={12} aria-hidden="true" />
+                </IconButton>
+              </span>
+            )}
             {selectedAuthor && (
               <span className="inline-flex items-center gap-1 pl-3 pr-1 py-0.5 rounded-full text-xs font-medium bg-[var(--tb-soft)] text-[var(--tb-violet)] border border-[var(--tb-violet)]/40">
                 <span>
@@ -779,6 +851,7 @@ export function DirectoryBrowser({
             selectedTag={selectedTag}
             selectedCategory={selectedCategory}
             selectedTrust={selectedTrust}
+            selectedRuntime={selectedRuntime}
             selectedAuthor={selectedAuthor}
             selectedLicense={selectedLicense}
             onReset={clearAllFilters}
@@ -832,6 +905,7 @@ function EmptyDirectory({
   selectedTag,
   selectedCategory,
   selectedTrust,
+  selectedRuntime,
   selectedAuthor,
   selectedLicense,
   onReset,
@@ -840,6 +914,7 @@ function EmptyDirectory({
   selectedTag: string | null;
   selectedCategory: string | null;
   selectedTrust: PluginTrust | null;
+  selectedRuntime: PluginRuntime | null;
   selectedAuthor: string | null;
   selectedLicense: string | null;
   onReset?: () => void;
@@ -850,6 +925,7 @@ function EmptyDirectory({
     selectedTag ||
     selectedCategory ||
     selectedTrust ||
+    selectedRuntime ||
     selectedAuthor ||
     selectedLicense,
   );
@@ -920,6 +996,9 @@ function PluginCard({
 }) {
   const { copy, catalogLocale } = useLanguage();
   const isOfficial = plugin.trust === "official";
+  const pluginRuntime: PluginRuntime = plugin.runtime === "python" ? "python" : "java";
+  const isZipDownload =
+    pluginRuntime === "python" || plugin.downloadUrl.toLowerCase().endsWith(".zip");
   const localized = resolveLocalizedPlugin(plugin, catalogLocale);
   const categoryLabel = copy.categoryNames[plugin.category] ?? plugin.category;
   const cubismRange = formatCubismRange(plugin);
@@ -971,6 +1050,11 @@ function PluginCard({
           className={`inline-flex items-center whitespace-nowrap rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-semibold uppercase tracking-wider ${trustBadgeClassName(plugin.trust)}`}
         >
           {isOfficial ? copy.official : copy.reviewed}
+        </span>
+        <span
+          className={`inline-flex items-center whitespace-nowrap rounded-full border px-2 py-0.5 font-mono text-[11px] font-semibold ${runtimeBadgeClassName(pluginRuntime)}`}
+        >
+          {pluginRuntime === "python" ? copy.runtimePython : copy.runtimeJava}
         </span>
         <span className="whitespace-nowrap font-mono text-xs font-semibold uppercase tracking-wider text-[var(--tb-muted)]">
           {categoryLabel}
@@ -1046,7 +1130,7 @@ function PluginCard({
           className="inline-flex items-center gap-1.5 rounded-full bg-[var(--tb-violet)] text-white px-3.5 py-1.5 text-xs font-medium shadow-sm hover:bg-[var(--tb-deep)] transition-colors whitespace-nowrap shrink-0"
         >
           <Download size={13} />
-          {copy.downloadJar}
+          {isZipDownload ? copy.downloadZip : copy.downloadJar}
         </a>
       </div>
       {likeError && (
@@ -1205,7 +1289,9 @@ export function PluginDetailView({
   const activeRequiresCubism = activeRelease ? activeRelease.requiresCubism : plugin.requiresCubism;
   const activeCubismVersions = activeRelease ? activeRelease.cubismVersions : plugin.cubismVersions;
   const activeFileName = activeRelease?.fileName ?? plugin.fileName;
-  const isZipArchive = /\.zip$/i.test(activeFileName ?? "");
+  const activeRuntime: PluginRuntime =
+    (activeRelease?.runtime ?? plugin.runtime) === "python" ? "python" : "java";
+  const isZipArchive = activeRuntime === "python" || /\.zip$/i.test(activeFileName ?? "");
   const activeSha256 = activeRelease?.sha256 ?? plugin.sha256;
   const activePermissions = activeRelease?.permissions ?? plugin.permissions;
   const activeDependencies = activeRelease?.dependencies ?? plugin.dependencies;
@@ -1300,6 +1386,11 @@ export function PluginDetailView({
           >
             {isOfficial ? copy.official : copy.reviewed}
           </span>
+          <span
+            className={`inline-flex items-center rounded-full border px-2.5 py-0.5 font-mono text-xs font-semibold ${runtimeBadgeClassName(activeRuntime)}`}
+          >
+            {activeRuntime === "python" ? copy.runtimePython : copy.runtimeJava}
+          </span>
           <span className="text-[var(--tb-border)]">·</span>
           <Link
             href={`/?category=${encodeURIComponent(plugin.category)}`}
@@ -1354,7 +1445,7 @@ export function PluginDetailView({
             className="inline-flex items-center gap-2 rounded-full bg-[var(--tb-violet)] text-white px-5 py-2.5 text-sm font-medium shadow-sm hover:bg-[var(--tb-deep)] transition-colors"
           >
             <Download size={15} />
-            {copy.downloadJar}
+            {isZipArchive ? copy.downloadZip : copy.downloadJar}
           </a>
           {plugin.releases.length > 0 && (
             <div className="relative inline-flex items-center">
@@ -1696,54 +1787,52 @@ export function PluginDetailView({
           </section>
         )}
 
-        {!isZipArchive && (
-          <section
-            aria-labelledby="plugin-install-guide-heading"
-            className="mb-8 rounded-xl border border-[var(--tb-border)] bg-white p-5"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-              <div className="flex items-center gap-2">
-                <BookOpen
-                  size={16}
-                  className="text-[var(--tb-violet)] shrink-0"
+        <section
+          aria-labelledby="plugin-install-guide-heading"
+          className="mb-8 rounded-xl border border-[var(--tb-border)] bg-white p-5"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <div className="flex items-center gap-2">
+              <BookOpen size={16} className="text-[var(--tb-violet)] shrink-0" aria-hidden="true" />
+              <h2
+                id="plugin-install-guide-heading"
+                className="text-xs font-mono font-bold uppercase tracking-widest text-[var(--tb-ink)]"
+              >
+                {copy.installGuideTitle}
+              </h2>
+            </div>
+            <a
+              href={TURBOISM_DOCS_URL}
+              target="_blank"
+              rel="noreferrer"
+              className="tb-focus-ring inline-flex items-center gap-1 rounded-sm text-xs font-medium text-[var(--tb-violet)] hover:text-[var(--tb-deep)] hover:underline transition-colors"
+            >
+              {copy.installGuideDocsLink}
+              <ArrowUpRight size={14} aria-hidden="true" />
+            </a>
+          </div>
+          <ol className="space-y-2 text-sm text-[var(--tb-muted)] list-decimal pl-5 leading-relaxed">
+            <li>
+              {isZipArchive ? copy.installGuideZipStepDownload : copy.installGuideStepDownload}
+            </li>
+            <li>{isZipArchive ? copy.installGuideZipStepPlace : copy.installGuideStepPlace}</li>
+            <li className="text-[var(--tb-ink)]">
+              <span className="inline-flex items-center gap-2">
+                <span
+                  className={`inline-block w-2 h-2 rounded-full shrink-0 ${activeHotReload ? "bg-emerald-500" : "bg-amber-500"}`}
                   aria-hidden="true"
                 />
-                <h2
-                  id="plugin-install-guide-heading"
-                  className="text-xs font-mono font-bold uppercase tracking-widest text-[var(--tb-ink)]"
-                >
-                  {copy.installGuideTitle}
-                </h2>
-              </div>
-              <a
-                href={TURBOISM_DOCS_URL}
-                target="_blank"
-                rel="noreferrer"
-                className="tb-focus-ring inline-flex items-center gap-1 rounded-sm text-xs font-medium text-[var(--tb-violet)] hover:text-[var(--tb-deep)] hover:underline transition-colors"
-              >
-                {copy.installGuideDocsLink}
-                <ArrowUpRight size={14} aria-hidden="true" />
-              </a>
-            </div>
-            <ol className="space-y-2 text-sm text-[var(--tb-muted)] list-decimal pl-5 leading-relaxed">
-              <li>{copy.installGuideStepDownload}</li>
-              <li>{copy.installGuideStepPlace}</li>
-              <li className="text-[var(--tb-ink)]">
-                <span className="inline-flex items-center gap-2">
-                  <span
-                    className={`inline-block w-2 h-2 rounded-full shrink-0 ${activeHotReload ? "bg-emerald-500" : "bg-amber-500"}`}
-                    aria-hidden="true"
-                  />
-                  <span>
-                    {activeHotReload
-                      ? copy.installGuideStepApplyHotReload
+                <span>
+                  {activeHotReload
+                    ? copy.installGuideStepApplyHotReload
+                    : isZipArchive
+                      ? copy.installGuideZipStepApplyRestart
                       : copy.installGuideStepApplyRestart}
-                  </span>
                 </span>
-              </li>
-            </ol>
-          </section>
-        )}
+              </span>
+            </li>
+          </ol>
+        </section>
 
         {!isOfficial && (
           <div

@@ -237,6 +237,20 @@
             }
           },
           {
+            "name": "runtime",
+            "in": "query",
+            "required": false,
+            "style": "form",
+            "explode": true,
+            "schema": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "$ref": "#/components/schemas/Runtime"
+              }
+            }
+          },
+          {
             "name": "locale",
             "in": "query",
             "required": false,
@@ -468,6 +482,10 @@
       "Platform": {
         "type": "string",
         "enum": ["windows-x64"]
+      },
+      "Runtime": {
+        "type": "string",
+        "enum": ["java", "python"]
       },
       "Locale": {
         "type": "string",
@@ -866,6 +884,13 @@
             "uniqueItems": true,
             "items": {
               "$ref": "#/components/schemas/Platform"
+            }
+          },
+          "runtime": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "$ref": "#/components/schemas/Runtime"
             }
           },
           "locale": {

@@ -954,11 +954,20 @@ async function mainValidateBundle(argv) {
     checkString(artifact, "descriptorSha256", pathPrefix, itemIssues, { min: 64, max: 64, re: RE_SHA256 });
     checkInteger(artifact, "size", pathPrefix, itemIssues, { min: 1, max: MAX_ARTIFACT_SIZE });
     const asset = checkString(artifact, "asset", pathPrefix, itemIssues, { min: 5, max: 255 });
-    if (asset !== null && !/\.jar$/.test(asset)) {
-      itemIssues.push({ path: `${pathPrefix}.asset`, message: `"${asset}" must be a canonical .jar filename` });
+    if (asset !== null && !/\.(?:jar|zip)$/.test(asset)) {
+      itemIssues.push({ path: `${pathPrefix}.asset`, message: `"${asset}" must be a canonical .jar or .zip filename` });
     }
-    if (moduleName !== null && descriptor !== null && asset !== null && asset !== `${moduleName}-${descriptor.version}.jar`) {
-      itemIssues.push({ path: `${pathPrefix}.asset`, message: `"${asset}" must be exactly "<module>-<version>.jar" (got "${moduleName}-${descriptor.version}.jar")` });
+    if (
+      moduleName !== null &&
+      descriptor !== null &&
+      asset !== null &&
+      asset !== `${moduleName}-${descriptor.version}.jar` &&
+      asset !== `${moduleName}-${descriptor.version}.zip`
+    ) {
+      itemIssues.push({
+        path: `${pathPrefix}.asset`,
+        message: `"${asset}" must be exactly "<module>-<version>.jar" or "<module>-<version>.zip" (got "${asset}")`,
+      });
     }
     if (descriptor !== null) {
       if (seenIds.has(descriptor.id)) itemIssues.push({ path: `${pathPrefix}.descriptor.id`, message: `duplicate plugin id "${descriptor.id}" in one bundle` });
@@ -1004,6 +1013,8 @@ async function mainValidateBundle(argv) {
     requireFileRegular(resolved, "bundle JAR");
     expectedFiles.add(artifact.asset);
     const inspected = inspectJarFile(resolved, {
+      fileName: artifact.asset,
+      mediaType: artifact.asset.endsWith(".zip") ? "application/zip" : "application/java-archive",
       sha256: artifact.sha256,
       size: artifact.size,
       descriptorSha256: artifact.descriptorSha256,
@@ -1041,15 +1052,31 @@ async function mainValidateBundle(argv) {
     // Every market field of the sidecar must agree with the embedded
     // descriptor; author is a derived view of the embedded authors[0].name
     // (the accepted source sidecar carries the derived first author).
+    const isPythonEmbedded =
+      inspected.descriptor.schemaVersion === 2 &&
+      typeof inspected.descriptor.language === "string" &&
+      typeof inspected.descriptor.entry === "string";
     let drift = null;
     for (const key of DESCRIPTOR_KEYS) {
+      if (isPythonEmbedded && inspected.descriptor[key] === undefined && key !== "author") {
+        continue;
+      }
       if (key === "author") {
         const embeddedAuthor = typeof inspected.descriptor.author === "string"
           ? inspected.descriptor.author
-          : Array.isArray(inspected.descriptor.authors) && isPlainObject(inspected.descriptor.authors[0])
-            ? inspected.descriptor.authors[0].name
+          : Array.isArray(inspected.descriptor.authors)
+            ? (typeof inspected.descriptor.authors[0] === "string"
+              ? inspected.descriptor.authors[0]
+              : isPlainObject(inspected.descriptor.authors[0])
+                ? inspected.descriptor.authors[0].name
+                : undefined)
             : undefined;
-        if (embeddedAuthor !== artifact.descriptor.author) drift = key;
+        if (!isPythonEmbedded || embeddedAuthor !== undefined) {
+          if (embeddedAuthor !== artifact.descriptor.author) drift = key;
+        }
+      } else if (isPythonEmbedded && (key === "permissions" || key === "dependencies")) {
+        // Already verified via bindReleaseToDescriptor with Python normalization.
+        continue;
       } else if (!sameJson(inspected.descriptor[key], artifact.descriptor[key])) {
         drift = key;
       }
@@ -1333,7 +1360,7 @@ async function mainSyncReleases(argv) {
         token,
         method: "POST",
         body: jarBytes,
-        contentType: "application/java-archive",
+        contentType: artifact.asset.endsWith(".zip") ? "application/zip" : "application/java-archive",
         approvedHosts: new Set([new URL(uploadUrl).host]),
         allowHttp: apiNetwork.allowHttp,
       });
@@ -1723,9 +1750,10 @@ function normalizeReleaseMetadata(releasesFile) {
           issues.push({ path: `${prefix}.tag`, message: `"${tag}" is not a valid release tag` });
         }
         if (moduleName !== null && version !== null && assetName !== null) {
-          const expectedAsset = `${moduleName}-${version}.jar`;
-          if (assetName !== expectedAsset) {
-            issues.push({ path: `${prefix}.assetName`, message: `must be exactly ${expectedAsset}` });
+          const expectedJarAsset = `${moduleName}-${version}.jar`;
+          const expectedZipAsset = `${moduleName}-${version}.zip`;
+          if (assetName !== expectedJarAsset && assetName !== expectedZipAsset) {
+            issues.push({ path: `${prefix}.assetName`, message: `must be exactly ${expectedJarAsset} or ${expectedZipAsset}` });
           }
         }
         if (tag !== null) {
@@ -1777,7 +1805,7 @@ function buildReleaseEntry(artifact, meta, revision) {
     releaseUrl: meta.releaseUrl,
     sourceRevision: revision,
     artifact: {
-      mediaType: "application/java-archive",
+      mediaType: artifact.asset.endsWith(".zip") ? "application/zip" : "application/java-archive",
       fileName: artifact.asset,
       url: meta.artifactUrl,
       sha256: artifact.sha256,
@@ -1946,7 +1974,8 @@ async function mainHydrate(argv) {
     if (!isPlainObject(artifact) || typeof artifact.url !== "string" || typeof artifact.sha256 !== "string" || typeof artifact.size !== "number") {
       fail(`catalog release ${key} has a malformed artifact`);
     }
-    const target = path.join(dir, `${plugin.slug}-${release.version}.jar`);
+    const ext = typeof artifact.fileName === "string" && artifact.fileName.endsWith(".zip") ? ".zip" : ".jar";
+    const target = path.join(dir, `${plugin.slug}-${release.version}${ext}`);
     const resolved = path.resolve(target);
     if (!resolved.startsWith(path.resolve(dir) + path.sep)) fail(`hydration target for ${key} escapes the temp dir`);
     const match = bundleIndex.get(`${artifact.sha256}:${artifact.size}`);
@@ -2097,7 +2126,7 @@ async function mainVerifyProduction(argv) {
         parsed === null ||
         parsed.protocol !== "https:" ||
         parsed.hostname !== "github.com" ||
-        !/^\/turboism\/turboism-plugin-directory\/releases\/download\/[^/]+\/[^/]+\.jar$/.test(parsed.pathname)
+        !/^\/turboism\/turboism-plugin-directory\/releases\/download\/[^/]+\/[^/]+\.(?:jar|zip)$/.test(parsed.pathname)
       ) {
         fail(`production verification failed: ${plugin.id}@${release.version} has an unapproved artifact URL`);
       }

@@ -20,6 +20,36 @@ const TABLE_SCROLL_REGION_CLASSES = [
 const TABLE_SCROLL_REGION_CLASS_NAME = TABLE_SCROLL_REGION_CLASSES.join(" ");
 const CODE_LANGUAGE_CLASS_PATTERN = /^language-[A-Za-z0-9_+-]+$/;
 
+const README_LINK_BASE_CLASSES = [
+  "text-[var(--tb-violet)]",
+  "hover:text-[var(--tb-deep)]",
+  "hover:underline",
+  "transition-colors",
+] as const;
+
+const README_EXTERNAL_LINK_EXTRA_CLASSES = [
+  "inline-flex",
+  "items-center",
+  "gap-1",
+] as const;
+
+const README_LINK_BASE_CLASS_NAME = README_LINK_BASE_CLASSES.join(" ");
+const README_EXTERNAL_LINK_CLASS_NAME = [
+  ...README_LINK_BASE_CLASSES,
+  ...README_EXTERNAL_LINK_EXTRA_CLASSES,
+].join(" ");
+
+const DEFAULT_GIT_REF = "main";
+const DEFAULT_ID_PREFIX = "readme-";
+const SAFE_ID_PREFIX_PATTERN = /^[A-Za-z][A-Za-z0-9_-]*$/;
+const GITHUB_SEGMENT_PATTERN = /^[A-Za-z0-9_.-]+$/;
+const SAFE_GIT_REF_SEGMENT_PATTERN = /^[A-Za-z0-9._+-]+$/;
+
+export interface ReadmeRenderOptions {
+  gitRef?: string;
+  idPrefix?: string;
+}
+
 const ALLOWED_IMAGE_HOSTS = new Set([
   "raw.githubusercontent.com",
   "github.com",
@@ -31,6 +61,128 @@ function isAllowedImageHost(hostname: string): boolean {
   if (ALLOWED_IMAGE_HOSTS.has(hostname)) return true;
   if (hostname.endsWith(".turboism.dev")) return true;
   return false;
+}
+
+function parseGitHubRepoUrl(repositoryUrl?: string): { owner: string; repo: string } | null {
+  if (typeof repositoryUrl !== "string" || !repositoryUrl.trim()) return null;
+  try {
+    const parsed = new URL(repositoryUrl.trim());
+    if (parsed.protocol !== "https:" || parsed.hostname !== "github.com") {
+      return null;
+    }
+    const segments = parsed.pathname.split("/").filter(Boolean);
+    if (segments.length < 2) return null;
+    const owner = segments[0];
+    const repo = segments[1].replace(/\.git$/i, "");
+    if (
+      !owner ||
+      !repo ||
+      owner === "." ||
+      owner === ".." ||
+      repo === "." ||
+      repo === ".." ||
+      !GITHUB_SEGMENT_PATTERN.test(owner) ||
+      !GITHUB_SEGMENT_PATTERN.test(repo)
+    ) {
+      return null;
+    }
+    return { owner, repo };
+  } catch {
+    return null;
+  }
+}
+
+function normalizeGitRef(gitRef?: string): string {
+  if (typeof gitRef !== "string") return DEFAULT_GIT_REF;
+  const trimmed = gitRef.trim();
+  if (!trimmed || trimmed.includes("..") || trimmed.includes("\\")) {
+    return DEFAULT_GIT_REF;
+  }
+  const segments = trimmed.split("/").filter(Boolean);
+  if (segments.length === 0) return DEFAULT_GIT_REF;
+  for (const segment of segments) {
+    if (segment === "." || segment === ".." || !SAFE_GIT_REF_SEGMENT_PATTERN.test(segment)) {
+      return DEFAULT_GIT_REF;
+    }
+  }
+  return segments.join("/");
+}
+
+function encodePathSegments(path: string): string {
+  return path
+    .split("/")
+    .filter(Boolean)
+    .map((segment) => {
+      try {
+        return encodeURIComponent(decodeURIComponent(segment));
+      } catch {
+        return encodeURIComponent(segment);
+      }
+    })
+    .join("/");
+}
+
+function normalizeIdPrefix(idPrefix?: string): string {
+  if (typeof idPrefix !== "string") return DEFAULT_ID_PREFIX;
+  const trimmed = idPrefix.trim();
+  if (!trimmed || !SAFE_ID_PREFIX_PATTERN.test(trimmed)) {
+    return DEFAULT_ID_PREFIX;
+  }
+  return trimmed;
+}
+
+/**
+ * Generates a deterministic, GitHub-compatible slug from heading plain text.
+ */
+export function slugifyHeading(text: string): string {
+  const normalized = text
+    .trim()
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s_-]+/gu, "")
+    .replace(/\s+/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return normalized || "section";
+}
+
+/**
+ * Derives the Git tag ref from a GitHub release URL when it belongs to the same repository,
+ * falling back to "main".
+ */
+export function deriveGitRefFromReleaseUrl(repositoryUrl?: string, releaseUrl?: string): string {
+  const repoInfo = parseGitHubRepoUrl(repositoryUrl);
+  if (!repoInfo || typeof releaseUrl !== "string" || !releaseUrl.trim()) {
+    return DEFAULT_GIT_REF;
+  }
+  try {
+    const parsed = new URL(releaseUrl.trim());
+    if (parsed.protocol !== "https:" || parsed.hostname !== "github.com") {
+      return DEFAULT_GIT_REF;
+    }
+    const segments = parsed.pathname.split("/").filter(Boolean);
+    if (
+      segments.length < 5 ||
+      segments[0].toLowerCase() !== repoInfo.owner.toLowerCase() ||
+      segments[1].toLowerCase() !== repoInfo.repo.toLowerCase() ||
+      segments[2] !== "releases" ||
+      segments[3] !== "tag"
+    ) {
+      return DEFAULT_GIT_REF;
+    }
+    const rawTag = segments
+      .slice(4)
+      .map((segment) => {
+        try {
+          return decodeURIComponent(segment);
+        } catch {
+          return segment;
+        }
+      })
+      .join("/");
+    return normalizeGitRef(rawTag);
+  } catch {
+    return DEFAULT_GIT_REF;
+  }
 }
 
 /**
@@ -51,12 +203,15 @@ export function sanitizeMarkdownSource(markdown: string): string {
 /**
  * Resolves a relative link against a repository base URL, or neutralizes it to '#'.
  */
-export function resolveLinkHref(href: string, repositoryUrl?: string): string {
+export function resolveLinkHref(href: string, repositoryUrl?: string, gitRef?: string): string {
   if (!href) return "#";
   const trimmed = href.trim();
 
   // Allow in-page anchor links
   if (trimmed.startsWith("#")) return trimmed;
+
+  // Reject protocol-relative URLs
+  if (trimmed.startsWith("//")) return "#";
 
   // Neutralize dangerous protocols
   const lower = trimmed.toLowerCase();
@@ -81,15 +236,92 @@ export function resolveLinkHref(href: string, repositoryUrl?: string): string {
     }
   }
 
-  // Relative link resolution: if repositoryUrl is provided, resolve against GitHub blob/main
-  if (repositoryUrl && /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+/.test(repositoryUrl)) {
+  // Relative link resolution: if repositoryUrl is provided, resolve against GitHub blob/<ref>
+  const repoInfo = parseGitHubRepoUrl(repositoryUrl);
+  if (repoInfo) {
     // Strip leading `./` and `../`
     const cleanRelative = trimmed.replace(/^(\.\.\/|\.\/)+/, "");
-    const baseRepo = repositoryUrl.replace(/\/+$/, "");
-    return `${baseRepo}/blob/main/${cleanRelative}`;
+    const safeRef = encodePathSegments(normalizeGitRef(gitRef));
+    return `https://github.com/${repoInfo.owner}/${repoInfo.repo}/blob/${safeRef}/${cleanRelative}`;
   }
 
   return "#";
+}
+
+/**
+ * Resolves an image source (absolute HTTPS URL on an allowed host, or relative path
+ * against raw.githubusercontent.com for a valid GitHub repository URL).
+ * Returns null when the source is unsafe, relative without a valid GitHub repo, or disallowed.
+ */
+export function resolveImageSrc(
+  src: string,
+  repositoryUrl?: string,
+  gitRef?: string,
+): string | null {
+  if (typeof src !== "string") return null;
+  const trimmed = src.trim();
+  if (!trimmed) return null;
+
+  // Reject protocol-relative, fragment-only, query-only, and dangerous schemes
+  if (trimmed.startsWith("//") || trimmed.startsWith("#") || trimmed.startsWith("?")) {
+    return null;
+  }
+
+  const lower = trimmed.toLowerCase();
+  if (
+    lower.startsWith("javascript:") ||
+    lower.startsWith("vbscript:") ||
+    lower.startsWith("data:") ||
+    lower.startsWith("file:")
+  ) {
+    return null;
+  }
+
+  // Absolute URL with scheme
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed)) {
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol === "https:" && isAllowedImageHost(parsed.hostname)) {
+        return parsed.toString();
+      }
+    } catch {
+      return null;
+    }
+    return null;
+  }
+
+  // Relative image path: resolve against raw.githubusercontent.com/<owner>/<repo>/<ref>/<path>
+  const repoInfo = parseGitHubRepoUrl(repositoryUrl);
+  if (!repoInfo) return null;
+
+  const pathWithoutQueryOrHash = trimmed.split(/[?#]/, 1)[0] ?? "";
+  const rawSegments = pathWithoutQueryOrHash.split("/");
+  const resolvedSegments: string[] = [];
+  for (const segment of rawSegments) {
+    if (!segment || segment === ".") continue;
+    if (segment === "..") {
+      if (resolvedSegments.length > 0) {
+        resolvedSegments.pop();
+      }
+      continue;
+    }
+    resolvedSegments.push(segment);
+  }
+  if (resolvedSegments.length === 0) return null;
+
+  const encodedRef = encodePathSegments(normalizeGitRef(gitRef));
+  const encodedPath = encodePathSegments(resolvedSegments.join("/"));
+  const candidate = `https://raw.githubusercontent.com/${encodeURIComponent(repoInfo.owner)}/${encodeURIComponent(repoInfo.repo)}/${encodedRef}/${encodedPath}`;
+
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol === "https:" && isAllowedImageHost(parsed.hostname)) {
+      return parsed.toString();
+    }
+  } catch {
+    return null;
+  }
+  return null;
 }
 
 /**
@@ -114,18 +346,39 @@ function buildTableLabel(headingText: string): string {
   return `${cleaned} table`;
 }
 
+function buildNamespacedAnchorHref(fragmentHref: string, idPrefix: string): string {
+  if (fragmentHref === "#") return "#";
+  const rawFragment = fragmentHref.slice(1).trim();
+  if (!rawFragment) return "#";
+  let decoded = rawFragment;
+  try {
+    decoded = decodeURIComponent(rawFragment);
+  } catch {
+    decoded = rawFragment;
+  }
+  if (decoded.startsWith(idPrefix)) {
+    const suffix = slugifyHeading(decoded.slice(idPrefix.length));
+    return `#${idPrefix}${suffix}`;
+  }
+  return `#${idPrefix}${slugifyHeading(decoded)}`;
+}
+
 /**
  * Creates a marked instance configured for strict safe and accessible rendering:
  * - No raw HTML tags
- * - Sanitized links with target="_blank" and rel="noreferrer noopener"
- * - Images only from allowed HTTPS hosts; others dropped
- * - Headings demoted so <h1> becomes <h2> (capped at <h6>) with skipped levels normalized
+ * - Sanitized external links with target="_blank" and rel="noreferrer noopener"
+ * - Same-tab namespaced in-page #anchor links matching heading IDs
+ * - Images from allowed HTTPS hosts or resolved relative GitHub repo paths; others dropped
+ * - Headings demoted so <h1> becomes <h2> (capped at <h6>) with deterministic collision-safe IDs
  * - Tables wrapped in focusable scroll regions with captions and scope="col" headers
  * - Code blocks focusable with descriptive region labels
  */
-export function createSafeMarkedParser(repositoryUrl?: string) {
+export function createSafeMarkedParser(repositoryUrl?: string, options?: ReadmeRenderOptions) {
   const headingStack: Array<{ rawDepth: number; renderedLevel: number }> = [];
+  const usedSlugs = new Set<string>();
   let lastHeadingText = "";
+  const gitRef = normalizeGitRef(options?.gitRef);
+  const idPrefix = normalizeIdPrefix(options?.idPrefix);
 
   const marked = new Marked({
     gfm: true,
@@ -133,6 +386,7 @@ export function createSafeMarkedParser(repositoryUrl?: string) {
     hooks: {
       preprocess(markdown) {
         headingStack.length = 0;
+        usedSlugs.clear();
         lastHeadingText = "";
         return markdown;
       },
@@ -163,7 +417,17 @@ export function createSafeMarkedParser(repositoryUrl?: string) {
             : Math.min(6, headingStack[headingStack.length - 1].renderedLevel + 1);
         headingStack.push({ rawDepth: depth, renderedLevel: level });
 
-        return `<h${level}>${inlineHtml}</h${level}>\n`;
+        const baseSlug = slugifyHeading(lastHeadingText);
+        let uniqueSlug = baseSlug;
+        let suffix = 1;
+        while (usedSlugs.has(uniqueSlug)) {
+          uniqueSlug = `${baseSlug}-${suffix}`;
+          suffix += 1;
+        }
+        usedSlugs.add(uniqueSlug);
+
+        const headingId = `${idPrefix}${uniqueSlug}`;
+        return `<h${level} id="${escapeHtml(headingId)}">${inlineHtml}</h${level}>\n`;
       },
       tablecell(token) {
         const content = this.parser.parseInline(token.tokens);
@@ -215,28 +479,25 @@ export function createSafeMarkedParser(repositoryUrl?: string) {
         return `<pre tabindex="0" role="region" aria-label="${label}"><code${langClass}>${renderedCode}</code></pre>\n`;
       },
       link({ href, text, title, tokens }) {
-        const safeHref = resolveLinkHref(href, repositoryUrl);
+        const safeHref = resolveLinkHref(href, repositoryUrl, gitRef);
         const titleAttr = title ? ` title="${escapeHtml(title)}"` : "";
         const labelHtml =
           Array.isArray(tokens) && tokens.length > 0
             ? this.parser.parseInline(tokens)
             : escapeHtml(text ?? "");
-        if (safeHref === "#") {
-          return `<a href="#" class="text-blue-600 hover:underline"${titleAttr}>${labelHtml}</a>`;
+        if (safeHref.startsWith("#")) {
+          const anchorHref = buildNamespacedAnchorHref(safeHref, idPrefix);
+          return `<a href="${escapeHtml(anchorHref)}" class="${README_LINK_BASE_CLASS_NAME}"${titleAttr}>${labelHtml}</a>`;
         }
-        return `<a href="${escapeHtml(safeHref)}" target="_blank" rel="noreferrer noopener" class="text-blue-600 hover:underline inline-flex items-center gap-1"${titleAttr}>${labelHtml}</a>`;
+        return `<a href="${escapeHtml(safeHref)}" target="_blank" rel="noreferrer noopener" class="${README_EXTERNAL_LINK_CLASS_NAME}"${titleAttr}>${labelHtml}</a>`;
       },
       image({ href, text, title }) {
         if (!href) return text ? `<span>${escapeHtml(text)}</span>` : "";
-        try {
-          const parsed = new URL(href);
-          if (parsed.protocol === "https:" && isAllowedImageHost(parsed.hostname)) {
-            const titleAttr = title ? ` title="${escapeHtml(title)}"` : "";
-            const altAttr = text ? ` alt="${escapeHtml(text)}"` : ' alt=""';
-            return `<img src="${escapeHtml(href)}"${altAttr}${titleAttr} class="max-w-full h-auto rounded-lg my-4" />`;
-          }
-        } catch {
-          // Fall through to drop disallowed image
+        const resolvedSrc = resolveImageSrc(href, repositoryUrl, gitRef);
+        if (resolvedSrc) {
+          const titleAttr = title ? ` title="${escapeHtml(title)}"` : "";
+          const altAttr = text ? ` alt="${escapeHtml(text)}"` : ' alt=""';
+          return `<img src="${escapeHtml(resolvedSrc)}"${altAttr}${titleAttr} class="max-w-full h-auto rounded-lg my-4" />`;
         }
         return text ? `<span class="italic text-slate-500 text-sm">[Image: ${escapeHtml(text)}]</span>` : "";
       },
@@ -292,6 +553,11 @@ const README_SANITIZE_OPTIONS: SanitizeHtmlOptions = {
     "span",
   ],
   allowedAttributes: {
+    h2: ["id"],
+    h3: ["id"],
+    h4: ["id"],
+    h5: ["id"],
+    h6: ["id"],
     a: ["href", "title", "target", "rel", "class"],
     img: ["src", "alt", "title", "class"],
     span: ["class"],
@@ -315,6 +581,7 @@ const README_SANITIZE_OPTIONS: SanitizeHtmlOptions = {
     code: ["class"],
   },
   allowedClasses: {
+    a: [...README_LINK_BASE_CLASSES, ...README_EXTERNAL_LINK_EXTRA_CLASSES],
     span: ["italic", "text-slate-500", "text-sm", "sr-only"],
     caption: ["sr-only"],
     div: [...TABLE_SCROLL_REGION_CLASSES],
@@ -329,8 +596,8 @@ const README_SANITIZE_OPTIONS: SanitizeHtmlOptions = {
   disallowedTagsMode: "discard",
   exclusiveFilter(frame) {
     if (frame.tag === "img") {
-      const src = frame.attribs.src;
-      if (!src) return true;
+      const src = frame.attribs.src?.trim();
+      if (!src || src.startsWith("//")) return true;
       try {
         const parsed = new URL(src);
         return !(parsed.protocol === "https:" && isAllowedImageHost(parsed.hostname));
@@ -345,10 +612,14 @@ const README_SANITIZE_OPTIONS: SanitizeHtmlOptions = {
 /**
  * Safely renders markdown into sanitized HTML string.
  */
-export function renderSafeReadmeMarkdown(markdown: string, repositoryUrl?: string): string {
+export function renderSafeReadmeMarkdown(
+  markdown: string,
+  repositoryUrl?: string,
+  options?: ReadmeRenderOptions,
+): string {
   const cleaned = sanitizeMarkdownSource(markdown);
   if (!cleaned.trim()) return "";
-  const parser = createSafeMarkedParser(repositoryUrl);
+  const parser = createSafeMarkedParser(repositoryUrl, options);
   const result = parser.parse(cleaned);
   if (typeof result !== "string") return "";
   return sanitizeHtml(result, README_SANITIZE_OPTIONS);

@@ -398,7 +398,9 @@ export function listAuthorSubmissions(params: {
   installationToken?: string;
   directoryRepo?: string;
   baseBranch?: string;
-  catalog: { plugins: Array<Record<string, unknown>> };
+  catalog:
+    | { plugins: Array<Record<string, unknown>> }
+    | Promise<{ plugins: Array<Record<string, unknown>> }>;
   ownership: OwnershipRegistry;
   fetchImpl?: typeof fetch;
 }): Promise<AuthorSubmissionsResult>;

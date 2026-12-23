@@ -2990,188 +2990,192 @@ const NEON_PLUGIN_VISIBILITY_FIELDS = [
   { name: "hidden", dataTypeID: 16 },
 ];
 
-test("handleSubmissionsMine overlaps Neon queries with token creation and overlaps ownership and issues fetches", { timeout: 15_000 }, async () => {
-  const previousFetch = neonConfig.fetchFunction;
-  const { privateKey } = makeRsaKeyPair();
-  const sessionToken = sealSession(TEST_USER, TEST_SESSION_SECRET);
-  const env = {
-    NODE_ENV: "production",
-    PUBLIC_APP_ORIGIN: PUBLIC_ORIGIN,
-    AUTH_SESSION_SECRET: TEST_SESSION_SECRET,
-    DATABASE_URL: `postgres://user:pass@ep-mine-barrier-${Date.now()}.us-east-1.aws.neon.tech/neondb`,
-    GITHUB_SUBMISSION_APP_ID: "12345",
-    GITHUB_SUBMISSION_INSTALLATION_ID: "67890",
-    GITHUB_SUBMISSION_PRIVATE_KEY_PEM: privateKey,
-  };
-  const bundledOwnership = {
-    format: OWNERSHIP_FORMAT,
-    schemaVersion: OWNERSHIP_SCHEMA_VERSION,
-    claims: {
-      "com.acme.mesh-helper": {
-        slug: "mesh-helper",
-        ownerGithubId: TEST_USER.githubId,
-        ownerLogin: TEST_USER.login,
-        repoId: TEST_REPO_ID,
-        repository: TEST_REPO_URL,
-        claimedAt: TEST_PUBLISHED_AT,
-        hidden: false,
-      },
-    },
-  };
-  const remoteOwnership = {
-    ...bundledOwnership,
-    claims: {
-      ...bundledOwnership.claims,
-      "com.acme.mesh-helper": {
-        ...bundledOwnership.claims["com.acme.mesh-helper"],
-        hidden: false,
-      },
-    },
-  };
-
-  try {
-    // Warm Neon store initialization once so steady-state request queries are measured cleanly.
-    neonConfig.fetchFunction = async (_url, init) => {
-      const body = JSON.parse(String(init.body));
-      if (Array.isArray(body.queries)) {
-        return new Response(
-          JSON.stringify({
-            results: body.queries.map(() => ({
-              command: "INSERT",
-              rowCount: 0,
-              rows: [],
-              fields: [],
-            })),
-          }),
-          { status: 200, headers: { "content-type": "application/json" } },
-        );
-      }
-      return makeNeonSelectResponse([]);
+test(
+  "handleSubmissionsMine overlaps Neon queries with token creation and overlaps ownership and issues fetches",
+  { timeout: 15_000 },
+  async () => {
+    const previousFetch = neonConfig.fetchFunction;
+    const { privateKey } = makeRsaKeyPair();
+    const sessionToken = sealSession(TEST_USER, TEST_SESSION_SECRET);
+    const env = {
+      NODE_ENV: "production",
+      PUBLIC_APP_ORIGIN: PUBLIC_ORIGIN,
+      AUTH_SESSION_SECRET: TEST_SESSION_SECRET,
+      DATABASE_URL: `postgres://user:pass@ep-mine-barrier-${Date.now()}.us-east-1.aws.neon.tech/neondb`,
+      GITHUB_SUBMISSION_APP_ID: "12345",
+      GITHUB_SUBMISSION_INSTALLATION_ID: "67890",
+      GITHUB_SUBMISSION_PRIVATE_KEY_PEM: privateKey,
     };
-    await ensureNeonStoreInitialized({ env });
-
-    const barriers = {
-      token: { started: createDeferred(), release: createDeferred() },
-      neonCatalog: { started: createDeferred(), release: createDeferred() },
-      neonClaims: { started: createDeferred(), release: createDeferred() },
-      ownership: { started: createDeferred(), release: createDeferred() },
-      issues: { started: createDeferred(), release: createDeferred() },
+    const bundledOwnership = {
+      format: OWNERSHIP_FORMAT,
+      schemaVersion: OWNERSHIP_SCHEMA_VERSION,
+      claims: {
+        "com.acme.mesh-helper": {
+          slug: "mesh-helper",
+          ownerGithubId: TEST_USER.githubId,
+          ownerLogin: TEST_USER.login,
+          repoId: TEST_REPO_ID,
+          repository: TEST_REPO_URL,
+          claimedAt: TEST_PUBLISHED_AT,
+          hidden: false,
+        },
+      },
+    };
+    const remoteOwnership = {
+      ...bundledOwnership,
+      claims: {
+        ...bundledOwnership.claims,
+        "com.acme.mesh-helper": {
+          ...bundledOwnership.claims["com.acme.mesh-helper"],
+          hidden: false,
+        },
+      },
     };
 
-    neonConfig.fetchFunction = async (_url, init) => {
-      const body = JSON.parse(String(init.body));
-      const sql = String(body.query ?? "");
-      if (sql.includes("FROM catalog_snapshots")) {
-        barriers.neonCatalog.started.resolve();
-        await barriers.neonCatalog.release.promise;
+    try {
+      // Warm Neon store initialization once so steady-state request queries are measured cleanly.
+      neonConfig.fetchFunction = async (_url, init) => {
+        const body = JSON.parse(String(init.body));
+        if (Array.isArray(body.queries)) {
+          return new Response(
+            JSON.stringify({
+              results: body.queries.map(() => ({
+                command: "INSERT",
+                rowCount: 0,
+                rows: [],
+                fields: [],
+              })),
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          );
+        }
         return makeNeonSelectResponse([]);
-      }
-      if (sql.includes("FROM plugin_visibility")) {
-        barriers.neonClaims.started.resolve();
-        await barriers.neonClaims.release.promise;
-        return makeNeonSelectResponse(
-          [
+      };
+      await ensureNeonStoreInitialized({ env });
+
+      const barriers = {
+        token: { started: createDeferred(), release: createDeferred() },
+        neonCatalog: { started: createDeferred(), release: createDeferred() },
+        neonClaims: { started: createDeferred(), release: createDeferred() },
+        ownership: { started: createDeferred(), release: createDeferred() },
+        issues: { started: createDeferred(), release: createDeferred() },
+      };
+
+      neonConfig.fetchFunction = async (_url, init) => {
+        const body = JSON.parse(String(init.body));
+        const sql = String(body.query ?? "");
+        if (sql.includes("FROM catalog_snapshots")) {
+          barriers.neonCatalog.started.resolve();
+          await barriers.neonCatalog.release.promise;
+          return makeNeonSelectResponse([]);
+        }
+        if (sql.includes("FROM plugin_visibility")) {
+          barriers.neonClaims.started.resolve();
+          await barriers.neonClaims.release.promise;
+          return makeNeonSelectResponse(
             [
-              "com.acme.mesh-helper",
-              "mesh-helper",
-              String(TEST_USER.githubId),
-              TEST_USER.login,
-              String(TEST_REPO_ID),
-              TEST_REPO_URL,
-              TEST_PUBLISHED_AT,
-              "t",
+              [
+                "com.acme.mesh-helper",
+                "mesh-helper",
+                String(TEST_USER.githubId),
+                TEST_USER.login,
+                String(TEST_REPO_ID),
+                TEST_REPO_URL,
+                TEST_PUBLISHED_AT,
+                "t",
+              ],
             ],
-          ],
-          NEON_PLUGIN_VISIBILITY_FIELDS,
-        );
-      }
-      return makeNeonSelectResponse([]);
-    };
+            NEON_PLUGIN_VISIBILITY_FIELDS,
+          );
+        }
+        return makeNeonSelectResponse([]);
+      };
 
-    const fetchImpl = async (url) => {
-      const urlStr = String(url);
-      if (urlStr.includes("/access_tokens")) {
-        barriers.token.started.resolve();
-        await barriers.token.release.promise;
-        return new Response(
-          JSON.stringify({ token: "ghs_barrier_token", expires_at: "2099-01-01T00:00:00Z" }),
-          { status: 201, headers: { "content-type": "application/json" } },
-        );
-      }
-      if (urlStr.includes("/contents/catalog/v2/ownership.json")) {
-        barriers.ownership.started.resolve();
-        await barriers.ownership.release.promise;
-        return new Response(
-          JSON.stringify({
-            sha: "ownership-sha",
-            content: Buffer.from(JSON.stringify(remoteOwnership)).toString("base64"),
-            encoding: "base64",
-          }),
-          { status: 200, headers: { "content-type": "application/json" } },
-        );
-      }
-      if (urlStr.includes("/issues?")) {
-        barriers.issues.started.resolve();
-        await barriers.issues.release.promise;
-        return new Response(
-          JSON.stringify([
-            {
-              number: 42,
-              title: "Add mesh-helper",
-              html_url: "https://github.com/turboism/turboism-plugin-directory/pull/42",
-              state: "open",
-              pull_request: { merged_at: null },
-              created_at: TEST_PUBLISHED_AT,
-              updated_at: TEST_PUBLISHED_AT,
-              labels: [{ name: "slug:mesh-helper" }],
-            },
-          ]),
-          { status: 200, headers: { "content-type": "application/json" } },
-        );
-      }
-      throw new Error(`Unexpected URL: ${urlStr}`);
-    };
+      const fetchImpl = async (url) => {
+        const urlStr = String(url);
+        if (urlStr.includes("/access_tokens")) {
+          barriers.token.started.resolve();
+          await barriers.token.release.promise;
+          return new Response(
+            JSON.stringify({ token: "ghs_barrier_token", expires_at: "2099-01-01T00:00:00Z" }),
+            { status: 201, headers: { "content-type": "application/json" } },
+          );
+        }
+        if (urlStr.includes("/contents/catalog/v2/ownership.json")) {
+          barriers.ownership.started.resolve();
+          await barriers.ownership.release.promise;
+          return new Response(
+            JSON.stringify({
+              sha: "ownership-sha",
+              content: Buffer.from(JSON.stringify(remoteOwnership)).toString("base64"),
+              encoding: "base64",
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          );
+        }
+        if (urlStr.includes("/issues?")) {
+          barriers.issues.started.resolve();
+          await barriers.issues.release.promise;
+          return new Response(
+            JSON.stringify([
+              {
+                number: 42,
+                title: "Add mesh-helper",
+                html_url: "https://github.com/turboism/turboism-plugin-directory/pull/42",
+                state: "open",
+                pull_request: { merged_at: null },
+                created_at: TEST_PUBLISHED_AT,
+                updated_at: TEST_PUBLISHED_AT,
+                labels: [{ name: "slug:mesh-helper" }],
+              },
+            ]),
+            { status: 200, headers: { "content-type": "application/json" } },
+          );
+        }
+        throw new Error(`Unexpected URL: ${urlStr}`);
+      };
 
-    const responsePromise = handleSubmissionsMine(
-      new Request(`${PUBLIC_ORIGIN}/plugins/api/submissions/mine`, {
-        headers: { cookie: `${SESSION_COOKIE_NAME}=${sessionToken}` },
-      }),
-      { env, fetchImpl, ownership: bundledOwnership },
-    );
+      const responsePromise = handleSubmissionsMine(
+        new Request(`${PUBLIC_ORIGIN}/plugins/api/submissions/mine`, {
+          headers: { cookie: `${SESSION_COOKIE_NAME}=${sessionToken}` },
+        }),
+        { env, fetchImpl, ownership: bundledOwnership },
+      );
 
-    // Stage 1: token, neonCatalog, and neonClaims must all be in flight before any resolves.
-    await Promise.all([
-      barriers.token.started.promise,
-      barriers.neonCatalog.started.promise,
-      barriers.neonClaims.started.promise,
-    ]);
+      // Stage 1: token, neonCatalog, and neonClaims must all be in flight before any resolves.
+      await Promise.all([
+        barriers.token.started.promise,
+        barriers.neonCatalog.started.promise,
+        barriers.neonClaims.started.promise,
+      ]);
 
-    // Release only the installation token while both Neon queries remain blocked.
-    barriers.token.release.resolve();
+      // Release only the installation token while both Neon queries remain blocked.
+      barriers.token.release.resolve();
 
-    // Stage 2: ownership.json and GitHub issues must both start without waiting on Neon queries.
-    await Promise.all([barriers.ownership.started.promise, barriers.issues.started.promise]);
+      // Stage 2: ownership.json and GitHub issues must both start without waiting on Neon queries.
+      await Promise.all([barriers.ownership.started.promise, barriers.issues.started.promise]);
 
-    // Now release all remaining barriers.
-    barriers.ownership.release.resolve();
-    barriers.issues.release.resolve();
-    barriers.neonCatalog.release.resolve();
-    barriers.neonClaims.release.resolve();
+      // Now release all remaining barriers.
+      barriers.ownership.release.resolve();
+      barriers.issues.release.resolve();
+      barriers.neonCatalog.release.resolve();
+      barriers.neonClaims.release.resolve();
 
-    const res = await responsePromise;
-    assert.equal(res.status, 200);
-    const json = await res.json();
-    assert.equal(json.prIntegrationConfigured, true);
-    assert.equal(json.submissions.length, 1);
-    assert.equal(json.submissions[0].number, 42);
-    assert.equal(json.catalogedPlugins.length, 1);
-    assert.equal(json.catalogedPlugins[0].hidden, true);
-    assert.equal(json.user.githubId, TEST_USER.githubId);
-  } finally {
-    neonConfig.fetchFunction = previousFetch;
-    resetSubmissionSourceCacheForTest();
-  }
-});
+      const res = await responsePromise;
+      assert.equal(res.status, 200);
+      const json = await res.json();
+      assert.equal(json.prIntegrationConfigured, true);
+      assert.equal(json.submissions.length, 1);
+      assert.equal(json.submissions[0].number, 42);
+      assert.equal(json.catalogedPlugins.length, 1);
+      assert.equal(json.catalogedPlugins[0].hidden, true);
+      assert.equal(json.user.githubId, TEST_USER.githubId);
+    } finally {
+      neonConfig.fetchFunction = previousFetch;
+      resetSubmissionSourceCacheForTest();
+    }
+  },
+);
 
 test("handleSubmissionsMine starts Neon queries before the token resolves and overlaps ownership with issues", async () => {
   const previousFetch = neonConfig.fetchFunction;

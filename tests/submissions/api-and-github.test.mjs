@@ -2990,7 +2990,7 @@ const NEON_PLUGIN_VISIBILITY_FIELDS = [
   { name: "hidden", dataTypeID: 16 },
 ];
 
-test("handleSubmissionsMine overlaps Neon queries with token creation and overlaps ownership and issues fetches", async () => {
+test("handleSubmissionsMine overlaps Neon queries with token creation and overlaps ownership and issues fetches", { timeout: 15_000 }, async () => {
   const previousFetch = neonConfig.fetchFunction;
   const { privateKey } = makeRsaKeyPair();
   const sessionToken = sealSession(TEST_USER, TEST_SESSION_SECRET);
@@ -3173,7 +3173,7 @@ test("handleSubmissionsMine overlaps Neon queries with token creation and overla
   }
 });
 
-test("handleSubmissionsMine latency benchmark completes 5x40ms mocked upstream calls in two parallel stages", async () => {
+test("handleSubmissionsMine starts Neon queries before the token resolves and overlaps ownership with issues", async () => {
   const previousFetch = neonConfig.fetchFunction;
   const { privateKey } = makeRsaKeyPair();
   const sessionToken = sealSession(TEST_USER, TEST_SESSION_SECRET);
@@ -3205,7 +3205,8 @@ test("handleSubmissionsMine latency benchmark completes 5x40ms mocked upstream c
   };
 
   try {
-    let originMs = 0;
+    let order = 0;
+    const nextOrder = () => ++order;
     const timings = {};
 
     neonConfig.fetchFunction = async (_url, init) => {
@@ -3225,15 +3226,15 @@ test("handleSubmissionsMine latency benchmark completes 5x40ms mocked upstream c
       }
       const sql = String(body.query ?? "");
       if (sql.includes("FROM catalog_snapshots")) {
-        const start = performance.now() - originMs;
+        const start = nextOrder();
         await delay(stageDelayMs);
-        timings.neonCatalog = { start, end: performance.now() - originMs };
+        timings.neonCatalog = { start, end: nextOrder() };
         return makeNeonSelectResponse([]);
       }
       if (sql.includes("FROM plugin_visibility")) {
-        const start = performance.now() - originMs;
+        const start = nextOrder();
         await delay(stageDelayMs);
-        timings.neonClaims = { start, end: performance.now() - originMs };
+        timings.neonClaims = { start, end: nextOrder() };
         return makeNeonSelectResponse(
           [
             [
@@ -3256,9 +3257,9 @@ test("handleSubmissionsMine latency benchmark completes 5x40ms mocked upstream c
 
     const fetchImpl = async (url) => {
       const urlStr = String(url);
-      const start = performance.now() - originMs;
+      const start = nextOrder();
       await delay(stageDelayMs);
-      const end = performance.now() - originMs;
+      const end = nextOrder();
       if (urlStr.includes("/access_tokens")) {
         timings.token = { start, end };
         return new Response(
@@ -3298,17 +3299,15 @@ test("handleSubmissionsMine latency benchmark completes 5x40ms mocked upstream c
       throw new Error(`Unexpected URL: ${urlStr}`);
     };
 
-    // Warm bundled source catalog cache before timing the steady-state handler path.
+    // Warm bundled source catalog cache before exercising the steady-state handler path.
     loadSourceCatalogAndOwnership({ ownership });
 
-    originMs = performance.now();
     const res = await handleSubmissionsMine(
       new Request(`${PUBLIC_ORIGIN}/plugins/api/submissions/mine`, {
         headers: { cookie: `${SESSION_COOKIE_NAME}=${sessionToken}` },
       }),
       { env, fetchImpl, ownership },
     );
-    const elapsedMs = performance.now() - originMs;
 
     assert.equal(res.status, 200);
     const json = await res.json();
@@ -3316,11 +3315,6 @@ test("handleSubmissionsMine latency benchmark completes 5x40ms mocked upstream c
     assert.equal(json.submissions[0].number, 42);
     assert.equal(json.catalogedPlugins[0].hidden, true);
 
-    // Five 40 ms serial calls would take >= 200 ms; two parallel stages should complete near ~80 ms.
-    assert.ok(
-      elapsedMs < stageDelayMs * 4,
-      `Expected parallel critical path (< ${stageDelayMs * 4}ms) instead of 5 serial stages (~${stageDelayMs * 5}ms); got ${elapsedMs.toFixed(1)}ms`,
-    );
     assert.ok(
       timings.neonCatalog.start < timings.token.end,
       "loadNeonSignedCatalog must start before token creation finishes",

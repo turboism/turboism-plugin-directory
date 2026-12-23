@@ -21,6 +21,25 @@ jobs:
       VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
       VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
     steps:
+      - name: Validate Vercel deployment credentials
+        shell: bash
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+        run: |
+          set -euo pipefail
+          missing=()
+          for name in VERCEL_TOKEN VERCEL_ORG_ID VERCEL_PROJECT_ID; do
+            if [ -z "${!name:-}" ]; then
+              missing+=("$name")
+            fi
+          done
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "::error::Missing required Production environment secrets: ${missing[*]}. Configure them in Settings > Environments > Production, then rerun this workflow."
+            exit 1
+          fi
+
       - name: Check out main
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -52,7 +71,8 @@ jobs:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: |
           set -euo pipefail
-          deployment_url="$(npx --yes vercel@59.10.0 deploy --prebuilt --prod --token="$VERCEL_TOKEN")"
+          # --archive=tgz uploads one archive instead of individual files to avoid exhausting Vercel's api-upload-free quota.
+          deployment_url="$(npx --yes vercel@59.10.0 deploy --prebuilt --archive=tgz --prod --token="$VERCEL_TOKEN")"
           if [[ ! "$deployment_url" =~ ^https://[^[:space:]]+$ ]]; then
             echo "::error::Unexpected Vercel deployment URL output."
             exit 1

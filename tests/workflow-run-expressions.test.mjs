@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
@@ -134,4 +135,90 @@ test("GitHub Actions workflow run blocks contain zero inline ${{ expressions", (
 test("deploy-production.yml validates deployment_url as a single https:// URL", () => {
   const deployWorkflow = readFileSync(path.join(WORKFLOWS_DIR, "deploy-production.yml"), "utf8");
   assert.match(deployWorkflow, /\^https:\/\/\[\^\[:space:\]\]\+\$/);
+});
+
+test("deploy-production.yml validates all Vercel secrets before npm ci and deploys with --archive=tgz", () => {
+  const deployWorkflow = readFileSync(path.join(WORKFLOWS_DIR, "deploy-production.yml"), "utf8");
+
+  assert.deepEqual(
+    findInlineRunExpressions(deployWorkflow, ".github/workflows/deploy-production.yml"),
+    [],
+    "deploy-production.yml must not use inline ${{ expressions in run: blocks",
+  );
+
+  const stepsIndex = deployWorkflow.indexOf("steps:");
+  const checkoutStepIndex = deployWorkflow.indexOf("- name: Check out main");
+  const npmCiIndex = deployWorkflow.indexOf("run: npm ci");
+  assert.ok(stepsIndex > 0, "expected steps: section");
+  assert.ok(checkoutStepIndex > stepsIndex, "expected Check out main step after steps:");
+  assert.ok(npmCiIndex > checkoutStepIndex, "expected npm ci step after checkout");
+
+  const preflightSection = deployWorkflow.slice(stepsIndex, checkoutStepIndex);
+  for (const secretName of ["VERCEL_TOKEN", "VERCEL_ORG_ID", "VERCEL_PROJECT_ID"]) {
+    assert.match(
+      preflightSection,
+      new RegExp(`${secretName}:\\s*\\$\\{\\{\\s*secrets\\.${secretName}\\s*\\}\\}`),
+      `expected preflight step env: to bind ${secretName} from secrets`,
+    );
+  }
+  assert.match(
+    preflightSection,
+    /::error::.*Production/,
+    "expected preflight step to emit a ::error:: annotation referencing the Production environment",
+  );
+
+  const preflightRunMatch = preflightSection.match(/run:\s*\|\r?\n([\s\S]+)$/);
+  assert.ok(preflightRunMatch, "expected preflight step to have a multiline run: block");
+  const preflightScript = preflightRunMatch[1]
+    .split(/\r?\n/)
+    .filter((line) => line.startsWith("          ") || line.trim() === "")
+    .map((line) => line.replace(/^ {10}/, ""))
+    .join("\n");
+
+  const allMissing = spawnSync("bash", ["-c", preflightScript], {
+    env: { PATH: process.env.PATH ?? "" },
+    encoding: "utf8",
+  });
+  assert.notEqual(allMissing.status, 0, "preflight must fail when all secrets are missing");
+  for (const secretName of ["VERCEL_TOKEN", "VERCEL_ORG_ID", "VERCEL_PROJECT_ID"]) {
+    assert.match(
+      allMissing.stdout + allMissing.stderr,
+      new RegExp(secretName),
+      `expected preflight failure output to mention ${secretName}`,
+    );
+  }
+
+  const partialMissing = spawnSync("bash", ["-c", preflightScript], {
+    env: {
+      PATH: process.env.PATH ?? "",
+      VERCEL_TOKEN: "tok_test",
+      VERCEL_ORG_ID: "",
+    },
+    encoding: "utf8",
+  });
+  assert.notEqual(partialMissing.status, 0, "preflight must fail when any secret is missing");
+  assert.doesNotMatch(
+    partialMissing.stdout + partialMissing.stderr,
+    /VERCEL_TOKEN/,
+    "preflight failure output should only list missing secrets",
+  );
+  assert.match(partialMissing.stdout + partialMissing.stderr, /VERCEL_ORG_ID/);
+  assert.match(partialMissing.stdout + partialMissing.stderr, /VERCEL_PROJECT_ID/);
+
+  const allPresent = spawnSync("bash", ["-c", preflightScript], {
+    env: {
+      PATH: process.env.PATH ?? "",
+      VERCEL_TOKEN: "tok_test",
+      VERCEL_ORG_ID: "team_test",
+      VERCEL_PROJECT_ID: "prj_test",
+    },
+    encoding: "utf8",
+  });
+  assert.equal(allPresent.status, 0, `expected preflight to pass when all secrets are set: ${allPresent.stderr}`);
+
+  assert.match(
+    deployWorkflow,
+    /vercel@[^\s]+\s+deploy\s+--prebuilt\s+--archive=tgz\s+--prod\b/,
+    "expected vercel deploy to pass --prebuilt --archive=tgz --prod",
+  );
 });

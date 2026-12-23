@@ -161,3 +161,43 @@ test("Python AST scanner enforces file count limit", () => {
   const zipBytes = makeZip(entries);
   assert.throws(() => scanPythonZip(zipBytes, []), /more than 512 \.py files/);
 });
+
+test("Python AST scanner analyzes f-string expressions and aliased dynamic builtins", () => {
+  const fStringSource = [
+    'name = "demo"',
+    'msg = f"Hello {name}"',
+    "hidden = f\"{__import__('subprocess').run(['id'])}\"",
+    'alias = eval',
+    'alias("1 + 1")',
+    'builtins_map = __builtins__["eval"]("2 + 2")',
+  ].join("\n");
+  const result = scanPythonSource(fStringSource, "main.py", []);
+  assert.ok(
+    result.findings.some(
+      (finding) =>
+        finding.category === "dynamic_loading_or_reflection" && finding.symbol === "token __import__",
+    ),
+    "f-string expression imports must be analyzed",
+  );
+  assert.ok(
+    result.findings.some(
+      (finding) =>
+        finding.category === "dynamic_loading_or_reflection" && finding.symbol === "token eval",
+    ),
+    "aliased eval references must be detected",
+  );
+  assert.ok(
+    result.findings.some(
+      (finding) =>
+        finding.category === "dynamic_loading_or_reflection" && finding.symbol === "token __builtins__",
+    ),
+    "__builtins__ subscript access must be detected",
+  );
+  assert.ok(
+    !result.findings.some((finding) => finding.symbol.includes("Hello")),
+    "plain f-string literal text must not create findings",
+  );
+
+  const benign = scanPythonSource('label = f"count={len(items)}"', "ok.py", []);
+  assert.ok(!benign.findings.some((finding) => finding.category === "dynamic_loading_or_reflection"));
+});

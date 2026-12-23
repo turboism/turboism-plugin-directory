@@ -37,4 +37,5 @@ export function applyPluginMetadataToCatalog(
   catalog: RawCatalogV2,
   pluginId: string,
   metadata: PluginMetadataEditPayload,
+  options?: { validate?: boolean },
 ): ApplyPluginMetadataResult;

@@ -15,7 +15,12 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { neonConfig } from "@neondatabase/serverless";
 import { makeZip } from "../catalog-v2/fixtures.mjs";
-import { validateCatalogBytes } from "../../lib/catalog-v2/catalog.mjs";
+import {
+  getValidateCatalogBytesCallCountForTest,
+  resetValidateCatalogBytesCallCountForTest,
+  stringifyCanonical,
+  validateCatalogBytes,
+} from "../../lib/catalog-v2/catalog.mjs";
 import {
   OAUTH_FLOW_COOKIE_NAME,
   SESSION_COOKIE_NAME,
@@ -31,6 +36,7 @@ import {
   createGitHubAppJwt,
   createOrUpdateSubmissionPr,
   downloadGitHubReleaseJar,
+  updatePluginMetadata,
   verifyRemoteRepositoryPublisher,
 } from "../../lib/submissions/github-client.mjs";
 import {
@@ -2733,6 +2739,101 @@ test("metadata-edit validates editable upload fields and patches catalog canonic
   });
   assert.equal(applied.plugin.releases[0].category, "workflow");
   assert.deepEqual(applied.plugin.releases[0].tags, ["rigging", "symmetry"]);
+});
+
+test("applyPluginMetadataToCatalog validates by default and GitHub updatePluginMetadata validates once after fetch", async () => {
+  const catalog = makeV2Catalog({
+    catalogVersion: 7,
+    plugins: [
+      makeV2Plugin({
+        id: "com.acme.mesh-helper",
+        slug: "mesh-helper",
+        name: "Mesh Helper",
+        trust: "reviewed-third-party",
+        author: "Old Author",
+        summary: "Old summary",
+        repository: "https://github.com/acme/mesh-helper",
+        support: "https://github.com/acme/mesh-helper/issues",
+        releases: [makeV2Release({ version: "1.0.0", category: "modeling", tags: ["mesh"] })],
+      }),
+    ],
+  });
+
+  // Standalone default retains full validation
+  resetValidateCatalogBytesCallCountForTest();
+  const defaultApplied = applyPluginMetadataToCatalog(catalog, "com.acme.mesh-helper", {
+    author: "Validated Author",
+  });
+  assert.equal(defaultApplied.ok, true);
+  assert.equal(getValidateCatalogBytesCallCountForTest(), 1);
+
+  // Opt-out skips intermediate validation
+  resetValidateCatalogBytesCallCountForTest();
+  const skippedApplied = applyPluginMetadataToCatalog(
+    catalog,
+    "com.acme.mesh-helper",
+    { author: "Deferred Author" },
+    { validate: false },
+  );
+  assert.equal(skippedApplied.ok, true);
+  assert.equal(getValidateCatalogBytesCallCountForTest(), 0);
+
+  // GitHub fallback updatePluginMetadata validates once on remote fetch + once after version bump (2 total)
+  const ownershipPayload = {
+    format: OWNERSHIP_FORMAT,
+    schemaVersion: OWNERSHIP_SCHEMA_VERSION,
+    claims: {
+      "com.acme.mesh-helper": {
+        slug: "mesh-helper",
+        ownerGithubId: 4242,
+        ownerLogin: "acme-owner",
+        repoId: 9001,
+        repository: "https://github.com/acme/mesh-helper",
+        claimedAt: "2026-10-01T12:00:00Z",
+      },
+    },
+  };
+  const ownershipB64 = Buffer.from(JSON.stringify(ownershipPayload), "utf8").toString("base64");
+  const catalogB64 = Buffer.from(stringifyCanonical(catalog, "catalog"), "utf8").toString("base64");
+
+  let committedCatalog = null;
+  const mockFetch = async (url, init = {}) => {
+    const method = init.method ?? "GET";
+    if (method === "PUT") {
+      const body = JSON.parse(init.body);
+      committedCatalog = JSON.parse(Buffer.from(body.content, "base64").toString("utf8"));
+      return new Response(
+        JSON.stringify({
+          commit: { sha: "deadbeef", html_url: "https://github.com/turboism/test/commit/deadbeef" },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    }
+    if (String(url).includes("ownership.json")) {
+      return new Response(JSON.stringify({ content: ownershipB64, sha: "own-sha" }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }
+    return new Response(JSON.stringify({ content: catalogB64, sha: "cat-sha" }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  };
+
+  resetValidateCatalogBytesCallCountForTest();
+  const result = await updatePluginMetadata({
+    pluginId: "com.acme.mesh-helper",
+    metadata: { author: "GitHub Fallback Author" },
+    ownerGithubId: 4242,
+    installationToken: "ghs_test",
+    fetchImpl: mockFetch,
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.changed, true);
+  assert.equal(committedCatalog.catalogVersion, 8);
+  assert.equal(committedCatalog.plugins[0].author, "GitHub Fallback Author");
+  assert.equal(getValidateCatalogBytesCallCountForTest(), 2);
 });
 
 test("handleSubmissionsMetadata enforces auth/ownership and updates signed Neon catalog + mine listing", async () => {

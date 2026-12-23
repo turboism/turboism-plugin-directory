@@ -647,11 +647,15 @@ export function DirectoryBrowser({
 
       {hasActiveFilters && (
         <div
+          role="group"
+          aria-labelledby="active-filters-label"
           className="flex flex-wrap items-center justify-between gap-2 mb-5"
-          aria-label={copy.activeFiltersLabel}
         >
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs font-mono font-bold text-[var(--tb-muted)] uppercase tracking-wider">
+            <span
+              id="active-filters-label"
+              className="text-xs font-mono font-bold text-[var(--tb-muted)] uppercase tracking-wider"
+            >
               {copy.activeFiltersLabel}
             </span>
             {trimmedQuery && (
@@ -661,7 +665,7 @@ export function DirectoryBrowser({
                 </span>
                 <IconButton
                   onClick={clearSearchQuery}
-                  aria-label={`Remove ${copy.searchFilterLabel} filter`}
+                  aria-label={copy.removeFilterLabel.replace("{filter}", copy.searchFilterLabel)}
                   className="text-[var(--tb-violet)] hover:text-[var(--tb-deep)] hover:bg-white/60"
                 >
                   <X size={12} aria-hidden="true" />
@@ -676,7 +680,7 @@ export function DirectoryBrowser({
                 </span>
                 <IconButton
                   onClick={() => updateParam("trust", null)}
-                  aria-label={`Remove ${copy.sourceFilterLabel} filter`}
+                  aria-label={copy.removeFilterLabel.replace("{filter}", copy.sourceFilterLabel)}
                   className="text-[var(--tb-violet)] hover:text-[var(--tb-deep)] hover:bg-white/60"
                 >
                   <X size={12} aria-hidden="true" />
@@ -690,7 +694,7 @@ export function DirectoryBrowser({
                 </span>
                 <IconButton
                   onClick={() => updateParam("author", null)}
-                  aria-label={`Remove ${copy.authorFilterLabel} filter`}
+                  aria-label={copy.removeFilterLabel.replace("{filter}", copy.authorFilterLabel)}
                   className="text-[var(--tb-violet)] hover:text-[var(--tb-deep)] hover:bg-white/60"
                 >
                   <X size={12} aria-hidden="true" />
@@ -704,7 +708,7 @@ export function DirectoryBrowser({
                 </span>
                 <IconButton
                   onClick={() => updateParam("license", null)}
-                  aria-label={`Remove ${copy.licenseFilterLabel} filter`}
+                  aria-label={copy.removeFilterLabel.replace("{filter}", copy.licenseFilterLabel)}
                   className="text-[var(--tb-violet)] hover:text-[var(--tb-deep)] hover:bg-white/60"
                 >
                   <X size={12} aria-hidden="true" />
@@ -718,7 +722,7 @@ export function DirectoryBrowser({
                 </span>
                 <IconButton
                   onClick={() => updateParam("category", null)}
-                  aria-label="Remove category filter"
+                  aria-label={copy.removeFilterLabel.replace("{filter}", copy.categoryLabel)}
                   className="text-[var(--tb-violet)] hover:text-[var(--tb-deep)] hover:bg-white/60"
                 >
                   <X size={12} aria-hidden="true" />
@@ -732,7 +736,7 @@ export function DirectoryBrowser({
                 </span>
                 <IconButton
                   onClick={() => updateParam("tag", null)}
-                  aria-label="Remove tag filter"
+                  aria-label={copy.removeFilterLabel.replace("{filter}", copy.tagFilterLabel)}
                   className="text-[var(--tb-violet)] hover:text-[var(--tb-deep)] hover:bg-white/60"
                 >
                   <X size={12} aria-hidden="true" />
@@ -902,6 +906,8 @@ function PluginCard({
     requirement?.kind === "stable" || requirement?.kind === "unknown"
       ? "text-slate-700 bg-slate-100 border-slate-200"
       : "text-violet-700 bg-violet-50 border-violet-200";
+  const formattedDownloads = formatMetricCount(metric.downloads);
+  const formattedLikes = formatMetricCount(metric.likes);
 
   return (
     <article
@@ -976,24 +982,33 @@ function PluginCard({
 
       <div className="pt-4 border-t border-[var(--tb-border)] flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 text-xs font-mono text-[var(--tb-muted)]">
-          <span className="inline-flex items-center gap-1" aria-label={`Downloads: ${metric.downloads}`}>
-            <ArrowDown size={13} className="shrink-0" />
-            <span>{formatMetricCount(metric.downloads)}</span>
+          <span className="inline-flex items-center gap-1">
+            <ArrowDown size={13} className="shrink-0" aria-hidden="true" />
+            <span aria-hidden="true">{formattedDownloads}</span>
+            <span className="sr-only">
+              {copy.downloadsCountLabel.replace("{count}", formattedDownloads)}
+            </span>
           </span>
           <button
             type="button"
             onClick={() => onToggleLike?.(plugin.id)}
             disabled={liking}
             aria-pressed={liked}
-            aria-label={`Likes: ${metric.likes}`}
-            className={`inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 transition-colors cursor-pointer disabled:opacity-60 ${
+            aria-label={copy.likePluginLabel
+              .replace("{name}", localized.name)
+              .replace("{count}", formattedLikes)}
+            className={`inline-flex min-h-6 min-w-6 items-center justify-center gap-1 rounded-full px-1.5 py-0.5 transition-colors cursor-pointer disabled:opacity-60 tb-focus-ring ${
               liked
                 ? "text-rose-600 bg-rose-50 hover:bg-rose-100"
                 : "text-[var(--tb-muted)] hover:text-rose-600 hover:bg-rose-50/70"
             }`}
           >
-            <Heart size={13} className={`shrink-0 ${liked ? "fill-rose-500 text-rose-500" : ""}`} />
-            <span>{formatMetricCount(metric.likes)}</span>
+            <Heart
+              size={13}
+              aria-hidden="true"
+              className={`shrink-0 ${liked ? "fill-rose-500 text-rose-500" : ""}`}
+            />
+            <span>{formattedLikes}</span>
           </button>
         </div>
         <a
@@ -1189,17 +1204,16 @@ export function PluginDetailView({
     () => (readmeContent ? renderSafeReadmeMarkdown(readmeContent, plugin.repository) : ""),
     [readmeContent, plugin.repository],
   );
+  const formattedDownloads = formatMetricCount(metric.downloads);
+  const formattedLikes = formatMetricCount(metric.likes);
 
-  const selectVersion = useCallback(
-    (version: string) => {
-      if (version === selectedVersion) return;
-      setSelectedVersion(version);
-      if (version === plugin.recommendedVersion) {
-        setCompareOpen(false);
-      }
-    },
-    [plugin.recommendedVersion, selectedVersion],
-  );
+  function selectVersion(version: string) {
+    if (version === selectedVersion) return;
+    setSelectedVersion(version);
+    if (version === plugin.recommendedVersion) {
+      setCompareOpen(false);
+    }
+  }
 
   const effectiveCopyStatus =
     copyFeedback && copyFeedback.sha256 === activeSha256 ? copyFeedback.status : "idle";
@@ -1340,27 +1354,33 @@ export function PluginDetailView({
               <span>{compareOpen ? copy.hideComparison : copy.compareWithLatest}</span>
             </button>
           )}
-          <span
-            className="inline-flex items-center gap-1.5 rounded-full border border-[var(--tb-border)] bg-white px-3.5 py-2 font-mono text-xs font-semibold text-[var(--tb-muted)]"
-            aria-label={`Downloads: ${metric.downloads}`}
-          >
-            <ArrowDown size={14} className="shrink-0" />
-            <span>{formatMetricCount(metric.downloads)}</span>
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--tb-border)] bg-white px-3.5 py-2 font-mono text-xs font-semibold text-[var(--tb-muted)]">
+            <ArrowDown size={14} className="shrink-0" aria-hidden="true" />
+            <span aria-hidden="true">{formattedDownloads}</span>
+            <span className="sr-only">
+              {copy.downloadsCountLabel.replace("{count}", formattedDownloads)}
+            </span>
           </span>
           <button
             type="button"
             onClick={() => void handleDetailToggleLike()}
             disabled={liking}
             aria-pressed={liked}
-            aria-label={`Likes: ${metric.likes}`}
-            className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 font-mono text-xs font-semibold transition-colors cursor-pointer disabled:opacity-60 ${
+            aria-label={copy.likePluginLabel
+              .replace("{name}", localized.name)
+              .replace("{count}", formattedLikes)}
+            className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 font-mono text-xs font-semibold transition-colors cursor-pointer disabled:opacity-60 tb-focus-ring ${
               liked
                 ? "border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100"
                 : "border-[var(--tb-border)] bg-white text-[var(--tb-muted)] hover:border-rose-300 hover:bg-rose-50/70 hover:text-rose-700"
             }`}
           >
-            <Heart size={14} className={`shrink-0 ${liked ? "fill-rose-500 text-rose-500" : ""}`} />
-            <span>{formatMetricCount(metric.likes)}</span>
+            <Heart
+              size={14}
+              aria-hidden="true"
+              className={`shrink-0 ${liked ? "fill-rose-500 text-rose-500" : ""}`}
+            />
+            <span>{formattedLikes}</span>
           </button>
         </div>
         {likeError && (
@@ -2109,7 +2129,10 @@ export function PluginDetailView({
         )}
 
         {readmeStatus !== "loading" && readmeHtml ? (
-          <section className="mt-14 pt-10 border-t border-[var(--tb-border)]" aria-label="Plugin documentation">
+          <section
+            className="mt-14 pt-10 border-t border-[var(--tb-border)]"
+            aria-label={copy.pluginDocumentationLabel}
+          >
             <div
               className="prose prose-slate max-w-none text-[var(--tb-ink)] leading-relaxed
                 [&>h2]:text-2xl [&>h2]:font-bold [&>h2]:text-[var(--tb-ink)] [&>h2]:mt-8 [&>h2]:mb-3 [&>h2]:pb-2 [&>h2]:border-b [&>h2]:border-[var(--tb-border)]

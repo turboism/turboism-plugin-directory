@@ -198,6 +198,7 @@ export type Copy = {
   filter: string;
   clearSearch: string;
   directoryLabel: string;
+  writePluginDocsLink: string;
   tagsLabel: string;
   tagsSectionLabel: string;
   filterTagsPlaceholder: string;
@@ -317,6 +318,7 @@ const copy: Record<Language, Copy> = {
     filter: "필터",
     clearSearch: "검색 지우기",
     directoryLabel: "플러그인 디렉터리",
+    writePluginDocsLink: "나만의 플러그인을 만드는 방법",
     tagsLabel: "플러그인 태그",
     tagsSectionLabel: "태그",
     filterTagsPlaceholder: "태그 검색...",
@@ -724,6 +726,7 @@ const copy: Record<Language, Copy> = {
     filter: "Filter",
     clearSearch: "Clear search",
     directoryLabel: "Plugin directory",
+    writePluginDocsLink: "How to write your own plugin?",
     tagsLabel: "Plugin tags",
     tagsSectionLabel: "Tags",
     filterTagsPlaceholder: "Filter tags...",
@@ -1133,6 +1136,7 @@ const copy: Record<Language, Copy> = {
     filter: "筛选",
     clearSearch: "清除搜索",
     directoryLabel: "插件目录",
+    writePluginDocsLink: "如何编写自己的插件？",
     tagsLabel: "插件标签",
     tagsSectionLabel: "标签",
     filterTagsPlaceholder: "筛选标签...",
@@ -1524,6 +1528,7 @@ const copy: Record<Language, Copy> = {
     filter: "絞り込み",
     clearSearch: "検索をクリア",
     directoryLabel: "プラグインディレクトリ",
+    writePluginDocsLink: "プラグインの作り方",
     tagsLabel: "プラグインタグ",
     tagsSectionLabel: "タグ",
     filterTagsPlaceholder: "タグを絞り込む...",

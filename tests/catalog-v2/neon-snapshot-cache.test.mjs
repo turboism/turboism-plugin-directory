@@ -16,6 +16,7 @@ import {
   ensureNeonStoreInitialized,
   loadNeonSignedCatalog,
   resetNeonSnapshotCacheForTest,
+  updateNeonPluginMetadata,
   updateNeonPluginVisibility,
 } from "../../lib/storage/neon-store.mjs";
 import {
@@ -36,7 +37,12 @@ import {
   resetLiveDirectorySnapshotCacheForTest,
 } from "../../lib/directory.ts";
 import { deployPair, makeCatalog, makeKeyPair, makePlugin, makeRelease } from "./fixtures.mjs";
-import { signCatalogBytes, stringifyCanonical } from "../../lib/catalog-v2/catalog.mjs";
+import {
+  getValidateCatalogBytesCallCountForTest,
+  resetValidateCatalogBytesCallCountForTest,
+  signCatalogBytes,
+  stringifyCanonical,
+} from "../../lib/catalog-v2/catalog.mjs";
 
 let connectionCounter = 0;
 function uniqueDatabaseUrl(prefix = "cache-test") {
@@ -112,6 +118,17 @@ function createNeonFetchHarness(state) {
         [[row.plugin_id, String(row.owner_github_id), row.hidden ? "t" : "f"]],
       );
     }
+    if (sql.startsWith("SELECT plugin_id, owner_github_id")) {
+      const row = state.visibility.get(params[0]);
+      if (!row) return sqlResult([], []);
+      return sqlResult(
+        [
+          { name: "plugin_id", dataTypeID: 25 },
+          { name: "owner_github_id", dataTypeID: 20 },
+        ],
+        [[row.plugin_id, String(row.owner_github_id)]],
+      );
+    }
     if (sql.startsWith("UPDATE plugin_visibility")) {
       const row = state.visibility.get(params[0]);
       if (row) row.hidden = params[1] === true || params[1] === "true";
@@ -145,6 +162,9 @@ function createNeonFetchHarness(state) {
           signature_json: String(signatureJson),
           updated_at: `2026-12-22 09:00:0${state.updatedAtTick}.123456+00`,
         };
+      }
+      if (sql.includes("RETURNING") && state.snapshot) {
+        return sqlResult([{ name: "updated_at", dataTypeID: 25 }], [[state.snapshot.updated_at]]);
       }
       return sqlResult([], []);
     }
@@ -535,7 +555,7 @@ test("trustedKeysFile rotation, symlink replacement, or deletion immediately inv
   }
 });
 
-test("updateNeonPluginVisibility and ensureNeonStoreInitialized immediately invalidate local cache", async () => {
+test("updateNeonPluginVisibility writes through to local cache and ensureNeonStoreInitialized invalidates it", async () => {
   resetNeonSnapshotCacheForTest();
   const dir = mkdtempSync(path.join(tmpdir(), "neon-cache-writes-"));
   const prevFetch = neonConfig.fetchFunction;
@@ -569,7 +589,8 @@ test("updateNeonPluginVisibility and ensureNeonStoreInitialized immediately inva
     assert.ok(v1);
     assert.equal(v1.catalogVersion, 1);
 
-    // Hide plugin -> writes v2 and invalidates local cache
+    // Hide plugin -> writes v2 with a single validateCatalogBytes call and updates local cache in place
+    resetValidateCatalogBytesCallCountForTest();
     const hideRes = await updateNeonPluginVisibility({
       pluginId: "com.acme.cache-test",
       hidden: true,
@@ -581,14 +602,46 @@ test("updateNeonPluginVisibility and ensureNeonStoreInitialized immediately inva
     });
     assert.equal(hideRes.ok, true);
     assert.equal(hideRes.catalogVersion, 2);
+    assert.equal(getValidateCatalogBytesCallCountForTest(), 1);
 
+    // Immediately following read hits the write-through cache with 0 catalog_json bytes and 0 validations
     const queriesBeforeRead = harness.queries.length;
+    resetValidateCatalogBytesCallCountForTest();
     const v2 = await loadNeonSignedCatalog(options);
     assert.ok(v2);
     assert.equal(v2.catalogVersion, 2);
     assert.equal(v2.catalog.plugins[0].releases[0].status, "yanked");
-    // Because updateNeonPluginVisibility invalidated the cache, this read used a full (non-conditional) query
-    assert.equal(harness.queries[queriesBeforeRead].isConditional, false);
+    assert.equal(harness.queries[queriesBeforeRead].isConditional, true);
+    assert.equal(harness.queries[queriesBeforeRead].matched, true);
+    assert.equal(harness.queries[queriesBeforeRead].catalogJsonBytes, 0);
+    assert.equal(getValidateCatalogBytesCallCountForTest(), 0);
+
+    // Metadata edit -> writes v3 with a single validateCatalogBytes call and updates local cache in place
+    resetValidateCatalogBytesCallCountForTest();
+    const metaRes = await updateNeonPluginMetadata({
+      pluginId: "com.acme.cache-test",
+      metadata: { author: "Updated Cache Author" },
+      ownerGithubId: 5001,
+      env,
+      dir,
+      trustedKeysFile,
+      ownershipFile,
+    });
+    assert.equal(metaRes.ok, true);
+    assert.equal(metaRes.changed, true);
+    assert.equal(metaRes.catalogVersion, 3);
+    assert.equal(getValidateCatalogBytesCallCountForTest(), 1);
+
+    const queriesBeforeMetaRead = harness.queries.length;
+    resetValidateCatalogBytesCallCountForTest();
+    const v3 = await loadNeonSignedCatalog(options);
+    assert.ok(v3);
+    assert.equal(v3.catalogVersion, 3);
+    assert.equal(v3.catalog.plugins[0].author, "Updated Cache Author");
+    assert.equal(harness.queries[queriesBeforeMetaRead].isConditional, true);
+    assert.equal(harness.queries[queriesBeforeMetaRead].matched, true);
+    assert.equal(harness.queries[queriesBeforeMetaRead].catalogJsonBytes, 0);
+    assert.equal(getValidateCatalogBytesCallCountForTest(), 0);
 
     // Now write a newer bundled catalog (v5) and force ensureNeonStoreInitialized
     const dirV5 = mkdtempSync(path.join(tmpdir(), "neon-cache-v5-"));
@@ -620,6 +673,104 @@ test("updateNeonPluginVisibility and ensureNeonStoreInitialized immediately inva
     } finally {
       rmSync(dirV5, { recursive: true, force: true });
     }
+  } finally {
+    neonConfig.fetchFunction = prevFetch;
+    resetNeonSnapshotCacheForTest();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("write-through cache falls back to invalidation for symlink trustedKeysFile and invalidates sibling cache keys", async () => {
+  resetNeonSnapshotCacheForTest();
+  const dir = mkdtempSync(path.join(tmpdir(), "neon-cache-wt-fallback-"));
+  const prevFetch = neonConfig.fetchFunction;
+  try {
+    const provisioned = deployPair(dir, {
+      catalog: makeTestCatalog(1, "active"),
+      keyId: "turboism-official-v1",
+      purpose: "production",
+      generationId: "00000001",
+    });
+    const trustedKeysFile = path.join(dir, "trusted-keys.json");
+    const siblingKeysFile = path.join(dir, "trusted-keys-sibling.json");
+    writeFileSync(siblingKeysFile, readFileSync(trustedKeysFile));
+    const symlinkKeysFile = path.join(dir, "trusted-keys-link.json");
+    symlinkSync(trustedKeysFile, symlinkKeysFile);
+
+    const ownershipFile = path.join(dir, "ownership.json");
+    writeOwnership(ownershipFile);
+
+    const state = { visibility: new Map(), snapshot: null, updatedAtTick: 0 };
+    const harness = createNeonFetchHarness(state);
+    neonConfig.fetchFunction = harness.fetchFn;
+
+    const env = {
+      DATABASE_URL: uniqueDatabaseUrl("wt-fallback"),
+      PLUGIN_CATALOG_ED25519_PRIVATE_KEY_PEM: provisioned.keys.privateKey,
+    };
+
+    // Warm cache under siblingKeysFile
+    const initialSibling = await loadNeonSignedCatalog({
+      env,
+      dir,
+      trustedKeysFile: siblingKeysFile,
+      ownershipFile,
+    });
+    assert.ok(initialSibling);
+    assert.equal(initialSibling.catalogVersion, 1);
+
+    // Update using primary trustedKeysFile -> must write through for primary and invalidate sibling
+    await updateNeonPluginMetadata({
+      pluginId: "com.acme.cache-test",
+      metadata: { author: "Primary Key Author" },
+      ownerGithubId: 5001,
+      env,
+      dir,
+      trustedKeysFile,
+      ownershipFile,
+    });
+
+    const beforePrimary = harness.queries.length;
+    const primaryRead = await loadNeonSignedCatalog({
+      env,
+      dir,
+      trustedKeysFile,
+      ownershipFile,
+    });
+    assert.equal(primaryRead.catalogVersion, 2);
+    assert.equal(harness.queries[beforePrimary].isConditional, true);
+    assert.equal(harness.queries[beforePrimary].matched, true);
+
+    const beforeSibling = harness.queries.length;
+    const siblingRead = await loadNeonSignedCatalog({
+      env,
+      dir,
+      trustedKeysFile: siblingKeysFile,
+      ownershipFile,
+    });
+    assert.equal(siblingRead.catalogVersion, 2);
+    assert.equal(harness.queries[beforeSibling].isConditional, false);
+
+    // Update using symlink trustedKeysFile (trustedKeysStamp === null) -> falls back to invalidation
+    await updateNeonPluginVisibility({
+      pluginId: "com.acme.cache-test",
+      hidden: true,
+      ownerGithubId: 5001,
+      env,
+      dir,
+      trustedKeysFile: symlinkKeysFile,
+      ownershipFile,
+    });
+
+    const beforeAfterSymlink = harness.queries.length;
+    const afterSymlink = await loadNeonSignedCatalog({
+      env,
+      dir,
+      trustedKeysFile,
+      ownershipFile,
+    });
+    assert.equal(afterSymlink.catalogVersion, 3);
+    assert.equal(harness.queries[beforeAfterSymlink].isConditional, false);
   } finally {
     neonConfig.fetchFunction = prevFetch;
     resetNeonSnapshotCacheForTest();

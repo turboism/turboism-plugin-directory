@@ -43,9 +43,9 @@ import {
   loadNeonSignedCatalog,
 } from "./storage/neon-store.mjs";
 import {
-  createInstallationAccessToken,
   fetchRemoteOwnershipRegistry,
   resolveSubmissionRuntimeConfig,
+  withInstallationAccessToken,
 } from "./submissions/github-client.mjs";
 import {
   buildNamespacedThirdPartySlug,
@@ -272,17 +272,18 @@ export async function loadLiveOwnershipClaims(
     }
     try {
       const fetchImpl = storage?.fetchImpl ?? fetch;
-      const tokenResult = await createInstallationAccessToken({
+      const remote = await withInstallationAccessToken({
         appId: config.githubSubmissionAppId,
         installationId: config.githubSubmissionInstallationId,
         privateKeyPem: config.githubSubmissionPrivateKeyPem,
         fetchImpl,
-      });
-      const remote = await fetchRemoteOwnershipRegistry({
-        installationToken: tokenResult.token,
-        directoryRepo: config.directoryRepo,
-        baseBranch: config.directoryBaseBranch,
-        fetchImpl,
+        run: (installationToken) =>
+          fetchRemoteOwnershipRegistry({
+            installationToken,
+            directoryRepo: config.directoryRepo,
+            baseBranch: config.directoryBaseBranch,
+            fetchImpl,
+          }),
       });
       for (const [pluginId, expectedHidden] of localVisibilityOverrides.entries()) {
         const remoteHidden = Boolean(remote.registry.claims[pluginId]?.hidden);

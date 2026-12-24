@@ -65,6 +65,7 @@ import { PLUGIN_CARD_MAX_TILT_DEG, applyTiltVariables, resetTiltVariables } from
 const REPORT_URL =
   "https://github.com/turboism/turboism-plugin-directory/issues/new?template=directory-report.md";
 const TURBOISM_DOCS_URL = "https://turboism.dev/docs";
+const BUILD_PLUGIN_DOCS_PATH = "build-a-plugin/overview";
 
 async function copyTextToClipboard(text: string): Promise<boolean> {
   if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
@@ -146,7 +147,7 @@ export function DirectoryBrowser({
   frameworkChannels?: FrameworkChannelHeads;
   initialMetrics?: Record<string, PluginMetricCounts>;
 }) {
-  const { copy, catalogLocale } = useLanguage();
+  const { copy, catalogLocale, language } = useLanguage();
   const searchParams = useSearchParams();
   const [metricsById, setMetricsById] =
     useState<Record<string, PluginMetricCounts>>(initialMetrics);
@@ -451,12 +452,23 @@ export function DirectoryBrowser({
       className="container mx-auto px-4 md:px-8 max-w-[1540px] pt-24"
       aria-labelledby="directory-heading"
     >
-      <h1
-        id="directory-heading"
-        className="text-3xl md:text-4xl font-extrabold tracking-tight text-[var(--tb-ink)] mb-6"
-      >
-        {copy.directoryLabel}
-      </h1>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2 mb-6">
+        <h1
+          id="directory-heading"
+          className="text-3xl md:text-4xl font-extrabold tracking-tight text-[var(--tb-ink)]"
+        >
+          {copy.directoryLabel}
+        </h1>
+        <a
+          href={`${TURBOISM_DOCS_URL}/${language}/${BUILD_PLUGIN_DOCS_PATH}`}
+          target="_blank"
+          rel="noreferrer"
+          className="tb-focus-ring inline-flex items-center gap-1 rounded-sm text-xs md:text-sm font-medium text-[var(--tb-muted)] hover:text-[var(--tb-violet)] hover:underline transition-colors"
+        >
+          {copy.writePluginDocsLink}
+          <ArrowUpRight size={14} aria-hidden="true" />
+        </a>
+      </div>
       <div className="relative z-30 flex flex-col sm:flex-row items-stretch sm:items-center gap-3 mb-4">
         <label className="flex items-center gap-3 w-full flex-1 h-11 px-4 rounded-full border border-[var(--tb-border)] bg-white shadow-sm focus-within:border-[var(--tb-violet)] focus-within:ring-4 focus-within:ring-[var(--tb-violet)]/10 transition-all">
           <Search size={18} className="text-[var(--tb-muted)] shrink-0" />

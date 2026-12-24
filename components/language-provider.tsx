@@ -35,6 +35,7 @@ export type SubmitWizardCopy = {
   modeDirectUploadBadge: string;
   modeGitHubReleaseTitle: string;
   modeGitHubReleaseSubtitle: string;
+  modeGitHubRequiresAuth: string;
   directDropzoneTitle: string;
   directDropzoneHint: string;
   selectArchiveButton: string;
@@ -198,6 +199,7 @@ export type Copy = {
   filter: string;
   clearSearch: string;
   directoryLabel: string;
+  writePluginDocsLink: string;
   tagsLabel: string;
   tagsSectionLabel: string;
   filterTagsPlaceholder: string;
@@ -325,6 +327,7 @@ const copy: Record<Language, Copy> = {
     filter: "필터",
     clearSearch: "검색 지우기",
     directoryLabel: "플러그인 디렉터리",
+    writePluginDocsLink: "나만의 플러그인을 만드는 방법",
     tagsLabel: "플러그인 태그",
     tagsSectionLabel: "태그",
     filterTagsPlaceholder: "태그 검색...",
@@ -459,7 +462,7 @@ const copy: Record<Language, Copy> = {
       submitPluginAction: "플러그인 제출",
       signOut: "로그아웃",
       signingOut: "로그아웃 중...",
-      oauthUnavailable: "현재 서버에 GitHub OAuth 자격 증명이 설정되어 있지 않습니다.",
+      oauthUnavailable: "현재 서버에 로그인 수단이 설정되어 있지 않습니다.",
     },
     submit: {
       pageTitle: "서드파티 플러그인 제출",
@@ -475,6 +478,7 @@ const copy: Record<Language, Copy> = {
       modeGitHubReleaseTitle: "GitHub Release에서 가져오기",
       modeGitHubReleaseSubtitle:
         "공개 GitHub 저장소의 기존 Release 태그와 .jar 또는 .zip 자산을 연결합니다",
+      modeGitHubRequiresAuth: "GitHub로 로그인해야 가져올 수 있습니다",
       directDropzoneTitle: ".jar, .zip 파일 또는 빌드된 플러그인 폴더를 여기에 끌어다 놓으세요",
       directDropzoneHint: "파일 총 크기는 16MiB 이하여야 합니다",
       selectArchiveButton: ".jar / .zip 파일 선택",
@@ -497,7 +501,7 @@ const copy: Record<Language, Copy> = {
       homepageUrlPlaceholder: "https://example.com 또는 Bilibili / Booth / 문서 페이지",
       homepageUrlHint:
         "HTTPS URL만 허용됩니다. GitHub 저장소가 없는 직접 업로드 시 소개 페이지로 표시됩니다.",
-      loginRequiredTitle: "계속하려면 GitHub로 로그인하세요",
+      loginRequiredTitle: "계속하려면 로그인하세요",
       loginRequiredIntro:
         "Turboism 플러그인 디렉터리는 검토 기반 큐레이션 디렉터리입니다. Git을 몰라도 로그인 후 .jar / .zip / 폴더를 직접 업로드하면 봇이 심사 PR을 자동으로 생성합니다.",
       eligibilityTitle: "제출 요건",
@@ -746,6 +750,7 @@ const copy: Record<Language, Copy> = {
     filter: "Filter",
     clearSearch: "Clear search",
     directoryLabel: "Plugin directory",
+    writePluginDocsLink: "How to write your own plugin?",
     tagsLabel: "Plugin tags",
     tagsSectionLabel: "Tags",
     filterTagsPlaceholder: "Filter tags...",
@@ -880,7 +885,7 @@ const copy: Record<Language, Copy> = {
       submitPluginAction: "Submit plugin",
       signOut: "Sign out",
       signingOut: "Signing out...",
-      oauthUnavailable: "GitHub OAuth credentials are not configured on this server.",
+      oauthUnavailable: "Sign-in providers are not configured on this server.",
     },
     submit: {
       pageTitle: "Submit a Third-Party Plugin",
@@ -896,6 +901,7 @@ const copy: Record<Language, Copy> = {
       modeGitHubReleaseTitle: "Import from GitHub Release",
       modeGitHubReleaseSubtitle:
         "Link an existing tag and .jar or .zip asset from your public GitHub repository",
+      modeGitHubRequiresAuth: "Sign in with GitHub to import a release",
       directDropzoneTitle: "Drop a .jar file, .zip archive, or unpacked plugin folder here",
       directDropzoneHint: "Total file size must be <= 16MiB",
       selectArchiveButton: "Choose .jar / .zip",
@@ -918,7 +924,7 @@ const copy: Record<Language, Copy> = {
       homepageUrlPlaceholder: "https://example.com, Booth, Bilibili, docs, or GitHub URL",
       homepageUrlHint:
         "Any public HTTPS URL. Defaults to your repository or plugin.json website when omitted.",
-      loginRequiredTitle: "Sign in with GitHub to continue",
+      loginRequiredTitle: "Sign in to continue",
       loginRequiredIntro:
         "Turboism Plugins is a Curated Plugin Directory. Sign in once to verify your identity—you can then upload a .jar, .zip, or folder directly without knowing Git, and our bot opens the review pull request for you.",
       eligibilityTitle: "Admission requirements",
@@ -1166,6 +1172,7 @@ const copy: Record<Language, Copy> = {
     filter: "筛选",
     clearSearch: "清除搜索",
     directoryLabel: "插件目录",
+    writePluginDocsLink: "如何编写自己的插件？",
     tagsLabel: "插件标签",
     tagsSectionLabel: "标签",
     filterTagsPlaceholder: "筛选标签...",
@@ -1298,7 +1305,7 @@ const copy: Record<Language, Copy> = {
       submitPluginAction: "提交插件",
       signOut: "退出",
       signingOut: "正在退出...",
-      oauthUnavailable: "当前服务器尚未配置 GitHub OAuth 凭证。",
+      oauthUnavailable: "当前服务器尚未配置登录渠道。",
     },
     submit: {
       pageTitle: "提交第三方插件",
@@ -1314,6 +1321,7 @@ const copy: Record<Language, Copy> = {
       modeGitHubReleaseTitle: "从 GitHub Release 导入",
       modeGitHubReleaseSubtitle:
         "关联您公开 GitHub 仓库中已发布的 Release 标签与 .jar 或 .zip 资产",
+      modeGitHubRequiresAuth: "需使用 GitHub 登录后才能导入",
       directDropzoneTitle: "将 .jar、.zip 压缩包或打包好的插件文件夹拖拽到此处",
       directDropzoneHint: "文件总大小需要小于等于 16MiB",
       selectArchiveButton: "选择 .jar / .zip 文件",
@@ -1336,7 +1344,7 @@ const copy: Record<Language, Copy> = {
       homepageUrlPlaceholder: "https://...（支持 Bilibili、Booth、个人主页、文档页或 GitHub 链接）",
       homepageUrlHint:
         "支持任意公开 HTTPS 网址；未建 GitHub 仓库直接上传时可用于展示您的作品主页或发布帖。",
-      loginRequiredTitle: "请先使用 GitHub 登录",
+      loginRequiredTitle: "请先登录后提交",
       loginRequiredIntro:
         "本站点是经审核的插件目录（Curated Plugin Directory）。只需登录一次核验创作者身份，无需会用 Git 命令行或建库发版，直接上传 .jar / .zip / 文件夹即可由机器人自动创建审核 PR。",
       eligibilityTitle: "目录准入要求",
@@ -1375,7 +1383,7 @@ const copy: Record<Language, Copy> = {
       slugOverrideLabel: "目录路由 Slug（必填）",
       categorySelectLabel: "插件分类",
       categoryFromManifestOption: "保持 plugin.json 中的分类",
-      tagsInputLabel: "自定义 Tags（可选，英文逗号分隔）",
+      tagsInputLabel: "自定义 Tags（可选，中英文逗号分隔）",
       tagsInputPlaceholder: "例如: rigging, symmetry, helper（最多 12 个小写标签）",
       slugOverrideHint: "小写 kebab-case；留空则根据插件 ID 或仓库名自动推导。",
       supportUrlLabel: "自定义反馈 / 支持 URL（可选）",
@@ -1569,6 +1577,7 @@ const copy: Record<Language, Copy> = {
     filter: "絞り込み",
     clearSearch: "検索をクリア",
     directoryLabel: "プラグインディレクトリ",
+    writePluginDocsLink: "プラグインの作り方",
     tagsLabel: "プラグインタグ",
     tagsSectionLabel: "タグ",
     filterTagsPlaceholder: "タグを絞り込む...",
@@ -1704,7 +1713,7 @@ const copy: Record<Language, Copy> = {
       submitPluginAction: "プラグインを提出",
       signOut: "サインアウト",
       signingOut: "サインアウト中...",
-      oauthUnavailable: "このサーバーでは GitHub OAuth が設定されていません。",
+      oauthUnavailable: "このサーバーではサインイン方法が設定されていません。",
     },
     submit: {
       pageTitle: "サードパーティプラグインを提出",
@@ -1720,6 +1729,7 @@ const copy: Record<Language, Copy> = {
       modeGitHubReleaseTitle: "GitHub リリースからインポート",
       modeGitHubReleaseSubtitle:
         "公開 GitHub リポジトリの既存リリースタグと .jar または .zip アセットを連携します",
+      modeGitHubRequiresAuth: "GitHub でサインインするとインポートできます",
       directDropzoneTitle: ".jar、.zip ファイル、またはパッケージ済みフォルダをここにドロップ",
       directDropzoneHint: "ファイル合計サイズは 16MiB 以下である必要があります",
       selectArchiveButton: ".jar / .zip を選択",
@@ -1742,9 +1752,9 @@ const copy: Record<Language, Copy> = {
       homepageUrlPlaceholder: "https://example.com（Booth、Bilibili、ドキュメント、GitHub など）",
       homepageUrlHint:
         "任意の公開 HTTPS URL を指定できます。GitHub リポジトリを使わない直接アップロード時に便利です。",
-      loginRequiredTitle: "続行するには GitHub でサインインしてください",
+      loginRequiredTitle: "続行するにはサインインしてください",
       loginRequiredIntro:
-        "GitHub でサインインして本人確認を行えば、Git の知識がなくても .jar / .zip / フォルダを直接アップロードして App Bot 経由で自動公開できます。",
+        "サインインして本人確認を行えば、Git の知識がなくても .jar / .zip / フォルダを直接アップロードして App Bot 経由で自動公開できます。",
       eligibilityTitle: "掲載要件",
       eligibilityItems: [
         "直接パッケージアップロード（.jar / .zip / フォルダ）または公開 GitHub リリースのいずれかで提出できます。",

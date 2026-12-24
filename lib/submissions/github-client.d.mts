@@ -133,6 +133,19 @@ export interface SubmissionPrPayload {
   contentText: string;
 }
 
+export interface SubmissionPrecheckPullRequest {
+  number: number;
+  html_url?: string;
+  [key: string]: unknown;
+}
+
+export interface SubmissionPrecheckContext {
+  existingPr: SubmissionPrecheckPullRequest | null;
+  baseSha: string;
+  slugCollisionVerified: boolean;
+  rateLimitChecked: boolean;
+}
+
 export type StageDirectUploadReleaseResult =
   | {
       ok: true;
@@ -147,6 +160,7 @@ export type StageDirectUploadReleaseResult =
       sourceRevision: string;
       sha256: string;
       size: number;
+      precheckContext: SubmissionPrecheckContext;
     }
   | {
       ok: false;
@@ -250,6 +264,25 @@ export function createInstallationAccessToken(params: {
   nowSeconds?: number;
 }): Promise<{ token: string; expiresAt: string; permissions: Record<string, string> }>;
 
+export function invalidateInstallationAccessToken(params: {
+  appId: string | number;
+  installationId: string | number;
+  privateKeyPem: string;
+  fetchImpl?: typeof fetch;
+}): boolean;
+
+export function clearInstallationAccessTokenCache(): void;
+
+export function getPrivateKeyParseCount(): number;
+
+export function withInstallationAccessToken<T>(params: {
+  appId: string | number;
+  installationId: string | number;
+  privateKeyPem: string;
+  fetchImpl?: typeof fetch;
+  run: (installationToken: string) => Promise<T>;
+}): Promise<T>;
+
 export function listPublicUserRepositories(params: {
   login: string;
   fetchImpl?: typeof fetch;
@@ -304,6 +337,7 @@ export function stageDirectUploadReleaseAsset(params: {
   channel: "stable" | "preview";
   assetFileName: string;
   jarBytes: Buffer | Uint8Array;
+  artifactSha256?: string;
   submitter: { githubId: number; login: string };
   installationToken: string;
   directoryRepo?: string;
@@ -320,6 +354,7 @@ export function createOrUpdateSubmissionPr(params: {
   directoryRepo?: string;
   baseBranch?: string;
   fetchImpl?: typeof fetch;
+  precheckContext?: SubmissionPrecheckContext | null;
 }): Promise<CreateOrUpdateSubmissionPrResult>;
 
 export interface UpdatePluginVisibilityResult {
@@ -379,7 +414,9 @@ export function listAuthorSubmissions(params: {
   installationToken?: string;
   directoryRepo?: string;
   baseBranch?: string;
-  catalog: { plugins: Array<Record<string, unknown>> };
+  catalog:
+    | { plugins: Array<Record<string, unknown>> }
+    | Promise<{ plugins: Array<Record<string, unknown>> }>;
   ownership: OwnershipRegistry;
   fetchImpl?: typeof fetch;
 }): Promise<AuthorSubmissionsResult>;

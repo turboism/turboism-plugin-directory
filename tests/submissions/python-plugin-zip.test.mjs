@@ -611,6 +611,150 @@ test("bindReleaseToDescriptor verifies Python turboismApi, requiresCubism, permi
   assert.ok(badDeps.issues.some((i) => i.path === "descriptor.dependencies"));
 });
 
+function runPreflightForPythonZip(zipBytes, slug = "py-vendor-test") {
+  return runSubmissionPreflight({
+    jarPathOrBytes: zipBytes,
+    slug,
+    assetFileName: `${slug}.zip`,
+    artifactUrl: `https://github.com/${DIRECTORY_REPO}/releases/download/third-party-${slug}-v1.0.0/${slug}.zip`,
+    releaseUrl: `https://github.com/${DIRECTORY_REPO}/releases/tag/third-party-${slug}-v1.0.0`,
+    publishedAt: "2026-09-01T00:00:00Z",
+    sourceRevision: "a".repeat(40),
+    submitter: {
+      githubId: 889002,
+      login: "py-samples",
+      verificationReason: "direct_package_upload",
+    },
+    repository: {
+      id: DIRECTORY_HOSTED_REPO_ID,
+      url: DIRECTORY_HOSTED_REPO_URL,
+      releaseTag: `third-party-${slug}-v1.0.0`,
+    },
+    catalog: makeBaseCatalog(),
+    ownership: makeBaseOwnership(),
+  });
+}
+
+function makePythonZipWithEntries(descriptorOverrides, extraEntries = []) {
+  const descriptor = {
+    schemaVersion: 2,
+    id: "com.example.py-vendor",
+    name: "Python Vendor Plugin",
+    version: "1.0.0",
+    description: "Python plugin with vendored dependencies.",
+    language: "py",
+    entry: "main.py",
+    turboismApi: "[0.70.17,)",
+    authors: [{ name: "Example Samples" }],
+    permissions: ["turboism.action.register"],
+    ...descriptorOverrides,
+  };
+  return makeZip([
+    { name: "py-vendor/plugin.json", data: JSON.stringify(descriptor) },
+    { name: "py-vendor/main.py", data: "def enable():\n    pass\n" },
+    ...extraEntries,
+  ]);
+}
+
+function setZipEntryExternalAttrs(zipBytes, targetEntryName, externalAttrs) {
+  const cdOffset = zipBytes.readUInt32LE(zipBytes.length - 6);
+  const totalEntries = zipBytes.readUInt16LE(zipBytes.length - 12);
+  let offset = cdOffset;
+  for (let i = 0; i < totalEntries; i += 1) {
+    const nameLen = zipBytes.readUInt16LE(offset + 28);
+    const extraLen = zipBytes.readUInt16LE(offset + 30);
+    const commentLen = zipBytes.readUInt16LE(offset + 32);
+    const name = zipBytes.toString("utf8", offset + 46, offset + 46 + nameLen);
+    if (name === targetEntryName) {
+      zipBytes.writeUInt32LE(externalAttrs >>> 0, offset + 38);
+      return zipBytes;
+    }
+    offset += 46 + nameLen + extraLen + commentLen;
+  }
+  throw new Error(`Entry not found in ZIP: ${targetEntryName}`);
+}
+
+test("Python ZIP preflight admits valid python.requiresPython and python.vendorDir when vendor/ exists", () => {
+  const withVendorFiles = makePythonZipWithEntries(
+    { python: { requiresPython: ">=3.10", vendorDir: "vendor" } },
+    [{ name: "py-vendor/vendor/helper/__init__.py", data: "VALUE = 1\n" }],
+  );
+  const passWithFiles = runPreflightForPythonZip(withVendorFiles);
+  assert.equal(passWithFiles.ok, true, JSON.stringify(passWithFiles.errors));
+
+  const withEmptyVendorDir = makePythonZipWithEntries(
+    { python: { requiresPython: ">=3.10", vendorDir: "vendor" } },
+    [{ name: "py-vendor/vendor/", data: "" }],
+  );
+  const passWithDir = runPreflightForPythonZip(withEmptyVendorDir);
+  assert.equal(passWithDir.ok, true, JSON.stringify(passWithDir.errors));
+
+  const requiresOnly = makePythonZipWithEntries({ python: { requiresPython: ">=3.10" } });
+  const passRequiresOnly = runPreflightForPythonZip(requiresOnly);
+  assert.equal(passRequiresOnly.ok, true, JSON.stringify(passRequiresOnly.errors));
+});
+
+test("Python ZIP preflight rejects unknown python fields, invalid requiresPython, and unsafe or missing vendorDir", () => {
+  const unknownKeyZip = makePythonZipWithEntries(
+    { python: { requiresPython: ">=3.10", vendorDir: "vendor", extraFlag: true } },
+    [{ name: "py-vendor/vendor/pkg.py", data: "x = 1\n" }],
+  );
+  const unknownKeyResult = runPreflightForPythonZip(unknownKeyZip);
+  assert.equal(unknownKeyResult.ok, false);
+  assert.ok(unknownKeyResult.errors.some((e) => e.path === "descriptor.python.extraFlag"));
+
+  const nonObjectZip = makePythonZipWithEntries({ python: "invalid" });
+  const nonObjectResult = runPreflightForPythonZip(nonObjectZip);
+  assert.equal(nonObjectResult.ok, false);
+  assert.ok(nonObjectResult.errors.some((e) => e.path === "descriptor.python"));
+
+  const emptyReqZip = makePythonZipWithEntries({ python: { requiresPython: "   " } });
+  const emptyReqResult = runPreflightForPythonZip(emptyReqZip);
+  assert.equal(emptyReqResult.ok, false);
+  assert.ok(emptyReqResult.errors.some((e) => e.path === "descriptor.python.requiresPython"));
+
+  for (const badVendorDir of [
+    "../vendor",
+    "vendor/../other",
+    "/vendor",
+    "vendor\\sub",
+    "C:vendor",
+  ]) {
+    const badPathZip = makePythonZipWithEntries({ python: { vendorDir: badVendorDir } });
+    const badPathResult = runPreflightForPythonZip(badPathZip);
+    assert.equal(badPathResult.ok, false, `Expected failure for vendorDir=${badVendorDir}`);
+    assert.ok(badPathResult.errors.some((e) => e.path === "descriptor.python.vendorDir"));
+  }
+
+  const missingVendorZip = makePythonZipWithEntries({ python: { vendorDir: "vendor" } });
+  const missingVendorResult = runPreflightForPythonZip(missingVendorZip);
+  assert.equal(missingVendorResult.ok, false);
+  assert.ok(missingVendorResult.errors.some((e) => e.path === "descriptor.python.vendorDir"));
+
+  const fileAsVendorZip = makePythonZipWithEntries({ python: { vendorDir: "vendor" } }, [
+    { name: "py-vendor/vendor", data: "not a directory" },
+  ]);
+  const fileAsVendorResult = runPreflightForPythonZip(fileAsVendorZip);
+  assert.equal(fileAsVendorResult.ok, false);
+  assert.ok(fileAsVendorResult.errors.some((e) => e.path === "descriptor.python.vendorDir"));
+
+  const symlinkInsideVendorZip = makePythonZipWithEntries({ python: { vendorDir: "vendor" } }, [
+    { name: "py-vendor/vendor/link.py", data: "/etc/passwd" },
+  ]);
+  setZipEntryExternalAttrs(symlinkInsideVendorZip, "py-vendor/vendor/link.py", 0o120777 << 16);
+  const symlinkInsideResult = runPreflightForPythonZip(symlinkInsideVendorZip);
+  assert.equal(symlinkInsideResult.ok, false);
+  assert.ok(symlinkInsideResult.errors.some((e) => e.path === "descriptor.python.vendorDir"));
+
+  const symlinkVendorZip = makePythonZipWithEntries({ python: { vendorDir: "vendor" } }, [
+    { name: "py-vendor/vendor", data: "/etc" },
+  ]);
+  setZipEntryExternalAttrs(symlinkVendorZip, "py-vendor/vendor", 0o120777 << 16);
+  const symlinkVendorResult = runPreflightForPythonZip(symlinkVendorZip);
+  assert.equal(symlinkVendorResult.ok, false);
+  assert.ok(symlinkVendorResult.errors.some((e) => e.path === "descriptor.python.vendorDir"));
+});
+
 test("official Python starter template manifest with python.requiresPython and vendorDir passes normalization and preflight", () => {
   const starterManifest = {
     schemaVersion: 2,
@@ -697,6 +841,7 @@ test("Python manifests with schemaVersion 3, 4, and 5 and canonical fields pass 
     const zipBytes = makeZip([
       { name: "plugin.json", data: JSON.stringify(manifest, null, 2) },
       { name: "main.py", data: "def on_enable(ctx):\n    pass\n" },
+      { name: "vendor/helper.py", data: "VALUE = 1\n" },
     ]);
 
     const normalized = normalizeUploadedArchive({

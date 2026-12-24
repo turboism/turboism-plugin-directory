@@ -5,6 +5,7 @@ import { validateCatalogBytes } from "../../lib/catalog-v2/catalog.mjs";
 import {
   formatBytecodeAuditMarkdown,
   scanClassBytes,
+  scanJarBytecode,
 } from "../../lib/submissions/bytecode-scan.mjs";
 import {
   OWNERSHIP_FORMAT,
@@ -265,6 +266,44 @@ test("bytecode scanner parses constant pool across two-slot Long/Double, detects
   });
   assert.ok(md.includes("| Category | Class | Symbol | Declared Permission |"));
   assert.ok(md.includes("process_execution"));
+});
+
+test("bytecode scanner trims whitespace-padded permissions and ignores blank entries", () => {
+  const classBytes = buildSyntheticClassBytes({
+    methodRefs: [
+      { owner: "java/net/Socket", name: "<init>" },
+      { owner: "java/nio/file/Files", name: "writeString" },
+    ],
+  });
+  const jarBytes = makeZip([
+    { name: "com/acme/meshhelper/MeshHelperPlugin.class", data: classBytes },
+  ]);
+
+  const paddedPermissions = [
+    null,
+    "",
+    "   \t  ",
+    { id: "   " },
+    "  turboism.network.fetch  ",
+    { id: "\tturboism.file.write\n" },
+  ];
+
+  const classResult = scanClassBytes(
+    classBytes,
+    "com/acme/meshhelper/MeshHelperPlugin.class",
+    paddedPermissions,
+  );
+  assert.ok(classResult.findings.length > 0);
+  assert.ok(classResult.findings.every((f) => f.declaredPermissionMatched));
+
+  const jarReport = scanJarBytecode(jarBytes, paddedPermissions);
+  assert.equal(jarReport.riskLevel, "medium");
+  assert.deepEqual(jarReport.undeclaredCapabilities, []);
+  assert.ok(jarReport.findings.every((f) => f.declaredPermissionMatched));
+
+  const blankOnlyReport = scanJarBytecode(jarBytes, ["   ", { id: "\t\n" }, null]);
+  assert.equal(blankOnlyReport.riskLevel, "high");
+  assert.deepEqual(blankOnlyReport.undeclaredCapabilities, ["filesystem_io", "network_io"]);
 });
 
 test("runSubmissionPreflight validates clean third-party JAR, extracts i18n/cubism/README, and ingests into catalog + ownership", () => {

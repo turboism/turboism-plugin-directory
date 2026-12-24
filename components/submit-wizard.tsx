@@ -17,46 +17,32 @@ import {
   RefreshCw,
   ShieldAlert,
   ShieldCheck,
-  Sparkles,
   Upload,
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { DiscordIcon, GitHubIcon, GoogleIcon } from "@/components/auth-provider-icons";
 import { trustBadgeClassName } from "@/components/directory-browser";
 import { useLanguage, type Copy } from "@/components/language-provider";
+import { PublisherSignInGate } from "@/components/publisher-sign-in-gate";
+import { usePublisherAuthSession } from "@/components/use-publisher-auth-session";
 import { StatusBanner } from "@/components/ui/status-banner";
 import {
-  AUTH_CHANGED_EVENT,
-  type AuthSessionState,
+  PUBLISHER_SUMMARY_LOCALES,
   type EligibleRepositoryRelease,
   type PreflightIssue,
   type PreflightSuccessResponse,
   type PublicRepositorySummary,
+  type PublisherSummaryLocale,
   type ReleasesLookupResponse,
   type SubmissionApiErrorPayload,
   type SubmitPrSuccessResponse,
-  buildDiscordLoginHref,
-  buildGitHubLoginHref,
-  buildGoogleLoginHref,
-  fetchAuthSession,
   formatByteSize,
   resolveSubmissionErrorMessage,
 } from "@/lib/auth/client";
 import { withBasePath } from "@/lib/base-path.mjs";
+import { OFFICIAL_CATEGORIES } from "@/lib/catalog-v2/categories.mjs";
 import { resolveLocalizedPlugin } from "@/lib/directory-view.mjs";
 import { resolvePluginPublicRoutePath } from "@/lib/submissions/slug-namespace.mjs";
-
-const FIXED_PLUGIN_CATEGORIES = [
-  "modeling",
-  "workflow",
-  "appearance",
-  "analysis",
-  "performance",
-  "integration",
-  "system",
-  "development",
-] as const;
 import {
   CHUNK_BYTE_SIZE,
   CHUNK_UPLOAD_CONCURRENCY,
@@ -70,8 +56,6 @@ import {
 } from "@/lib/submissions/client-chunk-packer";
 import type { ChunkedUploadDescriptor } from "@/lib/submissions/chunk-staging.d.mts";
 
-const SUMMARY_OVERRIDE_LOCALES = ["zh", "en", "ja", "ko"] as const;
-type SummaryOverrideLocale = (typeof SUMMARY_OVERRIDE_LOCALES)[number];
 type SubmissionMode = "upload" | "github";
 
 type SelectedUploadTarget =
@@ -208,8 +192,14 @@ export function SubmitWizard() {
       : "upload";
 
   const [mode, setMode] = useState<SubmissionMode>(initialMode);
-  const [session, setSession] = useState<AuthSessionState | null>(null);
-  const [sessionLoading, setSessionLoading] = useState(true);
+  const { session, loading: sessionLoading } = usePublisherAuthSession({
+    onSession: (next) => {
+      if (next.authenticated && (next.user?.provider ?? "github") !== "github") {
+        // Deep links such as ?mode=github must not reach the disabled import mode.
+        setMode("upload");
+      }
+    },
+  });
 
   // The repository and release APIs only answer GitHub-backed sessions, so the
   // GitHub import mode stays disabled for Discord or Google sign-ins.
@@ -248,7 +238,7 @@ export function SubmitWizard() {
   const [authorOverride, setAuthorOverride] = useState("");
   const [homepageUrl, setHomepageUrl] = useState("");
   const [supportUrl, setSupportUrl] = useState("");
-  const [summaryOverrides, setSummaryOverrides] = useState<Record<SummaryOverrideLocale, string>>({
+  const [summaryOverrides, setSummaryOverrides] = useState<Record<PublisherSummaryLocale, string>>({
     en: "",
     zh: "",
     ja: "",
@@ -277,45 +267,6 @@ export function SubmitWizard() {
       folderInputRef.current.setAttribute("directory", "");
     }
   }, [step, mode, session?.authenticated]);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    const syncSession = (signal?: AbortSignal) => {
-      void fetchAuthSession(signal)
-        .then((next) => {
-          if (!signal?.aborted) {
-            setSession(next);
-            if (next.authenticated && (next.user?.provider ?? "github") !== "github") {
-              // Deep links such as ?mode=github must not reach the disabled import mode.
-              setMode("upload");
-            }
-          }
-        })
-        .catch(() => {
-          if (!signal?.aborted) {
-            setSession(null);
-          }
-        })
-        .finally(() => {
-          if (!signal?.aborted) {
-            setSessionLoading(false);
-          }
-        });
-    };
-
-    syncSession(controller.signal);
-
-    const handleRefresh = () => {
-      syncSession();
-    };
-    window.addEventListener(AUTH_CHANGED_EVENT, handleRefresh);
-    window.addEventListener("pageshow", handleRefresh);
-    return () => {
-      controller.abort();
-      window.removeEventListener(AUTH_CHANGED_EVENT, handleRefresh);
-      window.removeEventListener("pageshow", handleRefresh);
-    };
-  }, []);
 
   const loadUserRepositories = useCallback(async () => {
     setReposLoading(true);
@@ -517,7 +468,7 @@ export function SubmitWizard() {
 
   const buildOverridesPayload = () => {
     const cleanSummaryOverrides: Record<string, string> = {};
-    for (const loc of SUMMARY_OVERRIDE_LOCALES) {
+    for (const loc of PUBLISHER_SUMMARY_LOCALES) {
       const val = summaryOverrides[loc].trim();
       if (val.length > 0) {
         cleanSummaryOverrides[loc] = val;
@@ -797,13 +748,9 @@ export function SubmitWizard() {
     setAcknowledged(false);
   };
 
-  const submitReturnPath = repoQueryParam
+  const returnPath = repoQueryParam
     ? `/submit?repo=${encodeURIComponent(repoQueryParam)}`
     : "/submit";
-  const loginHref = buildGitHubLoginHref(submitReturnPath);
-  const discordLoginHref = buildDiscordLoginHref(submitReturnPath);
-  const googleLoginHref = buildGoogleLoginHref(submitReturnPath);
-  const devMockHref = buildGitHubLoginHref(submitReturnPath, { mock: true });
 
   return (
     <section className="container mx-auto max-w-5xl px-4 py-10 md:px-8">
@@ -823,129 +770,38 @@ export function SubmitWizard() {
         </p>
       </div>
 
-      {sessionLoading ? (
-        <StatusBanner
-          tone="loading"
-          layout="custom"
-          className="rounded-2xl border border-[var(--tb-border)] bg-white p-8 flex items-center gap-3 text-sm text-[var(--tb-muted)]"
+      {sessionLoading || !session?.authenticated ? (
+        <PublisherSignInGate
+          loading={sessionLoading}
+          session={session}
+          returnPath={returnPath}
+          title={copy.submit.loginRequiredTitle}
+          body={copy.submit.loginRequiredIntro}
         >
-          <Loader2 size={18} className="animate-spin text-[var(--tb-violet)]" />
-          {copy.auth.loadingSession}
-        </StatusBanner>
-      ) : !session?.authenticated ? (
-        <div className="space-y-6">
-          <div className="rounded-2xl border border-[var(--tb-border)] bg-white p-6 md:p-8 shadow-sm">
-            <h2 className="text-xl font-bold text-[var(--tb-ink)] mb-2">
-              {copy.submit.loginRequiredTitle}
-            </h2>
-            <p className="text-sm text-[var(--tb-muted)] leading-relaxed mb-6">
-              {copy.submit.loginRequiredIntro}
-            </p>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
-              <div className="rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] p-5">
-                <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-[var(--tb-violet)] mb-3">
-                  {copy.submit.eligibilityTitle}
-                </h3>
-                <ul className="space-y-2 text-sm text-[var(--tb-ink)] list-disc pl-5">
-                  {copy.submit.eligibilityItems.map((item) => (
-                    <li key={item} className="leading-relaxed">
-                      {item}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-
-              <div className="rounded-xl border border-[var(--tb-border)] bg-[var(--tb-soft)]/70 p-5">
-                <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-[var(--tb-violet)] mb-3">
-                  {copy.submit.minimalPermissionsTitle}
-                </h3>
-                <p className="text-sm text-[var(--tb-ink)] leading-relaxed">
-                  {copy.submit.minimalPermissionsBody}
-                </p>
-              </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <div className="rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] p-5">
+              <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-[var(--tb-violet)] mb-3">
+                {copy.submit.eligibilityTitle}
+              </h3>
+              <ul className="space-y-2 text-sm text-[var(--tb-ink)] list-disc pl-5">
+                {copy.submit.eligibilityItems.map((item) => (
+                  <li key={item} className="leading-relaxed">
+                    {item}
+                  </li>
+                ))}
+              </ul>
             </div>
 
-            {!session?.capabilities.oauthConfigured &&
-            !session?.capabilities.discordOauthConfigured &&
-            !session?.capabilities.googleOauthConfigured &&
-            !session?.capabilities.devMockEnabled ? (
-              <StatusBanner tone="warning">{copy.auth.oauthUnavailable}</StatusBanner>
-            ) : (
-              <div className="flex flex-wrap items-center gap-3">
-                {session?.capabilities.oauthConfigured ? (
-                  <a
-                    href={loginHref}
-                    className="inline-flex items-center gap-2 rounded-full bg-[var(--tb-violet)] px-6 py-3 text-sm font-medium text-white shadow-sm hover:bg-[var(--tb-deep)] transition-colors"
-                  >
-                    <GitHubIcon size={18} />
-                    {copy.auth.signInWithGitHub}
-                  </a>
-                ) : (
-                  <button
-                    type="button"
-                    disabled
-                    className="inline-flex cursor-not-allowed items-center gap-2 rounded-full bg-[var(--tb-violet)] px-6 py-3 text-sm font-medium text-white opacity-50"
-                  >
-                    <GitHubIcon size={18} />
-                    {copy.auth.signInWithGitHub}
-                  </button>
-                )}
-
-                {session?.capabilities.discordOauthConfigured ? (
-                  <a
-                    href={discordLoginHref}
-                    className="inline-flex items-center gap-2 rounded-full border border-[var(--tb-border)] bg-white px-5 py-3 text-sm font-medium text-[var(--tb-ink)] shadow-sm transition-colors hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)]"
-                  >
-                    <DiscordIcon size={18} />
-                    {copy.auth.signInWithDiscord}
-                  </a>
-                ) : (
-                  <button
-                    type="button"
-                    disabled
-                    className="inline-flex cursor-not-allowed items-center gap-2 rounded-full border border-[var(--tb-border)] bg-white px-5 py-3 text-sm font-medium text-[var(--tb-ink)] opacity-50"
-                  >
-                    <DiscordIcon size={18} />
-                    {copy.auth.signInWithDiscord}
-                  </button>
-                )}
-
-                {session?.capabilities.googleOauthConfigured ? (
-                  <a
-                    href={googleLoginHref}
-                    className="inline-flex items-center gap-2 rounded-full border border-[var(--tb-border)] bg-white px-5 py-3 text-sm font-medium text-[var(--tb-ink)] shadow-sm transition-colors hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)]"
-                  >
-                    <GoogleIcon size={18} />
-                    {copy.auth.signInWithGoogle}
-                  </a>
-                ) : (
-                  <button
-                    type="button"
-                    disabled
-                    className="inline-flex cursor-not-allowed items-center gap-2 rounded-full border border-[var(--tb-border)] bg-white px-5 py-3 text-sm font-medium text-[var(--tb-ink)] opacity-50"
-                  >
-                    <GoogleIcon size={18} />
-                    {copy.auth.signInWithGoogle}
-                  </button>
-                )}
-
-                {session?.capabilities.devMockEnabled && (
-                  <a
-                    href={devMockHref}
-                    className="inline-flex items-center gap-2 rounded-full border border-amber-400 bg-amber-50 px-5 py-3 text-sm font-medium text-amber-950 hover:bg-amber-100 transition-colors"
-                  >
-                    <Sparkles size={16} className="text-amber-700" />
-                    <span>{copy.auth.devPreviewSignIn}</span>
-                    <span className="rounded bg-amber-200 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase">
-                      {copy.auth.devPreviewBadge}
-                    </span>
-                  </a>
-                )}
-              </div>
-            )}
+            <div className="rounded-xl border border-[var(--tb-border)] bg-[var(--tb-soft)]/70 p-5">
+              <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-[var(--tb-violet)] mb-3">
+                {copy.submit.minimalPermissionsTitle}
+              </h3>
+              <p className="text-sm text-[var(--tb-ink)] leading-relaxed">
+                {copy.submit.minimalPermissionsBody}
+              </p>
+            </div>
           </div>
-        </div>
+        </PublisherSignInGate>
       ) : (
         <div className="space-y-6">
           <div className="flex flex-wrap items-center gap-3">
@@ -1447,9 +1303,9 @@ function OptionalOverridesPanel({
   onHomepageUrlChange: (val: string) => void;
   supportUrl: string;
   onSupportUrlChange: (val: string) => void;
-  summaryOverrides: Record<SummaryOverrideLocale, string>;
+  summaryOverrides: Record<PublisherSummaryLocale, string>;
   onSummaryOverridesChange: React.Dispatch<
-    React.SetStateAction<Record<SummaryOverrideLocale, string>>
+    React.SetStateAction<Record<PublisherSummaryLocale, string>>
   >;
 }) {
   return (
@@ -1485,7 +1341,7 @@ function OptionalOverridesPanel({
                 className="tb-focus-ring w-full rounded-xl border border-[var(--tb-border)] bg-white px-3 py-2 text-sm text-[var(--tb-ink)] focus:border-[var(--tb-violet)]"
               >
                 <option value="">{copy.submit.categoryFromManifestOption}</option>
-                {FIXED_PLUGIN_CATEGORIES.map((cat) => (
+                {OFFICIAL_CATEGORIES.map((cat) => (
                   <option key={cat} value={cat}>
                     {copy.categoryNames[cat] ?? cat} ({cat})
                   </option>
@@ -1540,7 +1396,7 @@ function OptionalOverridesPanel({
           {copy.submit.summaryOverridesLabel}
         </span>
         <div className="space-y-2.5">
-          {SUMMARY_OVERRIDE_LOCALES.map((loc) => (
+          {PUBLISHER_SUMMARY_LOCALES.map((loc) => (
             <label key={loc} className="flex items-center gap-3">
               <span className="w-16 shrink-0 text-xs font-medium text-[var(--tb-ink)]">
                 {copy.submit.summaryLocaleLabels[loc]}

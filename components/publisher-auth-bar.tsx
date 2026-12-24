@@ -4,13 +4,12 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { FolderGit2, LogIn, LogOut, PlusCircle, User, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { DiscordIcon, GitHubIcon, GoogleIcon } from "@/components/auth-provider-icons";
 import { useLanguage } from "@/components/language-provider";
+import { usePublisherAuthSession } from "@/components/use-publisher-auth-session";
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import {
-  AUTH_CHANGED_EVENT,
-  type AuthSessionState,
   buildDiscordLoginHref,
   buildGitHubLoginHref,
   buildGoogleLoginHref,
@@ -26,47 +25,13 @@ import {
 export function PublisherAuthBar() {
   const { copy } = useLanguage();
   const pathname = usePathname() || "/";
-  const [session, setSession] = useState<AuthSessionState | null>(null);
-  const [loading, setLoading] = useState(true);
+  const { session, loading, setSession } = usePublisherAuthSession();
   const [signingOut, setSigningOut] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   const [signInReturnPath, setSignInReturnPath] = useState<string | null>(null);
   const signInButtonRef = useRef<HTMLButtonElement | null>(null);
   const nominateButtonRef = useRef<HTMLButtonElement | null>(null);
   const finalFocusRef = useRef<HTMLButtonElement | null>(null);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    const syncSession = (signal?: AbortSignal) => {
-      void fetchAuthSession(signal)
-        .then((nextSession) => {
-          if (!signal?.aborted) {
-            setSession(nextSession);
-          }
-        })
-        .catch(() => {
-          if (!signal?.aborted) {
-            setSession(null);
-          }
-        })
-        .finally(() => {
-          if (!signal?.aborted) {
-            setLoading(false);
-          }
-        });
-    };
-
-    syncSession(controller.signal);
-
-    const handleRefresh = () => syncSession();
-    window.addEventListener(AUTH_CHANGED_EVENT, handleRefresh);
-    window.addEventListener("pageshow", handleRefresh);
-    return () => {
-      controller.abort();
-      window.removeEventListener(AUTH_CHANGED_EVENT, handleRefresh);
-      window.removeEventListener("pageshow", handleRefresh);
-    };
-  }, []);
 
   const handleSignOut = async () => {
     setSigningOut(true);
@@ -81,9 +46,32 @@ export function PublisherAuthBar() {
 
   const returnPath = pathname.startsWith("/") ? pathname : `/${pathname}`;
   const modalReturnPath = signInReturnPath ?? returnPath;
-  const githubHref = buildGitHubLoginHref(modalReturnPath);
-  const discordHref = buildDiscordLoginHref(modalReturnPath);
-  const googleHref = buildGoogleLoginHref(modalReturnPath);
+  const oauthProviders = [
+    {
+      id: "github",
+      label: copy.auth.signInWithGitHub,
+      href: buildGitHubLoginHref(modalReturnPath),
+      configured: Boolean(session?.capabilities.oauthConfigured),
+      primary: true,
+      icon: <GitHubIcon size={16} />,
+    },
+    {
+      id: "discord",
+      label: copy.auth.signInWithDiscord,
+      href: buildDiscordLoginHref(modalReturnPath),
+      configured: Boolean(session?.capabilities.discordOauthConfigured),
+      primary: false,
+      icon: <DiscordIcon size={16} />,
+    },
+    {
+      id: "google",
+      label: copy.auth.signInWithGoogle,
+      href: buildGoogleLoginHref(modalReturnPath),
+      configured: Boolean(session?.capabilities.googleOauthConfigured),
+      primary: false,
+      icon: <GoogleIcon size={16} />,
+    },
+  ] as const;
 
   const openSignInModal = (trigger: HTMLButtonElement | null, returnTo: string | null) => {
     finalFocusRef.current = trigger;
@@ -186,60 +174,35 @@ export function PublisherAuthBar() {
             </DialogClose>
           </div>
           <div className="flex flex-col gap-2.5">
-            {session?.capabilities.oauthConfigured ? (
-              <a
-                href={githubHref}
-                className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-[var(--tb-violet)] bg-[var(--tb-violet)] px-4 text-sm font-medium text-white transition-colors hover:bg-[var(--tb-deep)]"
-              >
-                <GitHubIcon size={16} />
-                {copy.auth.signInWithGitHub}
-              </a>
-            ) : (
-              <button
-                type="button"
-                disabled
-                className="inline-flex min-h-[44px] w-full cursor-not-allowed items-center justify-center gap-2 rounded-xl border border-[var(--tb-violet)] bg-[var(--tb-violet)] px-4 text-sm font-medium text-white opacity-50"
-              >
-                <GitHubIcon size={16} />
-                {copy.auth.signInWithGitHub}
-              </button>
-            )}
-            {session?.capabilities.discordOauthConfigured ? (
-              <a
-                href={discordHref}
-                className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-[var(--tb-border)] bg-white px-4 text-sm font-medium text-[var(--tb-ink)] transition-colors hover:bg-[var(--tb-soft)]"
-              >
-                <DiscordIcon size={16} />
-                {copy.auth.signInWithDiscord}
-              </a>
-            ) : (
-              <button
-                type="button"
-                disabled
-                className="inline-flex min-h-[44px] w-full cursor-not-allowed items-center justify-center gap-2 rounded-xl border border-[var(--tb-border)] bg-white px-4 text-sm font-medium text-[var(--tb-ink)] opacity-50"
-              >
-                <DiscordIcon size={16} />
-                {copy.auth.signInWithDiscord}
-              </button>
-            )}
-            {session?.capabilities.googleOauthConfigured ? (
-              <a
-                href={googleHref}
-                className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-[var(--tb-border)] bg-white px-4 text-sm font-medium text-[var(--tb-ink)] transition-colors hover:bg-[var(--tb-soft)]"
-              >
-                <GoogleIcon size={16} />
-                {copy.auth.signInWithGoogle}
-              </a>
-            ) : (
-              <button
-                type="button"
-                disabled
-                className="inline-flex min-h-[44px] w-full cursor-not-allowed items-center justify-center gap-2 rounded-xl border border-[var(--tb-border)] bg-white px-4 text-sm font-medium text-[var(--tb-ink)] opacity-50"
-              >
-                <GoogleIcon size={16} />
-                {copy.auth.signInWithGoogle}
-              </button>
-            )}
+            {oauthProviders.map((provider) => {
+              const toneClass = provider.primary
+                ? "border-[var(--tb-violet)] bg-[var(--tb-violet)] text-white"
+                : "border-[var(--tb-border)] bg-white text-[var(--tb-ink)]";
+              const hoverClass = provider.primary
+                ? "hover:bg-[var(--tb-deep)]"
+                : "hover:bg-[var(--tb-soft)]";
+
+              return provider.configured ? (
+                <a
+                  key={provider.id}
+                  href={provider.href}
+                  className={`inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border px-4 text-sm font-medium transition-colors ${toneClass} ${hoverClass}`}
+                >
+                  {provider.icon}
+                  {provider.label}
+                </a>
+              ) : (
+                <button
+                  key={provider.id}
+                  type="button"
+                  disabled
+                  className={`inline-flex min-h-[44px] w-full cursor-not-allowed items-center justify-center gap-2 rounded-xl border px-4 text-sm font-medium opacity-50 ${toneClass}`}
+                >
+                  {provider.icon}
+                  {provider.label}
+                </button>
+              );
+            })}
           </div>
         </DialogContent>
       </Dialog>

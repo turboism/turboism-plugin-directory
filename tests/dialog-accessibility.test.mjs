@@ -32,14 +32,20 @@ test("PublisherAuthBar uses Base UI Dialog and removes manual Escape listener", 
 test("PublisherAuthBar renders disabled buttons for unconfigured Discord and Google OAuth providers", () => {
   assert.doesNotMatch(publisherAuthBar, /pointer-events-none/);
   assert.doesNotMatch(publisherAuthBar, /aria-disabled=/);
+  assert.match(
+    publisherAuthBar,
+    /copy\.auth\.signInWithDiscord[\s\S]*?discordOauthConfigured/,
+    "Discord OAuth provider must bind copy.auth.signInWithDiscord to discordOauthConfigured",
+  );
+  assert.match(
+    publisherAuthBar,
+    /copy\.auth\.signInWithGoogle[\s\S]*?googleOauthConfigured/,
+    "Google OAuth provider must bind copy.auth.signInWithGoogle to googleOauthConfigured",
+  );
   const disabledButtons =
     publisherAuthBar.match(/<button[\s\S]*?type="button"[\s\S]*?disabled[\s\S]*?<\/button>/g) ?? [];
   assert.ok(
-    disabledButtons.some((snippet) => snippet.includes("copy.auth.signInWithDiscord")),
-    "Unconfigured Discord OAuth must render a disabled button",
-  );
-  assert.ok(
-    disabledButtons.some((snippet) => snippet.includes("copy.auth.signInWithGoogle")),
-    "Unconfigured Google OAuth must render a disabled button",
+    disabledButtons.some((snippet) => snippet.includes("{provider.label}")),
+    'Unconfigured OAuth providers must render a native disabled <button type="button" disabled>',
   );
 });

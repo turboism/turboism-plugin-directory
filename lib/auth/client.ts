@@ -14,6 +14,9 @@ import type { PreflightIssue, SubmissionManifest } from "@/lib/submissions/prefl
 
 export const AUTH_CHANGED_EVENT = "turboism:auth-changed";
 
+export const PUBLISHER_SUMMARY_LOCALES = ["zh", "en", "ja", "ko"] as const;
+export type PublisherSummaryLocale = (typeof PUBLISHER_SUMMARY_LOCALES)[number];
+
 const BYTES_PER_KIB = 1024;
 const BYTES_PER_MIB = 1024 * 1024;
 

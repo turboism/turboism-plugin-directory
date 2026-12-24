@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 const read = (relPath) => readFileSync(new URL(`../${relPath}`, import.meta.url), "utf8");
 
 const publisherAuthBar = read("components/publisher-auth-bar.tsx");
+const publisherSignInGate = read("components/publisher-sign-in-gate.tsx");
 const submitWizard = read("components/submit-wizard.tsx");
 const providerIcons = read("components/auth-provider-icons.tsx");
 const languageProvider = read("components/language-provider.tsx");
@@ -21,12 +22,13 @@ test("provider icons module exports GitHub, Discord, and Google marks as decorat
 test("sign-in modal labels each provider with its brand mark instead of the generic arrow", () => {
   assert.doesNotMatch(publisherAuthBar, /<LogIn size=\{15\}/);
   assert.match(publisherAuthBar, /from "@\/components\/auth-provider-icons"/);
-  assert.match(publisherAuthBar, /<GitHubIcon size=\{16\} \/>\s*\{copy\.auth\.signInWithGitHub\}/);
+  assert.match(publisherAuthBar, /copy\.auth\.signInWithGitHub[\s\S]*?<GitHubIcon size=\{16\} \/>/);
   assert.match(
     publisherAuthBar,
-    /<DiscordIcon size=\{16\} \/>\s*\{copy\.auth\.signInWithDiscord\}/,
+    /copy\.auth\.signInWithDiscord[\s\S]*?<DiscordIcon size=\{16\} \/>/,
   );
-  assert.match(publisherAuthBar, /<GoogleIcon size=\{16\} \/>\s*\{copy\.auth\.signInWithGoogle\}/);
+  assert.match(publisherAuthBar, /copy\.auth\.signInWithGoogle[\s\S]*?<GoogleIcon size=\{16\} \/>/);
+  assert.match(publisherAuthBar, /\{provider\.icon\}\s*\{provider\.label\}/);
 });
 
 test("unauthenticated submit entry opens the sign-in modal instead of routing to /submit", () => {
@@ -40,14 +42,20 @@ test("unauthenticated submit entry opens the sign-in modal instead of routing to
 });
 
 test("submit page offers every configured sign-in provider", () => {
-  assert.match(submitWizard, /buildDiscordLoginHref/);
-  assert.match(submitWizard, /buildGoogleLoginHref/);
-  assert.match(submitWizard, /href=\{discordLoginHref\}/);
-  assert.match(submitWizard, /href=\{googleLoginHref\}/);
-  assert.match(submitWizard, /\{copy\.auth\.signInWithDiscord\}/);
-  assert.match(submitWizard, /\{copy\.auth\.signInWithGoogle\}/);
-  assert.match(submitWizard, /session\?\.capabilities\.discordOauthConfigured/);
-  assert.match(submitWizard, /session\?\.capabilities\.googleOauthConfigured/);
+  assert.match(submitWizard, /<PublisherSignInGate\b/);
+  assert.match(publisherSignInGate, /buildGitHubLoginHref\(returnPath\)/);
+  assert.match(publisherSignInGate, /buildDiscordLoginHref\(returnPath\)/);
+  assert.match(publisherSignInGate, /buildGoogleLoginHref\(returnPath\)/);
+  assert.match(publisherSignInGate, /<GitHubIcon size=\{18\} \/>/);
+  assert.match(publisherSignInGate, /<DiscordIcon size=\{18\} \/>/);
+  assert.match(publisherSignInGate, /<GoogleIcon size=\{18\} \/>/);
+  assert.match(publisherSignInGate, /copy\.auth\.signInWithGitHub/);
+  assert.match(publisherSignInGate, /copy\.auth\.signInWithDiscord/);
+  assert.match(publisherSignInGate, /copy\.auth\.signInWithGoogle/);
+  assert.match(publisherSignInGate, /session\?\.capabilities\.oauthConfigured/);
+  assert.match(publisherSignInGate, /session\?\.capabilities\.discordOauthConfigured/);
+  assert.match(publisherSignInGate, /session\?\.capabilities\.googleOauthConfigured/);
+  assert.match(publisherSignInGate, /href=\{provider\.href\}/);
 });
 
 test("submit page disables the GitHub release import for non-GitHub sessions", () => {

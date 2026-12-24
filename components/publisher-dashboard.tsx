@@ -11,18 +11,18 @@ import {
   FolderGit2,
   GitPullRequest,
   Loader2,
-  LogIn,
   Package,
   Pencil,
   PlusCircle,
   RefreshCw,
-  Sparkles,
   Undo2,
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { trustBadgeClassName } from "@/components/directory-browser";
 import { useLanguage } from "@/components/language-provider";
+import { PublisherSignInGate } from "@/components/publisher-sign-in-gate";
+import { usePublisherAuthSession } from "@/components/use-publisher-auth-session";
 import {
   Dialog,
   DialogClose,
@@ -35,37 +35,24 @@ import {
 import { StatusBanner } from "@/components/ui/status-banner";
 import { resolvePluginPublicRoutePath } from "@/lib/submissions/slug-namespace.mjs";
 import {
-  AUTH_CHANGED_EVENT,
-  type AuthSessionState,
+  PUBLISHER_SUMMARY_LOCALES,
   type AuthorCatalogedPlugin,
   type AuthorSubmissionPrItem,
   type PluginMetadataUpdateResponse,
   type PluginVisibilityUpdateResponse,
   type PreflightIssue,
+  type PublisherSummaryLocale,
   type SubmissionApiErrorPayload,
   type SubmissionsMineResponse,
-  buildGitHubLoginHref,
   extractRepoFullName,
-  fetchAuthSession,
   resolveSubmissionErrorMessage,
 } from "@/lib/auth/client";
 import { withBasePath } from "@/lib/base-path.mjs";
+import { OFFICIAL_CATEGORIES } from "@/lib/catalog-v2/categories.mjs";
 import type { PluginTrust } from "@/lib/directory";
 
 const PR_VERSION_PATTERN = /\bv([0-9]+\.[0-9]+\.[0-9]+)\b/;
 const DIRECTORY_HOSTED_REPO_LOWER = "turboism/turboism-plugin-directory";
-const EDITABLE_PLUGIN_CATEGORIES = [
-  "modeling",
-  "workflow",
-  "appearance",
-  "analysis",
-  "performance",
-  "integration",
-  "system",
-  "development",
-] as const;
-const SUMMARY_EDIT_LOCALES = ["zh", "en", "ja", "ko"] as const;
-type SummaryEditLocale = (typeof SUMMARY_EDIT_LOCALES)[number];
 const TAG_SPLIT_PATTERN = /[,，\s]+/;
 const MAX_AUTHOR_LENGTH = 120;
 const MAX_SUMMARY_LENGTH = 500;
@@ -102,8 +89,7 @@ function extractTargetVersion(title: string): string | null {
 export function PublisherDashboard() {
   const { copy } = useLanguage();
   const router = useRouter();
-  const [session, setSession] = useState<AuthSessionState | null>(null);
-  const [sessionLoading, setSessionLoading] = useState(true);
+  const { session, loading: sessionLoading } = usePublisherAuthSession();
   const [data, setData] = useState<SubmissionsMineResponse | null>(null);
   const [loadingMine, setLoadingMine] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -116,7 +102,7 @@ export function PublisherDashboard() {
   const [editTagsInput, setEditTagsInput] = useState("");
   const [editHomepageUrl, setEditHomepageUrl] = useState("");
   const [editSupportUrl, setEditSupportUrl] = useState("");
-  const [editSummaries, setEditSummaries] = useState<Record<SummaryEditLocale, string>>({
+  const [editSummaries, setEditSummaries] = useState<Record<PublisherSummaryLocale, string>>({
     zh: "",
     en: "",
     ja: "",
@@ -339,41 +325,6 @@ export function PublisherDashboard() {
   );
 
   useEffect(() => {
-    const controller = new AbortController();
-    const syncSession = (signal?: AbortSignal) => {
-      void fetchAuthSession(signal)
-        .then((next) => {
-          if (!signal?.aborted) {
-            setSession(next);
-          }
-        })
-        .catch(() => {
-          if (!signal?.aborted) {
-            setSession(null);
-          }
-        })
-        .finally(() => {
-          if (!signal?.aborted) {
-            setSessionLoading(false);
-          }
-        });
-    };
-
-    syncSession(controller.signal);
-
-    const handleRefresh = () => {
-      syncSession();
-    };
-    window.addEventListener(AUTH_CHANGED_EVENT, handleRefresh);
-    window.addEventListener("pageshow", handleRefresh);
-    return () => {
-      controller.abort();
-      window.removeEventListener(AUTH_CHANGED_EVENT, handleRefresh);
-      window.removeEventListener("pageshow", handleRefresh);
-    };
-  }, []);
-
-  useEffect(() => {
     if (!session?.authenticated) return;
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
@@ -390,9 +341,6 @@ export function PublisherDashboard() {
   const catalogedPlugins = activeData?.catalogedPlugins ?? [];
   const isConfirmingHide =
     confirmHidePlugin !== null && togglingPluginId === confirmHidePlugin.pluginId;
-
-  const loginHref = buildGitHubLoginHref("/dashboard");
-  const devMockHref = buildGitHubLoginHref("/dashboard", { mock: true });
 
   return (
     <section className="container mx-auto max-w-7xl px-4 py-10 md:px-8">
@@ -435,53 +383,15 @@ export function PublisherDashboard() {
         )}
       </div>
 
-      {sessionLoading ? (
-        <StatusBanner
-          tone="loading"
-          layout="custom"
-          className="rounded-2xl border border-[var(--tb-border)] bg-white p-8 flex items-center gap-3 text-sm text-[var(--tb-muted)]"
-        >
-          <Loader2 size={18} className="animate-spin text-[var(--tb-violet)]" />
-          {copy.auth.loadingSession}
-        </StatusBanner>
-      ) : !session?.authenticated ? (
-        <div className="rounded-2xl border border-[var(--tb-border)] bg-white p-6 md:p-8 shadow-sm space-y-6 max-w-3xl">
-          <div>
-            <h2 className="text-xl font-bold text-[var(--tb-ink)] mb-2">
-              {copy.dashboard.loginRequiredTitle}
-            </h2>
-            <p className="text-sm text-[var(--tb-muted)] max-w-2xl leading-relaxed">
-              {copy.dashboard.loginRequiredBody}
-            </p>
-          </div>
-
-          {!session?.capabilities.oauthConfigured && !session?.capabilities.devMockEnabled ? (
-            <StatusBanner tone="warning">{copy.auth.oauthUnavailable}</StatusBanner>
-          ) : (
-            <div className="flex flex-wrap items-center gap-3">
-              <a
-                href={loginHref}
-                className="inline-flex items-center gap-2 rounded-full bg-[var(--tb-violet)] px-6 py-3 text-sm font-medium text-white shadow-sm hover:bg-[var(--tb-deep)] transition-colors"
-              >
-                <LogIn size={16} />
-                {copy.auth.signInWithGitHub}
-              </a>
-
-              {session?.capabilities.devMockEnabled && (
-                <a
-                  href={devMockHref}
-                  className="inline-flex items-center gap-2 rounded-full border border-amber-400 bg-amber-50 px-5 py-3 text-sm font-medium text-amber-950 hover:bg-amber-100 transition-colors"
-                >
-                  <Sparkles size={16} className="text-amber-700" />
-                  <span>{copy.auth.devPreviewSignIn}</span>
-                  <span className="rounded bg-amber-200 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase">
-                    {copy.auth.devPreviewBadge}
-                  </span>
-                </a>
-              )}
-            </div>
-          )}
-        </div>
+      {sessionLoading || !session?.authenticated ? (
+        <PublisherSignInGate
+          loading={sessionLoading}
+          session={session}
+          returnPath="/dashboard"
+          title={copy.dashboard.loginRequiredTitle}
+          body={copy.dashboard.loginRequiredBody}
+          cardClassName="max-w-3xl"
+        />
       ) : !activeData && !error ? (
         <StatusBanner
           tone="loading"
@@ -961,7 +871,7 @@ export function PublisherDashboard() {
                   onChange={(event) => setEditCategory(event.target.value)}
                   className="tb-focus-ring w-full rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] px-3 py-2 text-sm text-[var(--tb-ink)] focus:border-[var(--tb-violet)]"
                 >
-                  {EDITABLE_PLUGIN_CATEGORIES.map((cat) => (
+                  {OFFICIAL_CATEGORIES.map((cat) => (
                     <option key={cat} value={cat}>
                       {copy.categoryNames[cat] ?? cat} ({cat})
                     </option>
@@ -1016,7 +926,7 @@ export function PublisherDashboard() {
                 {copy.submit.summaryOverridesLabel}
               </span>
               <div className="space-y-2.5">
-                {SUMMARY_EDIT_LOCALES.map((loc) => (
+                {PUBLISHER_SUMMARY_LOCALES.map((loc) => (
                   <label key={loc} className="flex items-center gap-3">
                     <span className="w-16 shrink-0 text-xs font-medium text-[var(--tb-ink)]">
                       {copy.submit.summaryLocaleLabels[loc]}

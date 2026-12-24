@@ -75,6 +75,13 @@ test("publisher-dashboard.tsx adopts StatusBanner with onDismiss and leaves anno
   assert.match(announcement, /role="status"/);
 });
 
+test("publisher-sign-in-gate.tsx adopts StatusBanner for loading and OAuth warning states", () => {
+  const gate = read("components/publisher-sign-in-gate.tsx");
+  assert.match(gate, /from "@\/components\/ui\/status-banner"/);
+  assert.match(gate, /<StatusBanner[\s\S]*?tone="loading"/);
+  assert.match(gate, /<StatusBanner tone="warning">/);
+});
+
 test("directory-browser.tsx avoids prohibited aria-label on spans/divs, enforces like button target size and Label in Name, and localizes labels", () => {
   const browser = read("components/directory-browser.tsx");
 

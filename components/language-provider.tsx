@@ -167,6 +167,11 @@ export type DashboardCopy = {
   visibilityUpdatedHiddenNotice: string;
   visibilityUpdatedVisibleNotice: string;
   visibilitySimulatedSuffix: string;
+  visibilityUndoButton: string;
+  hideConfirmTitle: string;
+  hideConfirmDescription: string;
+  hideConfirmCancelButton: string;
+  hideConfirmConfirmButton: string;
   editMetadataButton: string;
   editMetadataTitle: string;
   editMetadataSubtitle: string;
@@ -633,6 +638,12 @@ const copy: Record<Language, Copy> = {
       visibilityUpdatedVisibleNotice:
         "플러그인을 마켓에 다시 표시하도록 설정했습니다. 카탈로그 동기화 후 반영됩니다.",
       visibilitySimulatedSuffix: "(로컬 미리보기 시뮬레이션)",
+      visibilityUndoButton: "실행 취소",
+      hideConfirmTitle: "공개 디렉터리에서 플러그인을 숨기시겠습니까?",
+      hideConfirmDescription:
+        "이 플러그인을 숨기면 공개 플러그인 디렉터리에서 즉시 제외됩니다. 이 콘솔에서 언제든지 다시 표시할 수 있습니다.",
+      hideConfirmCancelButton: "취소",
+      hideConfirmConfirmButton: "플러그인 숨기기",
       editMetadataButton: "정보 편집",
       editMetadataTitle: "플러그인 기본 정보 편집",
       editMetadataSubtitle: "업로드 시 수동으로 입력한 표시 정보를 수정합니다.",
@@ -1042,6 +1053,12 @@ const copy: Record<Language, Copy> = {
       visibilityUpdatedVisibleNotice:
         "Plugin marked as visible. The public directory will update after catalog sync completes.",
       visibilitySimulatedSuffix: "(local preview simulation)",
+      visibilityUndoButton: "Undo",
+      hideConfirmTitle: "Hide plugin from public directory?",
+      hideConfirmDescription:
+        "Hiding this plugin removes it from the public plugin directory immediately. You can make it visible again at any time from this console.",
+      hideConfirmCancelButton: "Cancel",
+      hideConfirmConfirmButton: "Hide plugin",
       editMetadataButton: "Edit info",
       editMetadataTitle: "Edit plugin basic info",
       editMetadataSubtitle:
@@ -1442,6 +1459,12 @@ const copy: Record<Language, Copy> = {
       visibilityUpdatedHiddenNotice: "已将插件设为隐藏，目录自动同步完成后生效。",
       visibilityUpdatedVisibleNotice: "已恢复插件在市场中的显示，目录自动同步完成后生效。",
       visibilitySimulatedSuffix: "（本地预览模拟）",
+      visibilityUndoButton: "撤销",
+      hideConfirmTitle: "确定从公开目录中隐藏此插件吗？",
+      hideConfirmDescription:
+        "隐藏后，该插件将立即从公开插件目录中移除。您可以随时在此控制台恢复显示。",
+      hideConfirmCancelButton: "取消",
+      hideConfirmConfirmButton: "确认隐藏",
       editMetadataButton: "编辑信息",
       editMetadataTitle: "编辑插件基本信息",
       editMetadataSubtitle: "修改上传时可手动填写的展示信息。",
@@ -1843,6 +1866,12 @@ const copy: Record<Language, Copy> = {
       visibilityUpdatedVisibleNotice:
         "プラグインを再表示に設定しました。カタログ同期後に反映されます。",
       visibilitySimulatedSuffix: "（ローカルプレビュー）",
+      visibilityUndoButton: "元に戻す",
+      hideConfirmTitle: "公開ディレクトリからプラグインを非表示にしますか？",
+      hideConfirmDescription:
+        "このプラグインを非表示にすると、公開プラグインディレクトリから直ちに除外されます。このコンソールからいつでも再表示できます。",
+      hideConfirmCancelButton: "キャンセル",
+      hideConfirmConfirmButton: "非表示にする",
       editMetadataButton: "基本情報を編集",
       editMetadataTitle: "プラグイン基本情報の編集",
       editMetadataSubtitle: "アップロード時に手動入力した表示情報を更新します。",

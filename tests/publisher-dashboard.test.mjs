@@ -1,0 +1,79 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const read = (relPath) => readFileSync(new URL(`../${relPath}`, import.meta.url), "utf8");
+
+test("PublisherDashboard gates Hide behind an accessible Base UI Dialog with focus restoration and keeps Show single-click", () => {
+  const dashboard = read("components/publisher-dashboard.tsx");
+
+  // Trigger captures button ref and opens confirmation dialog for visible plugins,
+  // while hidden plugins call handleToggleVisibility(plugin, false) directly.
+  assert.match(dashboard, /if \(isHidden\) \{\s*void handleToggleVisibility\(plugin, false\);/);
+  assert.match(dashboard, /hideTriggerRef\.current = event\.currentTarget;/);
+  assert.match(dashboard, /setConfirmHidePlugin\(plugin\);/);
+
+  // Dialog uses shared Base UI primitives with finalFocus restoration, title, description,
+  // plugin name + pluginId display, Cancel, and Confirm buttons.
+  assert.match(dashboard, /finalFocus=\{hideTriggerRef\}/);
+  assert.match(dashboard, /copy\.dashboard\.hideConfirmTitle/);
+  assert.match(dashboard, /copy\.dashboard\.hideConfirmDescription/);
+  assert.match(dashboard, /confirmHidePlugin\.name/);
+  assert.match(dashboard, /confirmHidePlugin\.pluginId/);
+  assert.match(dashboard, /copy\.dashboard\.hideConfirmCancelButton/);
+  assert.match(dashboard, /copy\.dashboard\.hideConfirmConfirmButton/);
+  assert.match(dashboard, /void handleToggleVisibility\(confirmHidePlugin, true\)/);
+});
+
+test("PublisherDashboard provides an inline Undo button after hiding and clears stale undo state", () => {
+  const dashboard = read("components/publisher-dashboard.tsx");
+
+  assert.match(
+    dashboard,
+    /undoPlugin:\s*payload\.hidden \? \{ \.\.\.plugin, hidden: true \} : undefined/,
+  );
+  assert.match(dashboard, /visibilityNotice\.undoPlugin/);
+  assert.match(dashboard, /void handleToggleVisibility\(visibilityNotice\.undoPlugin!, false\)/);
+  assert.match(dashboard, /copy\.dashboard\.visibilityUndoButton/);
+
+  // Clears visibilityNotice (including stale undoPlugin) on reload, toggle start, and dismiss.
+  const clearMatches = dashboard.match(/setVisibilityNotice\(null\)/g) ?? [];
+  assert.ok(
+    clearMatches.length >= 4,
+    `Expected setVisibilityNotice(null) on loadMine, handleToggleVisibility, handleSaveMetadata, and onDismiss, found ${clearMatches.length}`,
+  );
+});
+
+test("PublisherDashboard suppresses empty panels on initial load failure and renders an inline Retry button", () => {
+  const dashboard = read("components/publisher-dashboard.tsx");
+
+  // Error StatusBanner renders an inline Retry button using copy.retryAction with loading state.
+  assert.match(dashboard, /<StatusBanner tone="error">/);
+  assert.match(dashboard, /onClick=\{\(\) => void loadMine\(\)\}/);
+  assert.match(dashboard, /disabled=\{loadingMine\}/);
+  assert.match(dashboard, /copy\.retryAction/);
+
+  // Two-column grid is guarded by activeData so failed initial loads never show 0-count panels.
+  assert.match(
+    dashboard,
+    /\{activeData && \(\s*<div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">/,
+  );
+});
+
+test("language-provider.tsx defines all new hide confirmation and undo copy keys across all four locales", () => {
+  const provider = read("components/language-provider.tsx");
+  for (const key of [
+    "visibilityUndoButton",
+    "hideConfirmTitle",
+    "hideConfirmDescription",
+    "hideConfirmCancelButton",
+    "hideConfirmConfirmButton",
+  ]) {
+    const matches = provider.match(new RegExp(`\\b${key}:`, "g")) ?? [];
+    assert.equal(
+      matches.length,
+      5,
+      `Expected ${key} in DashboardCopy type plus all 4 locales (ko, en, zh, ja), found ${matches.length}`,
+    );
+  }
+});

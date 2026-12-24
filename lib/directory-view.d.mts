@@ -1,5 +1,6 @@
 export type PluginTrust = "official" | "reviewed-third-party";
 export type PluginChannel = "stable" | "preview";
+export type PluginRuntime = "java" | "python";
 export type VerificationState = "verified" | "pending-current-version" | "withdrawn";
 export type CatalogLocale = "en" | "zh-Hans" | "zh-Hant" | "ja" | "ko";
 
@@ -47,6 +48,7 @@ export interface PluginReleaseEntry {
   descriptorSha256: string;
   size: number;
   hotReload?: boolean;
+  runtime: PluginRuntime;
 }
 
 export interface PluginEntry {
@@ -83,6 +85,7 @@ export interface PluginEntry {
   descriptorSha256: string;
   size: number;
   hotReload: boolean;
+  runtime: PluginRuntime;
   sourceRevision?: string;
   releases: PluginReleaseEntry[];
   verifiedRelease: string;
@@ -219,7 +222,7 @@ export function filterPlugins<
     | "tags"
     | "latestVersion"
     | "cubismVersions"
-  > & { trust?: PluginTrust },
+  > & { trust?: PluginTrust; runtime?: PluginRuntime },
 >(
   entries: readonly T[],
   query: string,
@@ -229,6 +232,7 @@ export function filterPlugins<
   selectedAuthor?: string | null,
   selectedLicense?: string | null,
   selectedTrust?: PluginTrust | null,
+  selectedRuntime?: PluginRuntime | null,
 ): T[];
 
 export function resolveExternalPluginLink(

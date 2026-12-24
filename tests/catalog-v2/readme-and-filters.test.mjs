@@ -632,3 +632,83 @@ test("catalog validation accepts optional release.hotReload boolean", () => {
   assert.equal(bad.ok, false);
   assert.match(bad.errors[0].message, /boolean/);
 });
+
+test("filterPlugins filters by selectedRuntime and defaults omitted runtime to java", () => {
+  const samplePlugins = [
+    {
+      id: "plugin.java.implicit",
+      slug: "java-implicit",
+      name: "Java Implicit",
+      summary: "Implicit java plugin",
+      author: "Alice",
+      license: "MIT",
+      category: "workflow",
+      tags: ["java"],
+      trust: "official",
+    },
+    {
+      id: "plugin.python.one",
+      slug: "python-one",
+      name: "Python One",
+      summary: "Python plugin",
+      author: "Bob",
+      license: "MIT",
+      category: "workflow",
+      tags: ["python"],
+      trust: "reviewed-third-party",
+      runtime: "python",
+    },
+  ];
+
+  const onlyPython = filterPlugins(samplePlugins, "", null, null, "en", null, null, null, "python");
+  assert.deepEqual(
+    onlyPython.map((p) => p.id),
+    ["plugin.python.one"],
+  );
+
+  const onlyJava = filterPlugins(samplePlugins, "", null, null, "en", null, null, null, "java");
+  assert.deepEqual(
+    onlyJava.map((p) => p.id),
+    ["plugin.java.implicit"],
+  );
+
+  const allRuntimes = filterPlugins(samplePlugins, "", null, null, "en", null, null, null, null);
+  assert.equal(allRuntimes.length, 2);
+});
+
+test("language-provider.tsx defines Python .zip install instructions and runtime labels across en, ko, zh, and ja", async () => {
+  const fs = await import("node:fs");
+  const path = await import("node:path");
+  const langSource = fs.readFileSync(
+    path.join(process.cwd(), "components", "language-provider.tsx"),
+    "utf8",
+  );
+  const browserSource = fs.readFileSync(
+    path.join(process.cwd(), "components", "directory-browser.tsx"),
+    "utf8",
+  );
+
+  // Ensure all 4 locales have downloadZip, runtimeFilterLabel, runtimePython, and installGuideZipStep*
+  for (const key of [
+    "downloadZip:",
+    "runtimeFilterLabel:",
+    "allRuntimes:",
+    "runtimeJava:",
+    "runtimePython:",
+    "installGuideZipStepDownload:",
+    "installGuideZipStepPlace:",
+    "installGuideZipStepApplyRestart:",
+  ]) {
+    const matches = langSource.match(new RegExp(key.replace(":", "\\s*:"), "g")) ?? [];
+    assert.ok(
+      matches.length >= 4,
+      `Expected ${key} in all 4 locales (en, ko, zh, ja), found ${matches.length}`,
+    );
+  }
+
+  // Ensure directory-browser.tsx renders runtime badges and Python .zip install guide
+  assert.match(browserSource, /runtimeFilterLabel/);
+  assert.match(browserSource, /runtimePython/);
+  assert.match(browserSource, /installGuideZipStepDownload/);
+  assert.match(browserSource, /downloadZip/);
+});

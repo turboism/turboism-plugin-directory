@@ -231,6 +231,11 @@ export type Copy = {
   cubismAnyVersion: string;
   sha256Label: string;
   downloadJar: string;
+  downloadZip: string;
+  runtimeFilterLabel: string;
+  allRuntimes: string;
+  runtimeJava: string;
+  runtimePython: string;
   viewRelease: string;
   backToDirectory: string;
   maintainerLabel: string;
@@ -285,6 +290,9 @@ export type Copy = {
   installGuideStepPlace: string;
   installGuideStepApplyHotReload: string;
   installGuideStepApplyRestart: string;
+  installGuideZipStepDownload: string;
+  installGuideZipStepPlace: string;
+  installGuideZipStepApplyRestart: string;
   installGuideDocsLink: string;
   pluginDocumentationLabel: string;
   downloadsCountLabel: string;
@@ -353,6 +361,11 @@ const copy: Record<Language, Copy> = {
     cubismAnyVersion: "Cubism 버전 무관",
     sha256Label: "SHA-256",
     downloadJar: "JAR 다운로드",
+    downloadZip: "ZIP 다운로드",
+    runtimeFilterLabel: "런타임",
+    allRuntimes: "전체",
+    runtimeJava: "Java",
+    runtimePython: "Python",
     viewRelease: "GitHub 릴리스",
     backToDirectory: "디렉터리로 돌아가기",
     maintainerLabel: "메인테이너",
@@ -413,6 +426,12 @@ const copy: Record<Language, Copy> = {
       "핫 업데이트 지원: Cubism을 재시작하지 않고도 이 플러그인을 로드하거나 업데이트할 수 있습니다.",
     installGuideStepApplyRestart:
       "재시작 필요: 이 JAR을 배치하거나 업데이트한 후 변경 사항을 적용하려면 Cubism Editor를 재시작하세요.",
+    installGuideZipStepDownload:
+      "위에서 Python 플러그인 .zip 패키지를 다운로드하고 필요 시 아래 SHA-256 체크섬을 확인하세요.",
+    installGuideZipStepPlace:
+      "다운로드한 .zip 파일을 Turboism 플러그인 관리자에서 설치하거나 압축을 풀어 Turboism의 plugins 폴더에 넣으세요.",
+    installGuideZipStepApplyRestart:
+      "재시작 필요: 이 .zip 패키지를 설치하거나 업데이트한 후 변경 사항을 적용하려면 Cubism Editor를 재시작하세요.",
     installGuideDocsLink: "설치 문서 보기",
     pluginDocumentationLabel: "플러그인 문서",
     downloadsCountLabel: "다운로드: {count}",
@@ -457,7 +476,8 @@ const copy: Record<Language, Copy> = {
         "Git 저장소나 Release 태그를 만들 필요 없이 빌드된 파일을 바로 업로드합니다",
       modeDirectUploadBadge: "간편 제출",
       modeGitHubReleaseTitle: "GitHub Release에서 가져오기",
-      modeGitHubReleaseSubtitle: "공개 GitHub 저장소의 기존 Release 태그와 JAR 자산을 연결합니다",
+      modeGitHubReleaseSubtitle:
+        "공개 GitHub 저장소의 기존 Release 태그와 .jar 또는 .zip 자산을 연결합니다",
       modeGitHubRequiresAuth: "GitHub로 로그인해야 가져올 수 있습니다",
       directDropzoneTitle: ".jar, .zip 파일 또는 빌드된 플러그인 폴더를 여기에 끌어다 놓으세요",
       directDropzoneHint: "파일 총 크기는 16MiB 이하여야 합니다",
@@ -514,9 +534,9 @@ const copy: Record<Language, Copy> = {
       existingPluginNotice:
         "이미 등록된 플러그인({pluginId}, slug: {slug})이 감지되었습니다. 새 상위 버전 릴리스를 제출합니다.",
       noEligibleReleases:
-        "100 MiB 이하의 .jar 자산이 포함된 공개(non-draft) GitHub 릴리스가 없습니다.",
+        "허용 용량 이내의 .jar 또는 .zip 자산이 포함된 공개(non-draft) GitHub 릴리스가 없습니다.",
       selectReleaseLabel: "대상 릴리스 태그",
-      selectAssetLabel: "JAR 자산",
+      selectAssetLabel: "플러그인 자산 (.jar / .zip)",
       optionalFieldsTitle: "플러그인 라우팅 및 표시 정보",
       slugOverrideLabel: "디렉터리 슬러그 (필수)",
       categorySelectLabel: "플러그인 분류",
@@ -577,7 +597,7 @@ const copy: Record<Language, Copy> = {
       noReadmeAvailable: "추출된 README 문서가 없습니다.",
       acknowledgementTitle: "제출 확인 및 약관 동의",
       acknowledgementText:
-        "본인은 이 저장소의 합법적 게시 권한을 보유하고 있으며, Turboism이 서드파티 플러그인의 보안성이나 문제를 보증하지 않음을 이해하고, 게시된 릴리스의 .jar 자산을 교체하지 않을 것을 확인합니다.",
+        "본인은 이 저장소의 합법적 게시 권한을 보유하고 있으며, Turboism이 서드파티 플러그인의 보안성이나 문제를 보증하지 않음을 이해하고, 게시된 릴리스의 .jar/.zip 자산을 교체하지 않을 것을 확인합니다.",
       acknowledgementDirectUploadText:
         "본인은 업로드한 플러그인 패키지의 합법적 배포 권한을 보유하고 있으며, Turboism이 서드파티 플러그인의 보안성이나 문제를 보증하지 않음을 이해하고 자동 호스팅 및 게시에 동의합니다.",
       submitPrButton: "자동 병합 및 게시하기",
@@ -657,8 +677,9 @@ const copy: Record<Language, Copy> = {
         "닉네임(공식 사칭 금지), 홈페이지/지원 HTTPS URL 또는 요약 형식을 확인해 주세요.",
       publisher_verification_failed: "이 저장소에 대한 게시 권한 검증에 실패했습니다.",
       release_not_found: "선택한 태그의 공개 릴리스를 찾을 수 없습니다.",
-      asset_not_found: "선택한 .jar 자산을 릴리스에서 찾을 수 없습니다.",
-      ambiguous_asset: "릴리스에 여러 .jar 자산이 있습니다. 하나를 명시적으로 선택하세요.",
+      asset_not_found: "선택한 .jar 또는 .zip 자산을 릴리스에서 찾을 수 없습니다.",
+      ambiguous_asset:
+        "릴리스에 여러 .jar 또는 .zip 자산이 있습니다. 하나를 명시적으로 선택하세요.",
       preflight_failed:
         "플러그인 패키지가 하나 이상의 계약 또는 보안 사전 검사를 통과하지 못했습니다.",
       submission_rate_limited:
@@ -669,7 +690,8 @@ const copy: Record<Language, Copy> = {
       untrusted_download_host:
         "릴리스 자산 다운로드 호스트가 신뢰할 수 있는 GitHub 도메인이 아닙니다.",
       redirect_limit_exceeded: "다운로드 리디렉션 횟수 제한을 초과했습니다.",
-      artifact_size_invalid: "JAR 파일 크기가 허용 범위(1B–100 MiB)를 벗어났습니다.",
+      artifact_size_invalid:
+        "플러그인 자산 크기가 허용 범위(.jar 100 MiB / Python .zip 32 MiB)를 벗어났습니다.",
       artifact_hash_conflict:
         "동일 버전의 호스팅 릴리스가 이미 다른 바이트로 존재합니다. plugin.json 버전을 올려 주세요.",
       tag_resolution_failed: "릴리스 태그의 40자리 커밋 SHA를 확인할 수 없습니다.",
@@ -762,6 +784,11 @@ const copy: Record<Language, Copy> = {
     cubismAnyVersion: "Any Cubism version",
     sha256Label: "SHA-256",
     downloadJar: "Download JAR",
+    downloadZip: "Download ZIP",
+    runtimeFilterLabel: "Runtime",
+    allRuntimes: "All runtimes",
+    runtimeJava: "Java",
+    runtimePython: "Python",
     viewRelease: "GitHub Release",
     backToDirectory: "Back to Directory",
     maintainerLabel: "Maintainer",
@@ -822,6 +849,12 @@ const copy: Record<Language, Copy> = {
       "Hot update supported: Turboism can load or update this plugin without restarting Cubism.",
     installGuideStepApplyRestart:
       "Restart required: restart Cubism Editor after placing or updating this JAR to apply changes.",
+    installGuideZipStepDownload:
+      "Download the Python plugin .zip package above and optionally verify its SHA-256 checksum below.",
+    installGuideZipStepPlace:
+      "Install the downloaded .zip via Turboism's Plugin Manager, or extract its folder into your Turboism plugins directory.",
+    installGuideZipStepApplyRestart:
+      "Restart required: restart Cubism Editor after installing or updating this .zip package to apply changes.",
     installGuideDocsLink: "Installation docs",
     pluginDocumentationLabel: "Plugin documentation",
     downloadsCountLabel: "Downloads: {count}",
@@ -867,7 +900,7 @@ const copy: Record<Language, Copy> = {
       modeDirectUploadBadge: "Zero-Git",
       modeGitHubReleaseTitle: "Import from GitHub Release",
       modeGitHubReleaseSubtitle:
-        "Link an existing tag and .jar asset from your public GitHub repository",
+        "Link an existing tag and .jar or .zip asset from your public GitHub repository",
       modeGitHubRequiresAuth: "Sign in with GitHub to import a release",
       directDropzoneTitle: "Drop a .jar file, .zip archive, or unpacked plugin folder here",
       directDropzoneHint: "Total file size must be <= 16MiB",
@@ -923,10 +956,9 @@ const copy: Record<Language, Copy> = {
         'If your organization membership is private or you are a collaborator, commit .github/turboism-publishers.json on the default branch with { "publishers": ["your-github-login"] }.',
       existingPluginNotice:
         "Existing cataloged plugin detected ({pluginId}, slug: {slug}). Submitting a new higher release version.",
-      noEligibleReleases:
-        "No eligible non-draft releases with a .jar asset (<= 100 MiB) were found.",
+      noEligibleReleases: "No eligible non-draft releases with a .jar or .zip asset were found.",
       selectReleaseLabel: "Target release tag",
-      selectAssetLabel: "JAR asset",
+      selectAssetLabel: "Release asset (.jar / .zip)",
       optionalFieldsTitle: "Plugin routing & creator profile",
       slugOverrideLabel: "Directory slug (required)",
       categorySelectLabel: "Plugin category",
@@ -987,7 +1019,7 @@ const copy: Record<Language, Copy> = {
       noReadmeAvailable: "No README documentation found for this release.",
       acknowledgementTitle: "Publisher declaration",
       acknowledgementText:
-        "I confirm that I hold lawful publishing authority for this repository, understand that Turboism provides no guarantee regarding the security or issues of third-party plugins, and commit not to replace the published .jar asset.",
+        "I confirm that I hold lawful publishing authority for this repository, understand that Turboism provides no guarantee regarding the security or issues of third-party plugins, and commit not to replace the published .jar or .zip asset.",
       acknowledgementDirectUploadText:
         "I confirm that I hold lawful distribution rights for this plugin package, understand that Turboism provides no guarantee regarding the security or issues of third-party plugins, and authorize automated hosting and publication.",
       submitPrButton: "Publish plugin automatically",
@@ -1069,8 +1101,8 @@ const copy: Record<Language, Copy> = {
         "Check your custom nickname (no official brand impersonation), HTTPS homepage/support URLs, or summary overrides.",
       publisher_verification_failed: "Publisher verification failed for this repository.",
       release_not_found: "Eligible non-draft release for this tag was not found.",
-      asset_not_found: "Selected .jar asset was not found on this release.",
-      ambiguous_asset: "Multiple .jar assets exist on this release. Select one explicitly.",
+      asset_not_found: "Selected .jar or .zip asset was not found on this release.",
+      ambiguous_asset: "Multiple .jar or .zip assets exist on this release. Select one explicitly.",
       preflight_failed: "Plugin package failed one or more preflight contract or security checks.",
       submission_rate_limited:
         "You have reached the maximum number of open submission pull requests.",
@@ -1080,7 +1112,8 @@ const copy: Record<Language, Copy> = {
       github_api_error: "GitHub API request failed. Please try again shortly.",
       untrusted_download_host: "Release download redirected to an untrusted host.",
       redirect_limit_exceeded: "Release download exceeded the redirect limit.",
-      artifact_size_invalid: "JAR asset size is outside the allowed 1 B–100 MiB range.",
+      artifact_size_invalid:
+        "Plugin asset size is outside the allowed range (<= 100 MiB for .jar, <= 32 MiB for Python .zip).",
       artifact_hash_conflict:
         "A hosted release for this version already exists with different bytes. Bump the version in plugin.json first.",
       tag_resolution_failed: "Could not resolve the 40-character commit SHA for this release tag.",
@@ -1173,6 +1206,11 @@ const copy: Record<Language, Copy> = {
     cubismAnyVersion: "不限 Cubism 版本",
     sha256Label: "SHA-256 校验和",
     downloadJar: "下载 JAR",
+    downloadZip: "下载 ZIP",
+    runtimeFilterLabel: "运行时",
+    allRuntimes: "全部运行时",
+    runtimeJava: "Java",
+    runtimePython: "Python",
     viewRelease: "GitHub Release",
     backToDirectory: "返回插件目录",
     maintainerLabel: "维护者",
@@ -1231,6 +1269,12 @@ const copy: Record<Language, Copy> = {
     installGuideStepApplyHotReload: "支持热更新：无需重启 Cubism，Turboism 即可加载或更新此插件。",
     installGuideStepApplyRestart:
       "需要重启：放入或更新此 JAR 后，请重启 Cubism Editor 以使更改生效。",
+    installGuideZipStepDownload:
+      "在上方下载 Python 插件 .zip 压缩包，并可核对下方的 SHA-256 校验和。",
+    installGuideZipStepPlace:
+      "在 Turboism 插件管理器中直接安装此 .zip 包，或将其解压到 Turboism 的 plugins 文件夹中。",
+    installGuideZipStepApplyRestart:
+      "需要重启：安装或更新此 .zip 插件包后，请重启 Cubism Editor 以使更改生效。",
     installGuideDocsLink: "查看安装文档",
     pluginDocumentationLabel: "插件文档",
     downloadsCountLabel: "下载量：{count}",
@@ -1275,7 +1319,8 @@ const copy: Record<Language, Copy> = {
         "无需自己建 GitHub 仓库或打 Release 标签，拖入本地构建包即可一键提交",
       modeDirectUploadBadge: "零 Git 门槛",
       modeGitHubReleaseTitle: "从 GitHub Release 导入",
-      modeGitHubReleaseSubtitle: "关联您公开 GitHub 仓库中已发布的 Release 标签与 .jar 资产",
+      modeGitHubReleaseSubtitle:
+        "关联您公开 GitHub 仓库中已发布的 Release 标签与 .jar 或 .zip 资产",
       modeGitHubRequiresAuth: "需使用 GitHub 登录后才能导入",
       directDropzoneTitle: "将 .jar、.zip 压缩包或打包好的插件文件夹拖拽到此处",
       directDropzoneHint: "文件总大小需要小于等于 16MiB",
@@ -1331,9 +1376,9 @@ const copy: Record<Language, Copy> = {
         '若您属于组织私有成员或协作者，请在仓库默认分支根目录提交 .github/turboism-publishers.json，内容格式为 { "publishers": ["your-github-login"] }。',
       existingPluginNotice:
         "检测到已收录插件（{pluginId}，slug: {slug}），本次提交将作为更高版本更新审核。",
-      noEligibleReleases: "未找到包含 <= 100 MiB .jar 资产的非草稿 GitHub Release。",
+      noEligibleReleases: "未找到包含符合体积限制的 .jar 或 .zip 资产的非草稿 GitHub Release。",
       selectReleaseLabel: "目标 Release Tag",
-      selectAssetLabel: "JAR 构建产物",
+      selectAssetLabel: "构建产物 (.jar / .zip)",
       optionalFieldsTitle: "目录路由与展示信息配置",
       slugOverrideLabel: "目录路由 Slug（必填）",
       categorySelectLabel: "插件分类",
@@ -1392,7 +1437,7 @@ const copy: Record<Language, Copy> = {
       noReadmeAvailable: "该版本未附带 README 文档。",
       acknowledgementTitle: "发布者声明与确认",
       acknowledgementText:
-        "本人确认拥有该插件的合法发布权，知悉第三方插件由机器人自动合入发布（Turboism 不保证插件的安全性及任何潜在问题），并承诺不替换已发布 Release 中的同名 .jar 资产。",
+        "本人确认拥有该插件的合法发布权，知悉第三方插件由机器人自动合入发布（Turboism 不保证插件的安全性及任何潜在问题），并承诺不替换已发布 Release 中的同名 .jar 或 .zip 资产。",
       acknowledgementDirectUploadText:
         "本人确认拥有所上传插件包的合法分发权，知悉第三方插件由机器人自动合入发布（Turboism 不保证插件的安全性及任何潜在问题），并授权通过插件目录仓库进行不可变 Release 托管分发。",
       submitPrButton: "确认并自动合入发布",
@@ -1469,8 +1514,8 @@ const copy: Record<Language, Copy> = {
         "请检查自定义昵称（禁止包含官方保留字样）、自定义 HTTPS 网址或多语言简介格式。",
       publisher_verification_failed: "无法核验您对该仓库的发布归属权限。",
       release_not_found: "未找到对应 Tag 的可用公开 Release。",
-      asset_not_found: "在该 Release 下未找到所选 .jar 资产。",
-      ambiguous_asset: "该 Release 包含多个 .jar 资产，请明确指定其中一个。",
+      asset_not_found: "在该 Release 下未找到所选 .jar 或 .zip 资产。",
+      ambiguous_asset: "该 Release 包含多个 .jar 或 .zip 资产，请明确指定其中一个。",
       preflight_failed: "插件包未通过契约或安全预检，请根据下方明细修正。",
       submission_rate_limited: "您当前待审核的提交 PR 数量已达上限，请等待现有 PR 处理完成。",
       github_oauth_config_missing: "服务端尚未配置 GitHub OAuth 凭证。",
@@ -1478,7 +1523,7 @@ const copy: Record<Language, Copy> = {
       github_api_error: "GitHub API 调用失败，请稍后重试。",
       untrusted_download_host: "Release 下载重定向到了不受信任的主机。",
       redirect_limit_exceeded: "Release 资产下载重定向次数超出安全限制。",
-      artifact_size_invalid: "JAR 资产大小超出 1 B – 100 MiB 允许范围。",
+      artifact_size_invalid: "插件资产大小超出允许范围（.jar <= 100 MiB，Python .zip <= 32 MiB）。",
       artifact_hash_conflict:
         "该版本的托管 Release 已存在且文件内容不同，请先在 plugin.json 中升级版本号后再提交。",
       tag_resolution_failed: "无法解析该 Release Tag 对应的 40 位提交 SHA。",
@@ -1566,6 +1611,11 @@ const copy: Record<Language, Copy> = {
     cubismAnyVersion: "Cubism バージョン不問",
     sha256Label: "SHA-256",
     downloadJar: "JAR をダウンロード",
+    downloadZip: "ZIP をダウンロード",
+    runtimeFilterLabel: "ランタイム",
+    allRuntimes: "すべて",
+    runtimeJava: "Java",
+    runtimePython: "Python",
     viewRelease: "GitHub リリース",
     backToDirectory: "ディレクトリに戻る",
     maintainerLabel: "メンテナー",
@@ -1627,6 +1677,12 @@ const copy: Record<Language, Copy> = {
       "ホットアップデート対応：Cubism を再起動せずにプラグインの読み込み・更新が可能です。",
     installGuideStepApplyRestart:
       "再起動が必要：この JAR を配置または更新した後、変更を反映するには Cubism Editor を再起動してください。",
+    installGuideZipStepDownload:
+      "上のボタンから Python プラグインの .zip パッケージをダウンロードし、必要に応じて下の SHA-256 チェックサムを確認します。",
+    installGuideZipStepPlace:
+      "ダウンロードした .zip ファイルを Turboism のプラグインマネージャーからインストールするか、Turboism の plugins フォルダに展開します。",
+    installGuideZipStepApplyRestart:
+      "再起動が必要：この .zip パッケージをインストールまたは更新した後、変更を反映するには Cubism Editor を再起動してください。",
     installGuideDocsLink: "インストールガイド",
     pluginDocumentationLabel: "プラグインドキュメント",
     downloadsCountLabel: "ダウンロード数：{count}",
@@ -1672,7 +1728,7 @@ const copy: Record<Language, Copy> = {
       modeDirectUploadBadge: "Git 不要",
       modeGitHubReleaseTitle: "GitHub リリースからインポート",
       modeGitHubReleaseSubtitle:
-        "公開 GitHub リポジトリの既存リリースタグと .jar アセットを連携します",
+        "公開 GitHub リポジトリの既存リリースタグと .jar または .zip アセットを連携します",
       modeGitHubRequiresAuth: "GitHub でサインインするとインポートできます",
       directDropzoneTitle: ".jar、.zip ファイル、またはパッケージ済みフォルダをここにドロップ",
       directDropzoneHint: "ファイル合計サイズは 16MiB 以下である必要があります",
@@ -1728,9 +1784,10 @@ const copy: Record<Language, Copy> = {
         '組織メンバーシップが非公開の場合や共同メンテナーの場合は、デフォルトブランチに .github/turboism-publishers.json を { "publishers": ["your-github-login"] } 形式で配置してください。',
       existingPluginNotice:
         "既存の掲載プラグイン（{pluginId}、slug: {slug}）を検出しました。より新しいバージョンの提出として扱われます。",
-      noEligibleReleases: "100 MiB 以下の .jar を含む非ドラフトリリースが見つかりませんでした。",
+      noEligibleReleases:
+        "サイズ上限内の .jar または .zip アセットを含む非ドラフトリリースが見つかりませんでした。",
       selectReleaseLabel: "対象リリースタグ",
-      selectAssetLabel: "JAR アセット",
+      selectAssetLabel: "リリースアセット (.jar / .zip)",
       optionalFieldsTitle: "ディレクトリスラッグ・表示情報の設定",
       slugOverrideLabel: "ディレクトリスラッグ（必須）",
       categorySelectLabel: "プラグイン分類",
@@ -1792,7 +1849,7 @@ const copy: Record<Language, Copy> = {
       noReadmeAvailable: "このリリースには README が含まれていません。",
       acknowledgementTitle: "提出者の同意事項",
       acknowledgementText:
-        "私はこのプラグインの正当な公開権限を保持していること、Turboism がサードパーティ製プラグインの安全性や不具合を保証しないことを理解し、公開済み .jar アセットを差し替えないことを約束します。",
+        "私はこのプラグインの正当な公開権限を保持していること、Turboism がサードパーティ製プラグインの安全性や不具合を保証しないことを理解し、公開済み .jar または .zip アセットを差し替えないことを約束します。",
       acknowledgementDirectUploadText:
         "私はアップロードしたプラグインパッケージの正当な配布権限を保持していること、Turboism がサードパーティ製プラグインの安全性や不具合を保証しないことを理解し、自動ホスティングおよび公開に同意します。",
       submitPrButton: "自動マージして公開する",
@@ -1873,8 +1930,9 @@ const copy: Record<Language, Copy> = {
         "カスタム表示名（公式ブランドの詐称禁止）、HTTPS URL、またはサマリー上書きを確認してください。",
       publisher_verification_failed: "このリポジトリに対する公開権限を確認できませんでした。",
       release_not_found: "該当タグの非ドラフトリリースが見つかりませんでした。",
-      asset_not_found: "選択された .jar アセットが見つかりませんでした。",
-      ambiguous_asset: "複数の .jar アセットが存在します。1 つを明示的に選択してください。",
+      asset_not_found: "選択された .jar または .zip アセットが見つかりませんでした。",
+      ambiguous_asset:
+        "複数の .jar または .zip アセットが存在します。1 つを明示的に選択してください。",
       preflight_failed:
         "プラグインパッケージが事前検査の契約またはセキュリティ要件を満たしていません。",
       submission_rate_limited: "オープン中の提出 PR 数が上限に達しています。",
@@ -1883,7 +1941,8 @@ const copy: Record<Language, Copy> = {
       github_api_error: "GitHub API リクエストに失敗しました。しばらくしてから再試行してください。",
       untrusted_download_host: "ダウンロードリダイレクト先が信頼されたホストではありません。",
       redirect_limit_exceeded: "ダウンロードのリダイレクト回数が上限を超えました。",
-      artifact_size_invalid: "JAR ファイルサイズが許可範囲（1 B〜100 MiB）外です。",
+      artifact_size_invalid:
+        "アセットサイズが許可範囲外です（.jar は 100 MiB 以下、Python .zip は 32 MiB 以下）。",
       artifact_hash_conflict:
         "同じバージョンのホスティング済みリリースが異なる内容で既に存在します。plugin.json のバージョンを上げてください。",
       tag_resolution_failed: "リリースタグの 40 文字コミット SHA を解決できませんでした。",

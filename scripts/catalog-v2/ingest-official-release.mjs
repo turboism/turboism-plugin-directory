@@ -1053,7 +1053,7 @@ async function mainValidateBundle(argv) {
     // descriptor; author is a derived view of the embedded authors[0].name
     // (the accepted source sidecar carries the derived first author).
     const isPythonEmbedded =
-      inspected.descriptor.schemaVersion === 2 &&
+      [2, 3, 4, 5].includes(inspected.descriptor.schemaVersion) &&
       typeof inspected.descriptor.language === "string" &&
       typeof inspected.descriptor.entry === "string";
     let drift = null;

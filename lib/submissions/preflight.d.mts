@@ -8,6 +8,8 @@ export const REVIEWED_THIRD_PARTY_TRUST: "reviewed-third-party";
 export interface PreflightIssue {
   path: string;
   message: string;
+  code?: string;
+  params?: Record<string, string | number>;
 }
 
 export type SubmissionVerificationReason =

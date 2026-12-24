@@ -21,6 +21,7 @@ import {
 import { useCallback, useEffect, useRef, useState } from "react";
 import { trustBadgeClassName } from "@/components/directory-browser";
 import { useLanguage } from "@/components/language-provider";
+import { PluginMetadataEditorModal } from "@/components/plugin-metadata-editor-modal";
 import { PublisherSignInGate } from "@/components/publisher-sign-in-gate";
 import { usePublisherAuthSession } from "@/components/use-publisher-auth-session";
 import {
@@ -35,27 +36,20 @@ import {
 import { StatusBanner } from "@/components/ui/status-banner";
 import { resolvePluginPublicRoutePath } from "@/lib/submissions/slug-namespace.mjs";
 import {
-  PUBLISHER_SUMMARY_LOCALES,
   type AuthorCatalogedPlugin,
   type AuthorSubmissionPrItem,
   type PluginMetadataUpdateResponse,
   type PluginVisibilityUpdateResponse,
-  type PreflightIssue,
-  type PublisherSummaryLocale,
   type SubmissionApiErrorPayload,
   type SubmissionsMineResponse,
   extractRepoFullName,
   resolveSubmissionErrorMessage,
 } from "@/lib/auth/client";
 import { withBasePath } from "@/lib/base-path.mjs";
-import { OFFICIAL_CATEGORIES } from "@/lib/catalog-v2/categories.mjs";
 import type { PluginTrust } from "@/lib/directory";
 
 const PR_VERSION_PATTERN = /\bv([0-9]+\.[0-9]+\.[0-9]+)\b/;
 const DIRECTORY_HOSTED_REPO_LOWER = "turboism/turboism-plugin-directory";
-const TAG_SPLIT_PATTERN = /[,，\s]+/;
-const MAX_AUTHOR_LENGTH = 120;
-const MAX_SUMMARY_LENGTH = 500;
 
 type VisibilityNoticeState = {
   message: string;
@@ -97,23 +91,8 @@ export function PublisherDashboard() {
   const [visibilityNotice, setVisibilityNotice] = useState<VisibilityNoticeState | null>(null);
   const [confirmHidePlugin, setConfirmHidePlugin] = useState<AuthorCatalogedPlugin | null>(null);
   const [editingPlugin, setEditingPlugin] = useState<AuthorCatalogedPlugin | null>(null);
-  const [editAuthor, setEditAuthor] = useState("");
-  const [editCategory, setEditCategory] = useState("");
-  const [editTagsInput, setEditTagsInput] = useState("");
-  const [editHomepageUrl, setEditHomepageUrl] = useState("");
-  const [editSupportUrl, setEditSupportUrl] = useState("");
-  const [editSummaries, setEditSummaries] = useState<Record<PublisherSummaryLocale, string>>({
-    zh: "",
-    en: "",
-    ja: "",
-    ko: "",
-  });
-  const [savingMetadata, setSavingMetadata] = useState(false);
-  const [editError, setEditError] = useState<{
-    message: string;
-    issues: PreflightIssue[];
-  } | null>(null);
   const hideTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const editTriggerRef = useRef<HTMLButtonElement | null>(null);
 
   const loadMine = useCallback(
     async (signal?: AbortSignal) => {
@@ -211,117 +190,44 @@ export function PublisherDashboard() {
     [copy, router],
   );
 
-  const openEditModal = useCallback((plugin: AuthorCatalogedPlugin) => {
-    setEditingPlugin(plugin);
-    setEditAuthor(plugin.author ?? "");
-    setEditCategory(plugin.category ?? "");
-    setEditTagsInput((plugin.tags ?? []).join(", "));
-    setEditHomepageUrl(plugin.repository ?? "");
-    setEditSupportUrl(plugin.support ?? "");
-    setEditSummaries({
-      zh: plugin.localizations?.["zh-Hans"]?.summary ?? "",
-      en: plugin.summary ?? "",
-      ja: plugin.localizations?.ja?.summary ?? "",
-      ko: plugin.localizations?.ko?.summary ?? "",
-    });
-    setEditError(null);
+  const handleMetadataSaveStart = useCallback(() => {
+    setVisibilityNotice(null);
   }, []);
 
-  const handleSaveMetadata = useCallback(
-    async (event: React.FormEvent) => {
-      event.preventDefault();
-      if (!editingPlugin) return;
-      setSavingMetadata(true);
-      setEditError(null);
-      setVisibilityNotice(null);
-
-      const parsedTags = editTagsInput
-        .split(TAG_SPLIT_PATTERN)
-        .map((token) => token.trim().toLowerCase())
-        .filter(Boolean);
-
-      try {
-        const response = await fetch(withBasePath("/api/submissions/metadata"), {
-          method: "POST",
-          credentials: "same-origin",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            pluginId: editingPlugin.pluginId,
-            author: editAuthor.trim(),
-            category: editCategory,
-            tags: parsedTags,
-            homepageUrl: editHomepageUrl.trim(),
-            supportUrl: editSupportUrl.trim(),
-            summaryOverrides: {
-              en: editSummaries.en,
-              zh: editSummaries.zh,
-              ja: editSummaries.ja,
-              ko: editSummaries.ko,
-            },
-          }),
-        });
-        if (!response.ok) {
-          const errPayload = (await response.json().catch(() => ({}))) as SubmissionApiErrorPayload;
-          setEditError({
-            message: resolveSubmissionErrorMessage(
-              copy,
-              errPayload.error?.code,
-              errPayload.error?.message,
-            ),
-            issues: Array.isArray(errPayload.error?.details?.issues)
-              ? errPayload.error.details.issues
-              : [],
-          });
-          return;
-        }
-        const payload = (await response.json()) as PluginMetadataUpdateResponse;
-        setData((prev) => {
-          if (!prev) return prev;
-          return {
-            ...prev,
-            catalogedPlugins: prev.catalogedPlugins.map((entry) =>
-              entry.pluginId === editingPlugin.pluginId
-                ? {
-                    ...entry,
-                    author: payload.metadata.author,
-                    repository: payload.metadata.repository,
-                    support: payload.metadata.support,
-                    summary: payload.metadata.summary,
-                    category: payload.metadata.category,
-                    tags: payload.metadata.tags,
-                    localizations: payload.metadata.localizations,
-                  }
-                : entry,
-            ),
-          };
-        });
-        const baseMessage = payload.changed
-          ? copy.dashboard.editMetadataSuccessNotice
-          : copy.dashboard.editMetadataNoChangeNotice;
-        setVisibilityNotice({
-          message: payload.simulated
-            ? `${baseMessage} ${copy.dashboard.editMetadataSimulatedSuffix}`
-            : baseMessage,
-        });
-        setEditingPlugin(null);
-        router.refresh();
-      } catch {
-        setEditError({ message: copy.submissionErrors.unknown, issues: [] });
-      } finally {
-        setSavingMetadata(false);
-      }
+  const handleMetadataSaved = useCallback(
+    (pluginId: string, payload: PluginMetadataUpdateResponse) => {
+      setData((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          catalogedPlugins: prev.catalogedPlugins.map((entry) =>
+            entry.pluginId === pluginId
+              ? {
+                  ...entry,
+                  author: payload.metadata.author,
+                  repository: payload.metadata.repository,
+                  support: payload.metadata.support,
+                  summary: payload.metadata.summary,
+                  category: payload.metadata.category,
+                  tags: payload.metadata.tags,
+                  localizations: payload.metadata.localizations,
+                }
+              : entry,
+          ),
+        };
+      });
+      const baseMessage = payload.changed
+        ? copy.dashboard.editMetadataSuccessNotice
+        : copy.dashboard.editMetadataNoChangeNotice;
+      setVisibilityNotice({
+        message: payload.simulated
+          ? `${baseMessage} ${copy.dashboard.editMetadataSimulatedSuffix}`
+          : baseMessage,
+      });
+      setEditingPlugin(null);
+      router.refresh();
     },
-    [
-      copy,
-      editAuthor,
-      editCategory,
-      editHomepageUrl,
-      editSummaries,
-      editSupportUrl,
-      editTagsInput,
-      editingPlugin,
-      router,
-    ],
+    [copy, router],
   );
 
   useEffect(() => {
@@ -667,8 +573,11 @@ export function PublisherDashboard() {
                             </Link>
                             <button
                               type="button"
-                              onClick={() => openEditModal(plugin)}
-                              className="inline-flex items-center gap-1.5 rounded-full border border-[var(--tb-border)] bg-white px-3.5 py-1.5 text-xs font-medium text-[var(--tb-ink)] hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)] transition-colors cursor-pointer whitespace-nowrap"
+                              onClick={(event) => {
+                                editTriggerRef.current = event.currentTarget;
+                                setEditingPlugin(plugin);
+                              }}
+                              className="tb-focus-ring inline-flex items-center gap-1.5 rounded-full border border-[var(--tb-border)] bg-white px-3.5 py-1.5 text-xs font-medium text-[var(--tb-ink)] hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)] transition-colors cursor-pointer whitespace-nowrap"
                             >
                               <Pencil size={13} />
                               {copy.dashboard.editMetadataButton}
@@ -800,182 +709,13 @@ export function PublisherDashboard() {
         </DialogContent>
       </Dialog>
 
-      <Dialog
-        open={editingPlugin !== null}
-        onOpenChange={(open) => {
-          if (!open && !savingMetadata) {
-            setEditingPlugin(null);
-            setEditError(null);
-          }
-        }}
-      >
-        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto p-6">
-          <div className="flex items-start justify-between gap-4 mb-4">
-            <DialogHeader>
-              <DialogTitle className="text-lg font-bold text-[var(--tb-ink)]">
-                {copy.dashboard.editMetadataTitle}
-                {editingPlugin ? ` · ${editingPlugin.name}` : ""}
-              </DialogTitle>
-              <DialogDescription className="text-xs text-[var(--tb-muted)]">
-                {copy.dashboard.editMetadataSubtitle}
-              </DialogDescription>
-            </DialogHeader>
-            <DialogClose
-              aria-label={copy.auth.closeModal}
-              disabled={savingMetadata}
-              className="rounded-lg p-1.5 text-[var(--tb-muted)] hover:bg-[var(--tb-soft)] hover:text-[var(--tb-ink)] transition-colors cursor-pointer disabled:opacity-50"
-            >
-              <X size={16} />
-            </DialogClose>
-          </div>
-
-          <form onSubmit={(event) => void handleSaveMetadata(event)} className="space-y-4">
-            {editError && (
-              <StatusBanner tone="error" className="p-3.5 space-y-1.5 text-xs">
-                <p className="font-semibold text-rose-900">{editError.message}</p>
-                {editError.issues.length > 0 && (
-                  <ul className="ml-4 list-disc space-y-0.5 font-mono text-rose-800">
-                    {editError.issues.map((issue, idx) => (
-                      <li key={`${issue.path}-${idx}`}>
-                        <span className="font-semibold">{issue.path}</span>: {issue.message}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </StatusBanner>
-            )}
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <label className="block space-y-1.5">
-                <span className="text-xs font-medium text-[var(--tb-ink)]">
-                  {copy.submit.authorOverrideLabel}
-                </span>
-                <input
-                  type="text"
-                  required
-                  maxLength={MAX_AUTHOR_LENGTH}
-                  value={editAuthor}
-                  onChange={(event) => setEditAuthor(event.target.value)}
-                  placeholder={copy.submit.authorOverridePlaceholder}
-                  className="tb-focus-ring w-full rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] px-3 py-2 text-sm text-[var(--tb-ink)] focus:border-[var(--tb-violet)]"
-                />
-              </label>
-
-              <label className="block space-y-1.5">
-                <span className="text-xs font-medium text-[var(--tb-ink)]">
-                  {copy.submit.categorySelectLabel}
-                </span>
-                <select
-                  required
-                  value={editCategory}
-                  onChange={(event) => setEditCategory(event.target.value)}
-                  className="tb-focus-ring w-full rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] px-3 py-2 text-sm text-[var(--tb-ink)] focus:border-[var(--tb-violet)]"
-                >
-                  {OFFICIAL_CATEGORIES.map((cat) => (
-                    <option key={cat} value={cat}>
-                      {copy.categoryNames[cat] ?? cat} ({cat})
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <label className="block space-y-1.5 md:col-span-2">
-                <span className="text-xs font-medium text-[var(--tb-ink)]">
-                  {copy.submit.tagsInputLabel}
-                </span>
-                <input
-                  type="text"
-                  value={editTagsInput}
-                  onChange={(event) => setEditTagsInput(event.target.value)}
-                  placeholder={copy.submit.tagsInputPlaceholder}
-                  className="tb-focus-ring w-full rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] px-3 py-2 text-sm font-mono text-[var(--tb-ink)] focus:border-[var(--tb-violet)]"
-                />
-              </label>
-
-              <label className="block space-y-1.5">
-                <span className="text-xs font-medium text-[var(--tb-ink)]">
-                  {copy.submit.homepageUrlLabel}
-                </span>
-                <input
-                  type="url"
-                  required
-                  value={editHomepageUrl}
-                  onChange={(event) => setEditHomepageUrl(event.target.value)}
-                  placeholder={copy.submit.homepageUrlPlaceholder}
-                  className="tb-focus-ring w-full rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] px-3 py-2 text-sm font-mono text-[var(--tb-ink)] focus:border-[var(--tb-violet)]"
-                />
-              </label>
-
-              <label className="block space-y-1.5">
-                <span className="text-xs font-medium text-[var(--tb-ink)]">
-                  {copy.submit.supportUrlLabel}
-                </span>
-                <input
-                  type="url"
-                  required
-                  value={editSupportUrl}
-                  onChange={(event) => setEditSupportUrl(event.target.value)}
-                  placeholder="https://..."
-                  className="tb-focus-ring w-full rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] px-3 py-2 text-sm font-mono text-[var(--tb-ink)] focus:border-[var(--tb-violet)]"
-                />
-              </label>
-            </div>
-
-            <div className="space-y-2.5">
-              <span className="block text-xs font-medium text-[var(--tb-ink)]">
-                {copy.submit.summaryOverridesLabel}
-              </span>
-              <div className="space-y-2.5">
-                {PUBLISHER_SUMMARY_LOCALES.map((loc) => (
-                  <label key={loc} className="flex items-center gap-3">
-                    <span className="w-16 shrink-0 text-xs font-medium text-[var(--tb-ink)]">
-                      {copy.submit.summaryLocaleLabels[loc]}
-                    </span>
-                    <input
-                      type="text"
-                      required={loc === "en"}
-                      maxLength={MAX_SUMMARY_LENGTH}
-                      value={editSummaries[loc]}
-                      onChange={(event) =>
-                        setEditSummaries((prev) => ({
-                          ...prev,
-                          [loc]: event.target.value,
-                        }))
-                      }
-                      placeholder={copy.submit.summaryLocalePlaceholders[loc]}
-                      className="tb-focus-ring flex-1 rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] px-3 py-2 text-sm text-[var(--tb-ink)] focus:border-[var(--tb-violet)]"
-                    />
-                  </label>
-                ))}
-              </div>
-            </div>
-
-            <DialogFooter className="pt-4 border-t border-[var(--tb-border)]">
-              <button
-                type="button"
-                disabled={savingMetadata}
-                onClick={() => {
-                  setEditingPlugin(null);
-                  setEditError(null);
-                }}
-                className="inline-flex items-center justify-center rounded-full border border-[var(--tb-border)] bg-white px-4 py-2 text-xs font-medium text-[var(--tb-ink)] hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)] transition-colors cursor-pointer disabled:opacity-50"
-              >
-                {copy.dashboard.editMetadataCancelButton}
-              </button>
-              <button
-                type="submit"
-                disabled={savingMetadata}
-                className="inline-flex items-center justify-center gap-1.5 rounded-full bg-[var(--tb-violet)] px-5 py-2 text-xs font-medium text-white hover:bg-[var(--tb-deep)] transition-colors cursor-pointer disabled:opacity-50"
-              >
-                {savingMetadata && <Loader2 size={13} className="animate-spin" />}
-                {savingMetadata
-                  ? copy.dashboard.editMetadataSavingLabel
-                  : copy.dashboard.editMetadataSaveButton}
-              </button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
+      <PluginMetadataEditorModal
+        plugin={editingPlugin}
+        finalFocus={editTriggerRef}
+        onClose={() => setEditingPlugin(null)}
+        onSaveStart={handleMetadataSaveStart}
+        onSaved={handleMetadataSaved}
+      />
     </section>
   );
 }

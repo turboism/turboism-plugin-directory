@@ -95,6 +95,40 @@ test("Python AST scanner matches declared permissions and clears undeclaredCapab
   assert.ok(report.findings.every((f) => f.declaredPermissionMatched));
 });
 
+test("Python AST scanner trims whitespace-padded permissions and ignores blank entries", () => {
+  const source = [
+    "import socket",
+    "from pathlib import Path",
+    "def sync():",
+    "    Path('/tmp/out.txt').write_text('hello')",
+    "    return socket.create_connection(('example.com', 443))",
+  ].join("\n");
+
+  const zipBytes = makePythonZipWithSource(source, []);
+  const paddedPermissions = [
+    null,
+    "",
+    "   \t  ",
+    { id: "   " },
+    "  turboism.network.fetch  ",
+    { id: "\tturboism.file.write\n" },
+  ];
+
+  const sourceResult = scanPythonSource(source, "main.py", paddedPermissions);
+  assert.ok(sourceResult.findings.length > 0);
+  assert.ok(sourceResult.findings.every((f) => f.declaredPermissionMatched));
+
+  const zipReport = scanPythonZip(zipBytes, paddedPermissions);
+  assert.equal(zipReport.status, "python-ast");
+  assert.equal(zipReport.riskLevel, "medium");
+  assert.deepEqual(zipReport.undeclaredCapabilities, []);
+  assert.ok(zipReport.findings.every((f) => f.declaredPermissionMatched));
+
+  const blankOnlyReport = scanPythonZip(zipBytes, ["   ", { id: "\t\n" }, null]);
+  assert.equal(blankOnlyReport.riskLevel, "high");
+  assert.deepEqual(blankOnlyReport.undeclaredCapabilities, ["filesystem_io", "network_io"]);
+});
+
 test("Python AST scanner ignores comments and string literals", () => {
   const source = [
     "# import subprocess; eval('bad'); socket.connect()",

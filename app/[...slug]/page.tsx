@@ -73,14 +73,18 @@ export async function generateMetadata({
 }
 
 export default async function PluginDetailPage({ params }: { params: Promise<PluginRouteParams> }) {
+  const frameworkChannelsPromise = loadFrameworkChannelHeads();
   const { slug } = await params;
   const segments = Array.isArray(slug) ? slug : [];
   const detail = await resolveDetail(segments);
-  if (!detail) notFound();
+  if (!detail) {
+    void frameworkChannelsPromise.catch(() => {});
+    notFound();
+  }
 
   const { plugin, readmeBasePath, dependencyPlugins, verifiedOwnerLogin } = detail;
   const [frameworkChannels, initialMetric] = await Promise.all([
-    loadFrameworkChannelHeads(),
+    frameworkChannelsPromise,
     loadPluginMetrics(plugin.id).catch(() => ({ downloads: 0, likes: 0 })),
   ]);
   const readmes = getPluginReadmes(plugin.id, plugin.recommendedVersion);

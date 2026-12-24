@@ -413,7 +413,7 @@ const copy: Record<Language, Copy> = {
     installGuideDocsLink: "설치 문서 보기",
     pluginDocumentationLabel: "플러그인 문서",
     downloadsCountLabel: "다운로드: {count}",
-    likePluginLabel: "{name} 좋아요 ({count})",
+    likePluginLabel: "{name} 좋아요",
     likeToggleFailed: "좋아요 상태를 업데이트하지 못했습니다. 다시 시도해 주세요.",
     retryAction: "다시 시도",
     categoryNames: {
@@ -820,7 +820,7 @@ const copy: Record<Language, Copy> = {
     installGuideDocsLink: "Installation docs",
     pluginDocumentationLabel: "Plugin documentation",
     downloadsCountLabel: "Downloads: {count}",
-    likePluginLabel: "Like {name} ({count})",
+    likePluginLabel: "Like {name}",
     likeToggleFailed: "Couldn't update like. Please try again.",
     retryAction: "Retry",
     categoryNames: {
@@ -1227,7 +1227,7 @@ const copy: Record<Language, Copy> = {
     installGuideDocsLink: "查看安装文档",
     pluginDocumentationLabel: "插件文档",
     downloadsCountLabel: "下载量：{count}",
-    likePluginLabel: "点赞 {name}（{count}）",
+    likePluginLabel: "点赞 {name}",
     likeToggleFailed: "点赞状态更新失败，请重试。",
     retryAction: "重试",
     categoryNames: {
@@ -1621,7 +1621,7 @@ const copy: Record<Language, Copy> = {
     installGuideDocsLink: "インストールガイド",
     pluginDocumentationLabel: "プラグインドキュメント",
     downloadsCountLabel: "ダウンロード数：{count}",
-    likePluginLabel: "{name}にいいね ({count})",
+    likePluginLabel: "{name}にいいね",
     likeToggleFailed: "いいねの更新に失敗しました。もう一度お試しください。",
     retryAction: "再試行",
     categoryNames: {

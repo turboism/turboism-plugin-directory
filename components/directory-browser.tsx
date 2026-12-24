@@ -897,6 +897,54 @@ function formatCubismRange(entry: { cubismVersions: string[] }): string | null {
   return minors.length === 1 ? minors[0] : `${minors[0]}–${minors[minors.length - 1]}`;
 }
 
+function PluginLikeButton({
+  actionLabel,
+  formattedLikes,
+  liked,
+  liking,
+  variant,
+  onClick,
+}: {
+  actionLabel: string;
+  formattedLikes: string;
+  liked: boolean;
+  liking: boolean;
+  variant: "card" | "detail";
+  onClick: () => void;
+}) {
+  const isCard = variant === "card";
+
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={liking}
+      aria-pressed={liked}
+      className={
+        isCard
+          ? `inline-flex min-h-6 min-w-6 items-center justify-center gap-1 rounded-full px-1.5 py-0.5 transition-colors cursor-pointer disabled:opacity-60 tb-focus-ring ${
+              liked
+                ? "text-rose-600 bg-rose-50 hover:bg-rose-100"
+                : "text-[var(--tb-muted)] hover:text-rose-600 hover:bg-rose-50/70"
+            }`
+          : `inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 font-mono text-xs font-semibold transition-colors cursor-pointer disabled:opacity-60 tb-focus-ring ${
+              liked
+                ? "border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100"
+                : "border-[var(--tb-border)] bg-white text-[var(--tb-muted)] hover:border-rose-300 hover:bg-rose-50/70 hover:text-rose-700"
+            }`
+      }
+    >
+      <Heart
+        size={isCard ? 13 : 14}
+        aria-hidden="true"
+        className={`shrink-0 ${liked ? "fill-rose-500 text-rose-500" : ""}`}
+      />
+      <span className="sr-only">{actionLabel} </span>
+      <span>{formattedLikes}</span>
+    </button>
+  );
+}
+
 function PluginCard({
   plugin,
   frameworkChannels,
@@ -1016,27 +1064,14 @@ function PluginCard({
               {copy.downloadsCountLabel.replace("{count}", formattedDownloads)}
             </span>
           </span>
-          <button
-            type="button"
+          <PluginLikeButton
+            actionLabel={copy.likePluginLabel.replace("{name}", localized.name)}
+            formattedLikes={formattedLikes}
+            liked={liked}
+            liking={liking}
+            variant="card"
             onClick={() => onToggleLike?.(plugin.id)}
-            disabled={liking}
-            aria-pressed={liked}
-            aria-label={copy.likePluginLabel
-              .replace("{name}", localized.name)
-              .replace("{count}", formattedLikes)}
-            className={`inline-flex min-h-6 min-w-6 items-center justify-center gap-1 rounded-full px-1.5 py-0.5 transition-colors cursor-pointer disabled:opacity-60 tb-focus-ring ${
-              liked
-                ? "text-rose-600 bg-rose-50 hover:bg-rose-100"
-                : "text-[var(--tb-muted)] hover:text-rose-600 hover:bg-rose-50/70"
-            }`}
-          >
-            <Heart
-              size={13}
-              aria-hidden="true"
-              className={`shrink-0 ${liked ? "fill-rose-500 text-rose-500" : ""}`}
-            />
-            <span>{formattedLikes}</span>
-          </button>
+          />
         </div>
         <a
           href={plugin.recommendedDownloadUrl}
@@ -1407,27 +1442,14 @@ export function PluginDetailView({
               {copy.downloadsCountLabel.replace("{count}", formattedDownloads)}
             </span>
           </span>
-          <button
-            type="button"
+          <PluginLikeButton
+            actionLabel={copy.likePluginLabel.replace("{name}", localized.name)}
+            formattedLikes={formattedLikes}
+            liked={liked}
+            liking={liking}
+            variant="detail"
             onClick={() => void handleDetailToggleLike()}
-            disabled={liking}
-            aria-pressed={liked}
-            aria-label={copy.likePluginLabel
-              .replace("{name}", localized.name)
-              .replace("{count}", formattedLikes)}
-            className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 font-mono text-xs font-semibold transition-colors cursor-pointer disabled:opacity-60 tb-focus-ring ${
-              liked
-                ? "border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100"
-                : "border-[var(--tb-border)] bg-white text-[var(--tb-muted)] hover:border-rose-300 hover:bg-rose-50/70 hover:text-rose-700"
-            }`}
-          >
-            <Heart
-              size={14}
-              aria-hidden="true"
-              className={`shrink-0 ${liked ? "fill-rose-500 text-rose-500" : ""}`}
-            />
-            <span>{formattedLikes}</span>
-          </button>
+          />
         </div>
         {likeError && (
           <div

@@ -1,10 +1,14 @@
 import { createHash } from "node:crypto";
-import { lstatSync, readFileSync } from "node:fs";
-import path from "node:path";
 import { deploymentBasePath } from "./base-path.mjs";
 import { defaultProductionDir } from "./catalog-v2/catalog.mjs";
 import { CATALOG_CACHE_CONTROL, loadVerifiedCurrentGeneration } from "./catalog-v2/http.mjs";
 import { loadPluginReadmes as loadPluginReadmesFromStorage } from "./catalog-v2/readme.mjs";
+import {
+  computeVerifiedGenerationFingerprint,
+  defaultOwnershipFile,
+  defaultTrustedKeysFile,
+  loadBundledOwnershipClaims,
+} from "./catalog-v2/storage-files.mjs";
 import {
   CATALOG_LOCALES,
   collectAvailableCategories,
@@ -49,7 +53,6 @@ import {
 } from "./submissions/github-client.mjs";
 import {
   buildNamespacedThirdPartySlug,
-  parseOwnershipRegistry,
   resolvePluginPublicRoutePath,
   type OwnershipClaim,
 } from "./submissions/ownership.mjs";
@@ -97,14 +100,8 @@ export interface DirectoryStorageOptions {
 
 export const PLUGIN_VISIBILITY_CACHE_TAG = "plugin-visibility";
 
-const MAX_OWNERSHIP_SIDE_BYTES = 2 * 1024 * 1024;
 const MAX_SNAPSHOT_CACHE_ENTRIES = 8;
 const LIVE_OWNERSHIP_CACHE_TTL_MS = 30_000;
-const CURRENT_POINTER_FILENAME = "current";
-const GENERATIONS_DIR_NAME = "generations";
-const CATALOG_FILENAME = "catalog.json";
-const SIGNATURE_FILENAME = "catalog.json.sig";
-const RE_SAFE_GENERATION_ID = /^[0-9A-Za-z._-]+$/;
 
 interface CachedSnapshotEntry {
   fingerprint: string;
@@ -121,44 +118,6 @@ const liveSnapshotCache = new Map<string, DirectorySnapshot>();
 let liveOwnershipCache: CachedLiveOwnershipEntry | null = null;
 const localVisibilityOverrides = new Map<string, boolean>();
 
-function readRegularFileStamp(filePath: string): string | null {
-  try {
-    const stats = lstatSync(filePath);
-    if (stats.isSymbolicLink() || !stats.isFile()) return null;
-    return `${stats.mtimeMs}:${stats.size}`;
-  } catch {
-    return null;
-  }
-}
-
-/** Computes a stat-validated fingerprint so cached snapshots invalidate on any generation or key mutation. */
-function computeSnapshotFingerprint(dir: string, trustedKeysFile: string): string | null {
-  const currentPath = path.join(dir, CURRENT_POINTER_FILENAME);
-  const currentStamp = readRegularFileStamp(currentPath);
-  if (currentStamp === null) return null;
-  let generationId: string;
-  try {
-    generationId = readFileSync(currentPath, "utf8").trim();
-  } catch {
-    return null;
-  }
-  if (!RE_SAFE_GENERATION_ID.test(generationId)) return null;
-  const genDir = path.join(dir, GENERATIONS_DIR_NAME, generationId);
-  const catalogStamp = readRegularFileStamp(path.join(genDir, CATALOG_FILENAME));
-  const signatureStamp = readRegularFileStamp(path.join(genDir, SIGNATURE_FILENAME));
-  const keysStamp = readRegularFileStamp(trustedKeysFile);
-  if (catalogStamp === null || signatureStamp === null || keysStamp === null) return null;
-  return `${generationId}|${currentStamp}|${catalogStamp}|${signatureStamp}|${keysStamp}`;
-}
-
-function defaultTrustedKeysFile(): string {
-  return path.join(process.cwd(), "lib", "catalog-v2", "trusted-keys.json");
-}
-
-function defaultOwnershipFile(): string {
-  return path.join(process.cwd(), "catalog", "v2", "ownership.json");
-}
-
 function resolveStoragePaths(storage?: DirectoryStorageOptions): {
   dir: string;
   trustedKeysFile: string;
@@ -169,19 +128,6 @@ function resolveStoragePaths(storage?: DirectoryStorageOptions): {
     trustedKeysFile: storage?.trustedKeysFile ?? defaultTrustedKeysFile(),
     ownershipFile: storage?.ownershipFile ?? defaultOwnershipFile(),
   };
-}
-
-function loadOwnershipClaimsById(ownershipFile: string): Record<string, OwnershipClaim> {
-  try {
-    const stats = lstatSync(ownershipFile);
-    if (stats.isSymbolicLink() || !stats.isFile() || stats.size > MAX_OWNERSHIP_SIDE_BYTES) {
-      return {};
-    }
-    const parsed = parseOwnershipRegistry(readFileSync(ownershipFile));
-    return parsed.ok ? parsed.registry.claims : {};
-  } catch {
-    return {};
-  }
 }
 
 function mergeVisibilityOverrides(
@@ -303,13 +249,13 @@ export async function loadLiveOwnershipClaims(
     }
   }
 
-  return mergeVisibilityOverrides(loadOwnershipClaimsById(ownershipFile));
+  return mergeVisibilityOverrides(loadBundledOwnershipClaims(ownershipFile));
 }
 
 export function loadDirectorySnapshot(storage?: DirectoryStorageOptions): DirectorySnapshot {
   const { dir, trustedKeysFile } = resolveStoragePaths(storage);
   const cacheKey = `${dir}\0${trustedKeysFile}`;
-  const fingerprint = computeSnapshotFingerprint(dir, trustedKeysFile);
+  const fingerprint = computeVerifiedGenerationFingerprint(dir, trustedKeysFile);
   if (fingerprint !== null) {
     const cached = snapshotCache.get(cacheKey);
     if (cached !== undefined && cached.fingerprint === fingerprint) {
@@ -339,7 +285,7 @@ export function loadDirectorySnapshot(storage?: DirectoryStorageOptions): Direct
 
 export function getDirectoryPlugins(storage?: DirectoryStorageOptions): PluginEntry[] {
   const { ownershipFile } = resolveStoragePaths(storage);
-  const claims = loadOwnershipClaimsById(ownershipFile);
+  const claims = loadBundledOwnershipClaims(ownershipFile);
   return loadDirectorySnapshot(storage).plugins.filter(
     (plugin) => claims[plugin.id]?.hidden !== true,
   );
@@ -408,7 +354,7 @@ export function getDirectoryListingPlugins(
   storage?: DirectoryStorageOptions,
 ): DirectoryListingEntry[] {
   const { ownershipFile } = resolveStoragePaths(storage);
-  const claims = mergeVisibilityOverrides(loadOwnershipClaimsById(ownershipFile));
+  const claims = mergeVisibilityOverrides(loadBundledOwnershipClaims(ownershipFile));
   return loadDirectorySnapshot(storage)
     .plugins.filter((plugin) => claims[plugin.id]?.hidden !== true)
     .map((plugin) => mapDirectoryListingEntry(plugin, claims));
@@ -539,7 +485,7 @@ export function getPluginDetail(
     }
   | undefined {
   const { ownershipFile } = resolveStoragePaths(storage);
-  const claims = mergeVisibilityOverrides(loadOwnershipClaimsById(ownershipFile));
+  const claims = mergeVisibilityOverrides(loadBundledOwnershipClaims(ownershipFile));
   return buildPluginDetailWithClaims(slug, claims, storage);
 }
 
@@ -556,7 +502,7 @@ export function getThirdPartyOwnerSlugParams(
   storage?: DirectoryStorageOptions,
 ): Array<{ owner: string; slug: string }> {
   const { ownershipFile } = resolveStoragePaths(storage);
-  const claims = loadOwnershipClaimsById(ownershipFile);
+  const claims = loadBundledOwnershipClaims(ownershipFile);
   const params: Array<{ owner: string; slug: string }> = [];
   for (const plugin of getDirectoryPlugins(storage)) {
     if (plugin.trust === "official") continue;
@@ -612,7 +558,7 @@ export function getPluginDetailByOwnerAndSlug(
   storage?: DirectoryStorageOptions,
 ) {
   const { ownershipFile } = resolveStoragePaths(storage);
-  const claims = mergeVisibilityOverrides(loadOwnershipClaimsById(ownershipFile));
+  const claims = mergeVisibilityOverrides(loadBundledOwnershipClaims(ownershipFile));
   return resolvePluginDetailByOwnerAndSlugWithClaims(owner, localSlug, claims, storage);
 }
 
@@ -673,7 +619,7 @@ function buildLegacyPluginsResponse(
 
 export function serveLegacyPlugins(storage?: DirectoryStorageOptions): Response {
   const { ownershipFile } = resolveStoragePaths(storage);
-  const claims = mergeVisibilityOverrides(loadOwnershipClaimsById(ownershipFile));
+  const claims = mergeVisibilityOverrides(loadBundledOwnershipClaims(ownershipFile));
   return buildLegacyPluginsResponse(claims, storage);
 }
 

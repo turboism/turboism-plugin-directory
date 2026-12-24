@@ -14,7 +14,6 @@ import {
   GitBranch,
   GitPullRequest,
   Loader2,
-  LogIn,
   RefreshCw,
   ShieldAlert,
   ShieldCheck,
@@ -23,6 +22,7 @@ import {
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { DiscordIcon, GitHubIcon, GoogleIcon } from "@/components/auth-provider-icons";
 import { trustBadgeClassName } from "@/components/directory-browser";
 import { useLanguage, type Copy } from "@/components/language-provider";
 import { StatusBanner } from "@/components/ui/status-banner";
@@ -36,7 +36,9 @@ import {
   type ReleasesLookupResponse,
   type SubmissionApiErrorPayload,
   type SubmitPrSuccessResponse,
+  buildDiscordLoginHref,
   buildGitHubLoginHref,
+  buildGoogleLoginHref,
   fetchAuthSession,
   formatByteSize,
   resolveSubmissionErrorMessage,
@@ -206,6 +208,12 @@ export function SubmitWizard() {
   const [session, setSession] = useState<AuthSessionState | null>(null);
   const [sessionLoading, setSessionLoading] = useState(true);
 
+  // The repository and release APIs only answer GitHub-backed sessions, so the
+  // GitHub import mode stays disabled for Discord or Google sign-ins.
+  const isGitHubAccount = Boolean(
+    session?.authenticated && (session.user?.provider ?? "github") === "github",
+  );
+
   const [repos, setRepos] = useState<PublicRepositorySummary[]>([]);
   const [reposLoading, setReposLoading] = useState(false);
   const [reposError, setReposError] = useState<string | null>(null);
@@ -274,6 +282,10 @@ export function SubmitWizard() {
         .then((next) => {
           if (!signal?.aborted) {
             setSession(next);
+            if (next.authenticated && (next.user?.provider ?? "github") !== "github") {
+              // Deep links such as ?mode=github must not reach the disabled import mode.
+              setMode("upload");
+            }
           }
         })
         .catch(() => {
@@ -382,16 +394,16 @@ export function SubmitWizard() {
   );
 
   useEffect(() => {
-    if (!session?.authenticated || mode !== "github") return;
+    if (!session?.authenticated || !isGitHubAccount || mode !== "github") return;
     if (repos.length > 0) return;
     const timer = window.setTimeout(() => {
       void loadUserRepositories();
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [session?.authenticated, mode, repos.length, loadUserRepositories]);
+  }, [session?.authenticated, isGitHubAccount, mode, repos.length, loadUserRepositories]);
 
   useEffect(() => {
-    if (!session?.authenticated || !repoQueryParam) return;
+    if (!session?.authenticated || !isGitHubAccount || !repoQueryParam) return;
     if (autoLoadedRepoRef.current === repoQueryParam) return;
     autoLoadedRepoRef.current = repoQueryParam;
     const timer = window.setTimeout(() => {
@@ -400,7 +412,7 @@ export function SubmitWizard() {
       void loadReleasesForRepo(repoQueryParam);
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [session?.authenticated, repoQueryParam, loadReleasesForRepo]);
+  }, [session?.authenticated, isGitHubAccount, repoQueryParam, loadReleasesForRepo]);
 
   const selectedRelease: EligibleRepositoryRelease | null = useMemo(
     () => releasesData?.releases.find((item) => item.tagName === selectedTag) ?? null,
@@ -775,13 +787,13 @@ export function SubmitWizard() {
     setAcknowledged(false);
   };
 
-  const loginHref = buildGitHubLoginHref(
-    repoQueryParam ? `/submit?repo=${encodeURIComponent(repoQueryParam)}` : "/submit",
-  );
-  const devMockHref = buildGitHubLoginHref(
-    repoQueryParam ? `/submit?repo=${encodeURIComponent(repoQueryParam)}` : "/submit",
-    { mock: true },
-  );
+  const submitReturnPath = repoQueryParam
+    ? `/submit?repo=${encodeURIComponent(repoQueryParam)}`
+    : "/submit";
+  const loginHref = buildGitHubLoginHref(submitReturnPath);
+  const discordLoginHref = buildDiscordLoginHref(submitReturnPath);
+  const googleLoginHref = buildGoogleLoginHref(submitReturnPath);
+  const devMockHref = buildGitHubLoginHref(submitReturnPath, { mock: true });
 
   return (
     <section className="container mx-auto max-w-5xl px-4 py-10 md:px-8">
@@ -844,17 +856,69 @@ export function SubmitWizard() {
               </div>
             </div>
 
-            {!session?.capabilities.oauthConfigured && !session?.capabilities.devMockEnabled ? (
+            {!session?.capabilities.oauthConfigured &&
+            !session?.capabilities.discordOauthConfigured &&
+            !session?.capabilities.googleOauthConfigured &&
+            !session?.capabilities.devMockEnabled ? (
               <StatusBanner tone="warning">{copy.auth.oauthUnavailable}</StatusBanner>
             ) : (
               <div className="flex flex-wrap items-center gap-3">
-                <a
-                  href={loginHref}
-                  className="inline-flex items-center gap-2 rounded-full bg-[var(--tb-violet)] px-6 py-3 text-sm font-medium text-white shadow-sm hover:bg-[var(--tb-deep)] transition-colors"
-                >
-                  <LogIn size={16} />
-                  {copy.auth.signInWithGitHub}
-                </a>
+                {session?.capabilities.oauthConfigured ? (
+                  <a
+                    href={loginHref}
+                    className="inline-flex items-center gap-2 rounded-full bg-[var(--tb-violet)] px-6 py-3 text-sm font-medium text-white shadow-sm hover:bg-[var(--tb-deep)] transition-colors"
+                  >
+                    <GitHubIcon size={18} />
+                    {copy.auth.signInWithGitHub}
+                  </a>
+                ) : (
+                  <button
+                    type="button"
+                    disabled
+                    className="inline-flex cursor-not-allowed items-center gap-2 rounded-full bg-[var(--tb-violet)] px-6 py-3 text-sm font-medium text-white opacity-50"
+                  >
+                    <GitHubIcon size={18} />
+                    {copy.auth.signInWithGitHub}
+                  </button>
+                )}
+
+                {session?.capabilities.discordOauthConfigured ? (
+                  <a
+                    href={discordLoginHref}
+                    className="inline-flex items-center gap-2 rounded-full border border-[var(--tb-border)] bg-white px-5 py-3 text-sm font-medium text-[var(--tb-ink)] shadow-sm transition-colors hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)]"
+                  >
+                    <DiscordIcon size={18} />
+                    {copy.auth.signInWithDiscord}
+                  </a>
+                ) : (
+                  <button
+                    type="button"
+                    disabled
+                    className="inline-flex cursor-not-allowed items-center gap-2 rounded-full border border-[var(--tb-border)] bg-white px-5 py-3 text-sm font-medium text-[var(--tb-ink)] opacity-50"
+                  >
+                    <DiscordIcon size={18} />
+                    {copy.auth.signInWithDiscord}
+                  </button>
+                )}
+
+                {session?.capabilities.googleOauthConfigured ? (
+                  <a
+                    href={googleLoginHref}
+                    className="inline-flex items-center gap-2 rounded-full border border-[var(--tb-border)] bg-white px-5 py-3 text-sm font-medium text-[var(--tb-ink)] shadow-sm transition-colors hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)]"
+                  >
+                    <GoogleIcon size={18} />
+                    {copy.auth.signInWithGoogle}
+                  </a>
+                ) : (
+                  <button
+                    type="button"
+                    disabled
+                    className="inline-flex cursor-not-allowed items-center gap-2 rounded-full border border-[var(--tb-border)] bg-white px-5 py-3 text-sm font-medium text-[var(--tb-ink)] opacity-50"
+                  >
+                    <GoogleIcon size={18} />
+                    {copy.auth.signInWithGoogle}
+                  </button>
+                )}
 
                 {session?.capabilities.devMockEnabled && (
                   <a
@@ -933,18 +997,28 @@ export function SubmitWizard() {
                     type="button"
                     role="tab"
                     aria-selected={mode === "github"}
+                    aria-disabled={!isGitHubAccount}
+                    disabled={!isGitHubAccount}
+                    title={isGitHubAccount ? undefined : copy.submit.modeGitHubRequiresAuth}
                     onClick={() => {
                       setMode("github");
                       setPreflightError(null);
                     }}
-                    className={`flex flex-col items-start gap-1.5 rounded-2xl border p-4 text-left transition-all cursor-pointer ${
-                      mode === "github"
-                        ? "border-[var(--tb-violet)] bg-[var(--tb-soft)]/70 ring-2 ring-[var(--tb-violet)]/15"
-                        : "border-[var(--tb-border)] bg-[var(--tb-paper)] hover:border-[var(--tb-violet)]/60"
+                    className={`flex flex-col items-start gap-1.5 rounded-2xl border p-4 text-left transition-all ${
+                      !isGitHubAccount
+                        ? "cursor-not-allowed border-dashed border-[var(--tb-border)] bg-[var(--tb-soft)]/40 opacity-60"
+                        : mode === "github"
+                          ? "cursor-pointer border-[var(--tb-violet)] bg-[var(--tb-soft)]/70 ring-2 ring-[var(--tb-violet)]/15"
+                          : "cursor-pointer border-[var(--tb-border)] bg-[var(--tb-paper)] hover:border-[var(--tb-violet)]/60"
                     }`}
                   >
                     <div className="flex items-center gap-2">
-                      <GitBranch size={16} className="text-[var(--tb-violet)]" />
+                      <GitBranch
+                        size={16}
+                        className={
+                          isGitHubAccount ? "text-[var(--tb-violet)]" : "text-[var(--tb-muted)]"
+                        }
+                      />
                       <span className="text-sm font-bold text-[var(--tb-ink)]">
                         {copy.submit.modeGitHubReleaseTitle}
                       </span>
@@ -952,6 +1026,11 @@ export function SubmitWizard() {
                     <p className="text-xs text-[var(--tb-muted)] leading-relaxed">
                       {copy.submit.modeGitHubReleaseSubtitle}
                     </p>
+                    {!isGitHubAccount && (
+                      <span className="text-[11px] font-medium text-[var(--tb-muted)]">
+                        {copy.submit.modeGitHubRequiresAuth}
+                      </span>
+                    )}
                   </button>
                 </div>
               </div>

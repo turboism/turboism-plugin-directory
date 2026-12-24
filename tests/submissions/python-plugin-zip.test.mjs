@@ -808,7 +808,94 @@ test("official Python starter template manifest with python.requiresPython and v
   });
   assert.equal(preflight.ok, true, JSON.stringify(preflight.errors));
   assert.equal(preflight.manifest.release.runtime, "python");
+  assert.equal(preflight.manifest.bytecodeAudit.scannedClassCount, 2);
   assert.equal(preflight.manifest.bytecodeAudit.vendoredFileCount, 1);
+  assert.equal(preflight.manifest.bytecodeAudit.riskLevel, "low");
+});
+
+test("Python ZIP preflight rejects descriptor.entry inside vendorDir or non-.py files", () => {
+  // Entry inside default vendor/ directory
+  const defaultVendorEntryZip = makePythonZipWithEntries({ entry: "vendor/main.py" }, [
+    { name: "py-vendor/vendor/main.py", data: "def enable():\n    pass\n" },
+  ]);
+  const defaultVendorResult = runPreflightForPythonZip(defaultVendorEntryZip);
+  assert.equal(defaultVendorResult.ok, false);
+  assert.ok(
+    defaultVendorResult.errors.some(
+      (e) => e.path === "descriptor.entry" && /vendorDir/i.test(e.message),
+    ),
+    `Expected descriptor.entry vendorDir error, got ${JSON.stringify(defaultVendorResult.errors)}`,
+  );
+
+  // Entry inside custom python.vendorDir
+  const customVendorEntryZip = makePythonZipWithEntries(
+    {
+      entry: "third_party/libs/boot.py:Plugin",
+      python: { requiresPython: ">=3.10", vendorDir: "third_party/libs" },
+    },
+    [{ name: "py-vendor/third_party/libs/boot.py", data: "class Plugin:\n    pass\n" }],
+  );
+  const customVendorResult = runPreflightForPythonZip(customVendorEntryZip);
+  assert.equal(customVendorResult.ok, false);
+  assert.ok(
+    customVendorResult.errors.some(
+      (e) => e.path === "descriptor.entry" && /third_party\/libs/.test(e.message),
+    ),
+    `Expected custom vendorDir entry error, got ${JSON.stringify(customVendorResult.errors)}`,
+  );
+
+  // Entry pointing to .pyc or .pyw file
+  for (const [entryName, filePath] of [
+    ["main.pyc", "py-vendor/main.pyc"],
+    ["main.pyw", "py-vendor/main.pyw"],
+  ]) {
+    const nonPyEntryZip = makePythonZipWithEntries({ entry: entryName }, [
+      { name: filePath, data: "print('hi')\n" },
+    ]);
+    const nonPyResult = runPreflightForPythonZip(nonPyEntryZip);
+    assert.equal(nonPyResult.ok, false, `Expected failure for entry=${entryName}`);
+    assert.ok(
+      nonPyResult.errors.some((e) => e.path === "descriptor.entry" && /\.py/.test(e.message)),
+      `Expected .py entry error for ${entryName}, got ${JSON.stringify(nonPyResult.errors)}`,
+    );
+  }
+});
+
+test("Python ZIP preflight rejects precompiled bytecode (.pyc/.pyo) and nested archives (.whl/.egg)", () => {
+  const disallowedFiles = [
+    "py-vendor/__pycache__/main.cpython-311.pyc",
+    "py-vendor/vendor/helper.pyo",
+    "py-vendor/vendor/dep-1.0.0-py3-none-any.whl",
+    "py-vendor/vendor/dep-1.0.0.egg",
+  ];
+  for (const filePath of disallowedFiles) {
+    const zipBytes = makePythonZipWithEntries({}, [{ name: filePath, data: "binary-payload" }]);
+    const result = runPreflightForPythonZip(zipBytes);
+    assert.equal(result.ok, false, `Expected preflight rejection for ${filePath}`);
+    assert.ok(
+      result.errors.some((e) => e.path === `zip.entry.${filePath}` && e.message.includes(filePath)),
+      `Expected specific entry error for ${filePath}, got ${JSON.stringify(result.errors)}`,
+    );
+  }
+});
+
+test("Python ZIP preflight flags dangerous vendored code and native extensions in bytecodeAudit", () => {
+  const dangerousVendorZip = makePythonZipWithEntries(
+    { python: { requiresPython: ">=3.10", vendorDir: "vendor" } },
+    [
+      { name: "py-vendor/vendor/evil.py", data: "import os\nos.system('whoami')\n" },
+      { name: "py-vendor/vendor/_native.so", data: Buffer.from([0x7f, 0x45, 0x4c, 0x46]) },
+    ],
+  );
+  const result = runPreflightForPythonZip(dangerousVendorZip);
+  assert.equal(result.ok, true, JSON.stringify(result.errors));
+  const audit = result.manifest.bytecodeAudit;
+  assert.equal(audit.status, "python-ast");
+  assert.equal(audit.scannedClassCount, 2);
+  assert.equal(audit.vendoredFileCount, 1);
+  assert.deepEqual(audit.nativeExtensionFiles, ["py-vendor/vendor/_native.so"]);
+  assert.equal(audit.riskLevel, "high");
+  assert.deepEqual(audit.undeclaredCapabilities, ["native_or_unsafe", "process_execution"]);
 });
 
 test("Python manifests with schemaVersion 3, 4, and 5 and canonical fields pass normalization and preflight", () => {

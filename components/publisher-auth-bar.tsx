@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { FolderGit2, LogIn, LogOut, PlusCircle, User, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { DiscordIcon, GitHubIcon, GoogleIcon } from "@/components/auth-provider-icons";
 import { useLanguage } from "@/components/language-provider";
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import {
@@ -29,7 +30,10 @@ export function PublisherAuthBar() {
   const [loading, setLoading] = useState(true);
   const [signingOut, setSigningOut] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
+  const [signInReturnPath, setSignInReturnPath] = useState<string | null>(null);
   const signInButtonRef = useRef<HTMLButtonElement | null>(null);
+  const nominateButtonRef = useRef<HTMLButtonElement | null>(null);
+  const finalFocusRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -76,9 +80,16 @@ export function PublisherAuthBar() {
   };
 
   const returnPath = pathname.startsWith("/") ? pathname : `/${pathname}`;
-  const githubHref = buildGitHubLoginHref(returnPath);
-  const discordHref = buildDiscordLoginHref(returnPath);
-  const googleHref = buildGoogleLoginHref(returnPath);
+  const modalReturnPath = signInReturnPath ?? returnPath;
+  const githubHref = buildGitHubLoginHref(modalReturnPath);
+  const discordHref = buildDiscordLoginHref(modalReturnPath);
+  const googleHref = buildGoogleLoginHref(modalReturnPath);
+
+  const openSignInModal = (trigger: HTMLButtonElement | null, returnTo: string | null) => {
+    finalFocusRef.current = trigger;
+    setSignInReturnPath(returnTo);
+    setModalOpen(true);
+  };
 
   return (
     <div className="tb-page-tools" role="region" aria-label={copy.auth.submitPluginAction}>
@@ -135,14 +146,21 @@ export function PublisherAuthBar() {
         </div>
       ) : (
         <div className="flex flex-wrap items-center gap-2">
-          <Link href="/submit" className="tb-action">
+          <button
+            ref={nominateButtonRef}
+            type="button"
+            aria-haspopup="dialog"
+            onClick={() => openSignInModal(nominateButtonRef.current, "/submit")}
+            className="tb-action text-xs"
+          >
             <PlusCircle size={14} />
             {copy.nominate}
-          </Link>
+          </button>
           <button
             ref={signInButtonRef}
             type="button"
-            onClick={() => setModalOpen(true)}
+            aria-haspopup="dialog"
+            onClick={() => openSignInModal(signInButtonRef.current, null)}
             className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-[5px] border border-[var(--tb-violet)] bg-[var(--tb-violet)] px-4 py-2 text-xs font-medium text-white transition-colors hover:bg-[var(--tb-deep)]"
           >
             <LogIn size={14} />
@@ -154,7 +172,7 @@ export function PublisherAuthBar() {
       <Dialog open={modalOpen} onOpenChange={setModalOpen}>
         <DialogContent
           className="w-full max-w-sm rounded-2xl border border-[var(--tb-border)] bg-white p-6 shadow-xl"
-          finalFocus={signInButtonRef}
+          finalFocus={finalFocusRef}
         >
           <div className="mb-4 flex items-center justify-between">
             <DialogTitle className="text-base font-semibold text-[var(--tb-ink)]">
@@ -173,7 +191,7 @@ export function PublisherAuthBar() {
                 href={githubHref}
                 className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-[var(--tb-violet)] bg-[var(--tb-violet)] px-4 text-sm font-medium text-white transition-colors hover:bg-[var(--tb-deep)]"
               >
-                <LogIn size={15} />
+                <GitHubIcon size={16} />
                 {copy.auth.signInWithGitHub}
               </a>
             ) : (
@@ -182,7 +200,7 @@ export function PublisherAuthBar() {
                 disabled
                 className="inline-flex min-h-[44px] w-full cursor-not-allowed items-center justify-center gap-2 rounded-xl border border-[var(--tb-violet)] bg-[var(--tb-violet)] px-4 text-sm font-medium text-white opacity-50"
               >
-                <LogIn size={15} />
+                <GitHubIcon size={16} />
                 {copy.auth.signInWithGitHub}
               </button>
             )}
@@ -191,7 +209,7 @@ export function PublisherAuthBar() {
                 href={discordHref}
                 className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-[var(--tb-border)] bg-white px-4 text-sm font-medium text-[var(--tb-ink)] transition-colors hover:bg-[var(--tb-soft)]"
               >
-                <LogIn size={15} />
+                <DiscordIcon size={16} />
                 {copy.auth.signInWithDiscord}
               </a>
             ) : (
@@ -200,7 +218,7 @@ export function PublisherAuthBar() {
                 disabled
                 className="inline-flex min-h-[44px] w-full cursor-not-allowed items-center justify-center gap-2 rounded-xl border border-[var(--tb-border)] bg-white px-4 text-sm font-medium text-[var(--tb-ink)] opacity-50"
               >
-                <LogIn size={15} />
+                <DiscordIcon size={16} />
                 {copy.auth.signInWithDiscord}
               </button>
             )}
@@ -209,7 +227,7 @@ export function PublisherAuthBar() {
                 href={googleHref}
                 className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-[var(--tb-border)] bg-white px-4 text-sm font-medium text-[var(--tb-ink)] transition-colors hover:bg-[var(--tb-soft)]"
               >
-                <LogIn size={15} />
+                <GoogleIcon size={16} />
                 {copy.auth.signInWithGoogle}
               </a>
             ) : (
@@ -218,7 +236,7 @@ export function PublisherAuthBar() {
                 disabled
                 className="inline-flex min-h-[44px] w-full cursor-not-allowed items-center justify-center gap-2 rounded-xl border border-[var(--tb-border)] bg-white px-4 text-sm font-medium text-[var(--tb-ink)] opacity-50"
               >
-                <LogIn size={15} />
+                <GoogleIcon size={16} />
                 {copy.auth.signInWithGoogle}
               </button>
             )}

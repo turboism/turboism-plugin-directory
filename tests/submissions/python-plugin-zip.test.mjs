@@ -20,6 +20,7 @@ import { listEligibleRepositoryReleases } from "../../lib/submissions/github-cli
 import { extractJarReadmes } from "../../lib/catalog-v2/readme.mjs";
 import { ingestSubmissionManifest } from "../../scripts/catalog-v2/ingest-submission.mjs";
 import { bindReleaseToDescriptor, validateCatalogBytes } from "../../lib/catalog-v2/catalog.mjs";
+import { parseZipCentralDirectory, readZipEntryBytes } from "../../lib/zip/archive-reader.mjs";
 
 const PUBLIC_ORIGIN = "https://turboism.dev";
 const TEST_SESSION_SECRET = "python-zip-test-session-secret-0123456789abcdef";
@@ -181,7 +182,11 @@ test("Python ZIP direct upload returns a canonical SubmissionManifest that inges
     findings: [],
   });
 
-  const normalized = normalizeUploadedArchive({ bytes: zipBytes, fileName: "py-quick-hello.zip" });
+  const normalized = normalizeUploadedArchive({
+    bytes: zipBytes,
+    fileName: "py-quick-hello.zip",
+    descriptorOverrides: { category: "development", tags: ["test"] },
+  });
   const ingested = ingestSubmissionManifest({
     manifest: body.manifest,
     jarPathOrBytes: normalized.jarBytes,
@@ -341,8 +346,11 @@ test("Python ZIP direct upload submit stages a hosted .zip release and commits a
   assert.match(uploadedAssetName, /\.zip$/);
   assert.equal(
     uploadedAssetBytes.byteLength,
-    normalizeUploadedArchive({ bytes: zipBytes, fileName: "py-quick-hello.zip" }).jarBytes
-      .byteLength,
+    normalizeUploadedArchive({
+      bytes: zipBytes,
+      fileName: "py-quick-hello.zip",
+      descriptorOverrides: { category: "development" },
+    }).jarBytes.byteLength,
   );
   assert.equal(committedManifest.release.runtime, "python");
   assert.equal(committedManifest.release.artifact.mediaType, "application/zip");
@@ -601,4 +609,274 @@ test("bindReleaseToDescriptor verifies Python turboismApi, requiresCubism, permi
   );
   assert.equal(badDeps.ok, false);
   assert.ok(badDeps.issues.some((i) => i.path === "descriptor.dependencies"));
+});
+
+test("official Python starter template manifest with python.requiresPython and vendorDir passes normalization and preflight", () => {
+  const starterManifest = {
+    schemaVersion: 2,
+    id: "com.example.starter-python",
+    name: "Starter Python Plugin",
+    version: "1.0.0",
+    description: "Starter Python plugin from official template.",
+    authors: ["Example Author"],
+    license: "MIT",
+    language: "python",
+    entry: "main.py",
+    turboismApi: "[0.70.0,1.0.0)",
+    environment: { requiresCubism: false },
+    python: {
+      requiresPython: ">=3.10",
+      vendorDir: "vendor",
+    },
+    permissions: [],
+    dependencies: [],
+  };
+  const zipBytes = makeZip([
+    { name: "plugin.json", data: JSON.stringify(starterManifest, null, 2) },
+    { name: "main.py", data: "def on_enable(ctx):\n    pass\n" },
+    { name: "vendor/helper.py", data: "VALUE = 42\n" },
+  ]);
+
+  const normalized = normalizeUploadedArchive({ bytes: zipBytes, fileName: "starter-python.zip" });
+  assert.equal(normalized.ok, true, normalized.message);
+  assert.equal(normalized.runtime, "python");
+
+  const preflight = runSubmissionPreflight({
+    jarPathOrBytes: normalized.jarBytes,
+    slug: "starter-python",
+    assetFileName: "starter-python.zip",
+    artifactUrl: `${DIRECTORY_HOSTED_REPO_URL}/releases/download/third-party-starter-v1.0.0/starter-python.zip`,
+    releaseUrl: `${DIRECTORY_HOSTED_REPO_URL}/releases/tag/third-party-starter-v1.0.0`,
+    publishedAt: "2026-10-15T12:00:00Z",
+    sourceRevision: "a".repeat(40),
+    submitter: {
+      githubId: TEST_USER.githubId,
+      login: TEST_USER.login,
+      verificationReason: "direct_package_upload",
+    },
+    repository: {
+      id: DIRECTORY_HOSTED_REPO_ID,
+      url: DIRECTORY_HOSTED_REPO_URL,
+      releaseTag: "third-party-starter-v1.0.0",
+    },
+    catalog: makeBaseCatalog(),
+    ownership: makeBaseOwnership(),
+  });
+  assert.equal(preflight.ok, true, JSON.stringify(preflight.errors));
+  assert.equal(preflight.manifest.release.runtime, "python");
+  assert.equal(preflight.manifest.bytecodeAudit.vendoredFileCount, 1);
+});
+
+test("Python manifests with schemaVersion 3, 4, and 5 and canonical fields pass normalization and preflight", () => {
+  for (const schemaVersion of [3, 4, 5]) {
+    const manifest = {
+      format: "turboism.plugin.meta",
+      schemaVersion,
+      id: `com.example.schema-v${schemaVersion}`,
+      name: `Python Schema v${schemaVersion}`,
+      version: "1.0.0",
+      description: "Canonical Python manifest.",
+      authors: ["Example Author"],
+      license: "MIT",
+      language: "python",
+      entry: "main.py",
+      category: "workflow",
+      tags: ["python", `v${schemaVersion}`],
+      turboismApi: "[0.70.0,1.0.0)",
+      environment: { requiresCubism: false },
+      python: { requiresPython: ">=3.10", vendorDir: "vendor" },
+      lifecycle: { hotReload: true, activateOnStartup: false },
+      i18n: { defaultLocale: "en", locales: ["en", "zh"] },
+      capabilities: { actions: true },
+      resources: ["assets/icon.png"],
+      eventExports: ["com.example.ready"],
+      eventImports: ["turboism.scene.changed"],
+      permissions: [],
+      dependencies: [],
+    };
+    const zipBytes = makeZip([
+      { name: "plugin.json", data: JSON.stringify(manifest, null, 2) },
+      { name: "main.py", data: "def on_enable(ctx):\n    pass\n" },
+    ]);
+
+    const normalized = normalizeUploadedArchive({
+      bytes: zipBytes,
+      fileName: `py-v${schemaVersion}.zip`,
+    });
+    assert.equal(normalized.ok, true, `schemaVersion ${schemaVersion}: ${normalized.message}`);
+    assert.equal(normalized.runtime, "python");
+
+    const preflight = runSubmissionPreflight({
+      jarPathOrBytes: normalized.jarBytes,
+      slug: `schema-v${schemaVersion}`,
+      assetFileName: `py-v${schemaVersion}.zip`,
+      artifactUrl: `${DIRECTORY_HOSTED_REPO_URL}/releases/download/third-party-v${schemaVersion}-v1.0.0/py-v${schemaVersion}.zip`,
+      releaseUrl: `${DIRECTORY_HOSTED_REPO_URL}/releases/tag/third-party-v${schemaVersion}-v1.0.0`,
+      publishedAt: "2026-10-15T12:00:00Z",
+      sourceRevision: "b".repeat(40),
+      submitter: {
+        githubId: TEST_USER.githubId,
+        login: TEST_USER.login,
+        verificationReason: "direct_package_upload",
+      },
+      repository: {
+        id: DIRECTORY_HOSTED_REPO_ID,
+        url: DIRECTORY_HOSTED_REPO_URL,
+        releaseTag: `third-party-v${schemaVersion}-v1.0.0`,
+      },
+      catalog: makeBaseCatalog(),
+      ownership: makeBaseOwnership(),
+    });
+    assert.equal(
+      preflight.ok,
+      true,
+      `schemaVersion ${schemaVersion}: ${JSON.stringify(preflight.errors)}`,
+    );
+    assert.equal(preflight.manifest.release.category, "workflow");
+    assert.deepEqual(preflight.manifest.release.tags, ["python", `v${schemaVersion}`]);
+  }
+});
+
+test("normalizeUploadedArchive applies descriptorOverrides to Python plugin.json in fast path and unpacked-folder path", () => {
+  const baseDescriptor = {
+    schemaVersion: 2,
+    id: "com.example.override-py",
+    name: "Override Python",
+    version: "1.0.0",
+    description: "Tests overrides.",
+    authors: ["Tester"],
+    license: "MIT",
+    language: "python",
+    entry: "main.py",
+    turboismApi: "[0.70.0,1.0.0)",
+    environment: { requiresCubism: false },
+    permissions: [],
+  };
+
+  // Fast path: plugin.json at root
+  const fastZip = makeZip([
+    { name: "plugin.json", data: JSON.stringify(baseDescriptor, null, 2) },
+    { name: "main.py", data: "def on_enable(ctx):\n    pass\n" },
+  ]);
+  const fastNormalized = normalizeUploadedArchive({
+    bytes: fastZip,
+    fileName: "override-py.zip",
+    descriptorOverrides: { category: "automation", tags: ["batch", "python"] },
+  });
+  assert.equal(fastNormalized.ok, true, fastNormalized.message);
+  const fastEntry = parseZipCentralDirectory(fastNormalized.jarBytes).entries.find(
+    (e) => e.name === "plugin.json",
+  );
+  const fastDescriptor = JSON.parse(
+    readZipEntryBytes(fastNormalized.jarBytes, fastEntry).toString("utf8"),
+  );
+  assert.equal(fastDescriptor.category, "automation");
+  assert.deepEqual(fastDescriptor.tags, ["batch", "python"]);
+
+  // Unpacked-folder path: plugin.json inside top-level directory
+  const wrappedZip = makeZip([
+    { name: "my-plugin/plugin.json", data: JSON.stringify(baseDescriptor, null, 2) },
+    { name: "my-plugin/main.py", data: "def on_enable(ctx):\n    pass\n" },
+  ]);
+  const wrappedNormalized = normalizeUploadedArchive({
+    bytes: wrappedZip,
+    fileName: "override-py-wrapped.zip",
+    descriptorOverrides: { category: "development", tags: ["wrapped"] },
+  });
+  assert.equal(wrappedNormalized.ok, true, wrappedNormalized.message);
+  const wrappedEntry = parseZipCentralDirectory(wrappedNormalized.jarBytes).entries.find(
+    (e) => e.name === "plugin.json",
+  );
+  const wrappedDescriptor = JSON.parse(
+    readZipEntryBytes(wrappedNormalized.jarBytes, wrappedEntry).toString("utf8"),
+  );
+  assert.equal(wrappedDescriptor.category, "development");
+  assert.deepEqual(wrappedDescriptor.tags, ["wrapped"]);
+});
+
+test("Python ZIP caps reject archives exceeding 2048 entries while preserving higher Java JAR entry limits", () => {
+  const pyEntries = [
+    {
+      name: "plugin.json",
+      data: JSON.stringify({
+        schemaVersion: 2,
+        id: "com.example.too-many-entries",
+        name: "Too Many Entries",
+        version: "1.0.0",
+        description: "Exceeds 2048 entries.",
+        authors: ["Tester"],
+        license: "MIT",
+        language: "python",
+        entry: "main.py",
+        turboismApi: "[0.70.0,1.0.0)",
+        environment: { requiresCubism: false },
+        permissions: [],
+      }),
+    },
+    { name: "main.py", data: "x = 1\n" },
+  ];
+  for (let i = 0; i < 2047; i += 1) {
+    pyEntries.push({ name: `assets/f_${i}.txt`, data: "a" });
+  }
+  const pyZip = makeZip(pyEntries);
+
+  const normalizedPy = normalizeUploadedArchive({ bytes: pyZip, fileName: "too-many.zip" });
+  assert.equal(normalizedPy.ok, false);
+  assert.match(normalizedPy.message, /2048/);
+
+  const preflightPy = runSubmissionPreflight({
+    jarPathOrBytes: pyZip,
+    slug: "too-many-entries",
+    assetFileName: "too-many.zip",
+    artifactUrl: `${DIRECTORY_HOSTED_REPO_URL}/releases/download/third-party-many-v1.0.0/too-many.zip`,
+    releaseUrl: `${DIRECTORY_HOSTED_REPO_URL}/releases/tag/third-party-many-v1.0.0`,
+    publishedAt: "2026-10-15T12:00:00Z",
+    sourceRevision: "c".repeat(40),
+    submitter: {
+      githubId: TEST_USER.githubId,
+      login: TEST_USER.login,
+      verificationReason: "direct_package_upload",
+    },
+    repository: {
+      id: DIRECTORY_HOSTED_REPO_ID,
+      url: DIRECTORY_HOSTED_REPO_URL,
+      releaseTag: "third-party-many-v1.0.0",
+    },
+    catalog: makeBaseCatalog(),
+    ownership: makeBaseOwnership(),
+  });
+  assert.equal(preflightPy.ok, false);
+  assert.ok(
+    preflightPy.errors.some((e) => /2048/.test(e.message)),
+    `Expected 2048 entry cap error in preflight, got ${JSON.stringify(preflightPy.errors)}`,
+  );
+
+  // Java JAR with 2100 entries should remain within Java JAR entry limit (65536).
+  const javaEntries = [
+    {
+      name: "META-INF/turboism/plugin.json",
+      data: JSON.stringify({
+        format: "turboism.plugin.meta",
+        schemaVersion: 5,
+        id: "com.example.many-java",
+        name: "Many Java Entries",
+        version: "1.0.0",
+        description: "Java JAR with 2100 entries.",
+        authors: ["Tester"],
+        license: "MIT",
+        category: "workflow",
+        tags: ["java"],
+        turboismApi: "[0.70.0,1.0.0)",
+        environment: { requiresCubism: false },
+        permissions: [],
+      }),
+    },
+  ];
+  for (let i = 0; i < 2100; i += 1) {
+    javaEntries.push({ name: `res/f_${i}.txt`, data: "a" });
+  }
+  const javaJar = makeZip(javaEntries);
+  const normalizedJava = normalizeUploadedArchive({ bytes: javaJar, fileName: "many-java.jar" });
+  assert.equal(normalizedJava.ok, true, normalizedJava.message);
+  assert.notEqual(normalizedJava.runtime, "python");
 });

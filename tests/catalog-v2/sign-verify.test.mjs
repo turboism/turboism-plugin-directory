@@ -2,10 +2,14 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash, createPrivateKey, generateKeyPairSync, sign } from "node:crypto";
 import {
+  getValidateCatalogBytesCallCountForTest,
+  resetValidateCatalogBytesCallCountForTest,
   signCatalogBytes,
+  signValidatedCatalogBytes,
   stringifyCanonical,
   validateCatalogBytes,
   verifyCatalogBytes,
+  verifyCatalogSignatureBytes,
 } from "../../lib/catalog-v2/catalog.mjs";
 import { makeAllowlist, makeCatalog, makeKeyPair } from "./fixtures.mjs";
 
@@ -276,4 +280,57 @@ test("oversized catalog input fails closed without throwing (normative order: en
     makeAllowlist("turboism-test-v2", makeKeyPair().publicKey),
   );
   assert.ok(!withKeys.ok);
+});
+
+test("signValidatedCatalogBytes and verifyCatalogSignatureBytes skip redundant catalog schema validation", () => {
+  const keys = makeKeyPair();
+  const allowlist = makeAllowlist("turboism-prod-v1", keys.publicKey, "production");
+
+  resetValidateCatalogBytesCallCountForTest();
+  const prevalidatedSigned = signValidatedCatalogBytes(
+    catalogBytes,
+    keys.privateKey,
+    "turboism-prod-v1",
+  );
+  assert.equal(prevalidatedSigned.ok, true);
+  assert.equal(getValidateCatalogBytesCallCountForTest(), 0);
+
+  const envelopeBytes = Buffer.from(
+    stringifyCanonical(prevalidatedSigned.envelope, "envelope"),
+    "utf8",
+  );
+  const sigOnly = verifyCatalogSignatureBytes(catalogBytes, envelopeBytes, allowlist, {
+    requireProduction: true,
+  });
+  assert.equal(sigOnly.ok, true);
+  assert.equal(sigOnly.sha256, prevalidatedSigned.envelope.catalogSha256);
+  assert.equal(getValidateCatalogBytesCallCountForTest(), 0);
+
+  // Strict defaults still validate catalog bytes on both sign and verify.
+  const strictSigned = signCatalogBytes(catalogBytes, keys.privateKey, "turboism-prod-v1");
+  assert.equal(strictSigned.ok, true);
+  assert.deepEqual(strictSigned.envelope, prevalidatedSigned.envelope);
+  assert.equal(getValidateCatalogBytesCallCountForTest(), 1);
+
+  const strictVerified = verifyCatalogBytes(catalogBytes, envelopeBytes, allowlist, {
+    requireProduction: true,
+  });
+  assert.equal(strictVerified.ok, true);
+  assert.equal(getValidateCatalogBytesCallCountForTest(), 2);
+
+  // Signature-only helper still enforces requireProduction and tamper checks.
+  const testAllowlist = makeAllowlist("turboism-prod-v1", keys.publicKey, "test");
+  const rejectedNonProd = verifyCatalogSignatureBytes(catalogBytes, envelopeBytes, testAllowlist, {
+    requireProduction: true,
+  });
+  assert.equal(rejectedNonProd.ok, false);
+  assert.ok(rejectedNonProd.errors.some((issue) => issue.message.includes("non-production key")));
+
+  const tampered = Buffer.from(catalogBytes);
+  tampered[tampered.length - 1] ^= 0x01;
+  const rejectedTamper = verifyCatalogSignatureBytes(tampered, envelopeBytes, allowlist, {
+    requireProduction: true,
+  });
+  assert.equal(rejectedTamper.ok, false);
+  assert.ok(rejectedTamper.errors.some((issue) => issue.message.includes("hash mismatch")));
 });

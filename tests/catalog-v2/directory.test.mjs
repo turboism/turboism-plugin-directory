@@ -1,7 +1,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -30,6 +38,7 @@ import {
   serveLiveLegacyPlugins,
 } from "../../lib/directory.ts";
 import { withBasePath } from "../../lib/base-path.mjs";
+import { MAX_POINTER_BYTES, POINTER_FILE } from "../../lib/catalog-v2/storage.mjs";
 import { resolveExternalPluginLink } from "../../lib/directory-view.mjs";
 import {
   deployPair,
@@ -589,5 +598,64 @@ test("importing lib/directory.ts does not eagerly load disk catalog and loads/ca
   } finally {
     rmSync(emptyCwd, { recursive: true, force: true });
     rmSync(catalogDir, { recursive: true, force: true });
+  }
+});
+
+test("loadDirectorySnapshot rejects oversized pointer files and bypasses cached snapshots", () => {
+  const dir = tempDir();
+  try {
+    deployPair(dir, {
+      catalog: makePopulatedDirectoryCatalog(),
+      keyId: "turboism-official-v1",
+      purpose: "production",
+      generationId: "00000001",
+    });
+    const storage = { dir, trustedKeysFile: path.join(dir, "trusted-keys.json") };
+
+    // Warm the snapshot cache with a valid generation first.
+    const initial = loadDirectorySnapshot(storage);
+    assert.equal(initial.generationId, "00000001");
+
+    // Overwrite pointer with an oversized payload (> MAX_POINTER_BYTES).
+    writeFileSync(path.join(dir, POINTER_FILE), "00000001" + " ".repeat(MAX_POINTER_BYTES));
+    assert.throws(
+      () => loadDirectorySnapshot(storage),
+      /Verified catalog generation unavailable \(catalog_invalid\)/,
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("loadDirectorySnapshot rejects symlinked generation directories and bypasses cached snapshots", () => {
+  const dir = tempDir();
+  const outside = tempDir();
+  try {
+    deployPair(dir, {
+      catalog: makePopulatedDirectoryCatalog(),
+      keyId: "turboism-official-v1",
+      purpose: "production",
+      generationId: "00000001",
+    });
+    const storage = { dir, trustedKeysFile: path.join(dir, "trusted-keys.json") };
+
+    // Warm the snapshot cache with a valid generation first.
+    const initial = loadDirectorySnapshot(storage);
+    assert.equal(initial.generationId, "00000001");
+
+    // Replace generations/00000001 with a symlink pointing to an outside copy.
+    const genDir = path.join(dir, "generations", "00000001");
+    const outsideGenDir = path.join(outside, "00000001");
+    cpSync(genDir, outsideGenDir, { recursive: true });
+    rmSync(genDir, { recursive: true, force: true });
+    symlinkSync(outsideGenDir, genDir);
+
+    assert.throws(
+      () => loadDirectorySnapshot(storage),
+      /Verified catalog generation unavailable \(catalog_unavailable\)/,
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(outside, { recursive: true, force: true });
   }
 });

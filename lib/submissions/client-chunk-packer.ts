@@ -5,6 +5,7 @@
 export const CHUNK_UPLOAD_THRESHOLD_BYTES = 3 * 1024 * 1024; // 3 MiB
 export const CHUNK_BYTE_SIZE = 3 * 1024 * 1024; // 3 MiB per chunk
 export const MAX_TOTAL_UPLOAD_BYTES = 128 * 1024 * 1024; // 128 MiB raw archive cap (normalized JAR remains capped at 100 MiB)
+export const CHUNK_UPLOAD_CONCURRENCY = 4; // Matches server reassembly concurrency in chunk-staging.mjs
 
 const ZIP_LOCAL_SIG = 0x04034b50;
 const ZIP_CENTRAL_SIG = 0x02014b50;
@@ -181,12 +182,24 @@ export async function packDirectoryEntriesToZipBytes(
 }
 
 /**
- * Computes lowercase hex SHA-256 of a Uint8Array using Web Crypto API.
+ * Returns a Web Crypto / Fetch safe Uint8Array view backed by a standard ArrayBuffer.
+ * Avoids copying when `bytes` is already backed by an ArrayBuffer (including `subarray` slices);
+ * only copies when backed by a SharedArrayBuffer.
  */
-export async function sha256HexBrowser(bytes: Uint8Array): Promise<string> {
+export function toArrayBufferView(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
+  if (bytes.buffer instanceof ArrayBuffer) {
+    return bytes as Uint8Array<ArrayBuffer>;
+  }
   const copy = new Uint8Array(bytes.byteLength);
   copy.set(bytes);
-  const digest = await crypto.subtle.digest("SHA-256", copy.buffer);
+  return copy;
+}
+
+/**
+ * Computes lowercase hex SHA-256 of a Uint8Array using Web Crypto API without redundant copies.
+ */
+export async function sha256HexBrowser(bytes: Uint8Array): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", toArrayBufferView(bytes));
   const arr = new Uint8Array(digest);
   let hex = "";
   for (let i = 0; i < arr.length; i += 1) {
@@ -208,4 +221,107 @@ export function sliceBytesIntoChunks(
     chunks.push(bytes.subarray(offset, Math.min(offset + chunkSize, bytes.byteLength)));
   }
   return chunks;
+}
+
+export interface UploadChunkTaskContext {
+  slice: Uint8Array;
+  chunkIndex: number;
+  totalChunks: number;
+  signal: AbortSignal;
+}
+
+export interface UploadChunksConcurrentlyOptions<TResult = string> {
+  slices: ReadonlyArray<Uint8Array>;
+  uploadChunk: (context: UploadChunkTaskContext) => Promise<TResult>;
+  concurrency?: number;
+  onChunkComplete?: (completedCount: number, totalChunks: number, chunkIndex: number) => void;
+  signal?: AbortSignal;
+}
+
+/**
+ * Dispatches chunk uploads through a bounded worker pool (default 4 concurrent workers),
+ * preserves strict `0..totalChunks-1` receipt ordering regardless of completion order,
+ * reports monotonic completion counts, and aborts all in-flight requests on the first error.
+ */
+export async function uploadChunksConcurrently<TResult = string>(
+  options: UploadChunksConcurrentlyOptions<TResult>,
+): Promise<TResult[]> {
+  const { slices, uploadChunk, onChunkComplete } = options;
+  if (slices.length === 0) return [];
+
+  const rawConcurrency = options.concurrency ?? CHUNK_UPLOAD_CONCURRENCY;
+  const normalizedConcurrency =
+    Number.isFinite(rawConcurrency) && rawConcurrency >= 1
+      ? Math.floor(rawConcurrency)
+      : CHUNK_UPLOAD_CONCURRENCY;
+  const workerCount = Math.min(slices.length, normalizedConcurrency);
+
+  const controller = new AbortController();
+  const externalSignal = options.signal;
+  const onExternalAbort = () => {
+    controller.abort(externalSignal?.reason);
+  };
+
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      controller.abort(externalSignal.reason);
+      throw externalSignal.reason instanceof Error
+        ? externalSignal.reason
+        : new DOMException("Chunk upload aborted", "AbortError");
+    }
+    externalSignal.addEventListener("abort", onExternalAbort, { once: true });
+  }
+
+  const receipts = new Array<TResult>(slices.length);
+  let nextIndex = 0;
+  let completedCount = 0;
+  let hasFailed = false;
+  let firstError: unknown = null;
+
+  const runWorker = async (): Promise<void> => {
+    while (!hasFailed && !controller.signal.aborted) {
+      const chunkIndex = nextIndex;
+      if (chunkIndex >= slices.length) return;
+      nextIndex += 1;
+
+      try {
+        const receipt = await uploadChunk({
+          slice: slices[chunkIndex],
+          chunkIndex,
+          totalChunks: slices.length,
+          signal: controller.signal,
+        });
+        if (hasFailed || controller.signal.aborted) {
+          return;
+        }
+        receipts[chunkIndex] = receipt;
+        completedCount += 1;
+        onChunkComplete?.(completedCount, slices.length, chunkIndex);
+      } catch (err) {
+        if (!hasFailed) {
+          hasFailed = true;
+          firstError = err;
+          controller.abort(err);
+        }
+        return;
+      }
+    }
+  };
+
+  try {
+    await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
+  } finally {
+    externalSignal?.removeEventListener("abort", onExternalAbort);
+  }
+
+  if (hasFailed) {
+    throw firstError;
+  }
+  if (controller.signal.aborted) {
+    throw controller.signal.reason instanceof Error
+      ? controller.signal.reason
+      : new DOMException("Chunk upload aborted", "AbortError");
+  }
+
+  return receipts;
 }

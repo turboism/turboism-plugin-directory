@@ -10,9 +10,13 @@ import {
 } from "../../lib/submissions/archive-normalizer.mjs";
 import { sealChunkReceipt, verifyChunkReceipt } from "../../lib/submissions/chunk-staging.mjs";
 import {
+  CHUNK_UPLOAD_CONCURRENCY,
   filterAndCleanDirectoryEntryPath,
   packDirectoryEntriesToZipBytes,
+  sha256HexBrowser,
   sliceBytesIntoChunks,
+  toArrayBufferView,
+  uploadChunksConcurrently,
 } from "../../lib/submissions/client-chunk-packer.ts";
 import {
   handleSubmissionsPreflight,
@@ -551,4 +555,218 @@ test("end-to-end multi-request >5 MiB chunked upload: stages 3 MiB Git Blobs, re
   );
   assert.ok(uploadedReleaseJar && uploadedReleaseJar.byteLength > 5 * 1024 * 1024);
   assert.equal(committedManifest.release.artifact.sha256, sha256Hex(uploadedReleaseJar));
+});
+
+test("uploadChunksConcurrently: enforces bounded 4-way concurrency and never exceeds limit", async () => {
+  assert.equal(CHUNK_UPLOAD_CONCURRENCY, 4);
+  const payload = randomBytes(12 * 1024);
+  const slices = sliceBytesIntoChunks(new Uint8Array(payload), 1024);
+  assert.equal(slices.length, 12);
+
+  let inFlight = 0;
+  let maxInFlight = 0;
+
+  const receipts = await uploadChunksConcurrently({
+    slices,
+    concurrency: CHUNK_UPLOAD_CONCURRENCY,
+    uploadChunk: async ({ chunkIndex }) => {
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      inFlight -= 1;
+      return `receipt-${chunkIndex}`;
+    },
+  });
+
+  assert.equal(inFlight, 0);
+  assert.equal(maxInFlight, 4, "Worker pool must run 4 chunks concurrently without exceeding 4");
+  assert.deepEqual(
+    receipts,
+    Array.from({ length: 12 }, (_, i) => `receipt-${i}`),
+  );
+});
+
+test("uploadChunksConcurrently: preserves 0..totalChunks-1 receipt ordering and monotonic progress under out-of-order responses", async () => {
+  const payload = randomBytes(8 * 1024);
+  const slices = sliceBytesIntoChunks(new Uint8Array(payload), 1024);
+  assert.equal(slices.length, 8);
+
+  // Reverse delays so later chunks complete before earlier chunks
+  const delaysMs = [90, 70, 50, 10, 80, 60, 40, 5];
+  const completionOrder = [];
+  const progressEvents = [];
+
+  const receipts = await uploadChunksConcurrently({
+    slices,
+    concurrency: CHUNK_UPLOAD_CONCURRENCY,
+    uploadChunk: async ({ slice, chunkIndex, totalChunks }) => {
+      assert.equal(totalChunks, 8);
+      await new Promise((resolve) => setTimeout(resolve, delaysMs[chunkIndex]));
+      completionOrder.push(chunkIndex);
+      const digest = await sha256HexBrowser(slice);
+      return `rcpt:${chunkIndex}:${digest.slice(0, 8)}`;
+    },
+    onChunkComplete: (completed, total) => {
+      progressEvents.push({ completed, total });
+    },
+  });
+
+  assert.notDeepEqual(
+    completionOrder,
+    [0, 1, 2, 3, 4, 5, 6, 7],
+    "Responses should complete out of order",
+  );
+
+  // Receipts must remain strictly ordered 0..7
+  for (let i = 0; i < slices.length; i += 1) {
+    const expectedDigest = sha256Hex(Buffer.from(slices[i])).slice(0, 8);
+    assert.equal(receipts[i], `rcpt:${i}:${expectedDigest}`);
+  }
+
+  // Progress counter must be strictly monotonic 1..8
+  assert.deepEqual(
+    progressEvents,
+    Array.from({ length: 8 }, (_, idx) => ({ completed: idx + 1, total: 8 })),
+  );
+});
+
+test("uploadChunksConcurrently: aborts all in-flight requests immediately on first failure and surfaces original error", async () => {
+  const payload = randomBytes(12 * 1024);
+  const slices = sliceBytesIntoChunks(new Uint8Array(payload), 1024);
+
+  const startedIndices = [];
+  const abortedIndices = [];
+  let completedAfterFailure = 0;
+
+  const expectedError = Object.assign(new Error("Chunk digest mismatch"), {
+    apiCode: "chunk_sha_mismatch",
+  });
+
+  await assert.rejects(
+    () =>
+      uploadChunksConcurrently({
+        slices,
+        concurrency: CHUNK_UPLOAD_CONCURRENCY,
+        uploadChunk: ({ chunkIndex, signal }) => {
+          startedIndices.push(chunkIndex);
+          return new Promise((resolve, reject) => {
+            if (signal.aborted) {
+              abortedIndices.push(chunkIndex);
+              reject(new DOMException("Aborted", "AbortError"));
+              return;
+            }
+            const onAbort = () => {
+              abortedIndices.push(chunkIndex);
+              reject(new DOMException("Aborted", "AbortError"));
+            };
+            signal.addEventListener("abort", onAbort, { once: true });
+
+            if (chunkIndex === 1) {
+              setTimeout(() => {
+                signal.removeEventListener("abort", onAbort);
+                reject(expectedError);
+              }, 20);
+            } else {
+              const timer = setTimeout(() => {
+                signal.removeEventListener("abort", onAbort);
+                completedAfterFailure += 1;
+                resolve(`receipt-${chunkIndex}`);
+              }, 500);
+              signal.addEventListener("abort", () => clearTimeout(timer), { once: true });
+            }
+          });
+        },
+      }),
+    (err) => {
+      assert.equal(err, expectedError);
+      assert.equal(err.apiCode, "chunk_sha_mismatch");
+      return true;
+    },
+  );
+
+  // Only the initial 4 workers should have started; chunks 4..11 must never be dispatched
+  assert.deepEqual(
+    [...startedIndices].sort((a, b) => a - b),
+    [0, 1, 2, 3],
+  );
+  // The other 3 in-flight chunks (0, 2, 3) must all have received the abort signal
+  assert.deepEqual(
+    [...abortedIndices].sort((a, b) => a - b),
+    [0, 2, 3],
+  );
+  assert.equal(completedAfterFailure, 0);
+});
+
+test("sha256HexBrowser: hashes subarray slices accurately without copying ArrayBuffer-backed views", async () => {
+  const backing = new Uint8Array(randomBytes(64 * 1024));
+  const slice = backing.subarray(10_000, 42_000);
+  assert.equal(slice.byteOffset, 10_000);
+  assert.equal(slice.byteLength, 32_000);
+
+  // toArrayBufferView returns the exact same view without allocating a copy
+  const safeView = toArrayBufferView(slice);
+  assert.equal(safeView, slice);
+  assert.equal(safeView.buffer, backing.buffer);
+
+  // Spy on crypto.subtle.digest to verify zero-copy pass-through
+  const originalDigest = crypto.subtle.digest.bind(crypto.subtle);
+  const capturedInputs = [];
+  crypto.subtle.digest = async (algorithm, data) => {
+    capturedInputs.push(data);
+    return originalDigest(algorithm, data);
+  };
+
+  try {
+    const actualHex = await sha256HexBrowser(slice);
+    const expectedHex = sha256Hex(Buffer.from(slice));
+    assert.equal(actualHex, expectedHex);
+    assert.equal(capturedInputs.length, 1);
+    assert.equal(
+      capturedInputs[0],
+      slice,
+      "sha256HexBrowser must pass slice directly without copying",
+    );
+    assert.equal(capturedInputs[0].buffer, backing.buffer);
+    assert.equal(capturedInputs[0].byteOffset, 10_000);
+    assert.equal(capturedInputs[0].byteLength, 32_000);
+  } finally {
+    crypto.subtle.digest = originalDigest;
+  }
+});
+
+test("benchmark: 4-way concurrent chunk upload is at least 3x faster than serial baseline for 12 chunks at 100 ms latency", async () => {
+  const CHUNK_COUNT = 12;
+  const SIMULATED_LATENCY_MS = 100;
+  const payload = randomBytes(CHUNK_COUNT * 4096);
+  const slices = sliceBytesIntoChunks(new Uint8Array(payload), 4096);
+  assert.equal(slices.length, CHUNK_COUNT);
+
+  const simulatedUpload = async ({ chunkIndex }) => {
+    await new Promise((resolve) => setTimeout(resolve, SIMULATED_LATENCY_MS));
+    return `bench-receipt-${chunkIndex}`;
+  };
+
+  // Serial baseline (before)
+  const serialStart = performance.now();
+  const serialReceipts = [];
+  for (let i = 0; i < slices.length; i += 1) {
+    serialReceipts.push(await simulatedUpload({ chunkIndex: i }));
+  }
+  const serialElapsedMs = performance.now() - serialStart;
+
+  // Concurrent 4-way worker pool (after)
+  const concurrentStart = performance.now();
+  const concurrentReceipts = await uploadChunksConcurrently({
+    slices,
+    concurrency: CHUNK_UPLOAD_CONCURRENCY,
+    uploadChunk: simulatedUpload,
+  });
+  const concurrentElapsedMs = performance.now() - concurrentStart;
+
+  assert.deepEqual(concurrentReceipts, serialReceipts);
+  const speedup = serialElapsedMs / concurrentElapsedMs;
+  assert.ok(
+    speedup >= 3.0,
+    `Expected >= 3.0x speedup over serial baseline, got ${speedup.toFixed(2)}x (serial=${serialElapsedMs.toFixed(1)}ms, concurrent=${concurrentElapsedMs.toFixed(1)}ms)`,
+  );
 });

@@ -22,7 +22,7 @@ test("PublisherAuthBar uses Base UI Dialog and removes manual Escape listener", 
   assert.match(publisherAuthBar, /from "@\/components\/ui\/dialog"/);
   assert.match(publisherAuthBar, /<Dialog\b/);
   assert.match(publisherAuthBar, /<DialogContent\b/);
-  assert.match(publisherAuthBar, /finalFocus=\{signInButtonRef\}/);
+  assert.match(publisherAuthBar, /finalFocus=\{finalFocusRef\}/);
   assert.match(publisherAuthBar, /<DialogTitle\b/);
   assert.match(publisherAuthBar, /<DialogClose\b/);
   assert.doesNotMatch(publisherAuthBar, /role="dialog"/);

@@ -54,7 +54,7 @@ test("directory-browser.tsx adopts LiveRegion, StatusBanner, IconButton, and tb-
   assert.match(browser, /<LiveRegion message=\{liveStatusMessage\} \/>/);
 
   const iconButtonMatches = browser.match(/<IconButton\b/g) ?? [];
-  assert.equal(iconButtonMatches.length, 6, "Expected 6 filter chip IconButtons");
+  assert.equal(iconButtonMatches.length, 7, "Expected 7 filter chip IconButtons");
 
   assert.doesNotMatch(browser, /focus-visible:outline-none focus-visible:underline/);
   const focusRingMatches = browser.match(/tb-focus-ring/g) ?? [];
@@ -83,12 +83,12 @@ test("directory-browser.tsx avoids prohibited aria-label on spans/divs, enforces
   assert.match(browser, /role="group"\s+aria-labelledby="active-filters-label"/);
   assert.match(browser, /id="active-filters-label"/);
 
-  // All 6 filter chip remove buttons use localized copy.removeFilterLabel instead of hardcoded English
+  // All 7 filter chip remove buttons use localized copy.removeFilterLabel instead of hardcoded English
   assert.doesNotMatch(browser, /aria-label=\{`Remove /);
   assert.doesNotMatch(browser, /aria-label="Remove (category|tag) filter"/);
   const removeFilterMatches =
     browser.match(/copy\.removeFilterLabel\.replace\("\{filter\}"/g) ?? [];
-  assert.equal(removeFilterMatches.length, 6, "Expected 6 localized filter chip remove labels");
+  assert.equal(removeFilterMatches.length, 7, "Expected 7 localized filter chip remove labels");
 
   // Download counters omit aria-label on generic spans and use sr-only localized copy
   assert.doesNotMatch(browser, /aria-label=\{`Downloads:/);
@@ -100,17 +100,29 @@ test("directory-browser.tsx avoids prohibited aria-label on spans/divs, enforces
     "Expected localized sr-only download labels in card and detail views",
   );
 
-  // Like buttons enforce >= 24x24px target size on cards, tb-focus-ring, decorative Heart aria-hidden, and Label in Name with formattedLikes
+  // Like buttons share PluginLikeButton, enforce >= 24x24px target size on cards, tb-focus-ring, decorative Heart aria-hidden, and Label in Name via sr-only action text + visible formattedLikes
   assert.doesNotMatch(browser, /aria-label=\{`Likes:/);
+  assert.doesNotMatch(browser, /aria-label=\{copy\.likePluginLabel/);
+  assert.match(browser, /function PluginLikeButton\(/);
   assert.match(browser, /min-h-6 min-w-6 items-center justify-center[\s\S]*?tb-focus-ring/);
+  assert.match(
+    browser,
+    /<span className="sr-only">\{actionLabel\} <\/span>\s*<span>\{formattedLikes\}<\/span>/,
+  );
+  const pluginLikeButtonUsages = browser.match(/<PluginLikeButton\b/g) ?? [];
+  assert.equal(
+    pluginLikeButtonUsages.length,
+    2,
+    "Expected shared PluginLikeButton in card and detail views",
+  );
   const likeLabelMatches =
     browser.match(
-      /copy\.likePluginLabel\s*\.replace\("\{name\}", localized\.name\)\s*\.replace\("\{count\}", formattedLikes\)/g,
+      /actionLabel=\{copy\.likePluginLabel\.replace\("\{name\}", localized\.name\)\}/g,
     ) ?? [];
   assert.equal(
     likeLabelMatches.length,
     2,
-    "Expected localized likePluginLabel with plugin name and formattedLikes in card and detail views",
+    "Expected localized likePluginLabel action text in card and detail views",
   );
 
   const formattedLikesMatches =
@@ -129,8 +141,8 @@ test("directory-browser.tsx avoids prohibited aria-label on spans/divs, enforces
   );
   const hiddenHeartMatches = browser.match(/<Heart\b[\s\S]*?aria-hidden="true"/g) ?? [];
   assert.ok(
-    hiddenHeartMatches.length >= 2,
-    'Expected decorative Heart icons to have aria-hidden="true"',
+    hiddenHeartMatches.length >= 1,
+    'Expected decorative Heart icon in PluginLikeButton to have aria-hidden="true"',
   );
 
   // README section uses localized label
@@ -151,6 +163,23 @@ test("language-provider.tsx defines localized accessibility copy keys across all
       matches.length,
       5,
       `Expected ${key} in Copy type plus all 4 locales (ko, en, zh, ja), found ${matches.length}`,
+    );
+  }
+
+  const likePluginLabelValues = [...provider.matchAll(/likePluginLabel:\s*"([^"]+)"/g)].map(
+    (match) => match[1],
+  );
+  assert.equal(
+    likePluginLabelValues.length,
+    4,
+    "Expected 4 localized likePluginLabel string values (ko, en, zh, ja)",
+  );
+  for (const value of likePluginLabelValues) {
+    assert.match(value, /\{name\}/, `Expected likePluginLabel "${value}" to include {name}`);
+    assert.doesNotMatch(
+      value,
+      /\{count\}|[()（）]/,
+      `Expected likePluginLabel "${value}" to omit {count} and parentheses for WCAG 2.5.3 Label in Name`,
     );
   }
 });

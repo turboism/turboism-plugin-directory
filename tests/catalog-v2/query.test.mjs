@@ -680,3 +680,84 @@ test("search response uses canonical key order", () => {
     "latestCompatibleRelease",
   ]);
 });
+
+test("runtime filter supports repeated java/python values, defaults omitted runtime to java, and rejects invalid values", () => {
+  const mixedCatalog = makeCatalog({
+    plugins: [
+      makePlugin({
+        id: "dev.turboism.plugin.java-implicit",
+        slug: "java-implicit",
+        name: "Java Implicit",
+        summary: "Omitted runtime defaults to java.",
+        releases: [makeRelease({ version: "1.0.0", publishedAt: "2026-08-01T00:00:00Z" })],
+      }),
+      makePlugin({
+        id: "dev.turboism.plugin.java-explicit",
+        slug: "java-explicit",
+        name: "Java Explicit",
+        summary: "Explicit java runtime.",
+        releases: [
+          makeRelease({
+            version: "1.0.0",
+            runtime: "java",
+            publishedAt: "2026-08-02T00:00:00Z",
+          }),
+        ],
+      }),
+      makePlugin({
+        id: "dev.turboism.plugin.py-helper",
+        slug: "py-helper",
+        name: "Python Helper",
+        summary: "Python runtime plugin.",
+        releases: [
+          makeRelease({
+            version: "1.0.0",
+            runtime: "python",
+            publishedAt: "2026-08-03T00:00:00Z",
+          }),
+        ],
+      }),
+    ],
+  });
+
+  const pyParsed = parseQuery(new URLSearchParams("runtime=python"));
+  assert.equal(pyParsed.ok, true);
+  assert.deepEqual(pyParsed.query.runtime, ["python"]);
+  const pyResult = runSearch(mixedCatalog, pyParsed.query);
+  assert.deepEqual(
+    pyResult.items.map((item) => item.id),
+    ["dev.turboism.plugin.py-helper"],
+  );
+  const pyBody = JSON.parse(stringifyCanonical(pyResult, "search"));
+  assert.deepEqual(Object.keys(pyBody.query), [
+    "q",
+    "trust",
+    "categories",
+    "tags",
+    "channels",
+    "platforms",
+    "runtime",
+    "locale",
+    "sort",
+  ]);
+  assert.deepEqual(pyBody.query.runtime, ["python"]);
+
+  const javaParsed = parseQuery(new URLSearchParams("runtime=java"));
+  assert.equal(javaParsed.ok, true);
+  const javaResult = runSearch(mixedCatalog, javaParsed.query);
+  assert.deepEqual(javaResult.items.map((item) => item.id).sort(), [
+    "dev.turboism.plugin.java-explicit",
+    "dev.turboism.plugin.java-implicit",
+  ]);
+
+  const bothParsed = parseQuery(new URLSearchParams("runtime=python&runtime=java&runtime=python"));
+  assert.equal(bothParsed.ok, true);
+  assert.deepEqual(bothParsed.query.runtime, ["python", "java"]);
+  const bothResult = runSearch(mixedCatalog, bothParsed.query);
+  assert.equal(bothResult.items.length, 3);
+
+  const invalid = parseQuery(new URLSearchParams("runtime=ruby"));
+  assert.equal(invalid.ok, false);
+  assert.equal(invalid.error.code, "invalid_query");
+  assert.equal(invalid.error.field, "runtime");
+});

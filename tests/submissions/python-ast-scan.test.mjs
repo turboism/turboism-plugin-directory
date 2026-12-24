@@ -223,3 +223,86 @@ test("Python AST scanner analyzes f-string expressions and aliased dynamic built
     !benign.findings.some((finding) => finding.category === "dynamic_loading_or_reflection"),
   );
 });
+
+test("Python AST scanner allows getattr, setattr, and delattr without flagging dynamic_loading_or_reflection", () => {
+  const source = [
+    "class Widget:",
+    "    pass",
+    "w = Widget()",
+    'setattr(w, "label", "ok")',
+    'val = getattr(w, "label", None)',
+    'delattr(w, "label")',
+  ].join("\n");
+  const result = scanPythonZip(makeZip([{ name: "main.py", data: source }]), []);
+  assert.equal(result.riskLevel, "low");
+  assert.deepEqual(result.findings, []);
+  assert.deepEqual(result.undeclaredCapabilities, []);
+
+  // Unsafe dynamic builtins must still be flagged as high risk when undeclared.
+  const unsafeSource = [
+    'eval("1 + 1")',
+    'exec("x = 2")',
+    'compile("x = 3", "<mem>", "exec")',
+    '__import__("os")',
+    "b = __builtins__",
+  ].join("\n");
+  const unsafeResult = scanPythonZip(makeZip([{ name: "unsafe.py", data: unsafeSource }]), []);
+  assert.equal(unsafeResult.riskLevel, "high");
+  assert.ok(unsafeResult.undeclaredCapabilities.includes("dynamic_loading_or_reflection"));
+  for (const token of ["eval", "exec", "compile", "__import__", "__builtins__"]) {
+    assert.ok(
+      unsafeResult.findings.some(
+        (f) => f.category === "dynamic_loading_or_reflection" && f.symbol.includes(token),
+      ),
+      `Expected ${token} to be flagged`,
+    );
+  }
+  const declaredUnsafe = scanPythonZip(makeZip([{ name: "unsafe.py", data: unsafeSource }]), [
+    "turboism.host.unsafe",
+  ]);
+  assert.deepEqual(declaredUnsafe.undeclaredCapabilities, []);
+});
+
+test("scanPythonZip skips vendored .py files from 512 file limit and AST scanning and reports vendoredFileCount", () => {
+  const entries = [
+    {
+      name: "plugin.json",
+      data: JSON.stringify({
+        schemaVersion: 2,
+        id: "com.example.vendored",
+        name: "Vendored Plugin",
+        version: "1.0.0",
+        entry: "main.py",
+        python: { requiresPython: ">=3.10", vendorDir: "third_party/libs" },
+      }),
+    },
+    { name: "main.py", data: "def on_enable(ctx):\n    return 1\n" },
+  ];
+  // Add 520 vendored .py files including eval() which would fail if scanned
+  for (let i = 0; i < 520; i += 1) {
+    entries.push({
+      name: `third_party/libs/pkg_${i}.py`,
+      data: 'eval("vendored_code")\n',
+    });
+  }
+  const zipBytes = makeZip(entries);
+  const report = scanPythonZip(zipBytes, []);
+  assert.equal(report.status, "python-ast");
+  assert.equal(report.scannedClassCount, 1);
+  assert.equal(report.vendoredFileCount, 520);
+  assert.equal(report.riskLevel, "low");
+  assert.deepEqual(report.findings, []);
+
+  const md = formatBytecodeAuditMarkdown(report);
+  assert.match(md, /\*\*Vendored Python files \(skipped\)\*\*: 520/);
+
+  // Default vendor/ directory when python.vendorDir is omitted
+  const defaultVendorEntries = [
+    { name: "main.py", data: "x = 1\n" },
+    { name: "vendor/dep.py", data: 'exec("ok")\n' },
+  ];
+  const defaultReport = scanPythonZip(makeZip(defaultVendorEntries), []);
+  assert.equal(defaultReport.scannedClassCount, 1);
+  assert.equal(defaultReport.vendoredFileCount, 1);
+  assert.equal(defaultReport.riskLevel, "low");
+});

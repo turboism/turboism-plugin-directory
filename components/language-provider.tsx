@@ -486,7 +486,7 @@ const copy: Record<Language, Copy> = {
       modeGitHubRequiresAuth: "GitHub로 로그인해야 가져올 수 있습니다",
       directDropzoneTitle: ".jar, .zip 파일 또는 빌드된 플러그인 폴더를 여기에 끌어다 놓으세요",
       directDropzoneHint:
-        "원본 분할 업로드는 최대 128 MiB, 정규화 디렉터리 패키지는 최대 100 MiB입니다(현재 데스크톱 카탈로그 검증기 호환을 위해 카탈로그 배포 패키지는 16 MiB 이하 권장)",
+        "원본 분할 업로드는 최대 128 MiB입니다. 정규화 디렉터리 패키지는 Java .jar 최대 100 MiB, Python .zip 최대 32 MiB(압축 해제 128 MiB, 2,048개 항목)입니다(현재 데스크톱 카탈로그 검증기 호환을 위해 카탈로그 배포 패키지는 16 MiB 이하 권장)",
       selectArchiveButton: ".jar / .zip 파일 선택",
       selectFolderButton: "폴더 선택",
       selectedPackageLabel: "선택된 패키지",
@@ -513,7 +513,7 @@ const copy: Record<Language, Copy> = {
       eligibilityTitle: "제출 요건",
       eligibilityItems: [
         "직접 업로드(.jar / .zip / 폴더) 또는 공개 GitHub Release 중 원하는 방식을 사용할 수 있습니다.",
-        "패키지(정규화 후 100 MiB 이하, 현재 데스크톱 카탈로그 검증기 호환을 위해 16 MiB 이하 권장)에 Java Schema v3/v4/v5 META-INF/turboism/plugin.json 또는 Python Schema v2 plugin.json과 명확한 라이선스가 포함되어야 합니다.",
+        "패키지(정규화 후 Java .jar 100 MiB 이하, Python .zip 32 MiB 이하·압축 해제 128 MiB·2,048개 항목 이하; 현재 데스크톱 카탈로그 검증기 호환을 위해 16 MiB 이하 권장)에 Java Schema v3/v4/v5 META-INF/turboism/plugin.json 또는 Python Schema v2/v3/v4/v5 plugin.json과 명확한 라이선스가 포함되어야 합니다.",
         "역방향 도메인 ID는 dev.turboism.* 또는 예약된 경로명을 사용할 수 없으며, 공식 사칭 닉네임은 차단됩니다.",
       ],
       minimalPermissionsTitle: "최소 권한 안내",
@@ -714,7 +714,8 @@ const copy: Record<Language, Copy> = {
       unsupported_tar_gz_archive:
         "tar.gz 압축은 지원되지 않습니다. .jar, .zip 또는 폴더를 직접 업로드해 주세요.",
       empty_package: "업로드된 패키지가 비어 있습니다.",
-      package_too_large: "업로드된 패키지가 100 MiB 한도를 초과했습니다.",
+      package_too_large:
+        "업로드된 패키지가 허용 한도(Java .jar 100 MiB, Python .zip 32 MiB 압축 / 128 MiB 압축 해제 / 2,048개 항목 / plugin.json 64 KiB)를 초과했습니다.",
       invalid_archive_format: "올바른 .jar 또는 .zip 아카이브 파일이 아닙니다.",
       ambiguous_nested_jars:
         "압축 파일/폴더 안에 여러 개의 플러그인 .jar가 있습니다. 제출할 .jar 하나만 선택해 주세요.",
@@ -916,7 +917,7 @@ const copy: Record<Language, Copy> = {
       modeGitHubRequiresAuth: "Sign in with GitHub to import a release",
       directDropzoneTitle: "Drop a .jar file, .zip archive, or unpacked plugin folder here",
       directDropzoneHint:
-        "Raw chunked upload up to 128 MiB; normalized directory artifact up to 100 MiB (keep catalog-distributed artifacts <= 16 MiB for the current desktop verifier)",
+        "Raw chunked upload up to 128 MiB; normalized directory artifact up to 100 MiB for Java .jar or 32 MiB compressed (128 MiB uncompressed, 2,048 entries) for Python .zip (keep catalog-distributed artifacts <= 16 MiB for the current desktop verifier)",
       selectArchiveButton: "Choose .jar / .zip",
       selectFolderButton: "Choose Folder",
       selectedPackageLabel: "Selected package",
@@ -943,7 +944,7 @@ const copy: Record<Language, Copy> = {
       eligibilityTitle: "Admission requirements",
       eligibilityItems: [
         "Submit either via Direct Package Upload (.jar, .zip, or unpacked folder) or from an active public GitHub Release.",
-        "Built plugin package (<= 100 MiB normalized; <= 16 MiB recommended for the current desktop catalog verifier) containing Java Schema v3/v4/v5 META-INF/turboism/plugin.json or Python Schema v2 plugin.json and a clear license.",
+        "Built plugin package (normalized Java .jar <= 100 MiB; Python .zip <= 32 MiB compressed, 128 MiB uncompressed, 2,048 entries; <= 16 MiB recommended for the current desktop catalog verifier) containing Java Schema v3/v4/v5 META-INF/turboism/plugin.json or Python Schema v2/v3/v4/v5 plugin.json and a clear license.",
         "Reverse-domain plugin id outside dev.turboism.* and retired first-party IDs; display nicknames cannot impersonate official brands.",
       ],
       minimalPermissionsTitle: "Least-privilege OAuth scope",
@@ -1143,7 +1144,8 @@ const copy: Record<Language, Copy> = {
       unsupported_tar_gz_archive:
         "Gzip/tar archives are not supported. Please upload a .jar file, a .zip archive, or drop the unpacked plugin folder directly.",
       empty_package: "Uploaded package contains no plugin files.",
-      package_too_large: "Uploaded package exceeds the 100 MiB limit.",
+      package_too_large:
+        "Uploaded package exceeds the allowed limits (Java .jar <= 100 MiB; Python .zip <= 32 MiB compressed, 128 MiB uncompressed, 2,048 entries, 64 KiB plugin.json).",
       invalid_archive_format: "Uploaded file is not a valid .jar or .zip archive.",
       ambiguous_nested_jars:
         "Multiple plugin .jar files were found inside the archive/folder. Please upload only the target .jar file.",
@@ -1343,7 +1345,7 @@ const copy: Record<Language, Copy> = {
       modeGitHubRequiresAuth: "需使用 GitHub 登录后才能导入",
       directDropzoneTitle: "将 .jar、.zip 压缩包或打包好的插件文件夹拖拽到此处",
       directDropzoneHint:
-        "原始分片上传最大 128 MiB，规范化目录产物最大 100 MiB（为兼容当前桌面端目录校验器，通过目录分发的插件包建议控制在 16 MiB 以内）",
+        "原始分片上传最大 128 MiB；规范化目录产物 Java .jar 最大 100 MiB，Python .zip 最大 32 MiB 压缩（128 MiB 解压、2,048 个条目）（为兼容当前桌面端目录校验器，通过目录分发的插件包建议控制在 16 MiB 以内）",
       selectArchiveButton: "选择 .jar / .zip 文件",
       selectFolderButton: "直接选择文件夹",
       selectedPackageLabel: "已选插件包",
@@ -1370,7 +1372,7 @@ const copy: Record<Language, Copy> = {
       eligibilityTitle: "目录准入要求",
       eligibilityItems: [
         "支持「直接上传本地 .jar / .zip / 文件夹」或「从公开 GitHub Release 导入」两种方式。",
-        "构建产物（规范化后 <= 100 MiB，兼容当前桌面端目录校验器建议 <= 16 MiB）须内含合法的 Java Schema v3/v4/v5 META-INF/turboism/plugin.json 或 Python Schema v2 plugin.json 与明确许可证。",
+        "构建产物（规范化后 Java .jar <= 100 MiB，Python .zip <= 32 MiB 压缩 / 128 MiB 解压 / 2,048 个条目；兼容当前桌面端目录校验器建议 <= 16 MiB）须内含合法的 Java Schema v3/v4/v5 META-INF/turboism/plugin.json 或 Python Schema v2/v3/v4/v5 plugin.json 与明确许可证。",
         "反向域名 plugin.id 不得占用 dev.turboism.* 等保留命名空间，自定义昵称不得冒充官方标识。",
       ],
       minimalPermissionsTitle: "最小权限说明",
@@ -1560,7 +1562,8 @@ const copy: Record<Language, Copy> = {
       unsupported_tar_gz_archive:
         "暂不支持 tar.gz 压缩格式；请直接上传 .jar、.zip 或解压后的插件文件夹。",
       empty_package: "上传的文件或文件夹为空，未找到有效插件文件。",
-      package_too_large: "上传的插件包超过 100 MiB 体积上限。",
+      package_too_large:
+        "上传的插件包超出允许上限（Java .jar <= 100 MiB；Python .zip <= 32 MiB 压缩、128 MiB 解压、2,048 个条目、64 KiB plugin.json）。",
       invalid_archive_format: "上传的文件不是有效的 .jar 或 .zip 压缩归档。",
       ambiguous_nested_jars:
         "压缩包或文件夹内检测到多个插件 .jar 文件，请仅选择您需要提交的那一个 .jar 文件。",
@@ -1759,7 +1762,7 @@ const copy: Record<Language, Copy> = {
       modeGitHubRequiresAuth: "GitHub でサインインするとインポートできます",
       directDropzoneTitle: ".jar、.zip ファイル、またはパッケージ済みフォルダをここにドロップ",
       directDropzoneHint:
-        "生の分割アップロードは最大 128 MiB、正規化済みディレクトリ成果物は最大 100 MiB です（現行デスクトップカタログ検証器との互換性のため、カタログ配布物は 16 MiB 以下を推奨）",
+        "生の分割アップロードは最大 128 MiB です。正規化済みディレクトリ成果物は Java .jar 最大 100 MiB、Python .zip 最大 32 MiB 圧縮（展開後 128 MiB、2,048 エントリ）です（現行デスクトップカタログ検証器との互換性のため、カタログ配布物は 16 MiB 以下を推奨）",
       selectArchiveButton: ".jar / .zip を選択",
       selectFolderButton: "フォルダを選択",
       selectedPackageLabel: "選択中のパッケージ",
@@ -1786,7 +1789,7 @@ const copy: Record<Language, Copy> = {
       eligibilityTitle: "掲載要件",
       eligibilityItems: [
         "直接パッケージアップロード（.jar / .zip / フォルダ）または公開 GitHub リリースのいずれかで提出できます。",
-        "パッケージ（正規化後 100 MiB 以下、現行デスクトップカタログ検証器向けに 16 MiB 以下推奨）に Java Schema v3/v4/v5 の META-INF/turboism/plugin.json または Python Schema v2 の plugin.json と明確なライセンスが含まれていること。",
+        "パッケージ（正規化後 Java .jar 100 MiB 以下、Python .zip 圧縮 32 MiB 以下・展開後 128 MiB 以下・2,048 エントリ以下、現行デスクトップカタログ検証器向けに 16 MiB 以下推奨）に Java Schema v3/v4/v5 の META-INF/turboism/plugin.json または Python Schema v2/v3/v4/v5 の plugin.json と明確なライセンスが含まれていること。",
         "逆ドメイン ID が dev.turboism.* 等の予約領域と重複せず、表示名が公式ブランドを詐称していないこと。",
       ],
       minimalPermissionsTitle: "最小権限ポリシー",
@@ -1987,7 +1990,8 @@ const copy: Record<Language, Copy> = {
       unsupported_tar_gz_archive:
         "tar.gz 形式はサポートされていません。.jar、.zip、または解凍済みフォルダをアップロードしてください。",
       empty_package: "アップロードされたパッケージに有効なファイルがありません。",
-      package_too_large: "アップロードされたパッケージが 100 MiB の上限を超えています。",
+      package_too_large:
+        "アップロードされたパッケージが上限を超えています（Java .jar は 100 MiB 以下、Python .zip は圧縮 32 MiB・展開後 128 MiB・2,048 エントリ・plugin.json 64 KiB 以下）。",
       invalid_archive_format: "有効な .jar または .zip アーカイブではありません。",
       ambiguous_nested_jars:
         "複数のプラグイン .jar が検出されました。提出する .jar ファイル 1 つだけを選択してください。",

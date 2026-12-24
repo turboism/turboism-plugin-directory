@@ -120,4 +120,7 @@ export function validateSubmissionManifest(manifest: unknown): ValidateSubmissio
 export function finalizeDirectUploadManifest(
   input: FinalizeDirectUploadManifestInput,
 ): ValidateSubmissionManifestResult;
+export function validatePep440RequiresPython(
+  specifier: string,
+): { ok: true } | { ok: false; message: string };
 export function runSubmissionPreflight(input: SubmissionPreflightInput): SubmissionPreflightResult;

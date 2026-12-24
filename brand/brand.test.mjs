@@ -21,6 +21,7 @@ test("approved palette, shared fonts, and identical site navigation", () => {
     assert.ok(css.includes(color));
   assert.doesNotMatch(css, /--color-(red|amber|green)-\d+\s*:/);
   assert.ok(css.includes("prefers-reduced-motion"));
+  assert.ok(css.includes(".tb-sr-only{"));
   assert.deepEqual(
     nav.links.map(([key]) => key),
     [
@@ -206,9 +207,25 @@ test("attachMenu dismisses on Escape with focus restoration, focusout, outside p
 test("staticHeaderScript compiles cleanly and wires attachMenu and GitHub stars", () => {
   assert.match(staticHeaderScript, /attachMenu/);
   assert.match(staticHeaderScript, /attachGitHubStars/);
-  assert.match(renderStaticHeader("sdk"), /data-tb-github/);
-  assert.match(renderStaticHeader("sdk"), /data-tb-github-stars/);
+  const staticHtml = renderStaticHeader("sdk");
+  const githubLinkMatch = staticHtml.match(/<a\b[^>]*data-tb-github[^>]*>[\s\S]*?<\/a>/);
+  assert.ok(githubLinkMatch, "static header should render GitHub link");
+  const githubLink = githubLinkMatch[0];
+  assert.doesNotMatch(githubLink, /\baria-label=/);
+  assert.match(githubLink, /<span class="tb-sr-only">Turboism GitHub<\/span>/);
+  assert.match(githubLink, /<span class="tb-github-stars" data-tb-github-stars><\/span>/);
+  assert.doesNotMatch(githubLink, /data-tb-github-stars[^>]*aria-hidden/);
+  assert.match(githubLink, /<span class="tb-sr-only" data-tb-github-stars-suffix><\/span>/);
   new Function(staticHeaderScript);
+
+  const shell = read("shell.tsx");
+  const reactGitHubMatch = shell.match(/function BrandGitHubLink[\s\S]*?\n\}/);
+  assert.ok(reactGitHubMatch, "shell.tsx should define BrandGitHubLink");
+  const reactGitHub = reactGitHubMatch[0];
+  assert.doesNotMatch(reactGitHub, /\baria-label=/);
+  assert.match(reactGitHub, /<span className="tb-sr-only">Turboism GitHub<\/span>/);
+  assert.match(reactGitHub, /data-tb-github-stars-suffix=""/);
+  assert.doesNotMatch(reactGitHub, /tb-github-stars[^>]*aria-hidden/);
 });
 
 test("formatGitHubStars formats exact and compact star counts", () => {
@@ -289,13 +306,25 @@ test("loadGitHubStars uses fresh cache, falls back across endpoints, and updates
 
   const attrs = new Map();
   const badge = { textContent: "" };
+  const suffix = { textContent: "" };
   const link = {
-    querySelector: (sel) => (sel === "[data-tb-github-stars]" ? badge : null),
+    querySelector: (sel) => {
+      if (sel === "[data-tb-github-stars]") return badge;
+      if (sel === "[data-tb-github-stars-suffix]") return suffix;
+      return null;
+    },
     setAttribute: (k, v) => attrs.set(k, v),
   };
   applyGitHubStarsToLink(link, 28700);
   assert.equal(badge.textContent, "28.7k");
+  assert.equal(suffix.textContent, " stars");
   assert.equal(attrs.get("data-stars-loaded"), "true");
-  assert.equal(attrs.get("aria-label"), "Turboism GitHub (28,700 stars)");
+  assert.equal(attrs.has("aria-label"), false);
   assert.equal(attrs.get("title"), "GitHub (28,700 stars)");
+
+  applyGitHubStarsToLink(link, 1);
+  assert.equal(badge.textContent, "1");
+  assert.equal(suffix.textContent, " star");
+  assert.equal(attrs.has("aria-label"), false);
+  assert.equal(attrs.get("title"), "GitHub (1 stars)");
 });

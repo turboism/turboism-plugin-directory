@@ -45,6 +45,7 @@ function BrandGitHubLink({ href, path }: { href: string; path: string }) {
   }, []);
   const formatted = stars !== null ? formatGitHubStars(stars) : "";
   const exact = stars !== null ? stars.toLocaleString("en-US") : "";
+  const suffix = stars !== null ? ` ${stars === 1 ? "star" : "stars"}` : "";
   return (
     <a
       className="tb-icon tb-icon-github"
@@ -53,14 +54,17 @@ function BrandGitHubLink({ href, path }: { href: string; path: string }) {
       href={href}
       target="_blank"
       rel="noopener noreferrer"
-      aria-label={exact ? `Turboism GitHub (${exact} stars)` : "Turboism GitHub"}
       title={exact ? `GitHub (${exact} stars)` : "GitHub"}
     >
       <svg viewBox="0 0 24 24" aria-hidden="true">
         <path d={path} />
       </svg>
-      <span className="tb-github-stars" data-tb-github-stars="" aria-hidden="true">
+      <span className="tb-sr-only">Turboism GitHub</span>{" "}
+      <span className="tb-github-stars" data-tb-github-stars="">
         {formatted}
+      </span>{" "}
+      <span className="tb-sr-only" data-tb-github-stars-suffix="">
+        {suffix}
       </span>
     </a>
   );

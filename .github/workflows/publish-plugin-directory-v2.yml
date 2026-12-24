@@ -237,6 +237,7 @@ jobs:
       - name: Publish the catalog/signature pair
         env:
           PLUGIN_CATALOG_ED25519_PRIVATE_KEY_PEM: ${{ secrets.PLUGIN_CATALOG_ED25519_PRIVATE_KEY_PEM }}
+          CATALOG_PUBLISH_MAX_ARTIFACT_BYTES: ${{ vars.CATALOG_PUBLISH_MAX_ARTIFACT_BYTES || '16777216' }}
         run: |
           set -euo pipefail
           umask 077

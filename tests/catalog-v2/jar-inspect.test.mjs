@@ -480,7 +480,7 @@ test("symlink and non-regular JAR paths fail inspection", () => {
   }
 });
 
-test("size cap is enforced before reading via fstat (a >100 MiB file is rejected)", () => {
+test("size cap is enforced before reading via fstat (a >32 MiB file is rejected)", () => {
   const dir = tempDir();
   try {
     const jarPath = path.join(dir, "big.jar");

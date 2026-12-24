@@ -1115,3 +1115,90 @@ test("publisher workflow static assertions: automated lane inputs, all-or-none g
   assert.match(commit.body, /https:\/\/api\.vercel\.com\/v1\/integrations\/deploy\//);
   assert.doesNotMatch(commit.body, /--force|\s-f\s/);
 });
+
+test("publish enforces phased 16 MiB default artifact gate and allows configuring up to 32 MiB", () => {
+  const dir = tempDir();
+  try {
+    const keys = makeKeyPair();
+    const allowlist = makeAllowlist({ "prod-v1": { pem: keys.publicKey, purpose: "production" } });
+    const sixteenMiB = 16 * 1024 * 1024;
+    const thirtyTwoMiB = 32 * 1024 * 1024;
+    const catalogFile = path.join(dir, "catalog.json");
+    const manifestFile = path.join(dir, "jars.json");
+    const keyFile = path.join(dir, "signing.pem");
+    const allowlistFile = path.join(dir, "trusted-keys.json");
+    const outDir = path.join(dir, "out");
+    writeFileSync(manifestFile, "{}");
+    writeFileSync(keyFile, keys.privateKey);
+    writeFileSync(allowlistFile, JSON.stringify(allowlist));
+
+    const writeCatalogWithSize = (size) => {
+      const base = makeRelease().artifact;
+      const catalog = {
+        format: "turboism.plugin.catalog",
+        schemaVersion: 2,
+        catalogVersion: 1,
+        publishedAt: "2026-09-01T00:00:00Z",
+        plugins: [
+          makePlugin({
+            releases: [makeRelease({ artifact: { ...base, size } })],
+          }),
+        ],
+      };
+      writeFileSync(catalogFile, stringifyCanonical(catalog, "catalog"));
+    };
+
+    const baseArgs = publishArgs({
+      catalogFile,
+      manifestFile,
+      keyFile,
+      keyId: "prod-v1",
+      allowlistFile,
+      outDir,
+    });
+
+    // 1. Artifact of 16 MiB + 1 is rejected at Stage 1 under the default 16 MiB rollout gate.
+    writeCatalogWithSize(sixteenMiB + 1);
+    assert.throws(
+      () => runPublish([...baseArgs, "--dry-run"]),
+      (error) => {
+        const stderr = String(error.stderr ?? "");
+        return (
+          stderr.includes("publish failed at validation") &&
+          stderr.includes(`between 1 and ${sixteenMiB}`)
+        );
+      },
+    );
+
+    // 2. Raising --max-artifact-bytes to 32 MiB passes Stage 1 validation (proceeding to Stage 2 binding).
+    assert.throws(
+      () => runPublish([...baseArgs, "--max-artifact-bytes", String(thirtyTwoMiB), "--dry-run"]),
+      (error) => {
+        const stderr = String(error.stderr ?? "");
+        return stderr.includes("publish failed at binding");
+      },
+    );
+
+    // 3. Raising --max-artifact-bytes above 32 MiB is rejected at configuration stage.
+    assert.throws(
+      () =>
+        runPublish([...baseArgs, "--max-artifact-bytes", String(thirtyTwoMiB + 1), "--dry-run"]),
+      (error) => {
+        const stderr = String(error.stderr ?? "");
+        return stderr.includes("publish failed at configuration");
+      },
+    );
+
+    // 4. Workflow passes CATALOG_PUBLISH_MAX_ARTIFACT_BYTES with 16 MiB default via env block.
+    const workflow = readFileSync(
+      path.join(ROOT, ".github", "workflows", "publish-plugin-directory-v2.yml"),
+      "utf8",
+    );
+    assert.match(
+      workflow,
+      /CATALOG_PUBLISH_MAX_ARTIFACT_BYTES:\s*\$\{\{\s*vars\.CATALOG_PUBLISH_MAX_ARTIFACT_BYTES\s*\|\|\s*'16777216'\s*\}\}/,
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

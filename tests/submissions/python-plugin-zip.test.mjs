@@ -1025,3 +1025,51 @@ test("Python ZIP caps reject archives exceeding 2048 entries while preserving hi
   assert.equal(normalizedJava.ok, true, normalizedJava.message);
   assert.notEqual(normalizedJava.runtime, "python");
 });
+
+test("archive normalizer and preflight uniformly reject >32 MiB packages for both .jar and .zip", () => {
+  const thirtyTwoMiB = 32 * 1024 * 1024;
+  const oversizedBytes = Buffer.alloc(thirtyTwoMiB + 1);
+
+  const normalizedJar = normalizeUploadedArchive({
+    bytes: oversizedBytes,
+    fileName: "oversized-1.0.0.jar",
+  });
+  assert.equal(normalizedJar.ok, false);
+  assert.equal(normalizedJar.code, "package_too_large");
+  assert.match(normalizedJar.message, /32 MiB/);
+
+  const normalizedZip = normalizeUploadedArchive({
+    bytes: oversizedBytes,
+    fileName: "oversized-1.0.0.zip",
+  });
+  assert.equal(normalizedZip.ok, false);
+  assert.equal(normalizedZip.code, "package_too_large");
+  assert.match(normalizedZip.message, /32 MiB/);
+
+  const preflightOversized = runSubmissionPreflight({
+    jarPathOrBytes: oversizedBytes,
+    slug: "oversized-plugin",
+    assetFileName: "oversized-1.0.0.zip",
+    artifactUrl: `${DIRECTORY_HOSTED_REPO_URL}/releases/download/third-party-oversized-v1.0.0/oversized-1.0.0.zip`,
+    releaseUrl: `${DIRECTORY_HOSTED_REPO_URL}/releases/tag/third-party-oversized-v1.0.0`,
+    publishedAt: "2026-10-15T12:00:00Z",
+    sourceRevision: "d".repeat(40),
+    submitter: {
+      githubId: TEST_USER.githubId,
+      login: TEST_USER.login,
+      verificationReason: "direct_package_upload",
+    },
+    repository: {
+      id: DIRECTORY_HOSTED_REPO_ID,
+      url: DIRECTORY_HOSTED_REPO_URL,
+      releaseTag: "third-party-oversized-v1.0.0",
+    },
+    catalog: makeBaseCatalog(),
+    ownership: makeBaseOwnership(),
+  });
+  assert.equal(preflightOversized.ok, false);
+  assert.ok(
+    preflightOversized.errors.some((e) => e.message.includes(String(thirtyTwoMiB))),
+    `Expected 32 MiB size cap error, got ${JSON.stringify(preflightOversized.errors)}`,
+  );
+});

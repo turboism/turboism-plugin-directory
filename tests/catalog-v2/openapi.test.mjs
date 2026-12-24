@@ -108,7 +108,7 @@ test("release classification is release-owned: no top-level category/tags on Plu
 test("limits in the OpenAPI match the implementation", () => {
   assert.equal(spec.components.schemas.PluginCatalog.properties.plugins.maxItems, 10000);
   assert.equal(spec.components.schemas.Plugin.properties.releases.maxItems, 100);
-  assert.equal(spec.components.schemas.Artifact.properties.size.maximum, 104857600);
+  assert.equal(spec.components.schemas.Artifact.properties.size.maximum, 33554432);
   assert.equal(spec.components.schemas.SearchResponse.properties.items.maxItems, 100);
   assert.equal(spec.components.schemas.Pagination.properties.pageSize.maximum, 100);
   assert.equal(spec.components.schemas.NormalizedQuery.properties.q.maxLength, 200);

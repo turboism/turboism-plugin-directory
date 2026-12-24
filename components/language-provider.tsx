@@ -486,7 +486,7 @@ const copy: Record<Language, Copy> = {
       modeGitHubRequiresAuth: "GitHub로 로그인해야 가져올 수 있습니다",
       directDropzoneTitle: ".jar, .zip 파일 또는 빌드된 플러그인 폴더를 여기에 끌어다 놓으세요",
       directDropzoneHint:
-        "원본 분할 업로드는 최대 128 MiB, 정규화 디렉터리 패키지는 최대 100 MiB입니다(현재 데스크톱 카탈로그 검증기 호환을 위해 카탈로그 배포 패키지는 16 MiB 이하 권장)",
+        "원본 분할 업로드는 최대 128 MiB, 정규화 디렉터리 패키지(.jar / Python .zip)는 최대 32 MiB 하드 한도가 적용됩니다",
       selectArchiveButton: ".jar / .zip 파일 선택",
       selectFolderButton: "폴더 선택",
       selectedPackageLabel: "선택된 패키지",
@@ -513,7 +513,7 @@ const copy: Record<Language, Copy> = {
       eligibilityTitle: "제출 요건",
       eligibilityItems: [
         "직접 업로드(.jar / .zip / 폴더) 또는 공개 GitHub Release 중 원하는 방식을 사용할 수 있습니다.",
-        "패키지(정규화 후 100 MiB 이하, 현재 데스크톱 카탈로그 검증기 호환을 위해 16 MiB 이하 권장)에 Java Schema v3/v4/v5 META-INF/turboism/plugin.json 또는 Python Schema v2 plugin.json과 명확한 라이선스가 포함되어야 합니다.",
+        "패키지(정규화 후 32 MiB 이하 하드 한도)에 Java Schema v3/v4/v5 META-INF/turboism/plugin.json 또는 Python Schema v2 plugin.json과 명확한 라이선스가 포함되어야 합니다.",
         "역방향 도메인 ID는 dev.turboism.* 또는 예약된 경로명을 사용할 수 없으며, 공식 사칭 닉네임은 차단됩니다.",
       ],
       minimalPermissionsTitle: "최소 권한 안내",
@@ -703,7 +703,7 @@ const copy: Record<Language, Copy> = {
         "릴리스 자산 다운로드 호스트가 신뢰할 수 있는 GitHub 도메인이 아닙니다.",
       redirect_limit_exceeded: "다운로드 리디렉션 횟수 제한을 초과했습니다.",
       artifact_size_invalid:
-        "플러그인 자산 크기가 허용 범위(.jar 100 MiB / Python .zip 32 MiB)를 벗어났습니다.",
+        "플러그인 자산 크기가 허용 범위(.jar / Python .zip 최대 32 MiB)를 벗어났습니다.",
       artifact_hash_conflict:
         "동일 버전의 호스팅 릴리스가 이미 다른 바이트로 존재합니다. plugin.json 버전을 올려 주세요.",
       tag_resolution_failed: "릴리스 태그의 40자리 커밋 SHA를 확인할 수 없습니다.",
@@ -714,7 +714,7 @@ const copy: Record<Language, Copy> = {
       unsupported_tar_gz_archive:
         "tar.gz 압축은 지원되지 않습니다. .jar, .zip 또는 폴더를 직접 업로드해 주세요.",
       empty_package: "업로드된 패키지가 비어 있습니다.",
-      package_too_large: "업로드된 패키지가 100 MiB 한도를 초과했습니다.",
+      package_too_large: "업로드된 패키지가 32 MiB 한도를 초과했습니다.",
       invalid_archive_format: "올바른 .jar 또는 .zip 아카이브 파일이 아닙니다.",
       ambiguous_nested_jars:
         "압축 파일/폴더 안에 여러 개의 플러그인 .jar가 있습니다. 제출할 .jar 하나만 선택해 주세요.",
@@ -916,7 +916,7 @@ const copy: Record<Language, Copy> = {
       modeGitHubRequiresAuth: "Sign in with GitHub to import a release",
       directDropzoneTitle: "Drop a .jar file, .zip archive, or unpacked plugin folder here",
       directDropzoneHint:
-        "Raw chunked upload up to 128 MiB; normalized directory artifact up to 100 MiB (keep catalog-distributed artifacts <= 16 MiB for the current desktop verifier)",
+        "Raw chunked upload up to 128 MiB; normalized directory artifact (.jar / Python .zip) hard limit is 32 MiB",
       selectArchiveButton: "Choose .jar / .zip",
       selectFolderButton: "Choose Folder",
       selectedPackageLabel: "Selected package",
@@ -943,7 +943,7 @@ const copy: Record<Language, Copy> = {
       eligibilityTitle: "Admission requirements",
       eligibilityItems: [
         "Submit either via Direct Package Upload (.jar, .zip, or unpacked folder) or from an active public GitHub Release.",
-        "Built plugin package (<= 100 MiB normalized; <= 16 MiB recommended for the current desktop catalog verifier) containing Java Schema v3/v4/v5 META-INF/turboism/plugin.json or Python Schema v2 plugin.json and a clear license.",
+        "Built plugin package (<= 32 MiB normalized hard limit) containing Java Schema v3/v4/v5 META-INF/turboism/plugin.json or Python Schema v2 plugin.json and a clear license.",
         "Reverse-domain plugin id outside dev.turboism.* and retired first-party IDs; display nicknames cannot impersonate official brands.",
       ],
       minimalPermissionsTitle: "Least-privilege OAuth scope",
@@ -1132,7 +1132,7 @@ const copy: Record<Language, Copy> = {
       untrusted_download_host: "Release download redirected to an untrusted host.",
       redirect_limit_exceeded: "Release download exceeded the redirect limit.",
       artifact_size_invalid:
-        "Plugin asset size is outside the allowed range (<= 100 MiB for .jar, <= 32 MiB for Python .zip).",
+        "Plugin asset size is outside the allowed range (<= 32 MiB for .jar and Python .zip).",
       artifact_hash_conflict:
         "A hosted release for this version already exists with different bytes. Bump the version in plugin.json first.",
       tag_resolution_failed: "Could not resolve the 40-character commit SHA for this release tag.",
@@ -1143,7 +1143,7 @@ const copy: Record<Language, Copy> = {
       unsupported_tar_gz_archive:
         "Gzip/tar archives are not supported. Please upload a .jar file, a .zip archive, or drop the unpacked plugin folder directly.",
       empty_package: "Uploaded package contains no plugin files.",
-      package_too_large: "Uploaded package exceeds the 100 MiB limit.",
+      package_too_large: "Uploaded package exceeds the 32 MiB limit.",
       invalid_archive_format: "Uploaded file is not a valid .jar or .zip archive.",
       ambiguous_nested_jars:
         "Multiple plugin .jar files were found inside the archive/folder. Please upload only the target .jar file.",
@@ -1343,7 +1343,7 @@ const copy: Record<Language, Copy> = {
       modeGitHubRequiresAuth: "需使用 GitHub 登录后才能导入",
       directDropzoneTitle: "将 .jar、.zip 压缩包或打包好的插件文件夹拖拽到此处",
       directDropzoneHint:
-        "原始分片上传最大 128 MiB，规范化目录产物最大 100 MiB（为兼容当前桌面端目录校验器，通过目录分发的插件包建议控制在 16 MiB 以内）",
+        "原始分片上传最大 128 MiB，规范化目录产物（.jar / Python .zip）硬上限为 32 MiB",
       selectArchiveButton: "选择 .jar / .zip 文件",
       selectFolderButton: "直接选择文件夹",
       selectedPackageLabel: "已选插件包",
@@ -1370,7 +1370,7 @@ const copy: Record<Language, Copy> = {
       eligibilityTitle: "目录准入要求",
       eligibilityItems: [
         "支持「直接上传本地 .jar / .zip / 文件夹」或「从公开 GitHub Release 导入」两种方式。",
-        "构建产物（规范化后 <= 100 MiB，兼容当前桌面端目录校验器建议 <= 16 MiB）须内含合法的 Java Schema v3/v4/v5 META-INF/turboism/plugin.json 或 Python Schema v2 plugin.json 与明确许可证。",
+        "构建产物（规范化后 <= 32 MiB 硬上限）须内含合法的 Java Schema v3/v4/v5 META-INF/turboism/plugin.json 或 Python Schema v2 plugin.json 与明确许可证。",
         "反向域名 plugin.id 不得占用 dev.turboism.* 等保留命名空间，自定义昵称不得冒充官方标识。",
       ],
       minimalPermissionsTitle: "最小权限说明",
@@ -1550,7 +1550,7 @@ const copy: Record<Language, Copy> = {
       github_api_error: "GitHub API 调用失败，请稍后重试。",
       untrusted_download_host: "Release 下载重定向到了不受信任的主机。",
       redirect_limit_exceeded: "Release 资产下载重定向次数超出安全限制。",
-      artifact_size_invalid: "插件资产大小超出允许范围（.jar <= 100 MiB，Python .zip <= 32 MiB）。",
+      artifact_size_invalid: "插件资产大小超出允许范围（.jar 与 Python .zip 均须 <= 32 MiB）。",
       artifact_hash_conflict:
         "该版本的托管 Release 已存在且文件内容不同，请先在 plugin.json 中升级版本号后再提交。",
       tag_resolution_failed: "无法解析该 Release Tag 对应的 40 位提交 SHA。",
@@ -1560,7 +1560,7 @@ const copy: Record<Language, Copy> = {
       unsupported_tar_gz_archive:
         "暂不支持 tar.gz 压缩格式；请直接上传 .jar、.zip 或解压后的插件文件夹。",
       empty_package: "上传的文件或文件夹为空，未找到有效插件文件。",
-      package_too_large: "上传的插件包超过 100 MiB 体积上限。",
+      package_too_large: "上传的插件包超过 32 MiB 体积上限。",
       invalid_archive_format: "上传的文件不是有效的 .jar 或 .zip 压缩归档。",
       ambiguous_nested_jars:
         "压缩包或文件夹内检测到多个插件 .jar 文件，请仅选择您需要提交的那一个 .jar 文件。",
@@ -1759,7 +1759,7 @@ const copy: Record<Language, Copy> = {
       modeGitHubRequiresAuth: "GitHub でサインインするとインポートできます",
       directDropzoneTitle: ".jar、.zip ファイル、またはパッケージ済みフォルダをここにドロップ",
       directDropzoneHint:
-        "生の分割アップロードは最大 128 MiB、正規化済みディレクトリ成果物は最大 100 MiB です（現行デスクトップカタログ検証器との互換性のため、カタログ配布物は 16 MiB 以下を推奨）",
+        "生の分割アップロードは最大 128 MiB、正規化済みディレクトリ成果物（.jar / Python .zip）のハード上限は 32 MiB です",
       selectArchiveButton: ".jar / .zip を選択",
       selectFolderButton: "フォルダを選択",
       selectedPackageLabel: "選択中のパッケージ",
@@ -1786,7 +1786,7 @@ const copy: Record<Language, Copy> = {
       eligibilityTitle: "掲載要件",
       eligibilityItems: [
         "直接パッケージアップロード（.jar / .zip / フォルダ）または公開 GitHub リリースのいずれかで提出できます。",
-        "パッケージ（正規化後 100 MiB 以下、現行デスクトップカタログ検証器向けに 16 MiB 以下推奨）に Java Schema v3/v4/v5 の META-INF/turboism/plugin.json または Python Schema v2 の plugin.json と明確なライセンスが含まれていること。",
+        "パッケージ（正規化後 32 MiB 以下のハード上限）に Java Schema v3/v4/v5 の META-INF/turboism/plugin.json または Python Schema v2 の plugin.json と明確なライセンスが含まれていること。",
         "逆ドメイン ID が dev.turboism.* 等の予約領域と重複せず、表示名が公式ブランドを詐称していないこと。",
       ],
       minimalPermissionsTitle: "最小権限ポリシー",
@@ -1976,7 +1976,7 @@ const copy: Record<Language, Copy> = {
       untrusted_download_host: "ダウンロードリダイレクト先が信頼されたホストではありません。",
       redirect_limit_exceeded: "ダウンロードのリダイレクト回数が上限を超えました。",
       artifact_size_invalid:
-        "アセットサイズが許可範囲外です（.jar は 100 MiB 以下、Python .zip は 32 MiB 以下）。",
+        "アセットサイズが許可範囲外です（.jar および Python .zip は 32 MiB 以下）。",
       artifact_hash_conflict:
         "同じバージョンのホスティング済みリリースが異なる内容で既に存在します。plugin.json のバージョンを上げてください。",
       tag_resolution_failed: "リリースタグの 40 文字コミット SHA を解決できませんでした。",
@@ -1987,7 +1987,7 @@ const copy: Record<Language, Copy> = {
       unsupported_tar_gz_archive:
         "tar.gz 形式はサポートされていません。.jar、.zip、または解凍済みフォルダをアップロードしてください。",
       empty_package: "アップロードされたパッケージに有効なファイルがありません。",
-      package_too_large: "アップロードされたパッケージが 100 MiB の上限を超えています。",
+      package_too_large: "アップロードされたパッケージが 32 MiB の上限を超えています。",
       invalid_archive_format: "有効な .jar または .zip アーカイブではありません。",
       ambiguous_nested_jars:
         "複数のプラグイン .jar が検出されました。提出する .jar ファイル 1 つだけを選択してください。",

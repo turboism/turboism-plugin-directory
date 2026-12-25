@@ -16,6 +16,7 @@ import { pathToFileURL } from "node:url";
 import {
   applyLocalVisibilityOverride,
   collectAvailableCategories,
+  collectAvailableCubismVersions,
   collectAvailableTags,
   collectCategoryCounts,
   collectTagCounts,
@@ -36,6 +37,7 @@ import {
   resolveLocalizedPlugin,
   serveLegacyPlugins,
   serveLiveLegacyPlugins,
+  sortPlugins,
 } from "../../lib/directory.ts";
 import { withBasePath } from "../../lib/base-path.mjs";
 import { MAX_POINTER_BYTES, POINTER_FILE } from "../../lib/catalog-v2/storage.mjs";
@@ -174,6 +176,22 @@ test("populated signed generation projects latest active releases, 5 locales wit
     assert.deepEqual(
       filterPlugins(all, "5.3.04", null, null, "en").map((p) => p.slug),
       ["mcp"],
+    );
+    assert.deepEqual(collectAvailableCubismVersions(listing), ["5.3.04", "5.3.02", "5.3.00"]);
+    assert.deepEqual(
+      filterPlugins(listing, "", null, null, "en", null, null, null, null, {
+        cubismVersion: "5.3.04",
+      }).map((p) => p.slug),
+      ["mcp", "webdav-backup"],
+    );
+    assert.deepEqual(
+      sortPlugins(listing, "likes-desc", {
+        metricsById: {
+          [mcp.id]: { downloads: 10, likes: 2 },
+          [webdav.id]: { downloads: 5, likes: 9 },
+        },
+      }).map((p) => p.slug),
+      ["webdav-backup", "mcp"],
     );
     assert.deepEqual(collectAvailableTags(all), ["agent", "automation", "backup", "mcp", "webdav"]);
     assert.deepEqual(collectAvailableCategories(all), ["integration", "workflow"]);

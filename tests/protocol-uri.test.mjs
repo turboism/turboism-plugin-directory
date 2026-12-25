@@ -34,15 +34,21 @@ test("language-provider.tsx defines Open in Turboism and fallback hint for all f
   );
 });
 
-test("directory-browser.tsx renders Open in Turboism alongside Download JAR/ZIP fallback", () => {
-  const source = fs.readFileSync(path.join(root, "components/directory-browser.tsx"), "utf8");
-  assert.match(source, /buildTurboismPluginUri/);
-  const ctaMatches = source.match(/\{copy\.openInTurboism\}/g) ?? [];
-  assert.ok(
-    ctaMatches.length >= 2,
-    "expected Open in Turboism CTA on both plugin cards and detail view",
+test("directory-browser.tsx and plugin-detail-view.tsx render Open in Turboism alongside Download JAR/ZIP fallback", () => {
+  const browserSource = fs.readFileSync(
+    path.join(root, "components/directory-browser.tsx"),
+    "utf8",
   );
-  assert.match(source, /\{copy\.openInTurboismHint\}/);
-  assert.match(source, /\{isZipArchive \? copy\.downloadZip : copy\.downloadJar\}/);
-  assert.match(source, /\{isZipDownload \? copy\.downloadZip : copy\.downloadJar\}/);
+  const detailSource = fs.readFileSync(
+    path.join(root, "components/plugin-detail-view.tsx"),
+    "utf8",
+  );
+  assert.match(browserSource, /buildTurboismPluginUri/);
+  assert.match(browserSource, /\{copy\.openInTurboism\}/);
+  assert.match(browserSource, /\{isZipDownload \? copy\.downloadZip : copy\.downloadJar\}/);
+
+  assert.match(detailSource, /buildTurboismPluginUri/);
+  assert.match(detailSource, /\{copy\.openInTurboism\}/);
+  assert.match(detailSource, /\{copy\.openInTurboismHint\}/);
+  assert.match(detailSource, /\{isZipArchive \? copy\.downloadZip : copy\.downloadJar\}/);
 });

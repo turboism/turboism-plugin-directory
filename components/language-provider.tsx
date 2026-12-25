@@ -93,6 +93,7 @@ export type Copy = {
   sha256Label: string;
   openInTurboism: string;
   openInTurboismHint: string;
+  dismissHint: string;
   installTurboismLink: string;
   downloadJar: string;
   downloadZip: string;
@@ -250,6 +251,7 @@ const copy: Record<Language, Copy> = {
     openInTurboism: "Turboism에서 열기",
     openInTurboismHint:
       "데스크톱 프롬프트가 나타나지 않으면 Turboism을 먼저 설치하거나 아래의 수동 다운로드를 이용하세요.",
+    dismissHint: "닫기",
     installTurboismLink: "Turboism 설치",
     downloadJar: "JAR 다운로드",
     downloadZip: "ZIP 다운로드",
@@ -526,6 +528,7 @@ const copy: Record<Language, Copy> = {
     openInTurboism: "Open in Turboism",
     openInTurboismHint:
       "If the desktop prompt does not appear, install Turboism first or use the manual download option.",
+    dismissHint: "Dismiss",
     installTurboismLink: "Install Turboism",
     downloadJar: "Download JAR",
     downloadZip: "Download ZIP",
@@ -803,6 +806,7 @@ const copy: Record<Language, Copy> = {
     sha256Label: "SHA-256 校验和",
     openInTurboism: "在 Turboism 中打开",
     openInTurboismHint: "如果桌面端提示未弹出，请先安装 Turboism，或改用手动下载安装包。",
+    dismissHint: "关闭",
     installTurboismLink: "安装 Turboism",
     downloadJar: "下载 JAR",
     downloadZip: "下载 ZIP",
@@ -1069,6 +1073,7 @@ const copy: Record<Language, Copy> = {
     openInTurboism: "Turboism で開く",
     openInTurboismHint:
       "デスクトップアプリの確認ダイアログが表示されない場合は、Turboism をインストールするか手動ダウンロードをご利用ください。",
+    dismissHint: "閉じる",
     installTurboismLink: "Turboism をインストール",
     downloadJar: "JAR をダウンロード",
     downloadZip: "ZIP をダウンロード",

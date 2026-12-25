@@ -263,7 +263,12 @@ test("buildTurboismPluginUri rejects invalid, traversal, empty, and overlong IDs
 
 test("language-provider defines Open in Turboism and fallback hint copy across all four locales", () => {
   for (const locale of ["ko", "en", "zh", "ja"]) {
-    for (const key of ["openInTurboism", "openInTurboismHint", "installTurboismLink"]) {
+    for (const key of [
+      "openInTurboism",
+      "openInTurboismHint",
+      "dismissHint",
+      "installTurboismLink",
+    ]) {
       assert.equal(typeof COPY[locale][key], "string", `Expected ${locale}.${key} to be a string`);
       assert.ok(COPY[locale][key].trim().length > 0, `Expected ${locale}.${key} to be non-empty`);
     }
@@ -315,4 +320,33 @@ test("PluginDetailView renders Download as primary CTA and additive Open in Turb
   );
   assert.ok(invalidHtml.includes(downloadHref));
   assert.ok(!invalidHtml.includes("turboism://plugin/"));
+});
+
+test("protocol hint uses a dedicated dismiss label and renders on directory cards too", () => {
+  const detailSource = readFileSync(
+    new URL("../components/plugin-detail-view.tsx", import.meta.url),
+    "utf8",
+  );
+  const cardSource = readFileSync(
+    new URL("../components/directory-browser.tsx", import.meta.url),
+    "utf8",
+  );
+
+  // The hint is not a modal, so its dismiss control must not reuse modal copy.
+  assert.match(detailSource, /aria-label=\{copy\.dismissHint\}/);
+  assert.doesNotMatch(
+    detailSource,
+    /setProtocolHintVisible\(false\)\s*\n\s*aria-label=\{copy\.auth\.closeModal\}/,
+  );
+
+  // Cards keep Download as the filled CTA and expose the same fallback hint as the detail view.
+  assert.match(cardSource, /copy\.openInTurboismHint/);
+  assert.match(cardSource, /aria-label=\{copy\.dismissHint\}/);
+  const cardProtocolAnchor = cardSource.slice(cardSource.indexOf("href={protocolUri}"));
+  assert.ok(
+    cardProtocolAnchor.startsWith(
+      'href={protocolUri}\n              onClick={() => setProtocolHintVisible(true)}\n              className="inline-flex items-center gap-1 rounded-full border',
+    ),
+    "card Open in Turboism link must stay a secondary, border-styled action",
+  );
 });

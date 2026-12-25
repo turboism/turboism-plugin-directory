@@ -506,7 +506,7 @@ export function PluginDetailView({
               <button
                 type="button"
                 onClick={() => setProtocolHintVisible(false)}
-                aria-label={copy.auth.closeModal}
+                aria-label={copy.dismissHint}
                 className="rounded p-0.5 text-[var(--tb-muted)] hover:bg-white hover:text-[var(--tb-ink)] cursor-pointer"
               >
                 <X size={14} />

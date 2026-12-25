@@ -104,7 +104,7 @@ function loadStep2PreflightAndSubmit(getActiveCopy, getActiveLocale, i18nModules
       return { useSearchParams: () => new URLSearchParams() };
     }
     if (id === "lucide-react") return lucideProxy;
-    if (id === "@/components/directory-browser") {
+    if (id === "@/components/plugin-directory-shared") {
       return { trustBadgeClassName: () => "trust-badge" };
     }
     if (id === "@/components/language-provider") {

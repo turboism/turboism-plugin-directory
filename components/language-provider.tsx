@@ -81,6 +81,17 @@ export type Copy = {
   allRuntimes: string;
   runtimeJava: string;
   runtimePython: string;
+  sortByLabel: string;
+  sortPublishedDesc: string;
+  sortDownloadsDesc: string;
+  sortLikesDesc: string;
+  sortNameAsc: string;
+  sortNameDesc: string;
+  cubismVersionFilterLabel: string;
+  allCubismVersions: string;
+  turboismApiFilterLabel: string;
+  turboismApiFilterPlaceholder: string;
+  turboismApiUseStableLabel: string;
   viewRelease: string;
   backToDirectory: string;
   maintainerLabel: string;
@@ -218,6 +229,17 @@ const copy: Record<Language, Copy> = {
     allRuntimes: "전체",
     runtimeJava: "Java",
     runtimePython: "Python",
+    sortByLabel: "정렬",
+    sortPublishedDesc: "최신순",
+    sortDownloadsDesc: "다운로드순",
+    sortLikesDesc: "좋아요순",
+    sortNameAsc: "이름 (A–Z)",
+    sortNameDesc: "이름 (Z–A)",
+    cubismVersionFilterLabel: "Cubism 버전",
+    allCubismVersions: "모든 Cubism 버전",
+    turboismApiFilterLabel: "Turboism API",
+    turboismApiFilterPlaceholder: "예: 0.67.4",
+    turboismApiUseStableLabel: "안정 버전 사용 ({version})",
     viewRelease: "GitHub 릴리스",
     backToDirectory: "디렉터리로 돌아가기",
     maintainerLabel: "메인테이너",
@@ -454,6 +476,17 @@ const copy: Record<Language, Copy> = {
     allRuntimes: "All runtimes",
     runtimeJava: "Java",
     runtimePython: "Python",
+    sortByLabel: "Sort",
+    sortPublishedDesc: "Newest",
+    sortDownloadsDesc: "Most downloaded",
+    sortLikesDesc: "Most liked",
+    sortNameAsc: "Name (A–Z)",
+    sortNameDesc: "Name (Z–A)",
+    cubismVersionFilterLabel: "Cubism version",
+    allCubismVersions: "All Cubism versions",
+    turboismApiFilterLabel: "Turboism API",
+    turboismApiFilterPlaceholder: "e.g. 0.67.4",
+    turboismApiUseStableLabel: "Use stable ({version})",
     viewRelease: "GitHub Release",
     backToDirectory: "Back to Directory",
     maintainerLabel: "Maintainer",
@@ -693,6 +726,17 @@ const copy: Record<Language, Copy> = {
     allRuntimes: "全部运行时",
     runtimeJava: "Java",
     runtimePython: "Python",
+    sortByLabel: "排序",
+    sortPublishedDesc: "最新发布",
+    sortDownloadsDesc: "最多下载",
+    sortLikesDesc: "最多点赞",
+    sortNameAsc: "名称 (A–Z)",
+    sortNameDesc: "名称 (Z–A)",
+    cubismVersionFilterLabel: "Cubism 版本",
+    allCubismVersions: "全部 Cubism 版本",
+    turboismApiFilterLabel: "Turboism API",
+    turboismApiFilterPlaceholder: "例如 0.67.4",
+    turboismApiUseStableLabel: "使用稳定版 ({version})",
     viewRelease: "GitHub Release",
     backToDirectory: "返回插件目录",
     maintainerLabel: "维护者",
@@ -927,6 +971,17 @@ const copy: Record<Language, Copy> = {
     allRuntimes: "すべて",
     runtimeJava: "Java",
     runtimePython: "Python",
+    sortByLabel: "並び替え",
+    sortPublishedDesc: "新着順",
+    sortDownloadsDesc: "ダウンロード数順",
+    sortLikesDesc: "いいね数順",
+    sortNameAsc: "名前 (A–Z)",
+    sortNameDesc: "名前 (Z–A)",
+    cubismVersionFilterLabel: "Cubism バージョン",
+    allCubismVersions: "すべての Cubism バージョン",
+    turboismApiFilterLabel: "Turboism API",
+    turboismApiFilterPlaceholder: "例: 0.67.4",
+    turboismApiUseStableLabel: "安定版を使用 ({version})",
     viewRelease: "GitHub リリース",
     backToDirectory: "ディレクトリに戻る",
     maintainerLabel: "メンテナー",

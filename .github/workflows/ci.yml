@@ -2,12 +2,8 @@ name: CI
 
 on:
   pull_request:
-    paths-ignore:
-      - "catalog/v2/submissions/**"
   push:
     branches: [main]
-    paths-ignore:
-      - "catalog/v2/submissions/**"
   workflow_dispatch:
 
 permissions:

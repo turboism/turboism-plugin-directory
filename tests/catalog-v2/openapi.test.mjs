@@ -166,21 +166,25 @@ test("docs/plugin-directory-api-v2.md aligns with publish-contract.json and Open
   assert.doesNotMatch(apiDoc, /Every release is backed by a JAR whose/);
 });
 
-test("components/language-provider.tsx wizard copy aligns with publish-contract.json across all 4 locales", () => {
-  const langProvider = readFileSync(
-    path.join(process.cwd(), "components", "language-provider.tsx"),
+test("lib/i18n/submit-wizard.ts and lib/i18n/submission-errors.ts wizard copy aligns with publish-contract.json across all 4 locales", () => {
+  const submitWizardI18n = readFileSync(
+    path.join(process.cwd(), "lib", "i18n", "submit-wizard.ts"),
+    "utf8",
+  );
+  const submissionErrorsI18n = readFileSync(
+    path.join(process.cwd(), "lib", "i18n", "submission-errors.ts"),
     "utf8",
   );
 
   assert.doesNotMatch(
-    langProvider,
+    submitWizardI18n,
     /Python Schema v2(?!\/v3\/v4\/v5)/,
-    "language-provider.tsx must document Python Schema v2/v3/v4/v5 across all locales",
+    "submit-wizard.ts must document Python Schema v2/v3/v4/v5 across all locales",
   );
 
-  const dropzoneHints = [...langProvider.matchAll(/directDropzoneHint:\s*\n?\s*"([^"]+)"/g)].map(
-    (m) => m[1],
-  );
+  const dropzoneHints = [
+    ...submitWizardI18n.matchAll(/directDropzoneHint:\s*\n?\s*"([^"]+)"/g),
+  ].map((m) => m[1]);
   assert.equal(dropzoneHints.length, 4, "Expected 4 localized directDropzoneHint entries");
   for (const hint of dropzoneHints) {
     assert.ok(hint.includes("128 MiB"), `directDropzoneHint missing 128 MiB: ${hint}`);
@@ -190,9 +194,9 @@ test("components/language-provider.tsx wizard copy aligns with publish-contract.
     assert.ok(hint.includes("16 MiB"), `directDropzoneHint missing 16 MiB: ${hint}`);
   }
 
-  const tooLargeMsgs = [...langProvider.matchAll(/package_too_large:\s*\n?\s*"([^"]+)"/g)].map(
-    (m) => m[1],
-  );
+  const tooLargeMsgs = [
+    ...submissionErrorsI18n.matchAll(/package_too_large:\s*\n?\s*"([^"]+)"/g),
+  ].map((m) => m[1]);
   assert.equal(tooLargeMsgs.length, 4, "Expected 4 localized package_too_large entries");
   for (const msg of tooLargeMsgs) {
     assert.ok(!msg.includes("100 MiB"), `package_too_large still mentions 100 MiB: ${msg}`);

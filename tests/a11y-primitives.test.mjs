@@ -58,7 +58,11 @@ test("directory-browser.tsx and plugin-detail-view.tsx adopt LiveRegion, StatusB
   assert.match(detailView, /from "@\/components\/ui\/status-banner"/);
 
   const iconButtonMatches = browser.match(/<IconButton\b/g) ?? [];
-  assert.equal(iconButtonMatches.length, 7, "Expected 7 filter chip IconButtons");
+  assert.equal(
+    iconButtonMatches.length,
+    10,
+    "Expected 9 filter chip IconButtons plus 1 tag-search clear IconButton",
+  );
 
   assert.doesNotMatch(browser, /focus-visible:outline-none focus-visible:underline/);
   assert.doesNotMatch(detailView, /focus-visible:outline-none focus-visible:underline/);
@@ -103,12 +107,12 @@ test("directory-browser.tsx, plugin-detail-view.tsx, and plugin-directory-shared
   assert.match(browser, /role="group"\s+aria-labelledby="active-filters-label"/);
   assert.match(browser, /id="active-filters-label"/);
 
-  // All 7 filter chip remove buttons use localized copy.removeFilterLabel instead of hardcoded English
+  // All 9 filter chip remove buttons use localized copy.removeFilterLabel instead of hardcoded English
   assert.doesNotMatch(browser, /aria-label=\{`Remove /);
   assert.doesNotMatch(browser, /aria-label="Remove (category|tag) filter"/);
   const removeFilterMatches =
-    browser.match(/copy\.removeFilterLabel\.replace\("\{filter\}"/g) ?? [];
-  assert.equal(removeFilterMatches.length, 7, "Expected 7 localized filter chip remove labels");
+    browser.match(/copy\.removeFilterLabel\.replace\(\s*"\{filter\}"/g) ?? [];
+  assert.equal(removeFilterMatches.length, 9, "Expected 9 localized filter chip remove labels");
 
   // Download counters omit aria-label on generic spans and use sr-only localized copy
   assert.doesNotMatch(combinedViews, /aria-label=\{`Downloads:/);
@@ -169,6 +173,51 @@ test("directory-browser.tsx, plugin-detail-view.tsx, and plugin-directory-shared
   assert.match(detailView, /aria-label=\{copy\.pluginDocumentationLabel\}/);
 });
 
+test("directory-browser.tsx and plugin-detail-view.tsx adopt Base UI Popover, 24px filter targets, diff focus/table semantics, and --tb-muted-on-soft contrast", () => {
+  const browser = read("components/directory-browser.tsx");
+  const detailView = read("components/plugin-detail-view.tsx");
+
+  // Base UI Popover with modal focus trap and Popover.Close
+  assert.match(browser, /from "@base-ui\/react\/popover"/);
+  assert.match(
+    browser,
+    /<Popover\.Root\s+open=\{filterOpen\}\s+onOpenChange=\{setFilterOpen\}\s+modal="trap-focus"/,
+  );
+  assert.match(browser, /<Popover\.Trigger/);
+  assert.match(browser, /<Popover\.Portal>/);
+  assert.match(browser, /<Popover\.Backdrop/);
+  assert.match(browser, /<Popover\.Positioner/);
+  assert.match(browser, /<Popover\.Popup[\s\S]*?id="directory-filter-popover"/);
+  assert.match(browser, /<Popover\.Close/);
+  assert.doesNotMatch(browser, /aria-controls="directory-filter-popover"/);
+
+  // Filter popover Clear all button enforces >= 24px height and focus ring
+  assert.match(
+    browser,
+    /onClick=\{clearAllFilters\}[\s\S]*?className="[^"]*min-h-6[^"]*tb-focus-ring/,
+  );
+
+  // Release diff trigger uses conditional aria-controls and restores focus on close
+  assert.doesNotMatch(detailView, /aria-controls="plugin-release-diff"/);
+  assert.match(detailView, /aria-controls=\{compareOpen \? "plugin-release-diff" : undefined\}/);
+  assert.match(detailView, /ref=\{compareButtonRef\}/);
+  assert.match(detailView, /compareButtonRef\.current\?\.focus\(\)/);
+
+  // Release diff table includes sr-only caption, 3 scope="col" headers, and 5 scope="row" headers
+  const diffSectionMatch = detailView.match(/id="plugin-release-diff"[\s\S]*?<\/table>/);
+  assert.ok(diffSectionMatch, "Expected #plugin-release-diff table markup");
+  const diffSection = diffSectionMatch[0];
+  assert.match(diffSection, /<caption className="sr-only">\{copy\.releaseDiffTitle\}<\/caption>/);
+  const colHeaders = diffSection.match(/<th\s+scope="col"/g) ?? [];
+  assert.equal(colHeaders.length, 3, "Expected 3 column headers with scope='col' in release diff");
+  const rowHeaders = diffSection.match(/<th[\s\S]*?scope="row"/g) ?? [];
+  assert.equal(rowHeaders.length, 5, "Expected 5 row headers with scope='row' in release diff");
+
+  // Soft-surface contrast token on diff header version range and README blockquotes
+  assert.match(diffSection, /text-\[var\(--tb-muted-on-soft\)\][\s\S]*?activeRelease\.version/);
+  assert.match(detailView, /\[&>blockquote\]:text-\[var\(--tb-muted-on-soft\)\]/);
+});
+
 test("language-provider.tsx defines localized accessibility copy keys across all four locales", () => {
   const provider = read("components/language-provider.tsx");
   for (const key of [
@@ -201,4 +250,74 @@ test("language-provider.tsx defines localized accessibility copy keys across all
       `Expected likePluginLabel "${value}" to omit {count} and parentheses for WCAG 2.5.3 Label in Name`,
     );
   }
+});
+
+test("submit-wizard.tsx implements semantic stepper, focus management, tablist keyboard navigation, README aria-pressed, and form ARIA", () => {
+  const submitWizard = read("components/submit-wizard.tsx");
+
+  // Semantic stepper landmark, ordered list, aria-current="step", and hidden divider icon
+  assert.match(submitWizard, /<nav aria-label=\{submitCopy\.pageTitle\}>/);
+  assert.match(submitWizard, /<ol className="flex flex-wrap items-center gap-3">/);
+  assert.match(submitWizard, /aria-current=\{step === 1 \? "step" : undefined\}/);
+  assert.match(submitWizard, /aria-current=\{step === 2 \? "step" : undefined\}/);
+  assert.match(submitWizard, /<ArrowRight\b[^>]*aria-hidden="true"/);
+
+  // Programmatic focus refs with tabIndex={-1} for step and result transitions
+  assert.match(submitWizard, /ref=\{step1ContainerRef\}[\s\S]*?tabIndex=\{-1\}/);
+  assert.match(submitWizard, /ref=\{step2HeadingRef\}[\s\S]*?tabIndex=\{-1\}/);
+  assert.match(submitWizard, /ref=\{submitSuccessHeadingRef\}[\s\S]*?tabIndex=\{-1\}/);
+  assert.match(submitWizard, /step1ContainerRef\.current\?\.focus\(\)/);
+  assert.match(submitWizard, /step2HeadingRef\.current\?\.focus\(\)/);
+  assert.match(submitWizard, /submitSuccessHeadingRef\.current\?\.focus\(\)/);
+
+  // Mode switcher tablist, tabs, roving tabIndex, keyboard navigation, and tabpanels
+  assert.match(submitWizard, /id="submit-mode-label"/);
+  assert.match(submitWizard, /role="tablist"[\s\S]*?aria-labelledby="submit-mode-label"/);
+  assert.match(
+    submitWizard,
+    /id="submit-tab-upload"[\s\S]*?role="tab"[\s\S]*?aria-controls="submit-panel-upload"[\s\S]*?tabIndex=\{mode === "upload" \? 0 : -1\}/,
+  );
+  assert.match(
+    submitWizard,
+    /id="submit-tab-github"[\s\S]*?role="tab"[\s\S]*?aria-controls="submit-panel-github"[\s\S]*?tabIndex=\{mode === "github" && isGitHubAccount \? 0 : -1\}/,
+  );
+  assert.match(submitWizard, /event\.key === "ArrowRight"/);
+  assert.match(submitWizard, /event\.key === "ArrowLeft"/);
+  assert.match(submitWizard, /event\.key === "Home"/);
+  assert.match(submitWizard, /event\.key === "End"/);
+  assert.match(
+    submitWizard,
+    /id="submit-panel-upload"[\s\S]*?role="tabpanel"[\s\S]*?aria-labelledby="submit-tab-upload"[\s\S]*?tabIndex=\{0\}/,
+  );
+  assert.match(
+    submitWizard,
+    /id="submit-panel-github"[\s\S]*?role="tabpanel"[\s\S]*?aria-labelledby="submit-tab-github"[\s\S]*?tabIndex=\{0\}/,
+  );
+
+  // README locale buttons expose aria-pressed and labeled group
+  assert.match(submitWizard, /id="submit-readme-preview-heading"/);
+  assert.match(submitWizard, /role="group"[\s\S]*?aria-labelledby="submit-readme-preview-heading"/);
+  assert.match(submitWizard, /aria-pressed=\{activeReadmeLocale === loc\}/);
+
+  // Localized summary overrides grouped in fieldset + legend
+  assert.match(
+    submitWizard,
+    /<fieldset\b[\s\S]*?<legend\b[^>]*>[\s\S]*?sharedCopy\.summaryOverridesLabel[\s\S]*?<\/legend>/,
+  );
+
+  // Required selectors and acknowledgement checkbox expose aria-required, aria-invalid, and conditional aria-describedby
+  assert.match(submitWizard, /id="submit-repos-error"/);
+  assert.match(submitWizard, /id="submit-releases-error"/);
+  assert.match(submitWizard, /id="submit-preflight-error"/);
+  assert.match(submitWizard, /id="submit-pr-error"/);
+  const ariaRequiredMatches = submitWizard.match(/aria-required="true"/g) ?? [];
+  assert.equal(
+    ariaRequiredMatches.length,
+    5,
+    "Expected aria-required on repo select, manual repo input, release select, asset select, and acknowledgement checkbox",
+  );
+  assert.match(submitWizard, /aria-invalid=\{Boolean\(reposError \|\| releasesError\)\}/);
+  assert.match(submitWizard, /aria-invalid=\{Boolean\(releasesError\)\}/);
+  assert.match(submitWizard, /aria-invalid=\{Boolean\(preflightError\)\}/);
+  assert.match(submitWizard, /aria-invalid=\{Boolean\(submitError\)\}/);
 });

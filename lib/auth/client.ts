@@ -1,5 +1,4 @@
 import { withBasePath } from "../base-path.mjs";
-import type { Copy } from "@/components/language-provider";
 import type { ArchiveNormalizationMode } from "@/lib/submissions/archive-normalizer.d.mts";
 import type { BytecodeAuditReport } from "@/lib/submissions/bytecode-scan.d.mts";
 import type { DevMockSimulatedPr } from "@/lib/submissions/dev-mock-fixtures.d.mts";
@@ -229,17 +228,17 @@ export function buildGitHubLoginHref(returnPath: string, options?: { mock?: bool
  * Resolves a localized message for a structured submission API error code.
  */
 export function resolveSubmissionErrorMessage(
-  copy: Copy,
+  submissionErrors: Record<string, string>,
   code: string | undefined,
   fallbackMessage?: string,
 ): string {
-  if (code && code in copy.submissionErrors) {
-    return copy.submissionErrors[code];
+  if (code && code in submissionErrors) {
+    return submissionErrors[code];
   }
   if (fallbackMessage && fallbackMessage.trim().length > 0) {
     return fallbackMessage;
   }
-  return copy.submissionErrors.unknown;
+  return submissionErrors.unknown;
 }
 
 /**

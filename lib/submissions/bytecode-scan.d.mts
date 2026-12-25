@@ -52,7 +52,7 @@ export function scanClassBytes(
 ): ClassScanResult;
 
 export function scanJarBytecode(
-  jarPathOrBytes: string | Buffer | Uint8Array,
+  jarPathOrBytes: string | Buffer | Uint8Array | Record<string, unknown>,
   declaredPermissions?: readonly DeclaredPermissionInput[],
 ): BytecodeAuditReport;
 

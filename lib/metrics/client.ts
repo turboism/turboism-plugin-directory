@@ -16,6 +16,39 @@ const COMPACT_DECIMALS = 1;
 const METRICS_ENDPOINT = "/api/v2/metrics";
 const DOWNLOAD_ENDPOINT = "/api/v2/metrics/download";
 const LIKE_ENDPOINT = "/api/v2/metrics/like";
+const LIKE_IDENTITY_STORAGE_KEY = "turboism.metrics.hasLikeIdentity";
+const CLIENT_IDENTITY_COOKIE_NAMES = ["tb_visitor_id", "turboism_plugin_session"] as const;
+
+/** Reports whether the current browser has a known visitor or session like identity. */
+export function hasClientLikeIdentity(): boolean {
+  if (typeof window !== "undefined") {
+    try {
+      if (window.localStorage.getItem(LIKE_IDENTITY_STORAGE_KEY) === "1") {
+        return true;
+      }
+    } catch {
+      // Ignore storage access errors in restricted browsing contexts.
+    }
+  }
+  if (typeof document !== "undefined" && typeof document.cookie === "string") {
+    for (const cookieName of CLIENT_IDENTITY_COOKIE_NAMES) {
+      if (document.cookie.includes(`${cookieName}=`)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/** Marks the current browser as having a visitor like identity for subsequent page mounts. */
+export function markClientLikeIdentity(): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(LIKE_IDENTITY_STORAGE_KEY, "1");
+  } catch {
+    // Ignore storage access errors in restricted browsing contexts.
+  }
+}
 
 /** Formats a non-negative metric counter concisely (for example 42, 1.2k, 3.4M). */
 export function formatMetricCount(value: number): string {
@@ -83,6 +116,7 @@ export async function togglePluginLikeRequest(
       downloads?: number;
       likes?: number;
     };
+    markClientLikeIdentity();
     return {
       liked: Boolean(payload.liked),
       downloads: typeof payload.downloads === "number" ? payload.downloads : 0,

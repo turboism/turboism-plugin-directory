@@ -6,7 +6,10 @@ import {
   MAX_CATALOG_BYTES,
   MAX_SIGNATURE_BYTES,
   OFFICIAL_CATEGORIES,
+  decodeUtf8Fatal,
   loadTrustedKeys,
+  parseStrictJson,
+  parseStrictJsonBytes,
   resolvePublishMaxArtifactSize,
   validateCatalogBytes,
   validateEnvelopeBytes,
@@ -675,5 +678,148 @@ test("trusted-keys manifest: mandatory purpose, bounds, duplicate keys, and stri
     assert.ok(!loadTrustedKeys(path.join(dir, "junk.json")).ok);
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("strict JSON: escaped duplicate keys and __proto__ keys", () => {
+  assert.throws(
+    () => parseStrictJson('{"a":1,"\\u0061":2}'),
+    /strict JSON: duplicate object key "a" at offset/,
+  );
+  assert.throws(
+    () => parseStrictJson('{"nested":{"\\u0061":1,"a":2}}'),
+    /strict JSON: duplicate object key "a" at offset/,
+  );
+  assert.throws(
+    () => parseStrictJson('{"\\uD83D\\uDE80":1,"🚀":2}'),
+    /strict JSON: duplicate object key "🚀" at offset/,
+  );
+  assert.throws(
+    () => parseStrictJson('{"__proto__":1,"__proto__":2}'),
+    /strict JSON: duplicate object key "__proto__" at offset/,
+  );
+  assert.throws(
+    () => parseStrictJson('{"__proto__":1,"\\u005f_proto__":2}'),
+    /strict JSON: duplicate object key "__proto__" at offset/,
+  );
+  // Single "__proto__" is parsed as an own data property without polluting Object.prototype,
+  // and catalog validation rejects it via the checkKeys allowlist.
+  const parsed = parseStrictJson('{"__proto__":{"polluted":true}}');
+  assert.equal({}.polluted, undefined);
+  assert.equal(Object.prototype.hasOwnProperty.call(parsed, "__proto__"), true);
+  const protoCatalog = `{"__proto__":{},${JSON.stringify(makeCatalog()).slice(1)}`;
+  const protoErrors = invalid(Buffer.from(protoCatalog));
+  assert.ok(protoErrors.some((issue) => issue.message.includes('unknown field "__proto__"')));
+});
+
+test("strict JSON: nesting depth boundary at 128 vs 129", () => {
+  const depth128Array = "[".repeat(128) + "]".repeat(128);
+  assert.ok(Array.isArray(parseStrictJson(depth128Array)));
+  const depth129Array = "[".repeat(129) + "]".repeat(129);
+  assert.throws(() => parseStrictJson(depth129Array), /strict JSON: nesting too deep at offset/);
+
+  const depth128Object = '{"a":'.repeat(128) + "1" + "}".repeat(128);
+  assert.equal(typeof parseStrictJson(depth128Object), "object");
+  const depth129Object = '{"a":'.repeat(129) + "1" + "}".repeat(129);
+  assert.throws(() => parseStrictJson(depth129Object), /strict JSON: nesting too deep at offset/);
+});
+
+test("strict JSON: surrogates, unescaped control chars, overflow numbers, and trailing content", () => {
+  // Valid surrogate pairs in both keys and string values.
+  assert.deepEqual(parseStrictJson('{"\\uD83D\\uDE80":"\\uD83D\\uDE80"}'), { "🚀": "🚀" });
+
+  // Lone high/low surrogates and invalid low surrogates reject in keys and values.
+  for (const input of [
+    '"\\uD800"',
+    '{"\\uD800":1}',
+    '"\\uD800abc"',
+    '"\\uD800\\u0041"',
+    '{"\\uD800\\u0041":1}',
+    '"\\uDC00"',
+    '{"\\uDC00":1}',
+    '"\\u123G"',
+    '"\\x"',
+  ]) {
+    assert.throws(() => parseStrictJson(input), /strict JSON:/, `expected rejection for ${input}`);
+  }
+
+  // Unescaped control characters (< 0x20) reject in keys and values.
+  assert.throws(
+    () => parseStrictJson('{"a":"hello\nworld"}'),
+    /strict JSON: unescaped control character in string at offset/,
+  );
+  assert.throws(
+    () => parseStrictJson('{"a\t":1}'),
+    /strict JSON: unescaped control character in string at offset/,
+  );
+  assert.throws(
+    () => parseStrictJson('"\u0000"'),
+    /strict JSON: unescaped control character in string at offset/,
+  );
+
+  // Finite large numbers succeed; overflowing numbers reject.
+  assert.equal(parseStrictJson("1e308"), 1e308);
+  assert.equal(parseStrictJson("-1.7976931348623157e308"), -Number.MAX_VALUE);
+  assert.equal(parseStrictJson("1" + "0".repeat(308)), 1e308);
+  assert.throws(() => parseStrictJson("1e309"), /strict JSON: number out of range at offset/);
+  assert.throws(() => parseStrictJson("-1e309"), /strict JSON: number out of range at offset/);
+  assert.throws(
+    () => parseStrictJson("2" + "0".repeat(308)),
+    /strict JSON: number out of range at offset/,
+  );
+
+  // Trailing non-whitespace content rejects; trailing whitespace is allowed.
+  assert.deepEqual(parseStrictJson('{"a":1} \t\r\n'), { a: 1 });
+  assert.throws(
+    () => parseStrictJson('{"a":1} trailing'),
+    /strict JSON: trailing content after JSON value at offset/,
+  );
+  assert.throws(
+    () => parseStrictJson("123 456"),
+    /strict JSON: trailing content after JSON value at offset/,
+  );
+});
+
+test("decodeUtf8Fatal singleton resets cleanly after fatal decode error", () => {
+  assert.throws(() => decodeUtf8Fatal(Buffer.from([0xc3, 0x28])));
+  assert.equal(decodeUtf8Fatal(Buffer.from('{"ok":true}', "utf8")), '{"ok":true}');
+  const bad = parseStrictJsonBytes(Buffer.from([0xff]));
+  assert.deepEqual(bad, { ok: false, message: "must be valid UTF-8" });
+  const good = parseStrictJsonBytes(Buffer.from('{"ok":true}', "utf8"));
+  assert.deepEqual(good, { ok: true, value: { ok: true } });
+});
+
+test("codePointLength matches spread code-point count for emojis and lone surrogates", () => {
+  const cases = [
+    // Exact 120 code points (valid): UTF-16 length 240 via surrogate pairs.
+    { name: "🚀".repeat(120), expectedOk: true },
+    // 121 code points (invalid).
+    { name: "🚀".repeat(121), expectedOk: false },
+    // Trailing lone high surrogate: 119 + 1 = 120 (valid), 120 + 1 = 121 (invalid).
+    { name: "a".repeat(119) + "\ud800", expectedOk: true },
+    { name: "a".repeat(120) + "\ud800", expectedOk: false },
+    // Lone low surrogate: 119 + 1 = 120 (valid), 120 + 1 = 121 (invalid).
+    { name: "a".repeat(119) + "\udc00", expectedOk: true },
+    { name: "a".repeat(120) + "\udc00", expectedOk: false },
+    // Lone high surrogate immediately before a valid surrogate pair: 118 + 1 + 1 = 120 vs 121.
+    { name: "a".repeat(118) + "\ud800\ud83d\ude80", expectedOk: true },
+    { name: "a".repeat(119) + "\ud800\ud83d\ude80", expectedOk: false },
+    // Reversed surrogate pair (low then high = 2 code points): 118 + 2 = 120 vs 121.
+    { name: "a".repeat(118) + "\udc00\ud800", expectedOk: true },
+    { name: "a".repeat(119) + "\udc00\ud800", expectedOk: false },
+  ];
+
+  for (const { name, expectedOk } of cases) {
+    assert.equal(
+      [...name].length <= 120,
+      expectedOk,
+      "test fixture must match [...name].length expectation",
+    );
+    const result = validateParsedCatalog(makeCatalog({ plugins: [makePlugin({ name })] }));
+    assert.equal(
+      result.ok,
+      expectedOk,
+      `expected validateParsedCatalog ok=${expectedOk} for code point count ${[...name].length}`,
+    );
   }
 });

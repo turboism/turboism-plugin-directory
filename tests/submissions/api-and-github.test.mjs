@@ -3648,7 +3648,10 @@ test("stageDirectUploadReleaseAsset runs pre-checks concurrently, reuses artifac
               JSON.stringify({
                 id: 801,
                 tag_name: "third-party-mesh-helper-v1.0.0",
-                body: `<!-- submitter-github-id:${TEST_USER.githubId} -->`,
+                body: [
+                  `- **Submitted By**: @${TEST_USER.login} (<!-- submitter-github-id:${TEST_USER.githubId} --> \`${TEST_USER.githubId}\`)`,
+                  `- **JAR SHA-256**: \`${precomputedSha256}\` (${jarBytes.byteLength} bytes)`,
+                ].join("\n"),
                 published_at: TEST_PUBLISHED_AT,
                 upload_url:
                   "https://uploads.github.com/repos/turboism/turboism-plugin-directory/releases/801/assets{?name,label}",
@@ -3769,4 +3772,274 @@ test("stageDirectUploadReleaseAsset rejects an artifactSha256 that does not matc
     (error) => error.code === "artifact_hash_conflict",
   );
   assert.equal(fetchCalls, 0, "mismatched artifactSha256 must fail before any GitHub call");
+});
+
+test("stageDirectUploadReleaseAsset enforces exact submitter ID matching and rejects missing or non-string markers", async () => {
+  const jarBytes = buildValidTestJarBytes();
+  const baseSha = "b".repeat(40);
+  const existingTagSha = "c".repeat(40);
+  const api = "https://api.github.com/repos/turboism/turboism-plugin-directory";
+  const uploadPrefix =
+    "https://uploads.github.com/repos/turboism/turboism-plugin-directory/releases/901/assets";
+
+  const makeExistingReleaseFetch = ({ releaseBody, assets = [], onUpload }) => {
+    return async (rawUrl, init = {}) => {
+      const url = String(rawUrl);
+      const method = (init.method ?? "GET").toUpperCase();
+      if (url.startsWith(`${api}/pulls?state=open`) || url.startsWith(`${api}/issues?state=open`)) {
+        return new Response(JSON.stringify([]), { status: 200 });
+      }
+      if (url === api && method === "GET") {
+        return new Response(JSON.stringify({ id: 555123 }), { status: 200 });
+      }
+      if (url === `${api}/git/ref/heads/main`) {
+        return new Response(JSON.stringify({ object: { sha: baseSha } }), { status: 200 });
+      }
+      if (url.startsWith(`${api}/releases/tags/`) && method === "GET") {
+        return new Response(
+          JSON.stringify({
+            id: 901,
+            tag_name: "third-party-demo-v1.0.0",
+            body: releaseBody,
+            published_at: TEST_PUBLISHED_AT,
+            upload_url: `${uploadPrefix}{?name,label}`,
+            assets,
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.startsWith(`${uploadPrefix}?name=`) && method === "POST") {
+        onUpload?.();
+        return new Response(
+          JSON.stringify({ id: 902, name: "inert-canary.jar", size: jarBytes.byteLength }),
+          { status: 201 },
+        );
+      }
+      if (url.startsWith(`${api}/git/ref/tags/`)) {
+        return new Response(JSON.stringify({ object: { type: "commit", sha: existingTagSha } }), {
+          status: 200,
+        });
+      }
+      throw new Error(`Unexpected fetch ${method} ${url}`);
+    };
+  };
+
+  const victimBody =
+    "- **Submitted By**: @victim-dev (<!-- submitter-github-id:123456 --> `123456`)";
+
+  // 1. Prefix githubId (123 against 123456) must be rejected with 0 upload POSTs
+  let prefixUploads = 0;
+  await assert.rejects(
+    () =>
+      stageDirectUploadReleaseAsset({
+        slug: "demo",
+        pluginId: "com.acme.demo",
+        pluginName: "Demo",
+        version: "1.0.0",
+        channel: "stable",
+        assetFileName: "inert-canary.jar",
+        jarBytes,
+        submitter: { githubId: 123, login: "prefix-user" },
+        installationToken: "ghs_test_token",
+        fetchImpl: makeExistingReleaseFetch({
+          releaseBody: victimBody,
+          onUpload: () => {
+            prefixUploads += 1;
+          },
+        }),
+      }),
+    (error) => error.code === "artifact_hash_conflict",
+  );
+  assert.equal(prefixUploads, 0);
+
+  // 2. Release body missing the submitter-github-id marker must be rejected with 0 upload POSTs
+  let markerlessUploads = 0;
+  await assert.rejects(
+    () =>
+      stageDirectUploadReleaseAsset({
+        slug: "demo",
+        pluginId: "com.acme.demo",
+        pluginName: "Demo",
+        version: "1.0.0",
+        channel: "stable",
+        assetFileName: "inert-canary.jar",
+        jarBytes,
+        submitter: { githubId: 999, login: "other-user" },
+        installationToken: "ghs_test_token",
+        fetchImpl: makeExistingReleaseFetch({
+          releaseBody: "Legacy release without owner metadata",
+          onUpload: () => {
+            markerlessUploads += 1;
+          },
+        }),
+      }),
+    (error) => error.code === "artifact_hash_conflict",
+  );
+  assert.equal(markerlessUploads, 0);
+
+  // 3. Non-string (null) release body must also fail closed with 0 upload POSTs
+  let nullBodyUploads = 0;
+  await assert.rejects(
+    () =>
+      stageDirectUploadReleaseAsset({
+        slug: "demo",
+        pluginId: "com.acme.demo",
+        pluginName: "Demo",
+        version: "1.0.0",
+        channel: "stable",
+        assetFileName: "inert-canary.jar",
+        jarBytes,
+        submitter: { githubId: 123456, login: "victim-dev" },
+        installationToken: "ghs_test_token",
+        fetchImpl: makeExistingReleaseFetch({
+          releaseBody: null,
+          onUpload: () => {
+            nullBodyUploads += 1;
+          },
+        }),
+      }),
+    (error) => error.code === "artifact_hash_conflict",
+  );
+  assert.equal(nullBodyUploads, 0);
+
+  // 4. Exact owner (123456) succeeds and uploads the asset
+  let ownerUploads = 0;
+  const ownerResult = await stageDirectUploadReleaseAsset({
+    slug: "demo",
+    pluginId: "com.acme.demo",
+    pluginName: "Demo",
+    version: "1.0.0",
+    channel: "stable",
+    assetFileName: "inert-canary.jar",
+    jarBytes,
+    submitter: { githubId: 123456, login: "victim-dev" },
+    installationToken: "ghs_test_token",
+    fetchImpl: makeExistingReleaseFetch({
+      releaseBody: victimBody,
+      onUpload: () => {
+        ownerUploads += 1;
+      },
+    }),
+  });
+  assert.equal(ownerResult.ok, true);
+  assert.equal(ownerUploads, 1);
+  assert.equal(ownerResult.sourceRevision, existingTagSha);
+});
+
+test("stageDirectUploadReleaseAsset verifies recorded JAR SHA-256 when reusing an existing asset", async () => {
+  const jarBytes = buildValidTestJarBytes();
+  const baseSha = "d".repeat(40);
+  const api = "https://api.github.com/repos/turboism/turboism-plugin-directory";
+  let postCalls = 0;
+
+  const makeReuseFetch =
+    (releaseBody) =>
+    async (rawUrl, init = {}) => {
+      const url = String(rawUrl);
+      const method = (init.method ?? "GET").toUpperCase();
+      if (method === "POST") {
+        postCalls += 1;
+      }
+      if (url.startsWith(`${api}/pulls?state=open`) || url.startsWith(`${api}/issues?state=open`)) {
+        return new Response(JSON.stringify([]), { status: 200 });
+      }
+      if (url === api && method === "GET") {
+        return new Response(JSON.stringify({ id: 555123 }), { status: 200 });
+      }
+      if (url === `${api}/git/ref/heads/main`) {
+        return new Response(JSON.stringify({ object: { sha: baseSha } }), { status: 200 });
+      }
+      if (url.startsWith(`${api}/releases/tags/`) && method === "GET") {
+        return new Response(
+          JSON.stringify({
+            id: 905,
+            tag_name: "third-party-demo-v1.0.0",
+            body: releaseBody,
+            published_at: TEST_PUBLISHED_AT,
+            upload_url:
+              "https://uploads.github.com/repos/turboism/turboism-plugin-directory/releases/905/assets{?name,label}",
+            assets: [{ id: 906, name: "demo-1.0.0.jar", size: jarBytes.byteLength }],
+          }),
+          { status: 200 },
+        );
+      }
+      throw new Error(`Unexpected fetch ${method} ${url}`);
+    };
+
+  // Same byte size, same owner, but different recorded JAR SHA-256 -> artifact_hash_conflict
+  await assert.rejects(
+    () =>
+      stageDirectUploadReleaseAsset({
+        slug: "demo",
+        pluginId: "com.acme.demo",
+        pluginName: "Demo",
+        version: "1.0.0",
+        channel: "stable",
+        assetFileName: "demo-1.0.0.jar",
+        jarBytes,
+        submitter: { githubId: 123456, login: "victim-dev" },
+        installationToken: "ghs_test_token",
+        fetchImpl: makeReuseFetch(
+          [
+            "- **Submitted By**: @victim-dev (<!-- submitter-github-id:123456 --> `123456`)",
+            `- **JAR SHA-256**: \`${"0".repeat(64)}\` (${jarBytes.byteLength} bytes)`,
+          ].join("\n"),
+        ),
+      }),
+    (error) => error.code === "artifact_hash_conflict",
+  );
+  assert.equal(postCalls, 0);
+});
+
+test("stageDirectUploadReleaseAsset fails closed when cross-author slug collision check errors", async () => {
+  const jarBytes = buildValidTestJarBytes();
+  const baseSha = "e".repeat(40);
+  const api = "https://api.github.com/repos/turboism/turboism-plugin-directory";
+  let mutationCalls = 0;
+
+  const fetchImpl = async (rawUrl, init = {}) => {
+    const url = String(rawUrl);
+    const method = (init.method ?? "GET").toUpperCase();
+    if (method !== "GET") {
+      mutationCalls += 1;
+    }
+    if (url.startsWith(`${api}/issues?state=open`) && url.includes("slug%3Ademo")) {
+      return new Response(JSON.stringify({ message: "Internal Server Error" }), { status: 500 });
+    }
+    if (url.startsWith(`${api}/pulls?state=open`) || url.startsWith(`${api}/issues?state=open`)) {
+      return new Response(JSON.stringify([]), { status: 200 });
+    }
+    if (url === api && method === "GET") {
+      return new Response(JSON.stringify({ id: 555123 }), { status: 200 });
+    }
+    if (url === `${api}/git/ref/heads/main`) {
+      return new Response(JSON.stringify({ object: { sha: baseSha } }), { status: 200 });
+    }
+    if (url.startsWith(`${api}/releases/tags/`) && method === "GET") {
+      return new Response(JSON.stringify({ message: "Not Found" }), { status: 404 });
+    }
+    throw new Error(`Unexpected fetch ${method} ${url}`);
+  };
+
+  await assert.rejects(
+    () =>
+      stageDirectUploadReleaseAsset({
+        slug: "demo",
+        pluginId: "com.acme.demo",
+        pluginName: "Demo",
+        version: "1.0.0",
+        channel: "stable",
+        assetFileName: "demo-1.0.0.jar",
+        jarBytes,
+        submitter: { githubId: 123456, login: "victim-dev" },
+        installationToken: "ghs_test_token",
+        fetchImpl,
+      }),
+    (error) => error.code === "github_api_error",
+  );
+  assert.equal(
+    mutationCalls,
+    0,
+    "failed slug collision check must block release staging mutations",
+  );
 });

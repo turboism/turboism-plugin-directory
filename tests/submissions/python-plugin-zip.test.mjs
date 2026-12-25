@@ -3,7 +3,10 @@ import { generateKeyPairSync, randomBytes } from "node:crypto";
 import test from "node:test";
 import { makeZip } from "../catalog-v2/fixtures.mjs";
 import { SESSION_COOKIE_NAME, sealSession } from "../../lib/auth/session.mjs";
-import { normalizeUploadedArchive } from "../../lib/submissions/archive-normalizer.mjs";
+import {
+  normalizeUploadedArchive,
+  normalizeUploadedDirectoryEntries,
+} from "../../lib/submissions/archive-normalizer.mjs";
 import {
   handleSubmissionsPreflight,
   handleSubmissionsSubmit,
@@ -1352,4 +1355,100 @@ test("requiresPython propagates end-to-end from Python plugin.json through prefl
   const directory = projectCatalogToDirectory(ingested.catalog);
   assert.equal(directory.plugins[0].requiresPython, ">=3.10,<3.14");
   assert.equal(directory.plugins[0].releases[0].requiresPython, ">=3.10,<3.14");
+});
+
+test("Python archive normalizer returns passthrough-zip for clean root ZIP and repacked-zip for wrapped ZIP or directory", async () => {
+  const descriptor = {
+    schemaVersion: 2,
+    id: "com.example.norm-modes",
+    name: "Python Norm Modes",
+    version: "1.0.0",
+    description: "Tests passthrough-zip and repacked-zip normalization modes.",
+    language: "py",
+    entry: "main.py",
+    turboismApi: "[0.70.0,1.0.0)",
+    environment: { requiresCubism: false },
+    authors: [{ name: "Example Samples" }],
+    permissions: [],
+  };
+
+  // 1. Clean root plugin.json .zip -> passthrough-zip
+  const rootZip = makeZip([
+    { name: "plugin.json", data: JSON.stringify(descriptor) },
+    { name: "main.py", data: "def enable():\n    pass\n" },
+    { name: "vendor/dep.py", data: "X = 1\n" },
+  ]);
+  const passthroughRes = normalizeUploadedArchive({
+    bytes: rootZip,
+    fileName: "norm-modes.zip",
+  });
+  assert.equal(passthroughRes.ok, true, passthroughRes.message);
+  assert.equal(passthroughRes.runtime, "python");
+  assert.equal(passthroughRes.normalizationMode, "passthrough-zip");
+
+  // Direct-upload HTTP preflight preserves passthrough-zip and vendoredFileCount in preview.
+  const passthroughHttp = await postPreflight(
+    makeDirectUploadForm({
+      bytes: rootZip,
+      fileName: "norm-modes.zip",
+      payload: {},
+    }),
+  );
+  assert.equal(passthroughHttp.status, 200);
+  const passthroughBody = await passthroughHttp.json();
+  assert.equal(passthroughBody.ok, true, JSON.stringify(passthroughBody));
+  assert.equal(passthroughBody.preview.packageNormalization.mode, "passthrough-zip");
+  assert.equal(passthroughBody.preview.bytecodeAudit.status, "python-ast");
+  assert.equal(passthroughBody.preview.bytecodeAudit.scannedClassCount, 1);
+  assert.equal(passthroughBody.preview.bytecodeAudit.vendoredFileCount, 1);
+
+  // 2. Root plugin.json .zip with descriptor overrides (mutated) -> repacked-zip
+  const mutatedRes = normalizeUploadedArchive({
+    bytes: rootZip,
+    fileName: "norm-modes.zip",
+    descriptorOverrides: { category: "workflow", tags: ["python"] },
+  });
+  assert.equal(mutatedRes.ok, true, mutatedRes.message);
+  assert.equal(mutatedRes.runtime, "python");
+  assert.equal(mutatedRes.normalizationMode, "repacked-zip");
+
+  // 3. Wrapped Python .zip (outer directory) -> repacked-zip
+  const wrappedZip = makePythonPluginZip({ id: "com.example.wrapped-norm" });
+  const wrappedRes = normalizeUploadedArchive({
+    bytes: wrappedZip,
+    fileName: "wrapped-norm.zip",
+  });
+  assert.equal(wrappedRes.ok, true, wrappedRes.message);
+  assert.equal(wrappedRes.runtime, "python");
+  assert.equal(wrappedRes.normalizationMode, "repacked-zip");
+
+  const wrappedHttp = await postPreflight(
+    makeDirectUploadForm({
+      bytes: wrappedZip,
+      fileName: "wrapped-norm.zip",
+      payload: {},
+    }),
+  );
+  assert.equal(wrappedHttp.status, 200);
+  const wrappedBody = await wrappedHttp.json();
+  assert.equal(wrappedBody.ok, true, JSON.stringify(wrappedBody));
+  assert.equal(wrappedBody.preview.packageNormalization.mode, "repacked-zip");
+
+  // 4. Local Python directory upload -> repacked-zip
+  const dirRes = normalizeUploadedDirectoryEntries({
+    folderName: "my-python-plugin",
+    entries: [
+      {
+        path: "my-python-plugin/plugin.json",
+        bytes: Buffer.from(JSON.stringify(descriptor), "utf8"),
+      },
+      {
+        path: "my-python-plugin/main.py",
+        bytes: Buffer.from("def enable():\n    pass\n", "utf8"),
+      },
+    ],
+  });
+  assert.equal(dirRes.ok, true, dirRes.message);
+  assert.equal(dirRes.runtime, "python");
+  assert.equal(dirRes.normalizationMode, "repacked-zip");
 });

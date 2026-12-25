@@ -35,9 +35,11 @@ import {
   type PluginMetricCounts,
   fetchPluginMetrics,
   formatMetricCount,
+  hasClientLikeIdentity,
   togglePluginLikeRequest,
   trackPluginDownload,
 } from "@/lib/metrics/client";
+import { AUTH_SESSION_SYNCED_EVENT, getLastKnownAuthenticated } from "@/lib/auth/client";
 import {
   collectCategoryCounts,
   collectTagCounts,
@@ -155,19 +157,51 @@ export function DirectoryBrowser({
   const [togglingLikeId, setTogglingLikeId] = useState<string | null>(null);
   const [likeErrorById, setLikeErrorById] = useState<Record<string, boolean>>({});
 
+  const hasInitialMetrics = Object.keys(initialMetrics).length > 0;
+
   useEffect(() => {
-    const controller = new AbortController();
-    void fetchPluginMetrics(controller.signal)
-      .then((payload) => {
-        if (controller.signal.aborted) return;
-        setMetricsById((prev) => ({ ...prev, ...payload.metrics }));
-        setLikedIds(new Set(payload.likedIds));
-      })
-      .catch(() => {
-        // Keep SSR metrics when client refresh fails.
-      });
-    return () => controller.abort();
-  }, []);
+    let activeController: AbortController | null = null;
+    let hasSynced = false;
+
+    const syncMetrics = () => {
+      activeController?.abort();
+      const controller = new AbortController();
+      activeController = controller;
+      hasSynced = true;
+      void fetchPluginMetrics(controller.signal)
+        .then((payload) => {
+          if (controller.signal.aborted) return;
+          setMetricsById((prev) => ({ ...prev, ...payload.metrics }));
+          setLikedIds(new Set(payload.likedIds));
+        })
+        .catch(() => {
+          // Keep SSR metrics when client refresh fails.
+        });
+    };
+
+    if (!hasInitialMetrics || hasClientLikeIdentity() || getLastKnownAuthenticated()) {
+      syncMetrics();
+    }
+
+    const handleAuthSessionSync = (event: Event) => {
+      const authenticated = Boolean(
+        (event as CustomEvent<{ authenticated?: boolean }>).detail?.authenticated,
+      );
+      if (authenticated) {
+        if (!hasSynced) {
+          syncMetrics();
+        }
+      } else if (!hasClientLikeIdentity()) {
+        setLikedIds((prev) => (prev.size === 0 ? prev : new Set()));
+      }
+    };
+
+    window.addEventListener(AUTH_SESSION_SYNCED_EVENT, handleAuthSessionSync);
+    return () => {
+      activeController?.abort();
+      window.removeEventListener(AUTH_SESSION_SYNCED_EVENT, handleAuthSessionSync);
+    };
+  }, [hasInitialMetrics]);
 
   const handleTrackDownload = useCallback((pluginId: string) => {
     setMetricsById((prev) => {

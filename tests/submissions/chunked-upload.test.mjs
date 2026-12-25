@@ -201,7 +201,7 @@ test("client-chunk-packer: filters .git/node_modules/OS junk and packs directory
   ]);
 
   assert.equal(packed.includedCount, 2);
-  const normalized = normalizeUploadedArchive({
+  const normalized = await normalizeUploadedArchive({
     bytes: Buffer.from(packed.zipBytes),
     fileName: "folder-drop.zip",
   });

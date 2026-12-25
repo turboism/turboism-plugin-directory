@@ -60,11 +60,13 @@ import {
   renderSafeReadmeMarkdown,
   selectLocalizedReadme,
 } from "@/lib/readme-renderer";
+import { buildTurboismPluginUri } from "@/lib/protocol-uri";
 import { PLUGIN_CARD_MAX_TILT_DEG, applyTiltVariables, resetTiltVariables } from "@/lib/tilt-3d";
 
 const REPORT_URL =
   "https://github.com/turboism/turboism-plugin-directory/issues/new?template=directory-report.md";
 const TURBOISM_DOCS_URL = "https://turboism.dev/docs";
+const TURBOISM_HOME_URL = "https://turboism.dev";
 const BUILD_PLUGIN_DOCS_PATH = "build-a-plugin/overview";
 
 async function copyTextToClipboard(text: string): Promise<boolean> {
@@ -1151,7 +1153,7 @@ function PluginCard({
         ))}
       </div>
 
-      <div className="pt-4 border-t border-[var(--tb-border)] flex items-center justify-between gap-2">
+      <div className="pt-4 border-t border-[var(--tb-border)] flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 text-xs font-mono text-[var(--tb-muted)]">
           <span className="inline-flex items-center gap-1">
             <ArrowDown size={13} className="shrink-0" aria-hidden="true" />
@@ -1169,16 +1171,27 @@ function PluginCard({
             onClick={() => onToggleLike?.(plugin.id)}
           />
         </div>
-        <a
-          href={plugin.recommendedDownloadUrl}
-          target="_blank"
-          rel="noreferrer"
-          onClick={() => onDownload?.(plugin.id)}
-          className="inline-flex items-center gap-1.5 rounded-full bg-[var(--tb-violet)] text-white px-3.5 py-1.5 text-xs font-medium shadow-sm hover:bg-[var(--tb-deep)] transition-colors whitespace-nowrap shrink-0"
-        >
-          <Download size={13} />
-          {isZipDownload ? copy.downloadZip : copy.downloadJar}
-        </a>
+        <div className="flex flex-wrap items-center justify-end gap-1.5">
+          {buildTurboismPluginUri(plugin.id) && (
+            <a
+              href={buildTurboismPluginUri(plugin.id) ?? undefined}
+              className="inline-flex items-center gap-1 rounded-full bg-[var(--tb-violet)] text-white px-3 py-1.5 text-xs font-medium shadow-sm hover:bg-[var(--tb-deep)] transition-colors whitespace-nowrap shrink-0"
+            >
+              <ArrowUpRight size={13} aria-hidden="true" />
+              {copy.openInTurboism}
+            </a>
+          )}
+          <a
+            href={plugin.recommendedDownloadUrl}
+            target="_blank"
+            rel="noreferrer"
+            onClick={() => onDownload?.(plugin.id)}
+            className="inline-flex items-center gap-1 rounded-full border border-[var(--tb-border)] bg-white text-[var(--tb-ink)] px-3 py-1.5 text-xs font-medium hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)] transition-colors whitespace-nowrap shrink-0"
+          >
+            <Download size={13} aria-hidden="true" />
+            {isZipDownload ? copy.downloadZip : copy.downloadJar}
+          </a>
+        </div>
       </div>
       {likeError && (
         <div
@@ -1289,6 +1302,8 @@ export function PluginDetailView({
       if (updated) setMetric(updated);
     });
   }, [plugin.id]);
+  const [protocolHintVisible, setProtocolHintVisible] = useState(false);
+  const protocolUri = useMemo(() => buildTurboismPluginUri(plugin.id), [plugin.id]);
 
   const handleDetailToggleLike = useCallback(async () => {
     if (liking) return;
@@ -1483,15 +1498,25 @@ export function PluginDetailView({
           ))}
         </div>
 
-        <div className="flex flex-wrap items-center gap-3 mb-8">
+        <div className="flex flex-wrap items-center gap-3 mb-4">
+          {protocolUri && (
+            <a
+              href={protocolUri}
+              onClick={() => setProtocolHintVisible(true)}
+              className="inline-flex items-center gap-2 rounded-full bg-[var(--tb-violet)] text-white px-5 py-2.5 text-sm font-medium shadow-sm hover:bg-[var(--tb-deep)] transition-colors"
+            >
+              <ArrowUpRight size={15} aria-hidden="true" />
+              {copy.openInTurboism}
+            </a>
+          )}
           <a
             href={activeRelease?.downloadUrl ?? plugin.recommendedDownloadUrl}
             target="_blank"
             rel="noreferrer"
             onClick={handleDetailDownload}
-            className="inline-flex items-center gap-2 rounded-full bg-[var(--tb-violet)] text-white px-5 py-2.5 text-sm font-medium shadow-sm hover:bg-[var(--tb-deep)] transition-colors"
+            className="inline-flex items-center gap-2 rounded-full border border-[var(--tb-border)] bg-white text-[var(--tb-ink)] px-5 py-2.5 text-sm font-medium hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)] transition-colors"
           >
-            <Download size={15} />
+            <Download size={15} aria-hidden="true" />
             {isZipArchive ? copy.downloadZip : copy.downloadJar}
           </a>
           {plugin.releases.length > 0 && (
@@ -1554,6 +1579,34 @@ export function PluginDetailView({
             onClick={() => void handleDetailToggleLike()}
           />
         </div>
+        {protocolUri && protocolHintVisible && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="mb-6 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--tb-border)] bg-[var(--tb-soft)]/70 px-4 py-2.5 text-xs text-[var(--tb-ink)]"
+          >
+            <span>{copy.openInTurboismHint}</span>
+            <div className="flex items-center gap-3 shrink-0">
+              <a
+                href={TURBOISM_HOME_URL}
+                target="_blank"
+                rel="noreferrer"
+                className="font-semibold text-[var(--tb-violet)] underline underline-offset-2 hover:text-[var(--tb-deep)]"
+              >
+                {copy.installTurboismLink}
+              </a>
+              <button
+                type="button"
+                onClick={() => setProtocolHintVisible(false)}
+                aria-label={copy.auth.closeModal}
+                className="rounded p-0.5 text-[var(--tb-muted)] hover:bg-white hover:text-[var(--tb-ink)] cursor-pointer"
+              >
+                <X size={14} />
+              </button>
+            </div>
+          </div>
+        )}
+        {!protocolHintVisible && <div className="mb-4" aria-hidden="true" />}
         {likeError && (
           <div
             role="status"

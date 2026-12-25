@@ -19,7 +19,7 @@ import {
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { trustBadgeClassName } from "@/components/directory-browser";
+import { trustBadgeClassName } from "@/components/plugin-directory-shared";
 import { useLanguage } from "@/components/language-provider";
 import { getDashboardCopy } from "@/lib/i18n/publisher-dashboard";
 import { getPublisherSharedCopy } from "@/lib/i18n/publisher-shared";

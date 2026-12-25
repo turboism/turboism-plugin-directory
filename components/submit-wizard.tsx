@@ -20,8 +20,16 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { trustBadgeClassName } from "@/components/directory-browser";
+import {
+  type KeyboardEvent,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { trustBadgeClassName } from "@/components/plugin-directory-shared";
 import { useLanguage, type Copy } from "@/components/language-provider";
 import { PermissionRiskSummaryStrip, PermissionTieredList } from "@/components/permission-list";
 import { getPublisherSharedCopy, type PublisherSharedCopy } from "@/lib/i18n/publisher-shared";
@@ -275,6 +283,63 @@ export function SubmitWizard() {
   const [submitResult, setSubmitResult] = useState<SubmitPrSuccessResponse | null>(null);
 
   const autoLoadedRepoRef = useRef<string>("");
+  const step1ContainerRef = useRef<HTMLDivElement | null>(null);
+  const step2HeadingRef = useRef<HTMLHeadingElement | null>(null);
+  const submitSuccessHeadingRef = useRef<HTMLHeadingElement | null>(null);
+  const uploadTabRef = useRef<HTMLButtonElement | null>(null);
+  const githubTabRef = useRef<HTMLButtonElement | null>(null);
+  const prevStepRef = useRef<1 | 2>(1);
+  const prevHasSubmitResultRef = useRef(false);
+
+  useEffect(() => {
+    if (prevStepRef.current === step) return;
+    prevStepRef.current = step;
+    if (step === 1) {
+      step1ContainerRef.current?.focus();
+    } else if (step === 2 && !submitResult) {
+      step2HeadingRef.current?.focus();
+    }
+  }, [step, submitResult]);
+
+  useEffect(() => {
+    const hasResult = Boolean(submitResult);
+    if (!prevHasSubmitResultRef.current && hasResult) {
+      submitSuccessHeadingRef.current?.focus();
+    }
+    prevHasSubmitResultRef.current = hasResult;
+  }, [submitResult]);
+
+  const handleModeTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
+    const enabledModes: SubmissionMode[] = isGitHubAccount ? ["upload", "github"] : ["upload"];
+    const currentIndex = Math.max(0, enabledModes.indexOf(mode));
+    let nextIndex: number | null = null;
+
+    if (event.key === "ArrowRight") {
+      nextIndex = (currentIndex + 1) % enabledModes.length;
+    } else if (event.key === "ArrowLeft") {
+      nextIndex = (currentIndex - 1 + enabledModes.length) % enabledModes.length;
+    } else if (event.key === "Home") {
+      nextIndex = 0;
+    } else if (event.key === "End") {
+      nextIndex = enabledModes.length - 1;
+    }
+
+    if (nextIndex === null) return;
+    event.preventDefault();
+    const nextMode = enabledModes[nextIndex];
+    setMode(nextMode);
+    setPreflightError(null);
+    if (nextMode === "upload") {
+      uploadTabRef.current?.focus();
+    } else {
+      githubTabRef.current?.focus();
+    }
+  };
+
+  const repoSelectDescribedBy =
+    [reposError ? "submit-repos-error" : null, releasesError ? "submit-releases-error" : null]
+      .filter(Boolean)
+      .join(" ") || undefined;
 
   useEffect(() => {
     if (folderInputRef.current) {
@@ -830,52 +895,74 @@ export function SubmitWizard() {
         </PublisherSignInGate>
       ) : (
         <div className="space-y-6">
-          <div className="flex flex-wrap items-center gap-3">
-            <div
-              className={`rounded-full border px-4 py-1.5 text-xs font-mono font-semibold ${
-                step === 1
-                  ? "border-[var(--tb-violet)] bg-[var(--tb-soft)] text-[var(--tb-violet)]"
-                  : "border-[var(--tb-border)] bg-white text-[var(--tb-muted)]"
-              }`}
-            >
-              {submitCopy.step1Label}
-            </div>
-            <ArrowRight size={14} className="text-[var(--tb-muted)]" />
-            <div
-              className={`rounded-full border px-4 py-1.5 text-xs font-mono font-semibold ${
-                step === 2
-                  ? "border-[var(--tb-violet)] bg-[var(--tb-soft)] text-[var(--tb-violet)]"
-                  : "border-[var(--tb-border)] bg-white text-[var(--tb-muted)]"
-              }`}
-            >
-              {submitCopy.step2Label}
-            </div>
-          </div>
+          <nav aria-label={submitCopy.pageTitle}>
+            <ol className="flex flex-wrap items-center gap-3">
+              <li
+                aria-current={step === 1 ? "step" : undefined}
+                className={`rounded-full border px-4 py-1.5 text-xs font-mono font-semibold ${
+                  step === 1
+                    ? "border-[var(--tb-violet)] bg-[var(--tb-soft)] text-[var(--tb-violet)]"
+                    : "border-[var(--tb-border)] bg-white text-[var(--tb-muted)]"
+                }`}
+              >
+                {submitCopy.step1Label}
+              </li>
+              <li aria-hidden="true" className="flex items-center">
+                <ArrowRight size={14} className="text-[var(--tb-muted)]" aria-hidden="true" />
+              </li>
+              <li
+                aria-current={step === 2 ? "step" : undefined}
+                className={`rounded-full border px-4 py-1.5 text-xs font-mono font-semibold ${
+                  step === 2
+                    ? "border-[var(--tb-violet)] bg-[var(--tb-soft)] text-[var(--tb-violet)]"
+                    : "border-[var(--tb-border)] bg-white text-[var(--tb-muted)]"
+                }`}
+              >
+                {submitCopy.step2Label}
+              </li>
+            </ol>
+          </nav>
 
           {step === 1 && (
-            <div className="space-y-6 rounded-2xl border border-[var(--tb-border)] bg-white p-6 md:p-8 shadow-sm">
+            <div
+              ref={step1ContainerRef}
+              tabIndex={-1}
+              className="tb-focus-ring space-y-6 rounded-2xl border border-[var(--tb-border)] bg-white p-6 md:p-8 shadow-sm"
+            >
               {/* Mode Switcher: Direct Package Upload vs GitHub Release Import */}
               <div className="space-y-2">
-                <span className="block text-xs font-mono font-bold uppercase tracking-wider text-[var(--tb-muted)]">
+                <span
+                  id="submit-mode-label"
+                  className="block text-xs font-mono font-bold uppercase tracking-wider text-[var(--tb-muted)]"
+                >
                   {submitCopy.modeSwitchLabel}
                 </span>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3" role="tablist">
+                <div
+                  className="grid grid-cols-1 md:grid-cols-2 gap-3"
+                  role="tablist"
+                  aria-labelledby="submit-mode-label"
+                >
                   <button
+                    ref={uploadTabRef}
+                    id="submit-tab-upload"
                     type="button"
                     role="tab"
                     aria-selected={mode === "upload"}
+                    aria-controls="submit-panel-upload"
+                    tabIndex={mode === "upload" ? 0 : -1}
+                    onKeyDown={handleModeTabKeyDown}
                     onClick={() => {
                       setMode("upload");
                       setPreflightError(null);
                     }}
-                    className={`flex flex-col items-start gap-1.5 rounded-2xl border p-4 text-left transition-all cursor-pointer ${
+                    className={`tb-focus-ring flex flex-col items-start gap-1.5 rounded-2xl border p-4 text-left transition-all cursor-pointer ${
                       mode === "upload"
                         ? "border-[var(--tb-violet)] bg-[var(--tb-soft)]/70 ring-2 ring-[var(--tb-violet)]/15"
                         : "border-[var(--tb-border)] bg-[var(--tb-paper)] hover:border-[var(--tb-violet)]/60"
                     }`}
                   >
                     <div className="flex items-center gap-2">
-                      <Upload size={16} className="text-[var(--tb-violet)]" />
+                      <Upload size={16} className="text-[var(--tb-violet)]" aria-hidden="true" />
                       <span className="text-sm font-bold text-[var(--tb-ink)]">
                         {submitCopy.modeDirectUploadTitle}
                       </span>
@@ -886,17 +973,22 @@ export function SubmitWizard() {
                   </button>
 
                   <button
+                    ref={githubTabRef}
+                    id="submit-tab-github"
                     type="button"
                     role="tab"
                     aria-selected={mode === "github"}
+                    aria-controls="submit-panel-github"
+                    tabIndex={mode === "github" && isGitHubAccount ? 0 : -1}
                     aria-disabled={!isGitHubAccount}
                     disabled={!isGitHubAccount}
                     title={isGitHubAccount ? undefined : submitCopy.modeGitHubRequiresAuth}
+                    onKeyDown={handleModeTabKeyDown}
                     onClick={() => {
                       setMode("github");
                       setPreflightError(null);
                     }}
-                    className={`flex flex-col items-start gap-1.5 rounded-2xl border p-4 text-left transition-all ${
+                    className={`tb-focus-ring flex flex-col items-start gap-1.5 rounded-2xl border p-4 text-left transition-all ${
                       !isGitHubAccount
                         ? "cursor-not-allowed border-dashed border-[var(--tb-border)] bg-[var(--tb-soft)]/40 opacity-60"
                         : mode === "github"
@@ -907,6 +999,7 @@ export function SubmitWizard() {
                     <div className="flex items-center gap-2">
                       <GitBranch
                         size={16}
+                        aria-hidden="true"
                         className={
                           isGitHubAccount ? "text-[var(--tb-violet)]" : "text-[var(--tb-muted)]"
                         }
@@ -928,137 +1021,155 @@ export function SubmitWizard() {
               </div>
 
               {mode === "upload" ? (
-                <form
-                  onSubmit={(event) => void handleRunPreflight(event)}
-                  className="space-y-6 pt-2 border-t border-[var(--tb-border)]"
+                <div
+                  id="submit-panel-upload"
+                  role="tabpanel"
+                  aria-labelledby="submit-tab-upload"
+                  tabIndex={0}
+                  className="tb-focus-ring"
                 >
-                  <div
-                    onDragOver={(event) => {
-                      event.preventDefault();
-                      setDragActive(true);
-                    }}
-                    onDragLeave={() => setDragActive(false)}
-                    onDrop={(event) => void handleDropZoneDrop(event)}
-                    className={`rounded-2xl border-2 border-dashed p-6 md:p-8 text-center transition-colors ${
-                      dragActive
-                        ? "border-[var(--tb-violet)] bg-[var(--tb-soft)]"
-                        : "border-[var(--tb-border)] bg-[var(--tb-paper)]"
-                    }`}
+                  <form
+                    onSubmit={(event) => void handleRunPreflight(event)}
+                    className="space-y-6 pt-2 border-t border-[var(--tb-border)]"
                   >
-                    <input
-                      ref={archiveInputRef}
-                      type="file"
-                      accept=".jar,.zip,.rar,.7z,application/java-archive,application/zip"
-                      onChange={(event) => handleArchiveFileSelected(event.target.files)}
-                      className="hidden"
-                    />
-                    <input
-                      ref={folderInputRef}
-                      type="file"
-                      multiple
-                      onChange={(event) => handleFolderSelected(event.target.files)}
-                      className="hidden"
-                    />
-
-                    <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-[var(--tb-soft)] text-[var(--tb-violet)]">
-                      <FileArchive size={22} />
-                    </div>
-                    <h3 className="text-base font-bold text-[var(--tb-ink)] mb-1.5">
-                      {submitCopy.directDropzoneTitle}
-                    </h3>
-                    <p className="mx-auto max-w-2xl text-xs text-[var(--tb-muted)] leading-relaxed mb-5">
-                      {submitCopy.directDropzoneHint}
-                    </p>
-
-                    <div className="flex flex-wrap items-center justify-center gap-3">
-                      <button
-                        type="button"
-                        onClick={() => archiveInputRef.current?.click()}
-                        className="inline-flex items-center gap-2 rounded-full bg-[var(--tb-violet)] px-5 py-2.5 text-xs font-medium text-white shadow-sm hover:bg-[var(--tb-deep)] transition-colors cursor-pointer"
-                      >
-                        <FileArchive size={15} />
-                        {submitCopy.selectArchiveButton}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => folderInputRef.current?.click()}
-                        className="inline-flex items-center gap-2 rounded-full border border-[var(--tb-border)] bg-white px-5 py-2.5 text-xs font-medium text-[var(--tb-ink)] hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)] transition-colors cursor-pointer"
-                      >
-                        <FolderOpen size={15} />
-                        {submitCopy.selectFolderButton}
-                      </button>
-                    </div>
-                  </div>
-
-                  {uploadTarget && (
-                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-300 bg-emerald-50/70 px-4 py-3">
-                      <div className="flex items-center gap-2.5 text-sm text-emerald-950">
-                        <CheckCircle2 size={17} className="text-emerald-600 shrink-0" />
-                        <span className="font-medium">{submitCopy.selectedPackageLabel}:</span>
-                        <code className="font-mono text-xs font-semibold">
-                          {uploadTarget.displayName}
-                        </code>
-                        <span className="font-mono text-xs text-emerald-800">
-                          ({formatByteSize(uploadTarget.totalBytes)})
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setUploadTarget(null);
-                          if (archiveInputRef.current) archiveInputRef.current.value = "";
-                          if (folderInputRef.current) folderInputRef.current.value = "";
-                        }}
-                        className="inline-flex items-center gap-1 text-xs font-medium text-emerald-900 hover:underline cursor-pointer"
-                      >
-                        <X size={13} />
-                        {submitCopy.clearSelectedPackage}
-                      </button>
-                    </div>
-                  )}
-
-                  <OptionalOverridesPanel
-                    categoryNames={copy.categoryNames}
-                    submitCopy={submitCopy}
-                    sharedCopy={sharedCopy}
-                    showClassificationFields={true}
-                    categoryOverride={categoryOverride}
-                    onCategoryChange={setCategoryOverride}
-                    tagsInput={tagsInput}
-                    onTagsInputChange={setTagsInput}
-                    authorOverride={authorOverride}
-                    onAuthorChange={setAuthorOverride}
-                    homepageUrl={homepageUrl}
-                    onHomepageUrlChange={setHomepageUrl}
-                    supportUrl={supportUrl}
-                    onSupportUrlChange={setSupportUrl}
-                    summaryOverrides={summaryOverrides}
-                    onSummaryOverridesChange={setSummaryOverrides}
-                  />
-
-                  {preflightError && (
-                    <PreflightErrorAlert submitCopy={submitCopy} preflightError={preflightError} />
-                  )}
-
-                  <div className="flex justify-end">
-                    <button
-                      type="submit"
-                      disabled={preflightLoading || !uploadTarget}
-                      className="inline-flex items-center gap-2 rounded-full bg-[var(--tb-violet)] px-6 py-3 text-sm font-medium text-white shadow-sm hover:bg-[var(--tb-deep)] disabled:opacity-50 cursor-pointer"
+                    <div
+                      onDragOver={(event) => {
+                        event.preventDefault();
+                        setDragActive(true);
+                      }}
+                      onDragLeave={() => setDragActive(false)}
+                      onDrop={(event) => void handleDropZoneDrop(event)}
+                      className={`rounded-2xl border-2 border-dashed p-6 md:p-8 text-center transition-colors ${
+                        dragActive
+                          ? "border-[var(--tb-violet)] bg-[var(--tb-soft)]"
+                          : "border-[var(--tb-border)] bg-[var(--tb-paper)]"
+                      }`}
                     >
-                      {preflightLoading ? (
-                        <Loader2 size={16} className="animate-spin" />
-                      ) : (
-                        <FileCheck2 size={16} />
-                      )}
-                      {preflightLoading
-                        ? (uploadProgressText ?? submitCopy.runningPreflight)
-                        : submitCopy.runPreflightButton}
-                    </button>
-                  </div>
-                </form>
+                      <input
+                        ref={archiveInputRef}
+                        type="file"
+                        accept=".jar,.zip,.rar,.7z,application/java-archive,application/zip"
+                        onChange={(event) => handleArchiveFileSelected(event.target.files)}
+                        className="hidden"
+                      />
+                      <input
+                        ref={folderInputRef}
+                        type="file"
+                        multiple
+                        onChange={(event) => handleFolderSelected(event.target.files)}
+                        className="hidden"
+                      />
+
+                      <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-[var(--tb-soft)] text-[var(--tb-violet)]">
+                        <FileArchive size={22} />
+                      </div>
+                      <h3 className="text-base font-bold text-[var(--tb-ink)] mb-1.5">
+                        {submitCopy.directDropzoneTitle}
+                      </h3>
+                      <p className="mx-auto max-w-2xl text-xs text-[var(--tb-muted)] leading-relaxed mb-5">
+                        {submitCopy.directDropzoneHint}
+                      </p>
+
+                      <div className="flex flex-wrap items-center justify-center gap-3">
+                        <button
+                          type="button"
+                          onClick={() => archiveInputRef.current?.click()}
+                          className="inline-flex items-center gap-2 rounded-full bg-[var(--tb-violet)] px-5 py-2.5 text-xs font-medium text-white shadow-sm hover:bg-[var(--tb-deep)] transition-colors cursor-pointer"
+                        >
+                          <FileArchive size={15} />
+                          {submitCopy.selectArchiveButton}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => folderInputRef.current?.click()}
+                          className="inline-flex items-center gap-2 rounded-full border border-[var(--tb-border)] bg-white px-5 py-2.5 text-xs font-medium text-[var(--tb-ink)] hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)] transition-colors cursor-pointer"
+                        >
+                          <FolderOpen size={15} />
+                          {submitCopy.selectFolderButton}
+                        </button>
+                      </div>
+                    </div>
+
+                    {uploadTarget && (
+                      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-300 bg-emerald-50/70 px-4 py-3">
+                        <div className="flex items-center gap-2.5 text-sm text-emerald-950">
+                          <CheckCircle2 size={17} className="text-emerald-600 shrink-0" />
+                          <span className="font-medium">{submitCopy.selectedPackageLabel}:</span>
+                          <code className="font-mono text-xs font-semibold">
+                            {uploadTarget.displayName}
+                          </code>
+                          <span className="font-mono text-xs text-emerald-800">
+                            ({formatByteSize(uploadTarget.totalBytes)})
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setUploadTarget(null);
+                            if (archiveInputRef.current) archiveInputRef.current.value = "";
+                            if (folderInputRef.current) folderInputRef.current.value = "";
+                          }}
+                          className="inline-flex items-center gap-1 text-xs font-medium text-emerald-900 hover:underline cursor-pointer"
+                        >
+                          <X size={13} />
+                          {submitCopy.clearSelectedPackage}
+                        </button>
+                      </div>
+                    )}
+
+                    <OptionalOverridesPanel
+                      categoryNames={copy.categoryNames}
+                      submitCopy={submitCopy}
+                      sharedCopy={sharedCopy}
+                      showClassificationFields={true}
+                      categoryOverride={categoryOverride}
+                      onCategoryChange={setCategoryOverride}
+                      tagsInput={tagsInput}
+                      onTagsInputChange={setTagsInput}
+                      authorOverride={authorOverride}
+                      onAuthorChange={setAuthorOverride}
+                      homepageUrl={homepageUrl}
+                      onHomepageUrlChange={setHomepageUrl}
+                      supportUrl={supportUrl}
+                      onSupportUrlChange={setSupportUrl}
+                      summaryOverrides={summaryOverrides}
+                      onSummaryOverridesChange={setSummaryOverrides}
+                    />
+
+                    {preflightError && (
+                      <PreflightErrorAlert
+                        id="submit-preflight-error"
+                        submitCopy={submitCopy}
+                        preflightError={preflightError}
+                      />
+                    )}
+
+                    <div className="flex justify-end">
+                      <button
+                        type="submit"
+                        disabled={preflightLoading || !uploadTarget}
+                        className="inline-flex items-center gap-2 rounded-full bg-[var(--tb-violet)] px-6 py-3 text-sm font-medium text-white shadow-sm hover:bg-[var(--tb-deep)] disabled:opacity-50 cursor-pointer"
+                      >
+                        {preflightLoading ? (
+                          <Loader2 size={16} className="animate-spin" />
+                        ) : (
+                          <FileCheck2 size={16} />
+                        )}
+                        {preflightLoading
+                          ? (uploadProgressText ?? submitCopy.runningPreflight)
+                          : submitCopy.runPreflightButton}
+                      </button>
+                    </div>
+                  </form>
+                </div>
               ) : (
-                <>
+                <div
+                  id="submit-panel-github"
+                  role="tabpanel"
+                  aria-labelledby="submit-tab-github"
+                  tabIndex={0}
+                  className="tb-focus-ring space-y-6"
+                >
                   <div className="space-y-4 pt-2 border-t border-[var(--tb-border)]">
                     <div className="flex items-center justify-between gap-2">
                       <h2 className="text-lg font-bold text-[var(--tb-ink)]">
@@ -1076,7 +1187,11 @@ export function SubmitWizard() {
                     </div>
 
                     {reposError && (
-                      <StatusBanner tone="error" className="border-rose-200 text-rose-800">
+                      <StatusBanner
+                        tone="error"
+                        id="submit-repos-error"
+                        className="border-rose-200 text-rose-800"
+                      >
                         {reposError}
                       </StatusBanner>
                     )}
@@ -1087,6 +1202,9 @@ export function SubmitWizard() {
                           {submitCopy.repoDropdownLabel}
                         </span>
                         <select
+                          aria-required="true"
+                          aria-invalid={Boolean(reposError || releasesError)}
+                          aria-describedby={repoSelectDescribedBy}
                           value={repos.some((r) => r.fullName === repoInput) ? repoInput : ""}
                           onChange={(event) => {
                             const val = event.target.value;
@@ -1121,6 +1239,9 @@ export function SubmitWizard() {
                           <input
                             id="manual-repo-input"
                             type="text"
+                            aria-required="true"
+                            aria-invalid={Boolean(releasesError)}
+                            aria-describedby={releasesError ? "submit-releases-error" : undefined}
                             value={repoInput}
                             onChange={(event) => setRepoInput(event.target.value)}
                             placeholder={submitCopy.manualRepoPlaceholder}
@@ -1148,7 +1269,7 @@ export function SubmitWizard() {
                   )}
 
                   {releasesError && (
-                    <StatusBanner tone="error" className="p-4 space-y-2">
+                    <StatusBanner tone="error" id="submit-releases-error" className="p-4 space-y-2">
                       <div className="flex items-start gap-2.5 text-sm font-medium text-rose-900">
                         <AlertTriangle size={18} className="text-rose-600 shrink-0 mt-0.5" />
                         <span>{releasesError.message}</span>
@@ -1205,6 +1326,11 @@ export function SubmitWizard() {
                                 {submitCopy.selectReleaseLabel}
                               </span>
                               <select
+                                aria-required="true"
+                                aria-invalid={Boolean(preflightError)}
+                                aria-describedby={
+                                  preflightError ? "submit-preflight-error" : undefined
+                                }
                                 value={selectedTag}
                                 onChange={(event) => handleReleaseChange(event.target.value)}
                                 className="tb-focus-ring w-full rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] px-3.5 py-2.5 text-sm font-mono text-[var(--tb-ink)] focus:border-[var(--tb-violet)]"
@@ -1222,6 +1348,11 @@ export function SubmitWizard() {
                                 {submitCopy.selectAssetLabel}
                               </span>
                               <select
+                                aria-required="true"
+                                aria-invalid={Boolean(preflightError)}
+                                aria-describedby={
+                                  preflightError ? "submit-preflight-error" : undefined
+                                }
                                 value={selectedAssetName}
                                 onChange={(event) => setSelectedAssetName(event.target.value)}
                                 className="tb-focus-ring w-full rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] px-3.5 py-2.5 text-sm font-mono text-[var(--tb-ink)] focus:border-[var(--tb-violet)]"
@@ -1256,6 +1387,7 @@ export function SubmitWizard() {
 
                           {preflightError && (
                             <PreflightErrorAlert
+                              id="submit-preflight-error"
                               submitCopy={submitCopy}
                               preflightError={preflightError}
                             />
@@ -1281,7 +1413,7 @@ export function SubmitWizard() {
                       )}
                     </form>
                   )}
-                </>
+                </div>
               )}
             </div>
           )}
@@ -1300,6 +1432,8 @@ export function SubmitWizard() {
               onSubmit={() => void handleSubmitPr()}
               onReset={resetWizardForAnother}
               catalogLocale={catalogLocale}
+              step2HeadingRef={step2HeadingRef}
+              submitSuccessHeadingRef={submitSuccessHeadingRef}
             />
           )}
         </div>
@@ -1428,10 +1562,10 @@ function OptionalOverridesPanel({
         </label>
       </div>
 
-      <div className="space-y-2.5">
-        <span className="block text-xs font-medium text-[var(--tb-ink)]">
+      <fieldset className="border-0 p-0 m-0">
+        <legend className="block text-xs font-medium text-[var(--tb-ink)] mb-2.5">
           {sharedCopy.summaryOverridesLabel}
-        </span>
+        </legend>
         <div className="space-y-2.5">
           {PUBLISHER_SUMMARY_LOCALES.map((loc) => (
             <label key={loc} className="flex items-center gap-3">
@@ -1454,20 +1588,22 @@ function OptionalOverridesPanel({
             </label>
           ))}
         </div>
-      </div>
+      </fieldset>
     </div>
   );
 }
 
 function PreflightErrorAlert({
+  id,
   submitCopy,
   preflightError,
 }: {
+  id?: string;
   submitCopy: SubmitWizardCopy;
   preflightError: { message: string; issues: PreflightIssue[] };
 }) {
   return (
-    <StatusBanner tone="error" className="p-4 space-y-2">
+    <StatusBanner tone="error" id={id} className="p-4 space-y-2">
       <div className="flex items-start gap-2 text-sm font-semibold text-rose-900">
         <ShieldAlert size={18} className="text-rose-600 shrink-0 mt-0.5" />
         <span>
@@ -1500,6 +1636,8 @@ export function Step2PreflightAndSubmit({
   onSubmit,
   onReset,
   catalogLocale,
+  step2HeadingRef,
+  submitSuccessHeadingRef,
 }: {
   preflightResult: PreflightSuccessResponse;
   activeReadmeLocale: string;
@@ -1513,6 +1651,8 @@ export function Step2PreflightAndSubmit({
   onSubmit: () => void;
   onReset: () => void;
   catalogLocale: string;
+  step2HeadingRef?: RefObject<HTMLHeadingElement | null>;
+  submitSuccessHeadingRef?: RefObject<HTMLHeadingElement | null>;
 }) {
   const { copy, language } = useLanguage();
   const submitCopy = getSubmitWizardCopy(language);
@@ -1576,7 +1716,11 @@ export function Step2PreflightAndSubmit({
           <div className="flex items-start gap-3">
             <CheckCircle2 size={24} className="text-emerald-600 shrink-0 mt-0.5" />
             <div>
-              <h2 className="text-xl font-bold text-[var(--tb-ink)]">
+              <h2
+                ref={submitSuccessHeadingRef}
+                tabIndex={-1}
+                className="tb-focus-ring text-xl font-bold text-[var(--tb-ink)]"
+              >
                 {submitCopy.submitSuccessTitle}
               </h2>
               {!submitResult.simulated && (
@@ -1681,8 +1825,12 @@ export function Step2PreflightAndSubmit({
         <>
           <div className="rounded-2xl border border-[var(--tb-border)] bg-white p-6 md:p-8 shadow-sm space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-lg font-bold text-[var(--tb-ink)] flex items-center gap-2">
-                <ShieldCheck size={20} className="text-emerald-600" />
+              <h2
+                ref={step2HeadingRef}
+                tabIndex={-1}
+                className="tb-focus-ring text-lg font-bold text-[var(--tb-ink)] flex items-center gap-2"
+              >
+                <ShieldCheck size={20} className="text-emerald-600" aria-hidden="true" />
                 {submitCopy.l1ContractTitle}
               </h2>
               <div className="flex flex-wrap items-center gap-2">
@@ -1964,17 +2112,25 @@ export function Step2PreflightAndSubmit({
 
               <div className="lg:col-span-2 space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-[var(--tb-muted)]">
+                  <h3
+                    id="submit-readme-preview-heading"
+                    className="text-xs font-mono font-bold uppercase tracking-wider text-[var(--tb-muted)]"
+                  >
                     {submitCopy.readmePreviewLabel}
                   </h3>
                   {readmeLocales.length > 0 && (
-                    <div className="flex items-center gap-1">
+                    <div
+                      role="group"
+                      aria-labelledby="submit-readme-preview-heading"
+                      className="flex items-center gap-1"
+                    >
                       {readmeLocales.map((loc) => (
                         <button
                           key={loc}
                           type="button"
+                          aria-pressed={activeReadmeLocale === loc}
                           onClick={() => onSelectReadmeLocale(loc)}
-                          className={`rounded-md border px-2.5 py-1 font-mono text-xs uppercase cursor-pointer ${
+                          className={`tb-focus-ring rounded-md border px-2.5 py-1 font-mono text-xs uppercase cursor-pointer ${
                             activeReadmeLocale === loc
                               ? "border-[var(--tb-violet)] bg-[var(--tb-soft)] text-[var(--tb-violet)] font-semibold"
                               : "border-[var(--tb-border)] bg-white text-[var(--tb-muted)]"
@@ -2009,9 +2165,12 @@ export function Step2PreflightAndSubmit({
             <label className="flex items-start gap-3 rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] p-4 cursor-pointer">
               <input
                 type="checkbox"
+                aria-required="true"
+                aria-invalid={Boolean(submitError)}
+                aria-describedby={submitError ? "submit-pr-error" : undefined}
                 checked={acknowledged}
                 onChange={(event) => onToggleAcknowledged(event.target.checked)}
-                className="mt-1 h-4 w-4 accent-[var(--tb-violet)] shrink-0"
+                className="tb-focus-ring mt-1 h-4 w-4 accent-[var(--tb-violet)] shrink-0"
               />
               <span className="text-sm text-[var(--tb-ink)] leading-relaxed">
                 {isDirectUpload
@@ -2020,7 +2179,11 @@ export function Step2PreflightAndSubmit({
               </span>
             </label>
 
-            {submitError && <StatusBanner tone="error">{submitError}</StatusBanner>}
+            {submitError && (
+              <StatusBanner tone="error" id="submit-pr-error">
+                {submitError}
+              </StatusBanner>
+            )}
 
             <div className="flex justify-end">
               <button

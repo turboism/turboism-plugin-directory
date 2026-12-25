@@ -13,6 +13,25 @@ import type { EditablePluginMetadata } from "@/lib/submissions/metadata-edit.d.m
 import type { PreflightIssue, SubmissionManifest } from "@/lib/submissions/preflight.d.mts";
 
 export const AUTH_CHANGED_EVENT = "turboism:auth-changed";
+export const AUTH_SESSION_SYNCED_EVENT = "turboism:auth-session-synced";
+
+let lastKnownAuthenticated = false;
+
+/** Returns whether the most recent synced auth session in this window was authenticated. */
+export function getLastKnownAuthenticated(): boolean {
+  return lastKnownAuthenticated;
+}
+
+function publishAuthSessionSync(authenticated: boolean): void {
+  lastKnownAuthenticated = authenticated;
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(
+      new CustomEvent<{ authenticated: boolean }>(AUTH_SESSION_SYNCED_EVENT, {
+        detail: { authenticated },
+      }),
+    );
+  }
+}
 
 export const PUBLISHER_SUMMARY_LOCALES = ["zh", "en", "ja", "ko"] as const;
 export type PublisherSummaryLocale = (typeof PUBLISHER_SUMMARY_LOCALES)[number];
@@ -173,7 +192,9 @@ export async function fetchAuthSession(signal?: AbortSignal): Promise<AuthSessio
   if (!response.ok) {
     throw new Error(`Session request failed with status ${response.status}`);
   }
-  return (await response.json()) as AuthSessionState;
+  const session = (await response.json()) as AuthSessionState;
+  publishAuthSessionSync(Boolean(session.authenticated));
+  return session;
 }
 
 /**
@@ -185,6 +206,7 @@ export async function logoutAuthSession(): Promise<boolean> {
     credentials: "same-origin",
   });
   if (response.ok) {
+    publishAuthSessionSync(false);
     window.dispatchEvent(new CustomEvent(AUTH_CHANGED_EVENT));
     return true;
   }

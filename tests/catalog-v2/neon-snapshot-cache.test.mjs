@@ -79,7 +79,23 @@ function signCatalogWithKey(catalog, privateKeyPem, keyId = "turboism-official-v
   return { catalogJson, catalogBytes, signatureJson, sigBytes: Buffer.from(signatureJson, "utf8") };
 }
 
-function createNeonFetchHarness(state) {
+const SNAPSHOT_TTL_ADVANCE_MS = 30_001;
+
+function createMockClock(initialMs = 1_766_000_000_000) {
+  const realDateNow = Date.now;
+  let nowMs = initialMs;
+  Date.now = () => nowMs;
+  return {
+    advance(ms) {
+      nowMs += ms;
+    },
+    restore() {
+      Date.now = realDateNow;
+    },
+  };
+}
+
+function createNeonFetchHarness(state, options = {}) {
   const queries = [];
   const executeSingleQuery = (rawSql, params = []) => {
     const sql = String(rawSql).trim();
@@ -225,6 +241,13 @@ function createNeonFetchHarness(state) {
         headers: { "content-type": "application/json" },
       });
     }
+    const rawSql = String(body.query ?? "").trim();
+    if (
+      rawSql.startsWith("SELECT generation_id, catalog_version") &&
+      typeof options.beforeSnapshotSelect === "function"
+    ) {
+      await options.beforeSnapshotSelect(rawSql, body.params ?? []);
+    }
     const result = executeSingleQuery(body.query, body.params ?? []);
     return new Response(JSON.stringify(result), {
       status: 200,
@@ -259,10 +282,11 @@ function writeOwnership(filePath) {
   );
 }
 
-test("warm loadNeonSignedCatalog hits conditional query with 0 catalog_json bytes and reuses verified snapshot", async () => {
+test("warm loadNeonSignedCatalog serves TTL cache with 0 queries and revalidates conditionally after TTL expiry", async () => {
   resetNeonSnapshotCacheForTest();
   const dir = mkdtempSync(path.join(tmpdir(), "neon-cache-warm-"));
   const prevFetch = neonConfig.fetchFunction;
+  const clock = createMockClock();
   try {
     const provisioned = deployPair(dir, {
       catalog: makeTestCatalog(1),
@@ -290,20 +314,40 @@ test("warm loadNeonSignedCatalog hits conditional query with 0 catalog_json byte
     const env = { DATABASE_URL: uniqueDatabaseUrl("warm") };
     const options = { env, dir, trustedKeysFile, ownershipFile };
 
+    await ensureNeonStoreInitialized(options);
+    resetValidateCatalogBytesCallCountForTest();
     const first = await loadNeonSignedCatalog(options);
     assert.ok(first);
     assert.equal(first.catalogVersion, 1);
     assert.equal(harness.queries.length, 1);
     assert.equal(harness.queries[0].isConditional, false);
     assert.ok(harness.queries[0].catalogJsonBytes > 0);
+    assert.equal(getValidateCatalogBytesCallCountForTest(), 1);
 
+    // Within 30s TTL: returns cached instance with 0 additional Neon queries and 0 validations
+    resetValidateCatalogBytesCallCountForTest();
     const second = await loadNeonSignedCatalog(options);
     assert.strictEqual(second, first);
+    assert.equal(harness.queries.length, 1);
+    assert.equal(getValidateCatalogBytesCallCountForTest(), 0);
+
+    // After 30s TTL expiry: sends conditional SQL, transfers 0 catalog_json bytes, skips validation, and renews TTL
+    clock.advance(SNAPSHOT_TTL_ADVANCE_MS);
+    resetValidateCatalogBytesCallCountForTest();
+    const third = await loadNeonSignedCatalog(options);
+    assert.strictEqual(third, first);
     assert.equal(harness.queries.length, 2);
     assert.equal(harness.queries[1].isConditional, true);
     assert.equal(harness.queries[1].matched, true);
     assert.equal(harness.queries[1].catalogJsonBytes, 0);
+    assert.equal(getValidateCatalogBytesCallCountForTest(), 0);
+
+    // Renewed TTL serves subsequent call with 0 additional queries
+    const fourth = await loadNeonSignedCatalog(options);
+    assert.strictEqual(fourth, first);
+    assert.equal(harness.queries.length, 2);
   } finally {
+    clock.restore();
     neonConfig.fetchFunction = prevFetch;
     resetNeonSnapshotCacheForTest();
     rmSync(dir, { recursive: true, force: true });
@@ -314,6 +358,7 @@ test("metadata changes (catalog_version, generation_id, updated_at, signature_js
   resetNeonSnapshotCacheForTest();
   const dir = mkdtempSync(path.join(tmpdir(), "neon-cache-invalidate-"));
   const prevFetch = neonConfig.fetchFunction;
+  const clock = createMockClock();
   try {
     const provisioned = deployPair(dir, {
       catalog: makeTestCatalog(1),
@@ -344,7 +389,8 @@ test("metadata changes (catalog_version, generation_id, updated_at, signature_js
     const v1 = await loadNeonSignedCatalog(options);
     assert.ok(v1);
 
-    // 1. Change catalog_version + catalog + signature
+    // 1. Change catalog_version + catalog + signature (after TTL expiry)
+    clock.advance(SNAPSHOT_TTL_ADVANCE_MS);
     const v2Signed = signCatalogWithKey(makeTestCatalog(2, "yanked"), provisioned.keys.privateKey);
     state.snapshot = {
       generation_id: "00000001",
@@ -363,7 +409,8 @@ test("metadata changes (catalog_version, generation_id, updated_at, signature_js
     assert.equal(harness.queries[1].matched, false);
     assert.ok(harness.queries[1].catalogJsonBytes > 0);
 
-    // 2. Change generation_id only
+    // 2. Change generation_id only (after TTL expiry)
+    clock.advance(SNAPSHOT_TTL_ADVANCE_MS);
     state.snapshot = { ...state.snapshot, generation_id: "00000002" };
     const v2Gen2 = await loadNeonSignedCatalog(options);
     assert.ok(v2Gen2);
@@ -372,7 +419,8 @@ test("metadata changes (catalog_version, generation_id, updated_at, signature_js
     assert.equal(harness.queries[2].matched, false);
     assert.ok(harness.queries[2].catalogJsonBytes > 0);
 
-    // 3. Change updated_at only
+    // 3. Change updated_at only (after TTL expiry)
+    clock.advance(SNAPSHOT_TTL_ADVANCE_MS);
     state.snapshot = { ...state.snapshot, updated_at: "2026-12-22 08:46:00.654321+00" };
     const v2NewTs = await loadNeonSignedCatalog(options);
     assert.ok(v2NewTs);
@@ -382,6 +430,7 @@ test("metadata changes (catalog_version, generation_id, updated_at, signature_js
     assert.ok(harness.queries[3].catalogJsonBytes > 0);
 
     // 4. Change signature_json only (add a second trusted key and re-sign same bytes)
+    // trustedKeysFile stamp change bypasses TTL immediately
     const secondKey = makeKeyPair();
     const keysDoc = JSON.parse(readFileSync(trustedKeysFile, "utf8"));
     keysDoc["turboism-official-v2"] = {
@@ -393,6 +442,7 @@ test("metadata changes (catalog_version, generation_id, updated_at, signature_js
     assert.ok(warmWithNewKeysFile);
     assert.equal(harness.queries[4].isConditional, false); // trustedKeysFile stamp changed
 
+    clock.advance(SNAPSHOT_TTL_ADVANCE_MS);
     const reSigned = signCatalogBytes(
       v2Signed.catalogBytes,
       secondKey.privateKey,
@@ -410,13 +460,15 @@ test("metadata changes (catalog_version, generation_id, updated_at, signature_js
     assert.equal(harness.queries[5].matched, false);
     assert.ok(harness.queries[5].catalogJsonBytes > 0);
 
-    // 5. Subsequent warm call hits cache with 0 bytes
+    // 5. Subsequent call after TTL expiry hits conditional cache with 0 bytes
+    clock.advance(SNAPSHOT_TTL_ADVANCE_MS);
     const warmAgain = await loadNeonSignedCatalog(options);
     assert.strictEqual(warmAgain, v2NewSig);
     assert.equal(harness.queries[6].isConditional, true);
     assert.equal(harness.queries[6].matched, true);
     assert.equal(harness.queries[6].catalogJsonBytes, 0);
   } finally {
+    clock.restore();
     neonConfig.fetchFunction = prevFetch;
     resetNeonSnapshotCacheForTest();
     rmSync(dir, { recursive: true, force: true });
@@ -427,6 +479,7 @@ test("tampered Neon snapshot after version change fails closed and never serves 
   resetNeonSnapshotCacheForTest();
   const dir = mkdtempSync(path.join(tmpdir(), "neon-cache-tamper-"));
   const prevFetch = neonConfig.fetchFunction;
+  const clock = createMockClock();
   try {
     const provisioned = deployPair(dir, {
       catalog: makeTestCatalog(1),
@@ -457,7 +510,8 @@ test("tampered Neon snapshot after version change fails closed and never serves 
     const valid = await loadNeonSignedCatalog(options);
     assert.ok(valid);
 
-    // Tamper with snapshot on version bump
+    // Tamper with snapshot on version bump and expire TTL
+    clock.advance(SNAPSHOT_TTL_ADVANCE_MS);
     state.snapshot = {
       ...state.snapshot,
       catalog_version: 2,
@@ -472,6 +526,7 @@ test("tampered Neon snapshot after version change fails closed and never serves 
     assert.equal(tamperedResult2, null);
     assert.equal(harness.queries[harness.queries.length - 1].isConditional, false);
   } finally {
+    clock.restore();
     neonConfig.fetchFunction = prevFetch;
     resetNeonSnapshotCacheForTest();
     rmSync(dir, { recursive: true, force: true });
@@ -559,6 +614,7 @@ test("updateNeonPluginVisibility writes through to local cache and ensureNeonSto
   resetNeonSnapshotCacheForTest();
   const dir = mkdtempSync(path.join(tmpdir(), "neon-cache-writes-"));
   const prevFetch = neonConfig.fetchFunction;
+  const clock = createMockClock();
   try {
     const provisioned = deployPair(dir, {
       catalog: makeTestCatalog(1, "active"),
@@ -604,13 +660,21 @@ test("updateNeonPluginVisibility writes through to local cache and ensureNeonSto
     assert.equal(hideRes.catalogVersion, 2);
     assert.equal(getValidateCatalogBytesCallCountForTest(), 1);
 
-    // Immediately following read hits the write-through cache with 0 catalog_json bytes and 0 validations
+    // Immediately following read hits the write-through TTL cache with 0 queries and 0 validations
     const queriesBeforeRead = harness.queries.length;
     resetValidateCatalogBytesCallCountForTest();
     const v2 = await loadNeonSignedCatalog(options);
     assert.ok(v2);
     assert.equal(v2.catalogVersion, 2);
     assert.equal(v2.catalog.plugins[0].releases[0].status, "yanked");
+    assert.equal(harness.queries.length, queriesBeforeRead);
+    assert.equal(getValidateCatalogBytesCallCountForTest(), 0);
+
+    // After TTL expiry, conditional query still matches with 0 catalog_json bytes and 0 validations
+    clock.advance(SNAPSHOT_TTL_ADVANCE_MS);
+    resetValidateCatalogBytesCallCountForTest();
+    const v2Revalidated = await loadNeonSignedCatalog(options);
+    assert.strictEqual(v2Revalidated, v2);
     assert.equal(harness.queries[queriesBeforeRead].isConditional, true);
     assert.equal(harness.queries[queriesBeforeRead].matched, true);
     assert.equal(harness.queries[queriesBeforeRead].catalogJsonBytes, 0);
@@ -638,6 +702,14 @@ test("updateNeonPluginVisibility writes through to local cache and ensureNeonSto
     assert.ok(v3);
     assert.equal(v3.catalogVersion, 3);
     assert.equal(v3.catalog.plugins[0].author, "Updated Cache Author");
+    assert.equal(harness.queries.length, queriesBeforeMetaRead);
+    assert.equal(getValidateCatalogBytesCallCountForTest(), 0);
+
+    // After TTL expiry, conditional query matches v3 with 0 bytes and 0 validations
+    clock.advance(SNAPSHOT_TTL_ADVANCE_MS);
+    resetValidateCatalogBytesCallCountForTest();
+    const v3Revalidated = await loadNeonSignedCatalog(options);
+    assert.strictEqual(v3Revalidated, v3);
     assert.equal(harness.queries[queriesBeforeMetaRead].isConditional, true);
     assert.equal(harness.queries[queriesBeforeMetaRead].matched, true);
     assert.equal(harness.queries[queriesBeforeMetaRead].catalogJsonBytes, 0);
@@ -674,6 +746,7 @@ test("updateNeonPluginVisibility writes through to local cache and ensureNeonSto
       rmSync(dirV5, { recursive: true, force: true });
     }
   } finally {
+    clock.restore();
     neonConfig.fetchFunction = prevFetch;
     resetNeonSnapshotCacheForTest();
     rmSync(dir, { recursive: true, force: true });
@@ -684,6 +757,7 @@ test("write-through cache falls back to invalidation for symlink trustedKeysFile
   resetNeonSnapshotCacheForTest();
   const dir = mkdtempSync(path.join(tmpdir(), "neon-cache-wt-fallback-"));
   const prevFetch = neonConfig.fetchFunction;
+  const clock = createMockClock();
   try {
     const provisioned = deployPair(dir, {
       catalog: makeTestCatalog(1, "active"),
@@ -738,6 +812,18 @@ test("write-through cache falls back to invalidation for symlink trustedKeysFile
       ownershipFile,
     });
     assert.equal(primaryRead.catalogVersion, 2);
+    // Warm write-through TTL hit: 0 additional SQL queries
+    assert.equal(harness.queries.length, beforePrimary);
+
+    // After TTL expiry, primary key still revalidates conditionally
+    clock.advance(SNAPSHOT_TTL_ADVANCE_MS);
+    const primaryRevalidated = await loadNeonSignedCatalog({
+      env,
+      dir,
+      trustedKeysFile,
+      ownershipFile,
+    });
+    assert.strictEqual(primaryRevalidated, primaryRead);
     assert.equal(harness.queries[beforePrimary].isConditional, true);
     assert.equal(harness.queries[beforePrimary].matched, true);
 
@@ -772,6 +858,7 @@ test("write-through cache falls back to invalidation for symlink trustedKeysFile
     assert.equal(afterSymlink.catalogVersion, 3);
     assert.equal(harness.queries[beforeAfterSymlink].isConditional, false);
   } finally {
+    clock.restore();
     neonConfig.fetchFunction = prevFetch;
     resetNeonSnapshotCacheForTest();
     rmSync(dir, { recursive: true, force: true });
@@ -782,6 +869,7 @@ test("options.sqlImpl bypasses cache and cache size is bounded to 8 entries", as
   resetNeonSnapshotCacheForTest();
   const dir = mkdtempSync(path.join(tmpdir(), "neon-cache-bounds-"));
   const prevFetch = neonConfig.fetchFunction;
+  const clock = createMockClock();
   try {
     const provisioned = deployPair(dir, {
       catalog: makeTestCatalog(1),
@@ -801,7 +889,7 @@ test("options.sqlImpl bypasses cache and cache size is bounded to 8 entries", as
       updated_at: "2026-12-22 08:45:00.123456+00",
     };
 
-    // 1. Injected sqlImpl bypasses cache
+    // 1. Injected sqlImpl bypasses TTL and coalescing completely
     const injectedQueries = [];
     const sqlImpl = {
       async query(statement) {
@@ -816,8 +904,10 @@ test("options.sqlImpl bypasses cache and cache size is bounded to 8 entries", as
         return [];
       },
     };
-    const inj1 = await loadNeonSignedCatalog({ sqlImpl, dir, trustedKeysFile, ownershipFile });
-    const inj2 = await loadNeonSignedCatalog({ sqlImpl, dir, trustedKeysFile, ownershipFile });
+    const [inj1, inj2] = await Promise.all([
+      loadNeonSignedCatalog({ sqlImpl, dir, trustedKeysFile, ownershipFile }),
+      loadNeonSignedCatalog({ sqlImpl, dir, trustedKeysFile, ownershipFile }),
+    ]);
     assert.ok(inj1 && inj2);
     assert.notStrictEqual(inj1, inj2);
     assert.equal(injectedQueries.length, 2);
@@ -842,7 +932,17 @@ test("options.sqlImpl bypasses cache and cache size is bounded to 8 entries", as
       assert.ok(snap);
     }
 
-    // 9th connection should still be cached (conditional query)
+    // 9th connection should still be cached (0 queries within TTL, conditional query after TTL)
+    const beforeLastWarm = harness.queries.length;
+    await loadNeonSignedCatalog({
+      env: { DATABASE_URL: urls[8] },
+      dir,
+      trustedKeysFile,
+      ownershipFile,
+    });
+    assert.equal(harness.queries.length, beforeLastWarm);
+
+    clock.advance(SNAPSHOT_TTL_ADVANCE_MS);
     const beforeLast = harness.queries.length;
     await loadNeonSignedCatalog({
       env: { DATABASE_URL: urls[8] },
@@ -862,6 +962,7 @@ test("options.sqlImpl bypasses cache and cache size is bounded to 8 entries", as
     });
     assert.equal(harness.queries[beforeFirst].isConditional, false);
   } finally {
+    clock.restore();
     neonConfig.fetchFunction = prevFetch;
     resetNeonSnapshotCacheForTest();
     rmSync(dir, { recursive: true, force: true });
@@ -873,6 +974,7 @@ test("loadLiveDirectorySnapshot caches projected DirectorySnapshot and re-projec
   resetLiveDirectorySnapshotCacheForTest();
   const dir = mkdtempSync(path.join(tmpdir(), "neon-cache-dir-"));
   const prevFetch = neonConfig.fetchFunction;
+  const clock = createMockClock();
   try {
     const provisioned = deployPair(dir, {
       catalog: makeTestCatalog(1, "active"),
@@ -904,9 +1006,10 @@ test("loadLiveDirectorySnapshot caches projected DirectorySnapshot and re-projec
     const snap2 = await loadLiveDirectorySnapshot(storage);
     assert.strictEqual(snap2, snap1);
     assert.equal(snap1.catalogVersion, 1);
-    assert.equal(harness.queries[1].catalogJsonBytes, 0);
+    assert.equal(harness.queries.length, 1);
 
-    // Update Neon snapshot to v2 -> must re-project
+    // Update Neon snapshot to v2 -> re-projects after TTL expiry
+    clock.advance(SNAPSHOT_TTL_ADVANCE_MS);
     const v2Signed = signCatalogWithKey(makeTestCatalog(2, "active"), provisioned.keys.privateKey);
     state.snapshot = {
       generation_id: "00000002",
@@ -921,6 +1024,7 @@ test("loadLiveDirectorySnapshot caches projected DirectorySnapshot and re-projec
     assert.equal(snap3.catalogVersion, 2);
     assert.equal(snap3.plugins[0].name, "Cache Test v2");
   } finally {
+    clock.restore();
     neonConfig.fetchFunction = prevFetch;
     resetNeonSnapshotCacheForTest();
     resetLiveDirectorySnapshotCacheForTest();
@@ -966,6 +1070,7 @@ test("serveLiveCatalog, serveLiveSignature, and serveLiveSearch preserve exact H
   resetNeonSnapshotCacheForTest();
   const dir = mkdtempSync(path.join(tmpdir(), "neon-cache-http-"));
   const prevFetch = neonConfig.fetchFunction;
+  const clock = createMockClock();
   try {
     const provisioned = deployPair(dir, {
       catalog: makeTestCatalog(1),
@@ -1052,12 +1157,11 @@ test("serveLiveCatalog, serveLiveSignature, and serveLiveSearch preserve exact H
     const searchBody = JSON.parse(await searchRes.text());
     assert.equal(searchBody.items.length, 1);
 
-    // All warm queries transferred 0 catalog_json bytes
-    for (const q of harness.queries.slice(1)) {
-      assert.equal(q.catalogJsonBytes, 0);
-    }
+    // All warm requests within TTL issued 0 additional Neon queries
+    assert.equal(harness.queries.length, 1);
 
-    // 503 when Neon has no snapshot and disk fallback is empty
+    // 503 when Neon has no snapshot after TTL expiry and disk fallback is empty
+    clock.advance(SNAPSHOT_TTL_ADVANCE_MS);
     const emptyDir = mkdtempSync(path.join(tmpdir(), "neon-cache-empty-"));
     try {
       state.snapshot = null;
@@ -1070,6 +1174,360 @@ test("serveLiveCatalog, serveLiveSignature, and serveLiveSearch preserve exact H
       rmSync(emptyDir, { recursive: true, force: true });
     }
   } finally {
+    clock.restore();
+    neonConfig.fetchFunction = prevFetch;
+    resetNeonSnapshotCacheForTest();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("concurrent loadNeonSignedCatalog coalesces 10 cold-start, 10 warm sequential, and 10 TTL-expiry reads and cleans up on error", async () => {
+  resetNeonSnapshotCacheForTest();
+  const dir = mkdtempSync(path.join(tmpdir(), "neon-cache-coalesce-"));
+  const prevFetch = neonConfig.fetchFunction;
+  const clock = createMockClock();
+  try {
+    const provisioned = deployPair(dir, {
+      catalog: makeTestCatalog(1),
+      keyId: "turboism-official-v1",
+      purpose: "production",
+      generationId: "00000001",
+    });
+    const trustedKeysFile = path.join(dir, "trusted-keys.json");
+    const ownershipFile = path.join(dir, "ownership.json");
+    writeOwnership(ownershipFile);
+
+    const state = {
+      visibility: new Map(),
+      snapshot: {
+        generation_id: "00000001",
+        catalog_version: 1,
+        catalog_json: provisioned.catalogBytes.toString("utf8"),
+        signature_json: provisioned.sigBytes.toString("utf8"),
+        updated_at: "2026-12-22 08:45:00.123456+00",
+      },
+    };
+    let shouldFailNextSelect = false;
+    const harness = createNeonFetchHarness(state, {
+      async beforeSnapshotSelect() {
+        await new Promise((resolve) => setTimeout(resolve, 15));
+        if (shouldFailNextSelect) {
+          shouldFailNextSelect = false;
+          throw new Error("Simulated transient Neon error");
+        }
+      },
+    });
+    neonConfig.fetchFunction = harness.fetchFn;
+
+    const env = { DATABASE_URL: uniqueDatabaseUrl("coalesce") };
+    const options = { env, dir, trustedKeysFile, ownershipFile };
+
+    // Pre-initialize schema once so validateCatalogBytes counts reflect only catalog_snapshots reads
+    await ensureNeonStoreInitialized(options);
+
+    // 1. 10 concurrent cold-start reads -> 1 SQL query & 1 validateCatalogBytes
+    resetValidateCatalogBytesCallCountForTest();
+    const coldResults = await Promise.all(
+      Array.from({ length: 10 }, () => loadNeonSignedCatalog(options)),
+    );
+    assert.equal(harness.queries.length, 1);
+    assert.equal(getValidateCatalogBytesCallCountForTest(), 1);
+    assert.ok(coldResults[0]);
+    for (const snap of coldResults) {
+      assert.strictEqual(snap, coldResults[0]);
+    }
+
+    // 2. 10 sequential warm reads within TTL -> 0 additional SQL queries & 0 validateCatalogBytes
+    resetValidateCatalogBytesCallCountForTest();
+    for (let i = 0; i < 10; i++) {
+      const warm = await loadNeonSignedCatalog(options);
+      assert.strictEqual(warm, coldResults[0]);
+    }
+    assert.equal(harness.queries.length, 1);
+    assert.equal(getValidateCatalogBytesCallCountForTest(), 0);
+
+    // 3. 10 concurrent reads at TTL expiry (unchanged DB) -> 1 conditional SQL query (0 bytes) & 0 validateCatalogBytes
+    clock.advance(SNAPSHOT_TTL_ADVANCE_MS);
+    resetValidateCatalogBytesCallCountForTest();
+    const revalidatedResults = await Promise.all(
+      Array.from({ length: 10 }, () => loadNeonSignedCatalog(options)),
+    );
+    assert.equal(harness.queries.length, 2);
+    assert.equal(harness.queries[1].isConditional, true);
+    assert.equal(harness.queries[1].matched, true);
+    assert.equal(harness.queries[1].catalogJsonBytes, 0);
+    assert.equal(getValidateCatalogBytesCallCountForTest(), 0);
+    for (const snap of revalidatedResults) {
+      assert.strictEqual(snap, coldResults[0]);
+    }
+
+    // 4. Error during coalesced read cleans up inflight entry so subsequent read recovers
+    clock.advance(SNAPSHOT_TTL_ADVANCE_MS);
+    shouldFailNextSelect = true;
+    const failedSettled = await Promise.allSettled([
+      loadNeonSignedCatalog(options),
+      loadNeonSignedCatalog(options),
+    ]);
+    assert.equal(failedSettled[0].status, "rejected");
+    assert.equal(failedSettled[1].status, "rejected");
+
+    const recovered = await loadNeonSignedCatalog(options);
+    assert.strictEqual(recovered, coldResults[0]);
+    assert.equal(harness.queries.length, 3);
+  } finally {
+    clock.restore();
+    neonConfig.fetchFunction = prevFetch;
+    resetNeonSnapshotCacheForTest();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("epoch invalidation prevents stale in-flight read from overwriting commitCache or ensureNeonStoreInitialized", async () => {
+  resetNeonSnapshotCacheForTest();
+  const dir = mkdtempSync(path.join(tmpdir(), "neon-cache-epoch-"));
+  const prevFetch = neonConfig.fetchFunction;
+  const clock = createMockClock();
+  try {
+    const provisioned = deployPair(dir, {
+      catalog: makeTestCatalog(1, "active"),
+      keyId: "turboism-official-v1",
+      purpose: "production",
+      generationId: "00000001",
+    });
+    const trustedKeysFile = path.join(dir, "trusted-keys.json");
+    const ownershipFile = path.join(dir, "ownership.json");
+    writeOwnership(ownershipFile);
+
+    const state = {
+      visibility: new Map(),
+      snapshot: null,
+      updatedAtTick: 0,
+    };
+
+    let releasePausedRead = null;
+    let pausedReadStarted = null;
+    let pauseNextConditionalRead = false;
+
+    const harness = createNeonFetchHarness(state, {
+      async beforeSnapshotSelect(rawSql) {
+        if (pauseNextConditionalRead && rawSql.includes("THEN NULL")) {
+          pauseNextConditionalRead = false;
+          if (pausedReadStarted) pausedReadStarted();
+          await new Promise((resolve) => {
+            releasePausedRead = resolve;
+          });
+        }
+      },
+    });
+    neonConfig.fetchFunction = harness.fetchFn;
+
+    const env = {
+      DATABASE_URL: uniqueDatabaseUrl("epoch"),
+      PLUGIN_CATALOG_ED25519_PRIVATE_KEY_PEM: provisioned.keys.privateKey,
+    };
+    const options = { env, dir, trustedKeysFile, ownershipFile };
+
+    // Warm v1
+    const v1 = await loadNeonSignedCatalog(options);
+    assert.equal(v1.catalogVersion, 1);
+
+    // 1. Race against updateNeonPluginVisibility
+    clock.advance(SNAPSHOT_TTL_ADVANCE_MS);
+    pauseNextConditionalRead = true;
+    const readStarted1 = new Promise((resolve) => {
+      pausedReadStarted = resolve;
+    });
+    const staleRead1Promise = loadNeonSignedCatalog(options);
+    await readStarted1;
+
+    // While staleRead1 is in-flight, updateNeonPluginVisibility writes v2 and commits cache
+    const visRes = await updateNeonPluginVisibility({
+      pluginId: "com.acme.cache-test",
+      hidden: true,
+      ownerGithubId: 5001,
+      ...options,
+    });
+    assert.equal(visRes.catalogVersion, 2);
+
+    // Release staleRead1 (it will complete after commitCache bumped epoch)
+    releasePausedRead();
+    await staleRead1Promise;
+
+    // Subsequent warm read must return v2 from commitCache with 0 queries
+    const queriesAfterVis = harness.queries.length;
+    const cachedAfterVis = await loadNeonSignedCatalog(options);
+    assert.equal(cachedAfterVis.catalogVersion, 2);
+    assert.equal(cachedAfterVis.catalog.plugins[0].releases[0].status, "yanked");
+    assert.equal(harness.queries.length, queriesAfterVis);
+
+    // 2. Race against updateNeonPluginMetadata
+    clock.advance(SNAPSHOT_TTL_ADVANCE_MS);
+    pauseNextConditionalRead = true;
+    const readStarted2 = new Promise((resolve) => {
+      pausedReadStarted = resolve;
+    });
+    const staleRead2Promise = loadNeonSignedCatalog(options);
+    await readStarted2;
+
+    const metaRes = await updateNeonPluginMetadata({
+      pluginId: "com.acme.cache-test",
+      metadata: { author: "Epoch Safe Author" },
+      ownerGithubId: 5001,
+      ...options,
+    });
+    assert.equal(metaRes.catalogVersion, 3);
+
+    releasePausedRead();
+    await staleRead2Promise;
+
+    const queriesAfterMeta = harness.queries.length;
+    const cachedAfterMeta = await loadNeonSignedCatalog(options);
+    assert.equal(cachedAfterMeta.catalogVersion, 3);
+    assert.equal(cachedAfterMeta.catalog.plugins[0].author, "Epoch Safe Author");
+    assert.equal(harness.queries.length, queriesAfterMeta);
+
+    // 3. Race against ensureNeonStoreInitialized({ force: true }) with newer v5 bundle
+    const dirV5 = mkdtempSync(path.join(tmpdir(), "neon-cache-epoch-v5-"));
+    try {
+      deployPair(dirV5, {
+        catalog: makeTestCatalog(5, "active"),
+        keyId: "turboism-official-v1",
+        purpose: "production",
+        generationId: "00000005",
+      });
+      const v5Signed = signCatalogWithKey(
+        makeTestCatalog(5, "active"),
+        provisioned.keys.privateKey,
+      );
+      writeFileSync(
+        path.join(dirV5, "generations", "00000005", "catalog.json"),
+        v5Signed.catalogBytes,
+      );
+      writeFileSync(
+        path.join(dirV5, "generations", "00000005", "catalog.json.sig"),
+        v5Signed.sigBytes,
+      );
+      writeFileSync(path.join(dirV5, "trusted-keys.json"), readFileSync(trustedKeysFile));
+      clock.advance(SNAPSHOT_TTL_ADVANCE_MS);
+      pauseNextConditionalRead = true;
+      const readStarted3 = new Promise((resolve) => {
+        pausedReadStarted = resolve;
+      });
+      const staleRead3Promise = loadNeonSignedCatalog(options);
+      await readStarted3;
+
+      await ensureNeonStoreInitialized({
+        env,
+        dir: dirV5,
+        trustedKeysFile: path.join(dirV5, "trusted-keys.json"),
+        ownershipFile,
+        force: true,
+      });
+
+      releasePausedRead();
+      await staleRead3Promise;
+
+      // Stale read must NOT have repopulated cache for `trustedKeysFile` with v3
+      const queriesBeforeV5 = harness.queries.length;
+      const afterInit = await loadNeonSignedCatalog(options);
+      assert.equal(afterInit.catalogVersion, 5);
+      assert.equal(harness.queries.length, queriesBeforeV5 + 1);
+      assert.equal(harness.queries[queriesBeforeV5].isConditional, false);
+    } finally {
+      rmSync(dirV5, { recursive: true, force: true });
+    }
+  } finally {
+    clock.restore();
+    neonConfig.fetchFunction = prevFetch;
+    resetNeonSnapshotCacheForTest();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("updateNeonPluginVisibility and updateNeonPluginMetadata bypass warm TTL to read latest DB snapshot", async () => {
+  resetNeonSnapshotCacheForTest();
+  const dir = mkdtempSync(path.join(tmpdir(), "neon-cache-write-bypass-"));
+  const prevFetch = neonConfig.fetchFunction;
+  const clock = createMockClock();
+  try {
+    const provisioned = deployPair(dir, {
+      catalog: makeTestCatalog(1, "active"),
+      keyId: "turboism-official-v1",
+      purpose: "production",
+      generationId: "00000001",
+    });
+    const trustedKeysFile = path.join(dir, "trusted-keys.json");
+    const ownershipFile = path.join(dir, "ownership.json");
+    writeOwnership(ownershipFile);
+
+    const state = {
+      visibility: new Map(),
+      snapshot: null,
+      updatedAtTick: 0,
+    };
+    const harness = createNeonFetchHarness(state);
+    neonConfig.fetchFunction = harness.fetchFn;
+
+    const env = {
+      DATABASE_URL: uniqueDatabaseUrl("write-bypass"),
+      PLUGIN_CATALOG_ED25519_PRIVATE_KEY_PEM: provisioned.keys.privateKey,
+    };
+    const options = { env, dir, trustedKeysFile, ownershipFile };
+
+    // Warm local TTL cache with v1
+    const v1 = await loadNeonSignedCatalog(options);
+    assert.equal(v1.catalogVersion, 1);
+
+    // Simulate external instance updating Neon DB to v5 while local TTL is still hot
+    const v5Signed = signCatalogWithKey(makeTestCatalog(5, "active"), provisioned.keys.privateKey);
+    state.snapshot = {
+      generation_id: "00000005",
+      catalog_version: 5,
+      catalog_json: v5Signed.catalogJson,
+      signature_json: v5Signed.signatureJson,
+      updated_at: "2026-12-22 09:30:00.123456+00",
+    };
+
+    // Write path MUST bypass warm TTL, see v5 in Neon, and produce v6
+    const queriesBeforeVis = harness.queries.length;
+    const visRes = await updateNeonPluginVisibility({
+      pluginId: "com.acme.cache-test",
+      hidden: true,
+      ownerGithubId: 5001,
+      ...options,
+    });
+    assert.equal(visRes.catalogVersion, 6);
+    assert.equal(harness.queries.length, queriesBeforeVis + 1);
+
+    // Simulate another external update to v8 while local TTL (just written by commitCache) is hot
+    const v8Signed = signCatalogWithKey(makeTestCatalog(8, "yanked"), provisioned.keys.privateKey);
+    state.snapshot = {
+      generation_id: "00000008",
+      catalog_version: 8,
+      catalog_json: v8Signed.catalogJson,
+      signature_json: v8Signed.signatureJson,
+      updated_at: "2026-12-22 09:40:00.123456+00",
+    };
+
+    // Metadata write path MUST also bypass warm TTL, see v8 in Neon, and produce v9
+    const queriesBeforeMeta = harness.queries.length;
+    const metaRes = await updateNeonPluginMetadata({
+      pluginId: "com.acme.cache-test",
+      metadata: { author: "Fresh DB Author" },
+      ownerGithubId: 5001,
+      ...options,
+    });
+    assert.equal(metaRes.catalogVersion, 9);
+    assert.equal(harness.queries.length, queriesBeforeMeta + 1);
+
+    // Subsequent warm read sees v9 from commitCache with 0 queries
+    const queriesAfterMeta = harness.queries.length;
+    const latest = await loadNeonSignedCatalog(options);
+    assert.equal(latest.catalogVersion, 9);
+    assert.equal(latest.catalog.plugins[0].author, "Fresh DB Author");
+    assert.equal(harness.queries.length, queriesAfterMeta);
+  } finally {
+    clock.restore();
     neonConfig.fetchFunction = prevFetch;
     resetNeonSnapshotCacheForTest();
     rmSync(dir, { recursive: true, force: true });

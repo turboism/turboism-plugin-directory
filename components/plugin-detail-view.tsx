@@ -61,8 +61,10 @@ import {
   renderSafeReadmeMarkdown,
   selectLocalizedReadme,
 } from "@/lib/readme-renderer";
+import { buildTurboismPluginUri } from "@/lib/protocol-uri";
 
 const TURBOISM_DOCS_URL = "https://turboism.dev/docs";
+const TURBOISM_HOME_URL = "https://turboism.dev";
 
 async function copyTextToClipboard(text: string): Promise<boolean> {
   if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
@@ -185,6 +187,8 @@ export function PluginDetailView({
       if (updated) setMetric(updated);
     });
   }, [plugin.id]);
+  const [protocolHintVisible, setProtocolHintVisible] = useState(false);
+  const protocolUri = useMemo(() => buildTurboismPluginUri(plugin.id), [plugin.id]);
 
   const handleDetailToggleLike = useCallback(async () => {
     if (liking) return;
@@ -401,7 +405,7 @@ export function PluginDetailView({
           ))}
         </div>
 
-        <div className="flex flex-wrap items-center gap-3 mb-8">
+        <div className="flex flex-wrap items-center gap-3 mb-4">
           <a
             href={activeRelease?.downloadUrl ?? plugin.recommendedDownloadUrl}
             target="_blank"
@@ -409,9 +413,19 @@ export function PluginDetailView({
             onClick={handleDetailDownload}
             className="inline-flex items-center gap-2 rounded-full bg-[var(--tb-violet)] text-white px-5 py-2.5 text-sm font-medium shadow-sm hover:bg-[var(--tb-deep)] transition-colors"
           >
-            <Download size={15} />
+            <Download size={15} aria-hidden="true" />
             {isZipArchive ? copy.downloadZip : copy.downloadJar}
           </a>
+          {protocolUri && (
+            <a
+              href={protocolUri}
+              onClick={() => setProtocolHintVisible(true)}
+              className="inline-flex items-center gap-2 rounded-full border border-[var(--tb-border)] bg-white text-[var(--tb-ink)] px-5 py-2.5 text-sm font-medium hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)] transition-colors"
+            >
+              <ArrowUpRight size={15} aria-hidden="true" />
+              {copy.openInTurboism}
+            </a>
+          )}
           {plugin.releases.length > 0 && (
             <div className="relative inline-flex items-center">
               <label htmlFor="plugin-version-selector" className="sr-only">
@@ -473,6 +487,34 @@ export function PluginDetailView({
             onClick={() => void handleDetailToggleLike()}
           />
         </div>
+        {protocolUri && protocolHintVisible && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="mb-6 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--tb-border)] bg-[var(--tb-soft)]/70 px-4 py-2.5 text-xs text-[var(--tb-ink)]"
+          >
+            <span>{copy.openInTurboismHint}</span>
+            <div className="flex items-center gap-3 shrink-0">
+              <a
+                href={TURBOISM_HOME_URL}
+                target="_blank"
+                rel="noreferrer"
+                className="font-semibold text-[var(--tb-violet)] underline underline-offset-2 hover:text-[var(--tb-deep)]"
+              >
+                {copy.installTurboismLink}
+              </a>
+              <button
+                type="button"
+                onClick={() => setProtocolHintVisible(false)}
+                aria-label={copy.auth.closeModal}
+                className="rounded p-0.5 text-[var(--tb-muted)] hover:bg-white hover:text-[var(--tb-ink)] cursor-pointer"
+              >
+                <X size={14} />
+              </button>
+            </div>
+          </div>
+        )}
+        {!protocolHintVisible && <div className="mb-4" aria-hidden="true" />}
         {likeError && (
           <div
             role="status"

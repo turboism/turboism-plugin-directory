@@ -79,6 +79,9 @@ export type Copy = {
   cubismIndependent: string;
   cubismAnyVersion: string;
   sha256Label: string;
+  openInTurboism: string;
+  openInTurboismHint: string;
+  installTurboismLink: string;
   downloadJar: string;
   downloadZip: string;
   runtimeFilterLabel: string;
@@ -232,6 +235,10 @@ const copy: Record<Language, Copy> = {
     cubismIndependent: "Cubism 버전 무관",
     cubismAnyVersion: "Cubism 버전 무관",
     sha256Label: "SHA-256",
+    openInTurboism: "Turboism에서 열기",
+    openInTurboismHint:
+      "데스크톱 프롬프트가 나타나지 않으면 Turboism을 먼저 설치하거나 아래의 수동 다운로드를 이용하세요.",
+    installTurboismLink: "Turboism 설치",
     downloadJar: "JAR 다운로드",
     downloadZip: "ZIP 다운로드",
     runtimeFilterLabel: "런타임",
@@ -485,6 +492,10 @@ const copy: Record<Language, Copy> = {
     cubismIndependent: "Editor-independent",
     cubismAnyVersion: "Any Cubism version",
     sha256Label: "SHA-256",
+    openInTurboism: "Open in Turboism",
+    openInTurboismHint:
+      "If the desktop prompt does not appear, install Turboism first or use the manual download option.",
+    installTurboismLink: "Install Turboism",
     downloadJar: "Download JAR",
     downloadZip: "Download ZIP",
     runtimeFilterLabel: "Runtime",
@@ -740,6 +751,9 @@ const copy: Record<Language, Copy> = {
     cubismIndependent: "不依赖特定 Cubism 版本",
     cubismAnyVersion: "不限 Cubism 版本",
     sha256Label: "SHA-256 校验和",
+    openInTurboism: "在 Turboism 中打开",
+    openInTurboismHint: "如果桌面端提示未弹出，请先安装 Turboism，或改用手动下载安装包。",
+    installTurboismLink: "安装 Turboism",
     downloadJar: "下载 JAR",
     downloadZip: "下载 ZIP",
     runtimeFilterLabel: "运行时",
@@ -990,6 +1004,10 @@ const copy: Record<Language, Copy> = {
     cubismIndependent: "Cubism バージョン非依存",
     cubismAnyVersion: "Cubism バージョン不問",
     sha256Label: "SHA-256",
+    openInTurboism: "Turboism で開く",
+    openInTurboismHint:
+      "デスクトップアプリの確認ダイアログが表示されない場合は、Turboism をインストールするか手動ダウンロードをご利用ください。",
+    installTurboismLink: "Turboism をインストール",
     downloadJar: "JAR をダウンロード",
     downloadZip: "ZIP をダウンロード",
     runtimeFilterLabel: "ランタイム",

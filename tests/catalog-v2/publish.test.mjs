@@ -17,8 +17,18 @@ import {
   loadTrustedKeys,
   signCatalogBytes,
   stringifyCanonical,
+  validateCatalogBytes,
   verifyCatalogBytes,
 } from "../../lib/catalog-v2/catalog.mjs";
+import { normalizeUploadedArchive } from "../../lib/submissions/archive-normalizer.mjs";
+import {
+  DIRECTORY_HOSTED_REPO_ID,
+  DIRECTORY_HOSTED_REPO_URL,
+  OWNERSHIP_FORMAT,
+  OWNERSHIP_SCHEMA_VERSION,
+} from "../../lib/submissions/ownership.mjs";
+import { runSubmissionPreflight } from "../../lib/submissions/preflight.mjs";
+import { ingestSubmissionManifest } from "../../scripts/catalog-v2/ingest-submission.mjs";
 import {
   commitPointer,
   loadCurrentGeneration,
@@ -1140,37 +1150,113 @@ test("publisher workflow static assertions: automated lane inputs, all-or-none g
   assert.doesNotMatch(commit.body, /--force|\s-f\s/);
 });
 
-test("publish enforces phased 16 MiB default artifact gate and allows configuring up to 32 MiB", () => {
+test("17-32 MiB submission succeeds end to end through normalize, preflight, ingest, and default publish gate while explicit 16 MiB override gates it", () => {
   const dir = tempDir();
   try {
     const keys = makeKeyPair();
-    const allowlist = makeAllowlist({ "prod-v1": { pem: keys.publicKey, purpose: "production" } });
+    const allowlist = makeAllowlist("prod-v1", keys.publicKey, "production");
     const sixteenMiB = 16 * 1024 * 1024;
     const thirtyTwoMiB = 32 * 1024 * 1024;
+
+    // Build a real valid ~17 MiB stored .jar (17 MiB payload + descriptor).
+    const descriptor = {
+      format: "turboism.plugin.meta",
+      schemaVersion: 4,
+      id: "com.acme.large-atlas",
+      name: "Large Atlas",
+      version: "1.0.0",
+      description: "Valid 17 MiB plugin artifact for end-to-end 17-32 MiB pipeline coverage.",
+      entrypoints: ["com.acme.largeatlas.LargeAtlasPlugin"],
+      turboismApi: "[0.67.0,)",
+      authors: [{ name: "Acme Studio" }],
+      license: "MIT",
+      website: "https://acme.example.com/large-atlas",
+      category: "workflow",
+      tags: ["atlas", "texture"],
+      environment: { requiresCubism: false },
+      permissions: [],
+      dependencies: [],
+    };
+    const rawJarBytes = makeZip([
+      {
+        name: "META-INF/turboism/plugin.json",
+        data: JSON.stringify(descriptor, null, 2),
+        method: 8,
+      },
+      {
+        name: "assets/large-atlas.bin",
+        data: Buffer.alloc(17 * 1024 * 1024, 0x42),
+        method: 0,
+      },
+    ]);
+    assert.ok(
+      rawJarBytes.byteLength > sixteenMiB && rawJarBytes.byteLength <= thirtyTwoMiB,
+      `Expected 17-32 MiB jar, got ${rawJarBytes.byteLength} bytes`,
+    );
+
+    // 1. Archive normalization accepts the 17 MiB jar.
+    const normalized = normalizeUploadedArchive({
+      bytes: rawJarBytes,
+      fileName: "large-atlas-1.0.0.jar",
+    });
+    assert.equal(normalized.ok, true, normalized.ok ? "" : normalized.message);
+    assert.ok(
+      normalized.jarBytes.byteLength > sixteenMiB && normalized.jarBytes.byteLength <= thirtyTwoMiB,
+    );
+
+    const baseCatalog = emptyCatalog(1, "2026-09-01T00:00:00Z");
+    const baseOwnership = {
+      format: OWNERSHIP_FORMAT,
+      schemaVersion: OWNERSHIP_SCHEMA_VERSION,
+      claims: {},
+    };
+
+    // 2. Preflight accepts the 17 MiB jar and produces a valid SubmissionManifest.
+    const preflight = runSubmissionPreflight({
+      jarPathOrBytes: normalized.jarBytes,
+      slug: "large-atlas",
+      assetFileName: "large-atlas-1.0.0.jar",
+      artifactUrl: `${DIRECTORY_HOSTED_REPO_URL}/releases/download/third-party-large-atlas-v1.0.0/large-atlas-1.0.0.jar`,
+      releaseUrl: `${DIRECTORY_HOSTED_REPO_URL}/releases/tag/third-party-large-atlas-v1.0.0`,
+      publishedAt: "2026-09-02T00:00:00Z",
+      sourceRevision: "b".repeat(40),
+      submitter: {
+        githubId: 424242,
+        login: "acme-bot",
+        verificationReason: "direct_package_upload",
+      },
+      repository: {
+        id: DIRECTORY_HOSTED_REPO_ID,
+        url: DIRECTORY_HOSTED_REPO_URL,
+        releaseTag: "third-party-large-atlas-v1.0.0",
+      },
+      catalog: baseCatalog,
+      ownership: baseOwnership,
+      submittedAt: "2026-09-02T00:00:00Z",
+    });
+    assert.equal(preflight.ok, true, preflight.ok ? "" : JSON.stringify(preflight.errors));
+
+    // 3. Ingestion merges the 17 MiB release into catalog v2 and passes validateCatalogBytes.
+    const ingested = ingestSubmissionManifest({
+      manifest: preflight.manifest,
+      jarPathOrBytes: normalized.jarBytes,
+      catalog: baseCatalog,
+      ownership: baseOwnership,
+    });
+    assert.equal(ingested.ok, true, ingested.ok ? "" : JSON.stringify(ingested.errors));
+    assert.equal(validateCatalogBytes(ingested.catalogBytes).ok, true);
+
     const catalogFile = path.join(dir, "catalog.json");
+    const jarFile = path.join(dir, "large-atlas-1.0.0.jar");
     const manifestFile = path.join(dir, "jars.json");
     const keyFile = path.join(dir, "signing.pem");
     const allowlistFile = path.join(dir, "trusted-keys.json");
     const outDir = path.join(dir, "out");
-    writeFileSync(manifestFile, "{}");
+    writeFileSync(catalogFile, ingested.catalogBytes);
+    writeFileSync(jarFile, normalized.jarBytes);
+    writeFileSync(manifestFile, JSON.stringify({ "com.acme.large-atlas@1.0.0": jarFile }));
     writeFileSync(keyFile, keys.privateKey);
     writeFileSync(allowlistFile, JSON.stringify(allowlist));
-
-    const writeCatalogWithSize = (size) => {
-      const base = makeRelease().artifact;
-      const catalog = {
-        format: "turboism.plugin.catalog",
-        schemaVersion: 2,
-        catalogVersion: 1,
-        publishedAt: "2026-09-01T00:00:00Z",
-        plugins: [
-          makePlugin({
-            releases: [makeRelease({ artifact: { ...base, size } })],
-          }),
-        ],
-      };
-      writeFileSync(catalogFile, stringifyCanonical(catalog, "catalog"));
-    };
 
     const baseArgs = publishArgs({
       catalogFile,
@@ -1181,10 +1267,31 @@ test("publish enforces phased 16 MiB default artifact gate and allows configurin
       outDir,
     });
 
-    // 1. Artifact of 16 MiB + 1 is rejected at Stage 1 under the default 16 MiB rollout gate.
-    writeCatalogWithSize(sixteenMiB + 1);
+    // 4. Default publish gate (MAX_ARTIFACT_SIZE = 32 MiB) publishes and verifies the 17 MiB release cleanly.
+    const out = runPublish(baseArgs);
+    assert.ok(out.includes("published generation 00000001"), out);
+    const publishedCatalog = readFileSync(
+      path.join(outDir, "generations", "00000001", "catalog.json"),
+    );
+    const publishedSig = readFileSync(
+      path.join(outDir, "generations", "00000001", "catalog.json.sig"),
+    );
+    const verified = verifyCatalogBytes(
+      publishedCatalog,
+      publishedSig,
+      loadTrustedKeys(allowlistFile).keys,
+      { requireProduction: true },
+    );
+    assert.equal(verified.ok, true);
+    assert.equal(verified.catalog.plugins[0].id, "com.acme.large-atlas");
+    assert.equal(
+      verified.catalog.plugins[0].releases[0].artifact.size,
+      normalized.jarBytes.byteLength,
+    );
+
+    // 5. Explicit --max-artifact-bytes 16777216 (16 MiB phased gate override) rejects the 17 MiB release at Stage 1.
     assert.throws(
-      () => runPublish([...baseArgs, "--dry-run"]),
+      () => runPublish([...baseArgs, "--max-artifact-bytes", String(sixteenMiB), "--dry-run"]),
       (error) => {
         const stderr = String(error.stderr ?? "");
         return (
@@ -1194,16 +1301,7 @@ test("publish enforces phased 16 MiB default artifact gate and allows configurin
       },
     );
 
-    // 2. Raising --max-artifact-bytes to 32 MiB passes Stage 1 validation (proceeding to Stage 2 binding).
-    assert.throws(
-      () => runPublish([...baseArgs, "--max-artifact-bytes", String(thirtyTwoMiB), "--dry-run"]),
-      (error) => {
-        const stderr = String(error.stderr ?? "");
-        return stderr.includes("publish failed at binding");
-      },
-    );
-
-    // 3. Raising --max-artifact-bytes above 32 MiB is rejected at configuration stage.
+    // 6. Raising --max-artifact-bytes above 32 MiB is rejected at configuration stage.
     assert.throws(
       () =>
         runPublish([...baseArgs, "--max-artifact-bytes", String(thirtyTwoMiB + 1), "--dry-run"]),
@@ -1213,14 +1311,14 @@ test("publish enforces phased 16 MiB default artifact gate and allows configurin
       },
     );
 
-    // 4. Workflow passes CATALOG_PUBLISH_MAX_ARTIFACT_BYTES with 16 MiB default via env block.
+    // 7. Workflow passes CATALOG_PUBLISH_MAX_ARTIFACT_BYTES with 32 MiB default via env block.
     const workflow = readFileSync(
       path.join(ROOT, ".github", "workflows", "publish-plugin-directory-v2.yml"),
       "utf8",
     );
     assert.match(
       workflow,
-      /CATALOG_PUBLISH_MAX_ARTIFACT_BYTES:\s*\$\{\{\s*vars\.CATALOG_PUBLISH_MAX_ARTIFACT_BYTES\s*\|\|\s*'16777216'\s*\}\}/,
+      /CATALOG_PUBLISH_MAX_ARTIFACT_BYTES:\s*\$\{\{\s*vars\.CATALOG_PUBLISH_MAX_ARTIFACT_BYTES\s*\|\|\s*'33554432'\s*\}\}/,
     );
   } finally {
     rmSync(dir, { recursive: true, force: true });

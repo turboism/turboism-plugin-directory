@@ -389,15 +389,20 @@ test("artifact bounds: hashes, size, media type, file name, URL scheme", () => {
   }
 });
 
-test("artifact size contract is unified at 32 MiB with configurable 16 MiB phased publish gate", () => {
+test("artifact size contract is unified at 32 MiB with optional lower publish gate", () => {
   const sixteenMiB = 16 * 1024 * 1024;
   const thirtyTwoMiB = 32 * 1024 * 1024;
   assert.equal(MAX_ARTIFACT_SIZE, thirtyTwoMiB);
-  assert.equal(DEFAULT_PUBLISH_MAX_ARTIFACT_SIZE, sixteenMiB);
+  assert.equal(DEFAULT_PUBLISH_MAX_ARTIFACT_SIZE, thirtyTwoMiB);
 
-  // resolvePublishMaxArtifactSize defaults to 16 MiB, accepts up to 32 MiB, and rejects >32 MiB or invalid inputs.
-  assert.deepEqual(resolvePublishMaxArtifactSize(undefined), { ok: true, maxBytes: sixteenMiB });
-  assert.deepEqual(resolvePublishMaxArtifactSize(""), { ok: true, maxBytes: sixteenMiB });
+  // resolvePublishMaxArtifactSize defaults to 32 MiB (aligned with preflight & validate:directory),
+  // allows lowering to e.g. 16 MiB, and rejects >32 MiB or invalid inputs.
+  assert.deepEqual(resolvePublishMaxArtifactSize(undefined), { ok: true, maxBytes: thirtyTwoMiB });
+  assert.deepEqual(resolvePublishMaxArtifactSize(""), { ok: true, maxBytes: thirtyTwoMiB });
+  assert.deepEqual(resolvePublishMaxArtifactSize(String(sixteenMiB)), {
+    ok: true,
+    maxBytes: sixteenMiB,
+  });
   assert.deepEqual(resolvePublishMaxArtifactSize(String(thirtyTwoMiB)), {
     ok: true,
     maxBytes: thirtyTwoMiB,

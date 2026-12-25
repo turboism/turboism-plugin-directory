@@ -22,6 +22,17 @@ export type AuthCopy = {
   signOut: string;
   signingOut: string;
   oauthUnavailable: string;
+  oauthErrorTitle: string;
+  oauthErrorAccessDenied: string;
+  oauthErrorAccessDeniedGeneric: string;
+  oauthErrorFlowInvalid: string;
+  oauthErrorNotConfigured: string;
+  oauthErrorNotConfiguredGeneric: string;
+  oauthErrorExchangeFailed: string;
+  oauthErrorExchangeFailedGeneric: string;
+  oauthErrorRetry: string;
+  oauthErrorSwitchMethod: string;
+  oauthErrorDismiss: string;
 };
 
 export type Copy = {
@@ -432,6 +443,24 @@ const copy: Record<Language, Copy> = {
       signOut: "로그아웃",
       signingOut: "로그아웃 중...",
       oauthUnavailable: "현재 서버에 로그인 수단이 설정되어 있지 않습니다.",
+      oauthErrorTitle: "로그인을 완료하지 못했습니다",
+      oauthErrorAccessDenied:
+        "{provider} 인증이 취소되었습니다. 다시 시도하거나 다른 로그인 방법을 선택하세요.",
+      oauthErrorAccessDeniedGeneric:
+        "인증이 취소되었습니다. 다시 시도하거나 다른 로그인 방법을 선택하세요.",
+      oauthErrorFlowInvalid:
+        "로그인 세션이 만료되었거나 확인할 수 없습니다. 로그인을 다시 시작해 주세요.",
+      oauthErrorNotConfigured:
+        "현재 서버에 {provider} 로그인이 설정되어 있지 않습니다. 다른 로그인 방법을 선택하세요.",
+      oauthErrorNotConfiguredGeneric:
+        "현재 서버에 해당 로그인 방법이 설정되어 있지 않습니다. 다른 로그인 방법을 선택하세요.",
+      oauthErrorExchangeFailed:
+        "{provider} 로그인을 완료할 수 없습니다. 다시 시도하거나 다른 방법을 선택하세요.",
+      oauthErrorExchangeFailedGeneric:
+        "일시적으로 로그인할 수 없습니다. 다시 시도하거나 다른 방법을 선택하세요.",
+      oauthErrorRetry: "다시 시도",
+      oauthErrorSwitchMethod: "다른 방법으로 로그인",
+      oauthErrorDismiss: "알림 닫기",
     },
   },
   en: {
@@ -692,6 +721,24 @@ const copy: Record<Language, Copy> = {
       signOut: "Sign out",
       signingOut: "Signing out...",
       oauthUnavailable: "Sign-in providers are not configured on this server.",
+      oauthErrorTitle: "Sign-in did not complete",
+      oauthErrorAccessDenied:
+        "{provider} authorization was canceled. You can try again or choose another sign-in method.",
+      oauthErrorAccessDeniedGeneric:
+        "Authorization was canceled. You can try again or choose another sign-in method.",
+      oauthErrorFlowInvalid:
+        "Your sign-in session expired or could not be verified. Please start sign-in again.",
+      oauthErrorNotConfigured:
+        "{provider} sign-in is not currently configured on this server. Please choose another sign-in method.",
+      oauthErrorNotConfiguredGeneric:
+        "This sign-in method is not currently configured on this server. Please choose another sign-in method.",
+      oauthErrorExchangeFailed:
+        "Could not complete sign-in with {provider}. Please try again or choose another method.",
+      oauthErrorExchangeFailedGeneric:
+        "Sign-in is temporarily unavailable. Please try again or choose another method.",
+      oauthErrorRetry: "Try again",
+      oauthErrorSwitchMethod: "Choose another method",
+      oauthErrorDismiss: "Dismiss sign-in error",
     },
   },
   zh: {
@@ -945,6 +992,17 @@ const copy: Record<Language, Copy> = {
       signOut: "退出",
       signingOut: "正在退出...",
       oauthUnavailable: "当前服务器尚未配置登录渠道。",
+      oauthErrorTitle: "登录未完成",
+      oauthErrorAccessDenied: "你已取消 {provider} 授权。你可以重试登录或切换其他登录方式。",
+      oauthErrorAccessDeniedGeneric: "授权已取消。你可以重试登录或切换其他登录方式。",
+      oauthErrorFlowInvalid: "登录会话已过期或校验失败，请重新发起登录。",
+      oauthErrorNotConfigured: "当前服务器尚未配置 {provider} 登录，请切换其他登录方式。",
+      oauthErrorNotConfiguredGeneric: "当前服务器尚未配置该登录方式，请切换其他登录方式。",
+      oauthErrorExchangeFailed: "{provider} 登录暂时不可用，请稍后重试或切换其他登录方式。",
+      oauthErrorExchangeFailedGeneric: "登录暂时不可用，请稍后重试或切换其他登录方式。",
+      oauthErrorRetry: "重试登录",
+      oauthErrorSwitchMethod: "切换登录方式",
+      oauthErrorDismiss: "关闭提示",
     },
   },
   ja: {
@@ -1205,6 +1263,24 @@ const copy: Record<Language, Copy> = {
       signOut: "サインアウト",
       signingOut: "サインアウト中...",
       oauthUnavailable: "このサーバーではサインイン方法が設定されていません。",
+      oauthErrorTitle: "サインインが完了しませんでした",
+      oauthErrorAccessDenied:
+        "{provider} の認証がキャンセルされました。もう一度試すか、別のログイン方法を選択してください。",
+      oauthErrorAccessDeniedGeneric:
+        "認証がキャンセルされました。もう一度試すか、別のログイン方法を選択してください。",
+      oauthErrorFlowInvalid:
+        "サインインセッションの有効期限が切れたか、検証できませんでした。もう一度サインインをやり直してください。",
+      oauthErrorNotConfigured:
+        "このサーバーでは現在 {provider} ログインが設定されていません。別のログイン方法を選択してください。",
+      oauthErrorNotConfiguredGeneric:
+        "このログイン方法は現在サーバーで設定されていません。別のログイン方法を選択してください。",
+      oauthErrorExchangeFailed:
+        "{provider} でのサインインを完了できませんでした。もう一度試すか、別の方法を選択してください。",
+      oauthErrorExchangeFailedGeneric:
+        "現在サインインを利用できません。もう一度試すか、別の方法を選択してください。",
+      oauthErrorRetry: "もう一度試す",
+      oauthErrorSwitchMethod: "別の方法でログイン",
+      oauthErrorDismiss: "通知を閉じる",
     },
   },
 };

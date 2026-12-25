@@ -22,15 +22,22 @@ test("approved palette, shared fonts, and identical site navigation", () => {
   assert.doesNotMatch(css, /--color-(red|amber|green)-\d+\s*:/);
   assert.ok(css.includes("prefers-reduced-motion"));
   assert.ok(css.includes(".tb-sr-only{"));
+  assert.ok(css.includes("html{scroll-padding-top:calc(var(--tb-header-height) + 1rem)}"));
+  assert.ok(css.includes(".tb-skip-link{"));
+  assert.ok(css.includes("z-index:70"));
   assert.deepEqual(
     nav.links.map(([key]) => key),
     ["home", "features", "docs", "sdk", "plugins", "sponsor", "thanks", "download", "about"],
   );
-  for (const locale of ["en", "zh", "ja", "ko"])
+  for (const locale of ["en", "zh", "ja", "ko"]) {
+    assert.ok(nav.labels[locale].skipToMain, `missing skipToMain label for ${locale}`);
     for (const [key] of nav.links) assert.ok(nav.labels[locale][key]);
+  }
   for (const family of ["Geist", "Tinos", "Noto_Serif_SC", "Noto_Serif_JP"])
     assert.ok(fonts.includes(family));
   assert.match(shell, /data-turboism-brand/);
+  assert.match(shell, /skipHref = "#main-content"/);
+  assert.match(shell, /className="tb-skip-link"/);
   assert.match(shell, /<details/);
   assert.match(shell, /aria-current/);
   assert.match(shell, /attachMenu/);
@@ -197,6 +204,17 @@ test("staticHeaderScript compiles cleanly and wires attachMenu and GitHub stars"
   assert.match(staticHeaderScript, /attachMenu/);
   assert.match(staticHeaderScript, /attachGitHubStars/);
   const staticHtml = renderStaticHeader("sdk");
+  const skipIdx = staticHtml.indexOf(
+    '<a class="tb-skip-link" data-tb-label="skipToMain" href="#main-content">Skip to main content</a>',
+  );
+  const logoIdx = staticHtml.indexOf('class="tb-logo"');
+  assert.ok(skipIdx !== -1, "static header should render localized skip link");
+  assert.ok(logoIdx !== -1 && skipIdx < logoIdx, "skip link must precede logo in static header");
+  assert.match(
+    renderStaticHeader("sdk", "zh"),
+    /<a class="tb-skip-link" data-tb-label="skipToMain" href="#main-content">跳至正文内容<\/a>/,
+  );
+  assert.doesNotMatch(renderStaticHeader("sdk", "en", { skipHref: null }), /tb-skip-link/);
   const githubLinkMatch = staticHtml.match(/<a\b[^>]*data-tb-github[^>]*>[\s\S]*?<\/a>/);
   assert.ok(githubLinkMatch, "static header should render GitHub link");
   const githubLink = githubLinkMatch[0];

@@ -53,7 +53,11 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         <LanguageProvider>
           <SiteHeader />
           <AnnouncementBanner />
-          <main className="tb-directory-main flex-1 relative z-10 pt-20">
+          <main
+            id="main-content"
+            tabIndex={-1}
+            className="tb-directory-main flex-1 relative z-10 pt-20"
+          >
             <SiteActions />
             {children}
           </main>

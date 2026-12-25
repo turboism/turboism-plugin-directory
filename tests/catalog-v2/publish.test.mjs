@@ -1150,7 +1150,7 @@ test("publisher workflow static assertions: automated lane inputs, all-or-none g
   assert.doesNotMatch(commit.body, /--force|\s-f\s/);
 });
 
-test("17-32 MiB submission succeeds end to end through normalize, preflight, ingest, and default publish gate while explicit 16 MiB override gates it", () => {
+test("17-32 MiB submission succeeds end to end through normalize, preflight, ingest, and default publish gate while explicit 16 MiB override gates it", async () => {
   const dir = tempDir();
   try {
     const keys = makeKeyPair();
@@ -1195,7 +1195,7 @@ test("17-32 MiB submission succeeds end to end through normalize, preflight, ing
     );
 
     // 1. Archive normalization accepts the 17 MiB jar.
-    const normalized = normalizeUploadedArchive({
+    const normalized = await normalizeUploadedArchive({
       bytes: rawJarBytes,
       fileName: "large-atlas-1.0.0.jar",
     });

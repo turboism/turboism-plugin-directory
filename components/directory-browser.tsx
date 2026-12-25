@@ -51,6 +51,7 @@ import {
 import { IconButton } from "@/components/ui/icon-button";
 import { LiveRegion } from "@/components/ui/live-region";
 import { StatusBanner } from "@/components/ui/status-banner";
+import { buildTurboismPluginUri } from "@/lib/protocol-uri";
 import { PLUGIN_CARD_MAX_TILT_DEG, applyTiltVariables, resetTiltVariables } from "@/lib/tilt-3d";
 
 const REPORT_URL =
@@ -1182,6 +1183,7 @@ function PluginCard({
       : "text-violet-700 bg-violet-50 border-violet-200";
   const formattedDownloads = formatMetricCount(metric.downloads);
   const formattedLikes = formatMetricCount(metric.likes);
+  const protocolUri = buildTurboismPluginUri(plugin.id);
 
   return (
     <article
@@ -1264,7 +1266,7 @@ function PluginCard({
         ))}
       </div>
 
-      <div className="pt-4 border-t border-[var(--tb-border)] flex items-center justify-between gap-2">
+      <div className="pt-4 border-t border-[var(--tb-border)] flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 text-xs font-mono text-[var(--tb-muted)]">
           <span className="inline-flex items-center gap-1">
             <ArrowDown size={13} className="shrink-0" aria-hidden="true" />
@@ -1282,16 +1284,27 @@ function PluginCard({
             onClick={() => onToggleLike?.(plugin.id)}
           />
         </div>
-        <a
-          href={plugin.recommendedDownloadUrl}
-          target="_blank"
-          rel="noreferrer"
-          onClick={() => onDownload?.(plugin.id)}
-          className="inline-flex items-center gap-1.5 rounded-full bg-[var(--tb-violet)] text-white px-3.5 py-1.5 text-xs font-medium shadow-sm hover:bg-[var(--tb-deep)] transition-colors whitespace-nowrap shrink-0"
-        >
-          <Download size={13} />
-          {isZipDownload ? copy.downloadZip : copy.downloadJar}
-        </a>
+        <div className="flex flex-wrap items-center justify-end gap-1.5">
+          <a
+            href={plugin.recommendedDownloadUrl}
+            target="_blank"
+            rel="noreferrer"
+            onClick={() => onDownload?.(plugin.id)}
+            className="inline-flex items-center gap-1 rounded-full bg-[var(--tb-violet)] text-white px-3 py-1.5 text-xs font-medium shadow-sm hover:bg-[var(--tb-deep)] transition-colors whitespace-nowrap shrink-0"
+          >
+            <Download size={13} aria-hidden="true" />
+            {isZipDownload ? copy.downloadZip : copy.downloadJar}
+          </a>
+          {protocolUri && (
+            <a
+              href={protocolUri}
+              className="inline-flex items-center gap-1 rounded-full border border-[var(--tb-border)] bg-white text-[var(--tb-ink)] px-3 py-1.5 text-xs font-medium hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)] transition-colors whitespace-nowrap shrink-0"
+            >
+              <ArrowUpRight size={13} aria-hidden="true" />
+              {copy.openInTurboism}
+            </a>
+          )}
+        </div>
       </div>
       {likeError && (
         <div

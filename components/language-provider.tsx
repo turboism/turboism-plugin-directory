@@ -79,6 +79,9 @@ export type Copy = {
   cubismIndependent: string;
   cubismAnyVersion: string;
   sha256Label: string;
+  openInTurboism: string;
+  openInTurboismHint: string;
+  installTurboismLink: string;
   downloadJar: string;
   downloadZip: string;
   runtimeFilterLabel: string;
@@ -112,6 +115,7 @@ export type Copy = {
   supportChannel: string;
   noneValue: string;
   hotReloadLabel: string;
+  requiresPythonLabel: string;
   hotUpdateSupported: string;
   hotUpdateRequiredRestart: string;
   activeFiltersLabel: string;
@@ -231,6 +235,10 @@ const copy: Record<Language, Copy> = {
     cubismIndependent: "Cubism 버전 무관",
     cubismAnyVersion: "Cubism 버전 무관",
     sha256Label: "SHA-256",
+    openInTurboism: "Turboism에서 열기",
+    openInTurboismHint:
+      "데스크톱 프롬프트가 나타나지 않으면 Turboism을 먼저 설치하거나 아래의 수동 다운로드를 이용하세요.",
+    installTurboismLink: "Turboism 설치",
     downloadJar: "JAR 다운로드",
     downloadZip: "ZIP 다운로드",
     runtimeFilterLabel: "런타임",
@@ -264,6 +272,7 @@ const copy: Record<Language, Copy> = {
     supportChannel: "지원 채널",
     noneValue: "없음",
     hotReloadLabel: "핫 업데이트",
+    requiresPythonLabel: "Python 버전 요구사항",
     hotUpdateSupported: "핫 업데이트 지원",
     hotUpdateRequiredRestart: "업데이트를 적용하려면 Cubism 재시작 필요",
     activeFiltersLabel: "적용된 필터:",
@@ -483,6 +492,10 @@ const copy: Record<Language, Copy> = {
     cubismIndependent: "Editor-independent",
     cubismAnyVersion: "Any Cubism version",
     sha256Label: "SHA-256",
+    openInTurboism: "Open in Turboism",
+    openInTurboismHint:
+      "If the desktop prompt does not appear, install Turboism first or use the manual download option.",
+    installTurboismLink: "Install Turboism",
     downloadJar: "Download JAR",
     downloadZip: "Download ZIP",
     runtimeFilterLabel: "Runtime",
@@ -516,6 +529,7 @@ const copy: Record<Language, Copy> = {
     supportChannel: "Support channel",
     noneValue: "None",
     hotReloadLabel: "Hot update",
+    requiresPythonLabel: "Python requirement",
     hotUpdateSupported: "Hot update supported",
     hotUpdateRequiredRestart: "Restart Cubism to apply updates",
     activeFiltersLabel: "Active filters:",
@@ -737,6 +751,9 @@ const copy: Record<Language, Copy> = {
     cubismIndependent: "不依赖特定 Cubism 版本",
     cubismAnyVersion: "不限 Cubism 版本",
     sha256Label: "SHA-256 校验和",
+    openInTurboism: "在 Turboism 中打开",
+    openInTurboismHint: "如果桌面端提示未弹出，请先安装 Turboism，或改用手动下载安装包。",
+    installTurboismLink: "安装 Turboism",
     downloadJar: "下载 JAR",
     downloadZip: "下载 ZIP",
     runtimeFilterLabel: "运行时",
@@ -770,6 +787,7 @@ const copy: Record<Language, Copy> = {
     supportChannel: "问题与支持",
     noneValue: "无",
     hotReloadLabel: "热更新",
+    requiresPythonLabel: "Python 版本要求",
     hotUpdateSupported: "支持热更新",
     hotUpdateRequiredRestart: "更新后需重启 Cubism",
     activeFiltersLabel: "已启用的筛选：",
@@ -986,6 +1004,10 @@ const copy: Record<Language, Copy> = {
     cubismIndependent: "Cubism バージョン非依存",
     cubismAnyVersion: "Cubism バージョン不問",
     sha256Label: "SHA-256",
+    openInTurboism: "Turboism で開く",
+    openInTurboismHint:
+      "デスクトップアプリの確認ダイアログが表示されない場合は、Turboism をインストールするか手動ダウンロードをご利用ください。",
+    installTurboismLink: "Turboism をインストール",
     downloadJar: "JAR をダウンロード",
     downloadZip: "ZIP をダウンロード",
     runtimeFilterLabel: "ランタイム",
@@ -1019,6 +1041,7 @@ const copy: Record<Language, Copy> = {
     supportChannel: "サポートチャンネル",
     noneValue: "なし",
     hotReloadLabel: "ホットアップデート",
+    requiresPythonLabel: "Python バージョン要件",
     hotUpdateSupported: "ホットアップデート対応",
     hotUpdateRequiredRestart: "更新の適用には Cubism の再起動が必要",
     activeFiltersLabel: "適用中のフィルター：",

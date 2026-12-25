@@ -68,6 +68,7 @@ export interface PluginReleaseEntry {
   size: number;
   hotReload?: boolean;
   runtime: PluginRuntime;
+  requiresPython?: string;
 }
 
 export interface PluginEntry {
@@ -105,6 +106,7 @@ export interface PluginEntry {
   size: number;
   hotReload: boolean;
   runtime: PluginRuntime;
+  requiresPython?: string;
   sourceRevision?: string;
   releases: PluginReleaseEntry[];
   verifiedRelease: string;

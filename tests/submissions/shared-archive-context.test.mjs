@@ -1,11 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { makeZip } from "../catalog-v2/fixtures.mjs";
 import { SESSION_COOKIE_NAME, sealSession } from "../../lib/auth/session.mjs";
 import {
+  ZIP_ERROR_CODES,
+  ZipArchiveError,
+  createParsedArchiveContext,
+  createParsedArchiveContextFromEntries,
   getZipReaderMetricsForTest,
   isParsedArchiveContext,
   resetZipReaderMetricsForTest,
@@ -13,7 +18,9 @@ import {
 import { extractJarReadmes } from "../../lib/catalog-v2/readme.mjs";
 import {
   buildDeterministicJarBytes,
+  buildDeterministicJarBytesAsync,
   normalizeUploadedArchive,
+  normalizeUploadedDirectoryEntries,
 } from "../../lib/submissions/archive-normalizer.mjs";
 import { scanJarBytecode } from "../../lib/submissions/bytecode-scan.mjs";
 import { handleSubmissionsPreflight } from "../../lib/submissions/http.mjs";
@@ -118,6 +125,7 @@ function buildCleanPythonZipBytes({ vendorDir = undefined } = {}) {
     license: "MIT",
     category: "workflow",
     tags: ["python", "automation"],
+    environment: { requiresCubism: false },
     ...(vendorDir !== undefined ? { python: { requiresPython: ">=3.11", vendorDir } } : {}),
   };
 
@@ -174,11 +182,11 @@ function createHttpEnv() {
   };
 }
 
-test("normalizeUploadedArchive clean passthrough .jar skips decompressing unrelated resources and preserves exact bytes", () => {
+test("normalizeUploadedArchive clean passthrough .jar skips decompressing unrelated resources and preserves exact bytes", async () => {
   const jarBytes = buildCleanJavaJarBytes();
 
   resetZipReaderMetricsForTest();
-  const normalized = normalizeUploadedArchive({
+  const normalized = await normalizeUploadedArchive({
     bytes: jarBytes,
     fileName: "perf-demo-1.0.0.jar",
   });
@@ -195,11 +203,11 @@ test("normalizeUploadedArchive clean passthrough .jar skips decompressing unrela
   assert.ok(!metrics.readEntryNames.includes("com/perf/demo/PerfDemoPlugin.class"));
 });
 
-test("normalizeUploadedArchive clean passthrough Python .zip skips decompressing unrelated resources and preserves exact bytes", () => {
+test("normalizeUploadedArchive clean passthrough Python .zip skips decompressing unrelated resources and preserves exact bytes", async () => {
   const zipBytes = buildCleanPythonZipBytes({ vendorDir: "third_party" });
 
   resetZipReaderMetricsForTest();
-  const normalized = normalizeUploadedArchive({
+  const normalized = await normalizeUploadedArchive({
     bytes: zipBytes,
     fileName: "perf-py-1.0.0.zip",
   });
@@ -366,7 +374,7 @@ test("runSubmissionPreflight (GitHub Release path) parses central directory once
   }
 });
 
-test("non-passthrough repacked archive parses central directory at most twice (original + repacked)", async () => {
+test("non-passthrough repacked archive parses central directory once and avoids re-inflating in preflight", async () => {
   const { catalog, ownership } = createEmptyCatalogAndOwnership();
 
   // Case A: Direct upload with category override forces repack
@@ -387,7 +395,7 @@ test("non-passthrough repacked archive parses central directory at most twice (o
   const overrideBody = await overrideResp.json();
   assert.equal(overrideResp.status, 200, JSON.stringify(overrideBody));
   assert.equal(overrideBody.preview.packageNormalization.mode, "repacked-archive");
-  assert.equal(overrideMetrics.parseCentralDirectoryCalls, 2);
+  assert.equal(overrideMetrics.parseCentralDirectoryCalls, 1);
 
   // Case B: Wrapped folder ZIP forces repack
   const wrappedZip = makeZip([
@@ -435,10 +443,10 @@ test("non-passthrough repacked archive parses central directory at most twice (o
   const wrappedBody = await wrappedResp.json();
   assert.equal(wrappedResp.status, 200, JSON.stringify(wrappedBody));
   assert.equal(wrappedBody.preview.packageNormalization.mode, "repacked-archive");
-  assert.equal(wrappedMetrics.parseCentralDirectoryCalls, 2);
+  assert.equal(wrappedMetrics.parseCentralDirectoryCalls, 1);
 });
 
-test("large passthrough .jar avoids inflating multi-MiB resource blobs during normalization and preflight", () => {
+test("large passthrough .jar avoids inflating multi-MiB resource blobs during normalization and preflight", async () => {
   // Build 5 x 5 MiB = 25 MiB of incompressible-enough-for-ratio-cap resource entries (stored, method 0)
   const chunk = Buffer.alloc(5 * 1024 * 1024, 0x41);
   const largeResources = [];
@@ -476,7 +484,7 @@ test("large passthrough .jar avoids inflating multi-MiB resource blobs during no
 
   const { catalog, ownership } = createEmptyCatalogAndOwnership();
   resetZipReaderMetricsForTest();
-  const normalized = normalizeUploadedArchive({
+  const normalized = await normalizeUploadedArchive({
     bytes: largeJar,
     fileName: "large-assets-1.0.0.jar",
   });
@@ -540,4 +548,308 @@ test("standalone scanJarBytecode, scanPythonZip, and extractJarReadmes remain ba
   assert.equal(jarReadmes.en.content, "# Perf Demo Helper\n");
   const pyReadmes = extractJarReadmes(pyBytes);
   assert.equal(pyReadmes.en.content, "# Perf Python Helper\n");
+});
+
+function makeDirectPreflightInput(normalized, slug) {
+  const { catalog, ownership } = createEmptyCatalogAndOwnership();
+  return {
+    jarPathOrBytes: normalized.jarBytes,
+    archiveContext: normalized.archiveContext,
+    slug,
+    assetFileName: normalized.suggestedFileName,
+    artifactUrl: `https://github.com/turboism/turboism-plugin-directory/releases/download/submission-${slug}-1.0.0/${normalized.suggestedFileName}`,
+    releaseUrl: `https://github.com/turboism/turboism-plugin-directory/releases/tag/submission-${slug}-1.0.0`,
+    channel: "stable",
+    publishedAt: "2026-06-01T00:00:00Z",
+    sourceRevision: "d".repeat(40),
+    submitter: {
+      githubId: TEST_USER.githubId,
+      login: TEST_USER.login,
+      name: TEST_USER.name,
+      verificationReason: "direct_package_upload",
+    },
+    repository: {
+      id: 1,
+      fullName: "turboism/turboism-plugin-directory",
+      url: "https://github.com/turboism/turboism-plugin-directory",
+      defaultBranch: "main",
+      releaseTag: `submission-${slug}-1.0.0`,
+    },
+    catalog,
+    ownership,
+    repoReadmes: normalized.extractedReadmes,
+  };
+}
+
+test("all repacked and directory normalization branches return archiveContext with zero re-parse and zero re-inflation during preflight", async () => {
+  // 1. repacked-archive (Java JAR with category override)
+  {
+    const jarBytes = buildCleanJavaJarBytes();
+    resetZipReaderMetricsForTest();
+    const normalized = await normalizeUploadedArchive({
+      bytes: jarBytes,
+      fileName: "perf-demo-1.0.0.jar",
+      descriptorOverrides: { category: "modeling" },
+    });
+    assert.equal(normalized.ok, true);
+    assert.equal(normalized.normalizationMode, "repacked-archive");
+    assert.equal(isParsedArchiveContext(normalized.archiveContext), true);
+    const afterNorm = getZipReaderMetricsForTest();
+    assert.equal(afterNorm.parseCentralDirectoryCalls, 1);
+
+    const preflight = runSubmissionPreflight(makeDirectPreflightInput(normalized, "repacked-java"));
+    const afterPreflight = getZipReaderMetricsForTest();
+    assert.equal(preflight.ok, true, JSON.stringify(preflight));
+    assert.equal(afterPreflight.parseCentralDirectoryCalls, afterNorm.parseCentralDirectoryCalls);
+    assert.equal(
+      afterPreflight.readEntryCalls,
+      afterNorm.readEntryCalls,
+      "preflight must read preloaded repacked Java entries without calling inflateRawSync",
+    );
+  }
+
+  // 2. repacked-zip (Python ZIP with category override)
+  {
+    const pyZipBytes = buildCleanPythonZipBytes({ vendorDir: "third_party" });
+    resetZipReaderMetricsForTest();
+    const normalized = await normalizeUploadedArchive({
+      bytes: pyZipBytes,
+      fileName: "perf-py-1.0.0.zip",
+      descriptorOverrides: { category: "modeling" },
+    });
+    assert.equal(normalized.ok, true);
+    assert.equal(normalized.normalizationMode, "repacked-zip");
+    assert.equal(isParsedArchiveContext(normalized.archiveContext), true);
+    const afterNorm = getZipReaderMetricsForTest();
+    assert.equal(afterNorm.parseCentralDirectoryCalls, 1);
+
+    const preflight = runSubmissionPreflight(makeDirectPreflightInput(normalized, "repacked-py"));
+    const afterPreflight = getZipReaderMetricsForTest();
+    assert.equal(preflight.ok, true, JSON.stringify(preflight));
+    assert.equal(afterPreflight.parseCentralDirectoryCalls, afterNorm.parseCentralDirectoryCalls);
+    assert.equal(
+      afterPreflight.readEntryCalls,
+      afterNorm.readEntryCalls,
+      "preflight must read preloaded repacked Python entries without calling inflateRawSync",
+    );
+    assert.equal(preflight.manifest.bytecodeAudit.scannedClassCount, 2);
+  }
+
+  // 3. repacked unwrapped-nested-jar (ZIP wrapping a JAR + category override forces repack of inner JAR)
+  {
+    const innerJar = buildCleanJavaJarBytes();
+    const outerZip = makeZip([
+      { name: "release-bundle/perf-demo-1.0.0.jar", data: innerJar, method: 0 },
+      { name: "release-bundle/README.md", data: "# Outer Bundle Readme\n", method: 8 },
+    ]);
+    resetZipReaderMetricsForTest();
+    const normalized = await normalizeUploadedArchive({
+      bytes: outerZip,
+      fileName: "release-bundle.zip",
+      descriptorOverrides: { category: "modeling" },
+    });
+    assert.equal(normalized.ok, true);
+    assert.equal(normalized.normalizationMode, "unwrapped-nested-jar");
+    assert.equal(isParsedArchiveContext(normalized.archiveContext), true);
+    const afterNorm = getZipReaderMetricsForTest();
+    // 1 for outer zip + 1 for inner jar; 0 extra during preflight
+    assert.equal(afterNorm.parseCentralDirectoryCalls, 2);
+
+    const preflight = runSubmissionPreflight(
+      makeDirectPreflightInput(normalized, "repacked-nested-jar"),
+    );
+    const afterPreflight = getZipReaderMetricsForTest();
+    assert.equal(preflight.ok, true, JSON.stringify(preflight));
+    assert.equal(afterPreflight.parseCentralDirectoryCalls, afterNorm.parseCentralDirectoryCalls);
+    assert.equal(
+      afterPreflight.readEntryCalls,
+      afterNorm.readEntryCalls,
+      "preflight must not re-inflate repacked nested JAR entries",
+    );
+  }
+
+  // 4. normalizeUploadedDirectoryEntries (unpacked folder drop -> 0 central directory parses & 0 inflations total!)
+  {
+    const descriptor = {
+      format: "turboism.plugin.meta",
+      schemaVersion: 4,
+      id: "com.perf.dir-helper",
+      name: "Dir Helper",
+      version: "1.0.0",
+      description: "Directory drop plugin.",
+      entrypoints: ["com.perf.demo.PerfDemoPlugin"],
+      turboismApi: "[0.70.0,)",
+      authors: [{ name: "Archive Perf Author" }],
+      license: "MIT",
+      dependencies: [],
+      permissions: [],
+      environment: { requiresCubism: false, ui: "none" },
+      category: "workflow",
+      tags: ["automation"],
+    };
+    const dirEntries = [
+      {
+        path: "dir-helper/META-INF/MANIFEST.MF",
+        bytes: Buffer.from("Manifest-Version: 1.0\n", "utf8"),
+      },
+      {
+        path: "dir-helper/META-INF/turboism/plugin.json",
+        bytes: Buffer.from(`${JSON.stringify(descriptor, null, 2)}\n`, "utf8"),
+      },
+      {
+        path: "dir-helper/META-INF/turboism/readme/README.md",
+        bytes: Buffer.from("# Dir Helper\n", "utf8"),
+      },
+      {
+        path: "dir-helper/com/perf/demo/PerfDemoPlugin.class",
+        bytes: buildMinimalClassBytes(),
+      },
+      {
+        path: "dir-helper/assets/blob.bin",
+        bytes: Buffer.from("DIR-ASSET-DATA".repeat(256), "utf8"),
+      },
+    ];
+    resetZipReaderMetricsForTest();
+    const normalized = await normalizeUploadedDirectoryEntries({
+      entries: dirEntries,
+      folderName: "dir-helper",
+    });
+    assert.equal(normalized.ok, true);
+    assert.equal(normalized.normalizationMode, "repacked-archive");
+    assert.equal(isParsedArchiveContext(normalized.archiveContext), true);
+    const afterNorm = getZipReaderMetricsForTest();
+    assert.equal(afterNorm.parseCentralDirectoryCalls, 0);
+    assert.equal(afterNorm.readEntryCalls, 0);
+
+    const preflight = runSubmissionPreflight(makeDirectPreflightInput(normalized, "dir-helper"));
+    const afterPreflight = getZipReaderMetricsForTest();
+    assert.equal(preflight.ok, true, JSON.stringify(preflight));
+    assert.equal(afterPreflight.parseCentralDirectoryCalls, 0);
+    assert.equal(afterPreflight.readEntryCalls, 0);
+  }
+});
+
+test("buildDeterministicJarBytesAsync produces byte-identical deterministic archives across concurrent runs and passes strict ZIP checks", async () => {
+  const entries = new Map([
+    ["z/last.txt", Buffer.from("last entry payload ".repeat(128), "utf8")],
+    ["META-INF/turboism/plugin.json", Buffer.from('{"id":"com.test.det"}\n', "utf8")],
+    ["META-INF/MANIFEST.MF", Buffer.from("Manifest-Version: 1.0\n", "utf8")],
+    ["META-INF/turboism/cubism-versions.json", Buffer.from('{"versions":["5.3.0"]}\n', "utf8")],
+    ["META-INF/extra.txt", Buffer.from("meta inf extra", "utf8")],
+    ["a/empty.txt", Buffer.alloc(0)],
+    ["a/first.class", buildMinimalClassBytes()],
+    ["assets/incompressible.bin", Buffer.from([1, 2, 3, 4])],
+  ]);
+
+  // Pin the exact level-6 deterministic fixture digest so any unintentional change to
+  // DEFAULT_DEFLATE_LEVEL or ZIP header layout is caught immediately.
+  const PINNED_LEVEL6_FIXTURE_SHA256 =
+    "df3806b64e8af56ab1f5e25dc80d598ed441288ab73d09bec92b5d72e3de0b51";
+  const PINNED_LEVEL6_FIXTURE_BYTES = 1162;
+
+  const syncBytes = buildDeterministicJarBytes(entries);
+  const syncSha = createHash("sha256").update(syncBytes).digest("hex");
+  assert.equal(syncBytes.byteLength, PINNED_LEVEL6_FIXTURE_BYTES);
+  assert.equal(syncSha, PINNED_LEVEL6_FIXTURE_SHA256);
+
+  const asyncRuns = await Promise.all([
+    buildDeterministicJarBytesAsync(entries, { concurrency: 1 }),
+    buildDeterministicJarBytesAsync(entries, { concurrency: 4 }),
+    buildDeterministicJarBytesAsync(entries, { concurrency: 8 }),
+    buildDeterministicJarBytesAsync(entries),
+  ]);
+
+  for (const buf of asyncRuns) {
+    assert.equal(
+      Buffer.compare(buf, syncBytes),
+      0,
+      "async output must match sync output byte-for-byte",
+    );
+    assert.equal(createHash("sha256").update(buf).digest("hex"), syncSha);
+  }
+
+  // Strictly parse the generated archive and verify entry ordering and decompression
+  const strictContext = createParsedArchiveContext(asyncRuns[0], {
+    validateSafePaths: true,
+    rejectSymlinks: true,
+  });
+  assert.deepEqual(
+    strictContext.entries.map((e) => e.name),
+    [
+      "META-INF/MANIFEST.MF",
+      "META-INF/turboism/plugin.json",
+      "META-INF/turboism/cubism-versions.json",
+      "META-INF/extra.txt",
+      "a/empty.txt",
+      "a/first.class",
+      "assets/incompressible.bin",
+      "z/last.txt",
+    ],
+  );
+  for (const [name, expected] of entries.entries()) {
+    assert.equal(Buffer.compare(strictContext.readEntryBytes(name), expected), 0);
+  }
+});
+
+test("ParsedArchiveContext with preloadedEntryBytes still enforces maxBytes, maxCompressionRatio, and size invariants", () => {
+  const payload = Buffer.alloc(4096, 0x41);
+  const ctx = createParsedArchiveContextFromEntries({
+    bytes: Buffer.alloc(64),
+    eocd: {
+      eocdOffset: 42,
+      diskNumber: 0,
+      cdStartDisk: 0,
+      entriesOnDisk: 2,
+      totalEntries: 2,
+      cdSize: 0,
+      cdOffset: 42,
+      commentLen: 0,
+    },
+    entries: [
+      {
+        name: "bomb.txt",
+        flags: 0x0800,
+        method: 8,
+        compressedSize: 10,
+        uncompressedSize: 4096,
+        nameLen: 8,
+        extraLen: 0,
+        commentLen: 0,
+        externalAttrs: 0,
+        localOffset: 0,
+      },
+      {
+        name: "mismatch.txt",
+        flags: 0x0800,
+        method: 0,
+        compressedSize: 4,
+        uncompressedSize: 10,
+        nameLen: 12,
+        extraLen: 0,
+        commentLen: 0,
+        externalAttrs: 0,
+        localOffset: 0,
+      },
+    ],
+    preloadedEntryBytes: new Map([
+      ["bomb.txt", payload],
+      ["mismatch.txt", Buffer.from("1234", "utf8")],
+    ]),
+  });
+
+  assert.throws(
+    () => ctx.readEntryBytes("bomb.txt", { maxBytes: 1024 }),
+    (err) => err instanceof ZipArchiveError && err.code === ZIP_ERROR_CODES.ENTRY_TOO_LARGE,
+  );
+  assert.throws(
+    () => ctx.readEntryBytes("bomb.txt", { maxCompressionRatio: 100 }),
+    (err) =>
+      err instanceof ZipArchiveError && err.code === ZIP_ERROR_CODES.COMPRESSION_RATIO_EXCEEDED,
+  );
+  assert.throws(
+    () => ctx.readEntryBytes("mismatch.txt"),
+    (err) =>
+      err instanceof ZipArchiveError && err.code === ZIP_ERROR_CODES.UNCOMPRESSED_SIZE_MISMATCH,
+  );
+  assert.equal(Buffer.compare(ctx.readEntryBytes("bomb.txt", { maxBytes: 4096 }), payload), 0);
 });

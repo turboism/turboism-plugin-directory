@@ -158,13 +158,13 @@ function makeBaseOwnership() {
   };
 }
 
-test("archive-normalizer: preserves clean JAR bytes, unwraps nested JAR inside ZIP, packs zipped folder tree, and rejects RAR/uncompiled Java", () => {
+test("archive-normalizer: preserves clean JAR bytes, unwraps nested JAR inside ZIP, packs zipped folder tree, and rejects RAR/uncompiled Java", async () => {
   const entries = buildSamplePluginEntries();
   const cleanJar = buildDeterministicJarBytes(entries);
   const originalSha = sha256Hex(cleanJar);
 
   // 1. Clean .jar passthrough preserves exact bytes & SHA-256
-  const directRes = normalizeUploadedArchive({
+  const directRes = await normalizeUploadedArchive({
     bytes: cleanJar,
     fileName: "rig-helper-1.0.0.jar",
   });
@@ -185,7 +185,7 @@ test("archive-normalizer: preserves clean JAR bytes, unwraps nested JAR inside Z
       data: "# 星光绑骨助手使用说明\n\n支持拖拽文件夹直接上传。\n",
     },
   ]);
-  const unwrappedRes = normalizeUploadedArchive({
+  const unwrappedRes = await normalizeUploadedArchive({
     bytes: wrappedZip,
     fileName: "my-plugin-release.zip",
   });
@@ -201,7 +201,7 @@ test("archive-normalizer: preserves clean JAR bytes, unwraps nested JAR inside Z
     { name: "rig-helper-folder/Thumbs.db", data: "junk" },
     { name: "rig-helper-folder/README.md", data: "# Starlight Rig Helper\n" },
   ]);
-  const repackedRes = normalizeUploadedArchive({
+  const repackedRes = await normalizeUploadedArchive({
     bytes: unpackedFolderZip,
     fileName: "rig-helper-folder.zip",
   });
@@ -210,7 +210,7 @@ test("archive-normalizer: preserves clean JAR bytes, unwraps nested JAR inside Z
   assert.equal(repackedRes.descriptor.id, "com.starlight.rig-helper");
 
   // 4. Dropped directory entries (`webkitRelativePath`)
-  const folderDropRes = normalizeUploadedDirectoryEntries({
+  const folderDropRes = await normalizeUploadedDirectoryEntries({
     folderName: "rig-helper-drop",
     entries: [
       ...entries.map((e) => ({
@@ -225,7 +225,7 @@ test("archive-normalizer: preserves clean JAR bytes, unwraps nested JAR inside Z
 
   // 5. RAR5 magic bytes produce clear actionable error code
   const rarBytes = Buffer.from([0x52, 0x61, 0x72, 0x21, 0x1a, 0x07, 0x01, 0x00, 0x00]);
-  const rarRes = normalizeUploadedArchive({ bytes: rarBytes, fileName: "plugin.rar" });
+  const rarRes = await normalizeUploadedArchive({ bytes: rarBytes, fileName: "plugin.rar" });
   assert.equal(rarRes.ok, false);
   assert.equal(rarRes.code, ARCHIVE_ERROR_CODES.UNSUPPORTED_RAR_ARCHIVE);
 
@@ -237,7 +237,10 @@ test("archive-normalizer: preserves clean JAR bytes, unwraps nested JAR inside Z
       data: "package com.acme; public class Foo {}",
     },
   ]);
-  const rawSourceRes = normalizeUploadedArchive({ bytes: rawSourceZip, fileName: "my-src.zip" });
+  const rawSourceRes = await normalizeUploadedArchive({
+    bytes: rawSourceZip,
+    fileName: "my-src.zip",
+  });
   assert.equal(rawSourceRes.ok, false);
   assert.equal(rawSourceRes.code, ARCHIVE_ERROR_CODES.MISSING_PLUGIN_DESCRIPTOR);
 });

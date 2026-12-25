@@ -694,6 +694,15 @@
             "type": "boolean",
             "description": "Whether the plugin supports hot install/update without restarting Cubism."
           },
+          "runtime": {
+            "$ref": "#/components/schemas/Runtime"
+          },
+          "requiresPython": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "description": "Optional PEP 440 Python version specifier required by a Python plugin release (e.g. '>=3.10,<3.14')."
+          },
           "releaseUrl": {
             "type": "string",
             "format": "uri",

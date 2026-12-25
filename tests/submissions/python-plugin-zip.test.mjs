@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { generateKeyPairSync } from "node:crypto";
+import { generateKeyPairSync, randomBytes } from "node:crypto";
 import test from "node:test";
 import { makeZip } from "../catalog-v2/fixtures.mjs";
 import { SESSION_COOKIE_NAME, sealSession } from "../../lib/auth/session.mjs";
@@ -31,8 +31,10 @@ import {
   MAX_DESCRIPTOR_BYTES,
   MAX_JAR_ENTRIES,
   bindReleaseToDescriptor,
+  inspectJarFile,
   validateCatalogBytes,
 } from "../../lib/catalog-v2/catalog.mjs";
+import { projectCatalogToDirectory } from "../../lib/directory-view.mjs";
 import { parseZipCentralDirectory, readZipEntryBytes } from "../../lib/zip/archive-reader.mjs";
 
 const PUBLIC_ORIGIN = "https://turboism.dev";
@@ -81,6 +83,7 @@ function makePythonPluginZip(descriptorOverrides = {}) {
     language: "py",
     entry: "main.py",
     turboismApi: "[0.70.0,1.0.0)",
+    environment: { requiresCubism: false },
     authors: [{ name: "Example Samples" }],
     permissions: ["turboism.action.register"],
     ...descriptorOverrides,
@@ -121,9 +124,12 @@ function postPreflight(form) {
 
 test("Python ZIP preflight rejects a non reverse-domain plugin id", async () => {
   const zipBytes = makePythonPluginZip({ id: "py-quick-hello" });
+  const normalizedForPreflight = await normalizeUploadedArchive({
+    bytes: zipBytes,
+    fileName: "py-quick-hello.zip",
+  });
   const result = runSubmissionPreflight({
-    jarPathOrBytes: normalizeUploadedArchive({ bytes: zipBytes, fileName: "py-quick-hello.zip" })
-      .jarBytes,
+    jarPathOrBytes: normalizedForPreflight.jarBytes,
     slug: "py-quick-hello-fixed",
     assetFileName: "py-quick-hello.zip",
     artifactUrl: `https://github.com/${DIRECTORY_REPO}/releases/download/third-party-py-quick-hello-fixed-v1.0.0/py-quick-hello.zip`,
@@ -195,7 +201,7 @@ test("Python ZIP direct upload returns a canonical SubmissionManifest that inges
     findings: [],
   });
 
-  const normalized = normalizeUploadedArchive({
+  const normalized = await normalizeUploadedArchive({
     bytes: zipBytes,
     fileName: "py-quick-hello.zip",
     descriptorOverrides: { category: "development", tags: ["test"] },
@@ -359,11 +365,13 @@ test("Python ZIP direct upload submit stages a hosted .zip release and commits a
   assert.match(uploadedAssetName, /\.zip$/);
   assert.equal(
     uploadedAssetBytes.byteLength,
-    normalizeUploadedArchive({
-      bytes: zipBytes,
-      fileName: "py-quick-hello.zip",
-      descriptorOverrides: { category: "development" },
-    }).jarBytes.byteLength,
+    (
+      await normalizeUploadedArchive({
+        bytes: zipBytes,
+        fileName: "py-quick-hello.zip",
+        descriptorOverrides: { category: "development" },
+      })
+    ).jarBytes.byteLength,
   );
   assert.equal(committedManifest.release.runtime, "python");
   assert.equal(committedManifest.release.artifact.mediaType, "application/zip");
@@ -658,6 +666,7 @@ function makePythonZipWithEntries(descriptorOverrides, extraEntries = []) {
     language: "py",
     entry: "main.py",
     turboismApi: "[0.70.17,)",
+    environment: { requiresCubism: false },
     authors: [{ name: "Example Samples" }],
     permissions: ["turboism.action.register"],
     ...descriptorOverrides,
@@ -768,7 +777,7 @@ test("Python ZIP preflight rejects unknown python fields, invalid requiresPython
   assert.ok(symlinkVendorResult.errors.some((e) => e.path === "descriptor.python.vendorDir"));
 });
 
-test("official Python starter template manifest with python.requiresPython and vendorDir passes normalization and preflight", () => {
+test("official Python starter template manifest with python.requiresPython and vendorDir passes normalization and preflight", async () => {
   const starterManifest = {
     schemaVersion: 2,
     id: "com.example.starter-python",
@@ -794,7 +803,10 @@ test("official Python starter template manifest with python.requiresPython and v
     { name: "vendor/helper.py", data: "VALUE = 42\n" },
   ]);
 
-  const normalized = normalizeUploadedArchive({ bytes: zipBytes, fileName: "starter-python.zip" });
+  const normalized = await normalizeUploadedArchive({
+    bytes: zipBytes,
+    fileName: "starter-python.zip",
+  });
   assert.equal(normalized.ok, true, normalized.message);
   assert.equal(normalized.runtime, "python");
 
@@ -911,7 +923,7 @@ test("Python ZIP preflight flags dangerous vendored code and native extensions i
   assert.deepEqual(audit.undeclaredCapabilities, ["native_or_unsafe", "process_execution"]);
 });
 
-test("Python manifests with schemaVersion 3, 4, and 5 and canonical fields pass normalization and preflight", () => {
+test("Python manifests with schemaVersion 3, 4, and 5 and canonical fields pass normalization and preflight", async () => {
   for (const schemaVersion of [3, 4, 5]) {
     const manifest = {
       format: "turboism.plugin.meta",
@@ -920,7 +932,7 @@ test("Python manifests with schemaVersion 3, 4, and 5 and canonical fields pass 
       name: `Python Schema v${schemaVersion}`,
       version: "1.0.0",
       description: "Canonical Python manifest.",
-      authors: ["Example Author"],
+      authors: [{ name: "Example Author" }],
       license: "MIT",
       language: "python",
       entry: "main.py",
@@ -944,7 +956,7 @@ test("Python manifests with schemaVersion 3, 4, and 5 and canonical fields pass 
       { name: "vendor/helper.py", data: "VALUE = 1\n" },
     ]);
 
-    const normalized = normalizeUploadedArchive({
+    const normalized = await normalizeUploadedArchive({
       bytes: zipBytes,
       fileName: `py-v${schemaVersion}.zip`,
     });
@@ -982,7 +994,7 @@ test("Python manifests with schemaVersion 3, 4, and 5 and canonical fields pass 
   }
 });
 
-test("normalizeUploadedArchive applies descriptorOverrides to Python plugin.json in fast path and unpacked-folder path", () => {
+test("normalizeUploadedArchive applies descriptorOverrides to Python plugin.json in fast path and unpacked-folder path", async () => {
   const baseDescriptor = {
     schemaVersion: 2,
     id: "com.example.override-py",
@@ -1003,7 +1015,7 @@ test("normalizeUploadedArchive applies descriptorOverrides to Python plugin.json
     { name: "plugin.json", data: JSON.stringify(baseDescriptor, null, 2) },
     { name: "main.py", data: "def on_enable(ctx):\n    pass\n" },
   ]);
-  const fastNormalized = normalizeUploadedArchive({
+  const fastNormalized = await normalizeUploadedArchive({
     bytes: fastZip,
     fileName: "override-py.zip",
     descriptorOverrides: { category: "automation", tags: ["batch", "python"] },
@@ -1023,7 +1035,7 @@ test("normalizeUploadedArchive applies descriptorOverrides to Python plugin.json
     { name: "my-plugin/plugin.json", data: JSON.stringify(baseDescriptor, null, 2) },
     { name: "my-plugin/main.py", data: "def on_enable(ctx):\n    pass\n" },
   ]);
-  const wrappedNormalized = normalizeUploadedArchive({
+  const wrappedNormalized = await normalizeUploadedArchive({
     bytes: wrappedZip,
     fileName: "override-py-wrapped.zip",
     descriptorOverrides: { category: "development", tags: ["wrapped"] },
@@ -1039,7 +1051,7 @@ test("normalizeUploadedArchive applies descriptorOverrides to Python plugin.json
   assert.deepEqual(wrappedDescriptor.tags, ["wrapped"]);
 });
 
-test("Python ZIP caps reject archives exceeding 2048 entries while preserving higher Java JAR entry limits", () => {
+test("Python ZIP caps reject archives exceeding 2048 entries while preserving higher Java JAR entry limits", async () => {
   const pyEntries = [
     {
       name: "plugin.json",
@@ -1065,7 +1077,10 @@ test("Python ZIP caps reject archives exceeding 2048 entries while preserving hi
   }
   const pyZip = makeZip(pyEntries);
 
-  const normalizedPy = normalizeUploadedArchive({ bytes: pyZip, fileName: "too-many.zip" });
+  const normalizedPy = await normalizeUploadedArchive({
+    bytes: pyZip,
+    fileName: "too-many.zip",
+  });
   assert.equal(normalizedPy.ok, false);
   assert.match(normalizedPy.message, /2048/);
 
@@ -1121,16 +1136,19 @@ test("Python ZIP caps reject archives exceeding 2048 entries while preserving hi
     javaEntries.push({ name: `res/f_${i}.txt`, data: "a" });
   }
   const javaJar = makeZip(javaEntries);
-  const normalizedJava = normalizeUploadedArchive({ bytes: javaJar, fileName: "many-java.jar" });
+  const normalizedJava = await normalizeUploadedArchive({
+    bytes: javaJar,
+    fileName: "many-java.jar",
+  });
   assert.equal(normalizedJava.ok, true, normalizedJava.message);
   assert.notEqual(normalizedJava.runtime, "python");
 });
 
-test("archive normalizer and preflight uniformly reject >32 MiB packages for both .jar and .zip", () => {
+test("archive normalizer and preflight uniformly reject >32 MiB packages for both .jar and .zip", async () => {
   const thirtyTwoMiB = 32 * 1024 * 1024;
   const oversizedBytes = Buffer.alloc(thirtyTwoMiB + 1);
 
-  const normalizedJar = normalizeUploadedArchive({
+  const normalizedJar = await normalizeUploadedArchive({
     bytes: oversizedBytes,
     fileName: "oversized-1.0.0.jar",
   });
@@ -1138,7 +1156,7 @@ test("archive normalizer and preflight uniformly reject >32 MiB packages for bot
   assert.equal(normalizedJar.code, "package_too_large");
   assert.match(normalizedJar.message, /32 MiB/);
 
-  const normalizedZip = normalizeUploadedArchive({
+  const normalizedZip = await normalizeUploadedArchive({
     bytes: oversizedBytes,
     fileName: "oversized-1.0.0.zip",
   });
@@ -1174,7 +1192,555 @@ test("archive normalizer and preflight uniformly reject >32 MiB packages for bot
   );
 });
 
-test("Python ZIP enforces the 64 KiB plugin.json manifest cap in both preflight and archive-normalizer", () => {
+test("Python plugin.json enforces 64 KiB cap across normalizer, preflight, and inspectJarFile while Java JAR keeps 1 MiB", async () => {
+  const padding = randomBytes(33 * 1024).toString("hex");
+  const bigPyManifest = {
+    schemaVersion: 3,
+    id: "com.example.big-py",
+    name: "Big Python Manifest",
+    version: "1.0.0",
+    description: padding,
+    language: "python",
+    entry: "main.py",
+    environment: { requiresCubism: false },
+    authors: [{ name: "Tester" }],
+    permissions: [],
+    dependencies: [],
+  };
+  const bigPyZip = makeZip([
+    { name: "plugin.json", data: JSON.stringify(bigPyManifest) },
+    { name: "main.py", data: "def enable():\n    pass\n" },
+  ]);
+
+  const normalizedPy = await normalizeUploadedArchive({ bytes: bigPyZip, fileName: "big-py.zip" });
+  assert.equal(normalizedPy.ok, false);
+  assert.match(normalizedPy.message, /65536/);
+
+  const preflightPy = runPreflightForPythonZip(bigPyZip, "big-py");
+  assert.equal(preflightPy.ok, false);
+  assert.ok(preflightPy.errors.some((e) => e.path === "zip.descriptor"));
+
+  const inspectedPy = inspectJarFile(bigPyZip, {
+    mediaType: "application/zip",
+    sha256: "0".repeat(64),
+    descriptorSha256: "0".repeat(64),
+    size: bigPyZip.byteLength,
+  });
+  assert.equal(inspectedPy.ok, false);
+
+  // Java JAR > 64 KiB (< 1 MiB) still passes normalizer
+  const bigJavaJar = makeZip([
+    {
+      name: "META-INF/turboism/plugin.json",
+      data: JSON.stringify({
+        format: "turboism.plugin.meta",
+        schemaVersion: 5,
+        id: "com.example.big-java",
+        name: "Big Java Manifest",
+        version: "1.0.0",
+        description: padding,
+        authors: [{ name: "Tester" }],
+        license: "MIT",
+        category: "workflow",
+        tags: ["java"],
+        turboismApi: "[0.70.0,1.0.0)",
+        environment: { requiresCubism: false },
+        permissions: [],
+      }),
+    },
+  ]);
+  const normalizedJava = await normalizeUploadedArchive({
+    bytes: bigJavaJar,
+    fileName: "big-java.jar",
+  });
+  assert.equal(normalizedJava.ok, true, normalizedJava.message);
+});
+
+test("Python manifest validator rejects invalid language, malformed entry, and invalid PEP 440 requiresPython in both preflight and bindReleaseToDescriptor", () => {
+  // Invalid language
+  for (const badLang of ["ruby", "javascript", "lua"]) {
+    const zip = makePythonZipWithEntries({ language: badLang });
+    const preflight = runPreflightForPythonZip(zip, "bad-lang");
+    assert.equal(preflight.ok, false, `Expected language=${badLang} to fail preflight`);
+    assert.ok(preflight.errors.some((e) => e.path === "descriptor.language"));
+
+    const bound = bindReleaseToDescriptor(
+      {
+        version: "1.0.0",
+        turboismApi: "[0.70.17,)",
+        requiresCubism: false,
+        runtime: "python",
+        permissions: [],
+        dependencies: [],
+      },
+      "com.example.py-vendor",
+      {
+        schemaVersion: 3,
+        id: "com.example.py-vendor",
+        name: "Bad Lang",
+        version: "1.0.0",
+        language: badLang,
+        entry: "main.py",
+        turboismApi: "[0.70.17,)",
+        environment: { requiresCubism: false },
+      },
+    );
+    assert.equal(bound.ok, false);
+    assert.ok(bound.issues.some((e) => e.path === "descriptor.language"));
+  }
+
+  // Malformed entry (trailing colon, missing file, traversal, absolute)
+  for (const badEntry of ["main.py:", ":Plugin", "main.py:   ", "/main.py", "../main.py"]) {
+    const zip = makePythonZipWithEntries({ entry: badEntry });
+    const preflight = runPreflightForPythonZip(zip, "bad-entry");
+    assert.equal(preflight.ok, false, `Expected entry=${badEntry} to fail preflight`);
+    assert.ok(preflight.errors.some((e) => e.path === "descriptor.entry"));
+
+    const bound = bindReleaseToDescriptor(
+      {
+        version: "1.0.0",
+        turboismApi: "[0.70.17,)",
+        requiresCubism: false,
+        runtime: "python",
+        permissions: [],
+        dependencies: [],
+      },
+      "com.example.py-vendor",
+      {
+        schemaVersion: 3,
+        id: "com.example.py-vendor",
+        name: "Bad Entry",
+        version: "1.0.0",
+        language: "python",
+        entry: badEntry,
+        turboismApi: "[0.70.17,)",
+        environment: { requiresCubism: false },
+      },
+    );
+    assert.equal(bound.ok, false);
+    assert.ok(bound.issues.some((e) => e.path === "descriptor.entry"));
+  }
+
+  // Valid entry with symbol
+  const validSymbolZip = makePythonZipWithEntries({ entry: "main.py:create_plugin" });
+  const symbolPreflight = runPreflightForPythonZip(validSymbolZip, "valid-symbol");
+  assert.equal(symbolPreflight.ok, true, JSON.stringify(symbolPreflight.errors));
+
+  // Invalid PEP 440 requiresPython
+  for (const badSpec of [
+    "not-a-spec",
+    "~=3",
+    ">=3.10.*",
+    ">=3.10+local",
+    ">=3.10,",
+    "==3.10.a1.*",
+  ]) {
+    const zip = makePythonZipWithEntries({ python: { requiresPython: badSpec } });
+    const preflight = runPreflightForPythonZip(zip, "bad-spec");
+    assert.equal(preflight.ok, false, `Expected requiresPython=${badSpec} to fail preflight`);
+    assert.ok(preflight.errors.some((e) => e.path === "descriptor.python.requiresPython"));
+  }
+});
+
+test("Python manifest defaults requiresCubism to true when environment or requiresCubism is omitted/null and enforces v2-only legacy rules", () => {
+  // Omitted environment, empty environment {}, and requiresCubism: null all default requiresCubism to true -> preflight requires cubism-versions.json
+  for (const [label, envField] of [
+    ["omitted environment", undefined],
+    ["empty environment object", {}],
+    ["null requiresCubism", { requiresCubism: null }],
+  ]) {
+    const manifest = {
+      schemaVersion: 3,
+      id: "com.example.default-cubism",
+      name: "Default Cubism",
+      version: "1.0.0",
+      language: "python",
+      entry: "main.py",
+      authors: [{ name: "Tester" }],
+      ...(envField !== undefined ? { environment: envField } : {}),
+    };
+    const zip = makeZip([
+      { name: "plugin.json", data: JSON.stringify(manifest) },
+      { name: "main.py", data: "def enable():\n    pass\n" },
+    ]);
+    const preflight = runPreflightForPythonZip(zip, "default-cubism");
+    assert.equal(preflight.ok, false, `Expected ${label} to require cubism-versions.json`);
+    assert.ok(
+      preflight.errors.some((e) => e.path === "zip.cubismVersions"),
+      `Expected zip.cubismVersions error for ${label}, got ${JSON.stringify(preflight.errors)}`,
+    );
+
+    // bindReleaseToDescriptor agrees: expects release.requiresCubism === true
+    const boundMismatch = bindReleaseToDescriptor(
+      {
+        version: "1.0.0",
+        turboismApi: "[0.70.0,1.0.0)",
+        requiresCubism: false,
+        runtime: "python",
+        permissions: [],
+        dependencies: [],
+      },
+      "com.example.default-cubism",
+      manifest,
+    );
+    assert.equal(
+      boundMismatch.ok,
+      false,
+      `Expected ${label} to disagree with requiresCubism=false`,
+    );
+    assert.ok(
+      boundMismatch.issues.some((e) => e.path === "descriptor.environment.requiresCubism"),
+      `Expected requiresCubism binding mismatch for ${label}`,
+    );
+
+    const boundMatch = bindReleaseToDescriptor(
+      {
+        version: "1.0.0",
+        turboismApi: "[0.70.0,1.0.0)",
+        requiresCubism: true,
+        runtime: "python",
+        permissions: [],
+        dependencies: [],
+      },
+      "com.example.default-cubism",
+      manifest,
+    );
+    assert.equal(boundMatch.ok, true, `Expected ${label} to agree with requiresCubism=true`);
+  }
+
+  // Explicit environment.requiresCubism: false succeeds without cubism-versions.json
+  const explicitFalseZip = makeZip([
+    {
+      name: "plugin.json",
+      data: JSON.stringify({
+        schemaVersion: 3,
+        id: "com.example.default-cubism",
+        name: "Default Cubism",
+        version: "1.0.0",
+        language: "python",
+        entry: "main.py",
+        environment: { requiresCubism: false },
+        authors: [{ name: "Tester" }],
+      }),
+    },
+    { name: "main.py", data: "def enable():\n    pass\n" },
+  ]);
+  const explicitFalsePreflight = runPreflightForPythonZip(explicitFalseZip, "default-cubism");
+  assert.equal(explicitFalsePreflight.ok, true, JSON.stringify(explicitFalsePreflight.errors));
+  assert.equal(explicitFalsePreflight.manifest.release.requiresCubism, false);
+
+  // schemaVersion 3 rejects v2 legacy shorthands (top-level hotReload, string permissions, string authors, versionRange, optional)
+  const v3LegacyCases = [
+    {
+      field: "descriptor.hotReload",
+      override: { hotReload: true },
+    },
+    {
+      field: "descriptor.permissions[0]",
+      override: { permissions: ["turboism.action.register"] },
+    },
+    {
+      field: "descriptor.authors[0]",
+      override: { authors: ["Legacy Author"] },
+    },
+    {
+      field: "descriptor.dependencies[0].versionRange",
+      override: { dependencies: [{ id: "com.example.base", versionRange: "[1.0.0,2.0.0)" }] },
+    },
+    {
+      field: "descriptor.dependencies[0].optional",
+      override: {
+        dependencies: [{ id: "com.example.base", version: "[1.0.0,2.0.0)", optional: true }],
+      },
+    },
+  ];
+  for (const { field, override } of v3LegacyCases) {
+    const zip = makeZip([
+      {
+        name: "plugin.json",
+        data: JSON.stringify({
+          schemaVersion: 3,
+          id: "com.example.v3-strict",
+          name: "V3 Strict",
+          version: "1.0.0",
+          language: "python",
+          entry: "main.py",
+          environment: { requiresCubism: false },
+          authors: [{ name: "Tester" }],
+          permissions: [],
+          dependencies: [],
+          ...override,
+        }),
+      },
+      { name: "main.py", data: "def enable():\n    pass\n" },
+    ]);
+    const preflight = runPreflightForPythonZip(zip, "v3-strict");
+    assert.equal(preflight.ok, false, `Expected v3 legacy ${field} to fail`);
+    assert.ok(
+      preflight.errors.some((e) => e.path === field),
+      `Expected error at ${field}, got ${JSON.stringify(preflight.errors)}`,
+    );
+  }
+
+  // schemaVersion 3 binds lifecycle.hotReload in bindReleaseToDescriptor
+  const v3HotReloadOk = bindReleaseToDescriptor(
+    {
+      version: "1.0.0",
+      turboismApi: "[0.70.0,1.0.0)",
+      requiresCubism: false,
+      hotReload: true,
+      runtime: "python",
+      permissions: [],
+      dependencies: [],
+    },
+    "com.example.v3-hot",
+    {
+      schemaVersion: 3,
+      id: "com.example.v3-hot",
+      name: "V3 Hot",
+      version: "1.0.0",
+      language: "python",
+      entry: "main.py",
+      environment: { requiresCubism: false },
+      lifecycle: { hotReload: true },
+    },
+  );
+  assert.equal(v3HotReloadOk.ok, true, JSON.stringify(v3HotReloadOk.issues));
+});
+
+test("requiresPython propagates end-to-end from Python plugin.json through preflight, catalog ingestion, and directory view", async () => {
+  const zipBytes = makeZip([
+    {
+      name: "plugin.json",
+      data: JSON.stringify({
+        format: "turboism.plugin.meta",
+        schemaVersion: 3,
+        id: "com.example.py-req-e2e",
+        name: "Python Requires E2E",
+        version: "1.0.0",
+        description: "End-to-end requiresPython propagation test.",
+        authors: [{ name: "Example Author" }],
+        license: "MIT",
+        language: "python",
+        entry: "main.py:init",
+        category: "workflow",
+        tags: ["python"],
+        turboismApi: "[0.70.0,1.0.0)",
+        environment: { requiresCubism: false },
+        lifecycle: { hotReload: true },
+        python: { requiresPython: ">=3.10,<3.14" },
+        permissions: [],
+        dependencies: [],
+      }),
+    },
+    { name: "main.py", data: "def init(ctx):\n    pass\n" },
+  ]);
+
+  const normalized = await normalizeUploadedArchive({
+    bytes: zipBytes,
+    fileName: "py-req-e2e.zip",
+  });
+  assert.equal(normalized.ok, true, normalized.message);
+
+  const preflight = runPreflightForPythonZip(normalized.jarBytes, "py-req-e2e");
+  assert.equal(preflight.ok, true, JSON.stringify(preflight.errors));
+  assert.equal(preflight.manifest.release.requiresPython, ">=3.10,<3.14");
+  assert.equal(preflight.manifest.release.hotReload, true);
+
+  const ingested = ingestSubmissionManifest({
+    manifest: preflight.manifest,
+    jarPathOrBytes: normalized.jarBytes,
+    catalog: makeBaseCatalog(),
+    ownership: makeBaseOwnership(),
+  });
+  assert.equal(ingested.ok, true, JSON.stringify(ingested.errors));
+  assert.equal(validateCatalogBytes(ingested.catalogBytes).ok, true);
+  assert.equal(ingested.catalog.plugins[0].releases[0].requiresPython, ">=3.10,<3.14");
+
+  const directory = projectCatalogToDirectory(ingested.catalog);
+  assert.equal(directory.plugins[0].requiresPython, ">=3.10,<3.14");
+  assert.equal(directory.plugins[0].releases[0].requiresPython, ">=3.10,<3.14");
+});
+
+test("Python manifest enforces environment.ui allowlist and rejects unknown environment keys in preflight and bindReleaseToDescriptor", () => {
+  const baseRelease = {
+    version: "1.0.0",
+    turboismApi: "[0.70.17,)",
+    requiresCubism: false,
+    runtime: "python",
+    permissions: [],
+    dependencies: [],
+  };
+  const baseDescriptor = {
+    schemaVersion: 3,
+    id: "com.example.py-vendor",
+    name: "Env Validation",
+    version: "1.0.0",
+    language: "python",
+    entry: "main.py",
+    turboismApi: "[0.70.17,)",
+    authors: [{ name: "Tester" }],
+  };
+
+  // Allowed environment.ui values pass both preflight and bindReleaseToDescriptor
+  for (const validUi of ["none", "swing", "embedded"]) {
+    const environment = { requiresCubism: false, ui: validUi };
+    const zip = makePythonZipWithEntries({ environment });
+    const preflight = runPreflightForPythonZip(zip, `env-ui-${validUi}`);
+    assert.equal(
+      preflight.ok,
+      true,
+      `Expected environment.ui="${validUi}" to pass preflight: ${JSON.stringify(preflight.errors)}`,
+    );
+
+    const bound = bindReleaseToDescriptor(baseRelease, baseDescriptor.id, {
+      ...baseDescriptor,
+      environment,
+    });
+    assert.equal(
+      bound.ok,
+      true,
+      `Expected environment.ui="${validUi}" to pass bindReleaseToDescriptor: ${JSON.stringify(bound.issues)}`,
+    );
+  }
+
+  // Invalid environment.ui values fail both preflight and bindReleaseToDescriptor
+  for (const invalidUi of ["qt", "gtk", "", 123, null]) {
+    const environment = { requiresCubism: false, ui: invalidUi };
+    const zip = makePythonZipWithEntries({ environment });
+    const preflight = runPreflightForPythonZip(zip, "env-ui-invalid");
+    assert.equal(
+      preflight.ok,
+      false,
+      `Expected environment.ui=${JSON.stringify(invalidUi)} to fail preflight`,
+    );
+    assert.ok(
+      preflight.errors.some((e) => e.path === "descriptor.environment.ui"),
+      `Expected descriptor.environment.ui error for ${JSON.stringify(invalidUi)}, got ${JSON.stringify(preflight.errors)}`,
+    );
+
+    const bound = bindReleaseToDescriptor(baseRelease, baseDescriptor.id, {
+      ...baseDescriptor,
+      environment,
+    });
+    assert.equal(
+      bound.ok,
+      false,
+      `Expected environment.ui=${JSON.stringify(invalidUi)} to fail bindReleaseToDescriptor`,
+    );
+    assert.ok(
+      bound.issues.some((e) => e.path === "descriptor.environment.ui"),
+      `Expected descriptor.environment.ui binding error for ${JSON.stringify(invalidUi)}, got ${JSON.stringify(bound.issues)}`,
+    );
+  }
+
+  // Unknown environment keys fail both preflight and bindReleaseToDescriptor
+  for (const [unknownKey, unknownValue] of [
+    ["headless", true],
+    ["platform", "windows"],
+    ["cubism", "5.0"],
+  ]) {
+    const environment = { requiresCubism: false, [unknownKey]: unknownValue };
+    const zip = makePythonZipWithEntries({ environment });
+    const preflight = runPreflightForPythonZip(zip, `env-unknown-${unknownKey}`);
+    assert.equal(
+      preflight.ok,
+      false,
+      `Expected unknown environment key "${unknownKey}" to fail preflight`,
+    );
+    assert.ok(
+      preflight.errors.some(
+        (e) =>
+          e.path === "descriptor.environment" &&
+          e.message.includes(`unknown environment field "${unknownKey}"`),
+      ),
+      `Expected unknown environment field "${unknownKey}" error, got ${JSON.stringify(preflight.errors)}`,
+    );
+
+    const bound = bindReleaseToDescriptor(baseRelease, baseDescriptor.id, {
+      ...baseDescriptor,
+      environment,
+    });
+    assert.equal(
+      bound.ok,
+      false,
+      `Expected unknown environment key "${unknownKey}" to fail bindReleaseToDescriptor`,
+    );
+    assert.ok(
+      bound.issues.some(
+        (e) =>
+          e.path === "descriptor.environment" &&
+          e.message.includes(`unknown environment field "${unknownKey}"`),
+      ),
+      `Expected unknown environment field "${unknownKey}" binding error, got ${JSON.stringify(bound.issues)}`,
+    );
+  }
+});
+
+test("requiresPython binding normalizes whitespace around commas for equivalent specifiers", () => {
+  const spacedZip = makePythonZipWithEntries({
+    python: { requiresPython: ">=3.10, <3.14" },
+  });
+  const compactZip = makePythonZipWithEntries({
+    python: { requiresPython: ">=3.10,<3.14" },
+  });
+
+  const spacedPreflight = runPreflightForPythonZip(spacedZip, "py-spec-spaced");
+  assert.equal(spacedPreflight.ok, true, JSON.stringify(spacedPreflight.errors));
+  assert.equal(spacedPreflight.manifest.release.requiresPython, ">=3.10,<3.14");
+
+  const compactPreflight = runPreflightForPythonZip(compactZip, "py-spec-compact");
+  assert.equal(compactPreflight.ok, true, JSON.stringify(compactPreflight.errors));
+  assert.equal(compactPreflight.manifest.release.requiresPython, ">=3.10,<3.14");
+
+  const makeRelease = (requiresPython) => ({
+    version: "1.0.0",
+    turboismApi: "[0.70.17,)",
+    requiresCubism: false,
+    requiresPython,
+    runtime: "python",
+    permissions: [],
+    dependencies: [],
+  });
+  const makeDescriptor = (requiresPython) => ({
+    schemaVersion: 3,
+    id: "com.example.py-vendor",
+    name: "Spec Whitespace",
+    version: "1.0.0",
+    language: "python",
+    entry: "main.py",
+    turboismApi: "[0.70.17,)",
+    environment: { requiresCubism: false },
+    python: { requiresPython },
+  });
+
+  for (const [descriptorSpec, releaseSpec] of [
+    [">=3.10, <3.14", ">=3.10,<3.14"],
+    [">=3.10,<3.14", ">=3.10, <3.14"],
+    [">= 3.10 , < 3.14", ">=3.10,<3.14"],
+  ]) {
+    const bound = bindReleaseToDescriptor(
+      makeRelease(releaseSpec),
+      "com.example.py-vendor",
+      makeDescriptor(descriptorSpec),
+    );
+    assert.equal(
+      bound.ok,
+      true,
+      `Expected "${descriptorSpec}" and "${releaseSpec}" to match: ${JSON.stringify(bound.issues)}`,
+    );
+  }
+
+  const mismatch = bindReleaseToDescriptor(
+    makeRelease(">=3.11,<3.14"),
+    "com.example.py-vendor",
+    makeDescriptor(">=3.10, <3.14"),
+  );
+  assert.equal(mismatch.ok, false);
+  assert.ok(mismatch.issues.some((e) => e.path === "descriptor.python.requiresPython"));
+});
+
+test("Python ZIP enforces the 64 KiB plugin.json manifest cap in both preflight and archive-normalizer", async () => {
   const maxBytes = publishContract.artifacts.python.maxDescriptorBytes;
   assert.equal(maxBytes, 64 * 1024);
 
@@ -1185,7 +1751,7 @@ test("Python ZIP enforces the 64 KiB plugin.json manifest cap in both preflight 
       name: "Manifest Size Test",
       version: "1.0.0",
       description: "Checks 64 KiB manifest boundary.",
-      authors: ["Tester"],
+      authors: [{ name: "Tester" }],
       license: "MIT",
       language: "python",
       entry: "main.py",
@@ -1214,7 +1780,10 @@ test("Python ZIP enforces the 64 KiB plugin.json manifest cap in both preflight 
     { name: "plugin.json", data: exact64KiB },
     { name: "main.py", data: "def on_enable(ctx):\n    pass\n" },
   ]);
-  const normalizedExact = normalizeUploadedArchive({ bytes: exactZip, fileName: "exact-64k.zip" });
+  const normalizedExact = await normalizeUploadedArchive({
+    bytes: exactZip,
+    fileName: "exact-64k.zip",
+  });
   assert.equal(normalizedExact.ok, true, normalizedExact.message);
   const preflightExact = runPreflightForPythonZip(exactZip, "manifest-size-exact");
   assert.equal(preflightExact.ok, true, JSON.stringify(preflightExact.errors));
@@ -1225,7 +1794,10 @@ test("Python ZIP enforces the 64 KiB plugin.json manifest cap in both preflight 
     { name: "plugin.json", data: over64KiB },
     { name: "main.py", data: "def on_enable(ctx):\n    pass\n" },
   ]);
-  const normalizedOver = normalizeUploadedArchive({ bytes: overZip, fileName: "over-64k.zip" });
+  const normalizedOver = await normalizeUploadedArchive({
+    bytes: overZip,
+    fileName: "over-64k.zip",
+  });
   assert.equal(normalizedOver.ok, false);
   assert.equal(normalizedOver.code, "package_too_large");
   assert.match(normalizedOver.message, /65536/);
@@ -1340,6 +1912,7 @@ test("Python archive normalizer returns passthrough-zip for clean root ZIP and r
     language: "py",
     entry: "main.py",
     turboismApi: "[0.70.0,1.0.0)",
+    environment: { requiresCubism: false },
     authors: [{ name: "Example Samples" }],
     permissions: [],
   };
@@ -1350,7 +1923,7 @@ test("Python archive normalizer returns passthrough-zip for clean root ZIP and r
     { name: "main.py", data: "def enable():\n    pass\n" },
     { name: "vendor/dep.py", data: "X = 1\n" },
   ]);
-  const passthroughRes = normalizeUploadedArchive({
+  const passthroughRes = await normalizeUploadedArchive({
     bytes: rootZip,
     fileName: "norm-modes.zip",
   });
@@ -1375,7 +1948,7 @@ test("Python archive normalizer returns passthrough-zip for clean root ZIP and r
   assert.equal(passthroughBody.preview.bytecodeAudit.vendoredFileCount, 1);
 
   // 2. Root plugin.json .zip with descriptor overrides (mutated) -> repacked-zip
-  const mutatedRes = normalizeUploadedArchive({
+  const mutatedRes = await normalizeUploadedArchive({
     bytes: rootZip,
     fileName: "norm-modes.zip",
     descriptorOverrides: { category: "workflow", tags: ["python"] },
@@ -1386,7 +1959,7 @@ test("Python archive normalizer returns passthrough-zip for clean root ZIP and r
 
   // 3. Wrapped Python .zip (outer directory) -> repacked-zip
   const wrappedZip = makePythonPluginZip({ id: "com.example.wrapped-norm" });
-  const wrappedRes = normalizeUploadedArchive({
+  const wrappedRes = await normalizeUploadedArchive({
     bytes: wrappedZip,
     fileName: "wrapped-norm.zip",
   });
@@ -1407,7 +1980,7 @@ test("Python archive normalizer returns passthrough-zip for clean root ZIP and r
   assert.equal(wrappedBody.preview.packageNormalization.mode, "repacked-zip");
 
   // 4. Local Python directory upload -> repacked-zip
-  const dirRes = normalizeUploadedDirectoryEntries({
+  const dirRes = await normalizeUploadedDirectoryEntries({
     folderName: "my-python-plugin",
     entries: [
       {

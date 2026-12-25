@@ -16,6 +16,7 @@ export function scanPythonSource(
 ): PythonSourceScanResult;
 
 export function scanPythonZip(
-  zipPathOrBytes: string | Buffer | Uint8Array,
+  zipPathOrBytes: string | Buffer | Uint8Array | Record<string, unknown>,
   declaredPermissions?: readonly DeclaredPermissionInput[],
+  options?: { vendorDir?: string | null; archiveContext?: Record<string, unknown> },
 ): BytecodeAuditReport;

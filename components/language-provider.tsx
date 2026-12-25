@@ -22,6 +22,7 @@ export type AuthCopy = {
   signOut: string;
   signingOut: string;
   oauthUnavailable: string;
+  otherProvidersUnavailable: string;
   oauthErrorTitle: string;
   oauthErrorAccessDenied: string;
   oauthErrorAccessDeniedGeneric: string;
@@ -429,7 +430,7 @@ const copy: Record<Language, Copy> = {
       development: "개발",
     },
     auth: {
-      loadingSession: "GitHub 로그인 상태 확인 중...",
+      loadingSession: "로그인 상태 확인 중...",
       signInWithGitHub: "GitHub로 로그인",
       signInWithDiscord: "Discord로 로그인",
       signInWithGoogle: "Google로 로그인",
@@ -443,6 +444,7 @@ const copy: Record<Language, Copy> = {
       signOut: "로그아웃",
       signingOut: "로그아웃 중...",
       oauthUnavailable: "현재 서버에 로그인 수단이 설정되어 있지 않습니다.",
+      otherProvidersUnavailable: "다른 로그인 수단은 현재 환경에서 비활성화되어 있습니다.",
       oauthErrorTitle: "로그인을 완료하지 못했습니다",
       oauthErrorAccessDenied:
         "{provider} 인증이 취소되었습니다. 다시 시도하거나 다른 로그인 방법을 선택하세요.",
@@ -707,7 +709,7 @@ const copy: Record<Language, Copy> = {
       development: "Development",
     },
     auth: {
-      loadingSession: "Checking GitHub session...",
+      loadingSession: "Checking sign-in session...",
       signInWithGitHub: "Sign in with GitHub",
       signInWithDiscord: "Sign in with Discord",
       signInWithGoogle: "Sign in with Google",
@@ -721,6 +723,7 @@ const copy: Record<Language, Copy> = {
       signOut: "Sign out",
       signingOut: "Signing out...",
       oauthUnavailable: "Sign-in providers are not configured on this server.",
+      otherProvidersUnavailable: "Other sign-in methods are not enabled in this environment.",
       oauthErrorTitle: "Sign-in did not complete",
       oauthErrorAccessDenied:
         "{provider} authorization was canceled. You can try again or choose another sign-in method.",
@@ -978,7 +981,7 @@ const copy: Record<Language, Copy> = {
       development: "开发",
     },
     auth: {
-      loadingSession: "正在检查 GitHub 登录状态...",
+      loadingSession: "正在检查登录状态...",
       signInWithGitHub: "GitHub 登录",
       signInWithDiscord: "Discord 登录",
       signInWithGoogle: "Google 登录",
@@ -992,6 +995,7 @@ const copy: Record<Language, Copy> = {
       signOut: "退出",
       signingOut: "正在退出...",
       oauthUnavailable: "当前服务器尚未配置登录渠道。",
+      otherProvidersUnavailable: "其他登录方式在当前环境暂未启用。",
       oauthErrorTitle: "登录未完成",
       oauthErrorAccessDenied: "你已取消 {provider} 授权。你可以重试登录或切换其他登录方式。",
       oauthErrorAccessDeniedGeneric: "授权已取消。你可以重试登录或切换其他登录方式。",
@@ -1249,7 +1253,7 @@ const copy: Record<Language, Copy> = {
       development: "開発",
     },
     auth: {
-      loadingSession: "GitHub セッションを確認中...",
+      loadingSession: "サインイン状態を確認中...",
       signInWithGitHub: "GitHub でサインイン",
       signInWithDiscord: "Discord でサインイン",
       signInWithGoogle: "Google でサインイン",
@@ -1263,6 +1267,7 @@ const copy: Record<Language, Copy> = {
       signOut: "サインアウト",
       signingOut: "サインアウト中...",
       oauthUnavailable: "このサーバーではサインイン方法が設定されていません。",
+      otherProvidersUnavailable: "その他のサインイン方法は現在の環境では無効です。",
       oauthErrorTitle: "サインインが完了しませんでした",
       oauthErrorAccessDenied:
         "{provider} の認証がキャンセルされました。もう一度試すか、別のログイン方法を選択してください。",

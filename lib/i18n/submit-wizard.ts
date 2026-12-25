@@ -48,6 +48,11 @@ export type SubmitWizardCopy = {
   selectAssetLabel: string;
   optionalFieldsTitle: string;
   slugOverrideLabel: string;
+  slugOverridePlaceholder: string;
+  slugExistingLockedHint: string;
+  slugCollisionRecoveryTitle: string;
+  slugCollisionRetryButton: string;
+  slugCollisionRetrying: string;
   slugOverrideHint: string;
   categoryFromManifestOption: string;
   supportUrlHint: string;
@@ -141,21 +146,21 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
       "repacked-zip": "폴더/ZIP 구조 자동 정규화 Python ZIP 패키징",
     },
     authorOverrideHint:
-      "공개 목록에 표시되는 이름입니다. 소유권은 인증된 GitHub 계정에 안전하게 귀속됩니다.",
+      "공개 목록에 표시되는 이름입니다. 소유권은 인증된 게시자 계정에 안전하게 귀속됩니다.",
     homepageUrlHint:
       "HTTPS URL만 허용됩니다. GitHub 저장소가 없는 직접 업로드 시 소개 페이지로 표시됩니다.",
     loginRequiredTitle: "계속하려면 로그인하세요",
     loginRequiredIntro:
-      "Turboism 플러그인 디렉터리는 검토 기반 큐레이션 디렉터리입니다. Git을 몰라도 로그인 후 .jar / .zip / 폴더를 직접 업로드하면 봇이 심사 PR을 자동으로 생성합니다.",
+      "Turboism 플러그인 디렉터리는 큐레이션 플러그인 디렉터리입니다. 지원하는 계정으로 로그인해 본인 확인을 마치면 Git을 몰라도 .jar / .zip / 폴더를 직접 업로드할 수 있으며, App Bot이 자동으로 검증·병합하여 게시합니다.",
     eligibilityTitle: "제출 요건",
     eligibilityItems: [
       "직접 업로드(.jar / .zip / 폴더) 또는 공개 GitHub Release 중 원하는 방식을 사용할 수 있습니다.",
-      "패키지(정규화 후 Java .jar 32 MiB 이하, Python .zip 32 MiB 이하·압축 해제 128 MiB·2,048개 항목 이하; 현재 데스크톱 카탈로그 검증기 호환을 위해 16 MiB 이하 권장)에 Java Schema v3/v4/v5 META-INF/turboism/plugin.json 또는 Python Schema v2/v3/v4/v5 plugin.json과 명확한 라이선스가 포함되어야 합니다.",
+      "패키지(정규화 후 Java .jar 32 MiB 이하, Python .zip 32 MiB 이하·압축 해제 128 MiB·2,048개 항목 이하; 현재 데스크톱 카탈로그 검증기 호환을 위해 16 MiB 이하 권장)에 유효한 META-INF/turboism/plugin.json 또는 plugin.json 매니페스트 파일과 명확한 라이선스가 포함되어야 합니다.",
       "역방향 도메인 ID는 dev.turboism.* 또는 예약된 경로명을 사용할 수 없으며, 공식 사칭 닉네임은 차단됩니다.",
     ],
     minimalPermissionsTitle: "최소 권한 안내",
     minimalPermissionsBody:
-      "로그인 시 공개 GitHub 프로필(read:user)만 읽으며 저장소 쓰기 권한은 요구하지 않습니다. 호스팅 릴리스 스테이징과 심사 PR은 디렉터리 봇이 대신 처리합니다.",
+      "로그인 시 게시자 계정 확인을 위한 기본 공개 프로필 정보만 요청하며 저장소 쓰기 권한은 요구하지 않습니다. 호스팅 릴리스 스테이징과 자동 검증·병합 게시는 디렉터리 App Bot이 대신 처리합니다.",
     selectRepositoryLabel: "저장소 선택",
     loadingRepos: "공개 저장소 목록을 불러오는 중...",
     repoDropdownLabel: "내 공개 저장소",
@@ -181,7 +186,12 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
     selectReleaseLabel: "대상 릴리스 태그",
     selectAssetLabel: "플러그인 자산 (.jar / .zip)",
     optionalFieldsTitle: "플러그인 라우팅 및 표시 정보",
-    slugOverrideLabel: "디렉터리 슬러그 (필수)",
+    slugOverrideLabel: "디렉터리 슬러그 (선택)",
+    slugOverridePlaceholder: "예: my-plugin",
+    slugExistingLockedHint: "기존 등록 플러그인 슬러그({slug})를 사용합니다.",
+    slugCollisionRecoveryTitle: "다른 디렉터리 슬러그를 입력하고 다시 시도",
+    slugCollisionRetryButton: "다시 검증 후 게시",
+    slugCollisionRetrying: "다시 검증 후 게시 중...",
     categoryFromManifestOption: "plugin.json 기본값 유지",
     slugOverrideHint:
       "소문자 kebab-case. 비워 두면 플러그인 ID 또는 저장소 이름에서 자동 생성됩니다.",
@@ -194,7 +204,7 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
     verifyingChunksProgress: "조각 병합 및 바이트코드 사전 검사 중...",
     preflightIssuesTitle: "사전 검사 항목을 통과하지 못했습니다",
     backToStep1: "1단계로 돌아가기",
-    l1ContractTitle: "L1 계약 및 소유권 잠금 검증",
+    l1ContractTitle: "패키지 및 소유권 확인",
     firstClaimBadge: "최초 소유권 등록",
     updateReleaseBadge: "기존 소유 플러그인 버전 업데이트",
     slugLabel: "URL 슬러그",
@@ -204,9 +214,9 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
     sourceRevisionLabel: "소스 / 스테이징 커밋 SHA",
     artifactSizeLabel: "패키지 크기 / SHA-256",
     pythonAuditNotice:
-      "Python 패키지는 L2 Python AST 정적 기능 스캔(파일당 2 MiB, 전체 Python 소스 16 MiB, 최대 512개 파일, AST 깊이 128)을 거쳐 감지된 민감 호출과 선언 권한을 대조합니다.",
-    l2AuditTitle: "L2 바이트코드 정적 권한 감사",
-    l2PythonAuditTitle: "L2 Python AST 정적 권한 감사",
+      "Python 패키지는 자동 정적 보안 검사(파일당 2 MiB, 전체 Python 소스 16 MiB, 최대 512개 파일, 구문 깊이 128)를 거쳐 감지된 민감 호출과 선언 권한을 대조합니다.",
+    l2AuditTitle: "Java 보안 및 권한 정적 검사",
+    l2PythonAuditTitle: "Python 보안 및 권한 정적 검사",
     scannedClassesLabel: "검사된 클래스 수",
     scannedPythonFilesLabel: "검사된 .py 파일 수",
     vendoredPythonFilesLabel: "건너뛴 외부 의존성 파일 수",
@@ -287,21 +297,21 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
       "repacked-zip": "Normalized & packed into a Python ZIP from folder / ZIP tree",
     },
     authorOverrideHint:
-      "Shown publicly on directory cards while keeping ownership bound to your verified GitHub ID.",
+      "Shown publicly on directory cards while keeping ownership bound to your verified publisher account.",
     homepageUrlHint:
       "Any public HTTPS URL. Defaults to your repository or plugin.json website when omitted.",
     loginRequiredTitle: "Sign in to continue",
     loginRequiredIntro:
-      "Turboism Plugins is a Curated Plugin Directory. Sign in once to verify your identity—you can then upload a .jar, .zip, or folder directly without knowing Git, and our bot opens the review pull request for you.",
+      "Turboism Plugins is a Curated Plugin Directory. Sign in with any supported provider to verify your identity—you can then upload a .jar, .zip, or folder directly without knowing Git, and our App Bot validates, merges, and publishes it automatically.",
     eligibilityTitle: "Admission requirements",
     eligibilityItems: [
       "Submit either via Direct Package Upload (.jar, .zip, or unpacked folder) or from an active public GitHub Release.",
-      "Built plugin package (normalized Java .jar <= 32 MiB; Python .zip <= 32 MiB compressed, 128 MiB uncompressed, 2,048 entries; <= 16 MiB recommended for the current desktop catalog verifier) containing Java Schema v3/v4/v5 META-INF/turboism/plugin.json or Python Schema v2/v3/v4/v5 plugin.json and a clear license.",
+      "Built plugin package (normalized Java .jar <= 32 MiB; Python .zip <= 32 MiB compressed, 128 MiB uncompressed, 2,048 entries; <= 16 MiB recommended for the current desktop catalog verifier) containing a valid META-INF/turboism/plugin.json or plugin.json descriptor and a clear license.",
       "Reverse-domain plugin id outside dev.turboism.* and retired first-party IDs; display nicknames cannot impersonate official brands.",
     ],
     minimalPermissionsTitle: "Least-privilege OAuth scope",
     minimalPermissionsBody:
-      "Sign-in requests read:user only to verify your public GitHub identity. We never request repository write access; the directory bot stages hosted releases and opens the review pull request.",
+      "Sign-in only requests basic profile identity to verify your publisher account and never asks for repository write access. Our App Bot handles hosted release staging, automated checks, and publication.",
     selectRepositoryLabel: "Choose repository",
     loadingRepos: "Loading your public repositories...",
     repoDropdownLabel: "Your public repositories",
@@ -326,7 +336,12 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
     selectReleaseLabel: "Target release tag",
     selectAssetLabel: "Release asset (.jar / .zip)",
     optionalFieldsTitle: "Plugin routing & creator profile",
-    slugOverrideLabel: "Directory slug (required)",
+    slugOverrideLabel: "Directory slug (optional)",
+    slugOverridePlaceholder: "e.g. my-plugin",
+    slugExistingLockedHint: "Using existing cataloged plugin slug ({slug}).",
+    slugCollisionRecoveryTitle: "Choose a different directory slug",
+    slugCollisionRetryButton: "Re-verify & publish",
+    slugCollisionRetrying: "Re-verifying & publishing...",
     categoryFromManifestOption: "Use category from plugin.json",
     slugOverrideHint:
       "Lowercase kebab-case. Derived automatically from plugin ID or repo name if left blank.",
@@ -339,7 +354,7 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
     verifyingChunksProgress: "Reassembling chunks & auditing bytecode...",
     preflightIssuesTitle: "Preflight inspection failed",
     backToStep1: "Back to Step 1",
-    l1ContractTitle: "L1 Contract & Ownership Lock",
+    l1ContractTitle: "Package & Ownership Check",
     firstClaimBadge: "First-time plugin claim",
     updateReleaseBadge: "New release for claimed plugin",
     slugLabel: "Slug",
@@ -349,9 +364,9 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
     sourceRevisionLabel: "Source / Staging commit SHA",
     artifactSizeLabel: "Package size / SHA-256",
     pythonAuditNotice:
-      "Python packages undergo the L2 Python AST capability scan (up to 2 MiB per .py file, 16 MiB total Python source, 512 files, AST depth 128) to check detected sensitive calls against declared permissions.",
-    l2AuditTitle: "L2 Bytecode Capability Audit",
-    l2PythonAuditTitle: "L2 Python AST Capability Audit",
+      "Python packages undergo automated static security analysis (up to 2 MiB per .py file, 16 MiB total Python source, 512 files, syntax depth 128) to compare detected sensitive calls against declared permissions.",
+    l2AuditTitle: "Java Security & Permission Static Check",
+    l2PythonAuditTitle: "Python Security & Permission Static Check",
     scannedClassesLabel: "Scanned .class files",
     scannedPythonFilesLabel: "Scanned .py files",
     vendoredPythonFilesLabel: "Skipped vendored files",
@@ -430,21 +445,21 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
       "repacked-zip": "已将文件夹/ZIP 目录树自动标准化封装为 Python ZIP",
     },
     authorOverrideHint:
-      "在插件市场与桌面端公开展示的创作者昵称；底层归属权仍安全绑定至您登录的 GitHub 账号 ID。",
+      "在插件市场与桌面端公开展示的创作者昵称；底层归属权仍安全绑定至您登录的发布者账号。",
     homepageUrlHint:
       "支持任意公开 HTTPS 网址；未建 GitHub 仓库直接上传时可用于展示您的作品主页或发布帖。",
     loginRequiredTitle: "请先登录后提交",
     loginRequiredIntro:
-      "本站点是经审核的插件目录（Curated Plugin Directory）。只需登录一次核验创作者身份，无需会用 Git 命令行或建库发版，直接上传 .jar / .zip / 文件夹即可由机器人自动创建审核 PR。",
+      "Turboism 插件目录是面向社区的精选插件目录。使用任意已启用的账号登录核验身份后，无需掌握 Git 命令行，直接上传 .jar / .zip / 文件夹即可由 App 机器人自动校验、合入并发布。",
     eligibilityTitle: "目录准入要求",
     eligibilityItems: [
       "支持「直接上传本地 .jar / .zip / 文件夹」或「从公开 GitHub Release 导入」两种方式。",
-      "构建产物（规范化后 Java .jar <= 32 MiB，Python .zip <= 32 MiB 压缩 / 128 MiB 解压 / 2,048 个条目；兼容当前桌面端目录校验器建议 <= 16 MiB）须内含合法的 Java Schema v3/v4/v5 META-INF/turboism/plugin.json 或 Python Schema v2/v3/v4/v5 plugin.json 与明确许可证。",
+      "构建产物（规范化后 Java .jar <= 32 MiB，Python .zip <= 32 MiB 压缩 / 128 MiB 解压 / 2,048 个条目；兼容当前桌面端目录校验器建议 <= 16 MiB）须内含合法的 META-INF/turboism/plugin.json 或 plugin.json 描述文件与明确许可证。",
       "反向域名 plugin.id 不得占用 dev.turboism.* 等保留命名空间，自定义昵称不得冒充官方标识。",
     ],
     minimalPermissionsTitle: "最小权限说明",
     minimalPermissionsBody:
-      "GitHub 登录仅请求 read:user 读取公开身份，绝不申请仓库写入权限；托管 Release 归档与审核 Pull Request 均由目录机器人自动代劳。",
+      "登录仅请求基础公开身份信息用于核验发布者账号，绝不申请仓库写入权限；托管 Release 归档、自动校验与合入发布均由目录 App 机器人代劳。",
     selectRepositoryLabel: "选择仓库",
     loadingRepos: "正在加载公开仓库列表...",
     repoDropdownLabel: "我的公开仓库",
@@ -469,7 +484,12 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
     selectReleaseLabel: "目标 Release Tag",
     selectAssetLabel: "构建产物 (.jar / .zip)",
     optionalFieldsTitle: "目录路由与展示信息配置",
-    slugOverrideLabel: "目录路由 Slug（必填）",
+    slugOverrideLabel: "目录路由 Slug（可选）",
+    slugOverridePlaceholder: "例如：my-plugin",
+    slugExistingLockedHint: "当前将沿用已收录插件的路由 Slug（{slug}）。",
+    slugCollisionRecoveryTitle: "更换目录路由 Slug 后重试",
+    slugCollisionRetryButton: "重新验证并提交",
+    slugCollisionRetrying: "正在重新验证并提交...",
     categoryFromManifestOption: "保持 plugin.json 中的分类",
     slugOverrideHint: "小写 kebab-case；留空则根据插件 ID 或仓库名自动推导。",
     supportUrlHint: "支持任意公开 HTTPS 链接（如问答贴、社区主页、反馈表单或 Issues）。",
@@ -481,7 +501,7 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
     verifyingChunksProgress: "正在服务端重组分片并执行字节码安全预检...",
     preflightIssuesTitle: "预检未通过",
     backToStep1: "返回上一步",
-    l1ContractTitle: "L1 契约与归属锁定校验",
+    l1ContractTitle: "插件包与归属确认",
     firstClaimBadge: "首次认领插件",
     updateReleaseBadge: "已认领插件新版本",
     slugLabel: "路由 Slug",
@@ -491,9 +511,9 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
     sourceRevisionLabel: "源码 / 托管锚点 SHA",
     artifactSizeLabel: "包体积 / SHA-256",
     pythonAuditNotice:
-      "Python 插件包会执行 L2 Python AST 静态能力扫描（单 .py 文件 2 MiB、Python 源码总计 16 MiB、最多 512 个文件、AST 深度 128），核对检测到的敏感调用与已声明权限。",
-    l2AuditTitle: "L2 字节码静态能力审计",
-    l2PythonAuditTitle: "L2 Python AST 静态能力审计",
+      "Python 插件包会执行静态安全检查（单 .py 文件 2 MiB、Python 源码总计 16 MiB、最多 512 个文件、语法深度 128），核对检测到的敏感调用与已声明权限。",
+    l2AuditTitle: "Java 安全与权限静态检查",
+    l2PythonAuditTitle: "Python 安全与权限静态检查",
     scannedClassesLabel: "已扫描 .class 数量",
     scannedPythonFilesLabel: "已扫描 .py 文件数",
     vendoredPythonFilesLabel: "已跳过第三方依赖文件数",
@@ -574,21 +594,21 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
       "repacked-zip": "フォルダ / ZIP ツリーから正規化 Python ZIP を自動生成",
     },
     authorOverrideHint:
-      "ディレクトリ上で公開表示される名前です。所有権は認証済み GitHub ID に安全に紐づきます。",
+      "ディレクトリ上で公開表示される名前です。所有権は認証済みの公開者アカウントに安全に紐づきます。",
     homepageUrlHint:
       "任意の公開 HTTPS URL を指定できます。GitHub リポジトリを使わない直接アップロード時に便利です。",
     loginRequiredTitle: "続行するにはサインインしてください",
     loginRequiredIntro:
-      "サインインして本人確認を行えば、Git の知識がなくても .jar / .zip / フォルダを直接アップロードして App Bot 経由で自動公開できます。",
+      "対応するアカウントでサインインして本人確認を行えば、Git の知識がなくても .jar / .zip / フォルダを直接アップロードし、App Bot による自動検証・マージで公開できます。",
     eligibilityTitle: "掲載要件",
     eligibilityItems: [
       "直接パッケージアップロード（.jar / .zip / フォルダ）または公開 GitHub リリースのいずれかで提出できます。",
-      "パッケージ（正規化後 Java .jar 32 MiB 以下、Python .zip 圧縮 32 MiB 以下・展開後 128 MiB 以下・2,048 エントリ以下、現行デスクトップカタログ検証器向けに 16 MiB 以下推奨）に Java Schema v3/v4/v5 の META-INF/turboism/plugin.json または Python Schema v2/v3/v4/v5 の plugin.json と明確なライセンスが含まれていること。",
+      "パッケージ（正規化後 Java .jar 32 MiB 以下、Python .zip 圧縮 32 MiB 以下・展開後 128 MiB 以下・2,048 エントリ以下、現行デスクトップカタログ検証器向けに 16 MiB 以下推奨）に有効な META-INF/turboism/plugin.json または plugin.json 記述ファイルと明確なライセンスが含まれていること。",
       "逆ドメイン ID が dev.turboism.* 等の予約領域と重複せず、表示名が公式ブランドを詐称していないこと。",
     ],
     minimalPermissionsTitle: "最小権限ポリシー",
     minimalPermissionsBody:
-      "サインインでは公開 GitHub プロフィール（read:user）のみを取得し、リポジトリへの書き込み権限は要求しません。リリースホスティングと審査用 PR 作成はディレクトリボットが代行します。",
+      "サインインでは公開者アカウントの確認に必要な基本プロフィール情報のみを取得し、リポジトリへの書き込み権限は要求しません。リリースのホスティング、自動検証、マージ公開はディレクトリ App Bot が代行します。",
     selectRepositoryLabel: "リポジトリを選択",
     loadingRepos: "公開リポジトリを読み込み中...",
     repoDropdownLabel: "公開リポジトリ一覧",
@@ -614,7 +634,12 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
     selectReleaseLabel: "対象リリースタグ",
     selectAssetLabel: "リリースアセット (.jar / .zip)",
     optionalFieldsTitle: "ディレクトリスラッグ・表示情報の設定",
-    slugOverrideLabel: "ディレクトリスラッグ（必須）",
+    slugOverrideLabel: "ディレクトリスラッグ（任意）",
+    slugOverridePlaceholder: "例: my-plugin",
+    slugExistingLockedHint: "既存の掲載プラグインのスラッグ（{slug}）を使用します。",
+    slugCollisionRecoveryTitle: "別のディレクトリスラッグを指定して再試行",
+    slugCollisionRetryButton: "再検証して公開",
+    slugCollisionRetrying: "再検証して公開中...",
     categoryFromManifestOption: "plugin.json の分類を使用",
     slugOverrideHint:
       "小文字の kebab-case。空欄の場合はプラグイン ID またはリポジトリ名から自動生成されます。",
@@ -628,7 +653,7 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
     verifyingChunksProgress: "チャンクを再結合してバイトコード事前検査を実行中...",
     preflightIssuesTitle: "事前検査で問題が検出されました",
     backToStep1: "ステップ 1 に戻る",
-    l1ContractTitle: "L1 契約・所有権ロック検証",
+    l1ContractTitle: "パッケージ・所有権確認",
     firstClaimBadge: "初回プラグイン登録",
     updateReleaseBadge: "登録済みプラグインの新バージョン",
     slugLabel: "スラッグ",
@@ -638,9 +663,9 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
     sourceRevisionLabel: "ソース / ステージング SHA",
     artifactSizeLabel: "パッケージサイズ / SHA-256",
     pythonAuditNotice:
-      "Python パッケージは L2 Python AST 静的機能スキャン（1 .py ファイル 2 MiB、Python ソース合計 16 MiB、最大 512 ファイル、AST 深度 128）の対象となり、検出された機密呼び出しと宣言済み権限が照合されます。",
-    l2AuditTitle: "L2 バイトコード静的権限監査",
-    l2PythonAuditTitle: "L2 Python AST 静的権限監査",
+      "Python パッケージは自動静的セキュリティチェック（1 .py ファイル 2 MiB、Python ソース合計 16 MiB、最大 512 ファイル、構文深度 128）の対象となり、検出された機密呼び出しと宣言済み権限が照合されます。",
+    l2AuditTitle: "Java セキュリティ・権限静的チェック",
+    l2PythonAuditTitle: "Python セキュリティ・権限静的チェック",
     scannedClassesLabel: "検査済み .class 数",
     scannedPythonFilesLabel: "検査済み .py ファイル数",
     vendoredPythonFilesLabel: "スキップ済み依存ファイル数",

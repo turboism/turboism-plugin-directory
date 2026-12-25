@@ -77,10 +77,11 @@ export function PublisherSignInGate({
     },
   ] as const;
 
+  const configuredProviders = oauthProviders.filter((provider) => provider.configured);
+  const hasUnconfiguredProviders = configuredProviders.length < oauthProviders.length;
   const devMockHref = buildGitHubLoginHref(returnPath, { mock: true });
   const hasAnySignInProvider =
-    oauthProviders.some((provider) => provider.configured) ||
-    Boolean(session?.capabilities.devMockEnabled);
+    configuredProviders.length > 0 || Boolean(session?.capabilities.devMockEnabled);
 
   return (
     <div
@@ -96,39 +97,38 @@ export function PublisherSignInGate({
       {!hasAnySignInProvider ? (
         <StatusBanner tone="warning">{copy.auth.oauthUnavailable}</StatusBanner>
       ) : (
-        <div className="flex flex-wrap items-center gap-3">
-          {oauthProviders.map((provider) => {
-            const enabledClass = provider.primary
-              ? "inline-flex items-center gap-2 rounded-full bg-[var(--tb-violet)] px-6 py-3 text-sm font-medium text-white shadow-sm hover:bg-[var(--tb-deep)] transition-colors"
-              : "inline-flex items-center gap-2 rounded-full border border-[var(--tb-border)] bg-white px-5 py-3 text-sm font-medium text-[var(--tb-ink)] shadow-sm transition-colors hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)]";
-            const disabledClass = provider.primary
-              ? "inline-flex cursor-not-allowed items-center gap-2 rounded-full bg-[var(--tb-violet)] px-6 py-3 text-sm font-medium text-white opacity-50"
-              : "inline-flex cursor-not-allowed items-center gap-2 rounded-full border border-[var(--tb-border)] bg-white px-5 py-3 text-sm font-medium text-[var(--tb-ink)] opacity-50";
+        <div className="space-y-2.5">
+          <div className="flex flex-wrap items-center gap-3">
+            {configuredProviders.map((provider, index) => {
+              const isPrimary = provider.primary || index === 0;
+              const enabledClass = isPrimary
+                ? "inline-flex items-center gap-2 rounded-full bg-[var(--tb-violet)] px-6 py-3 text-sm font-medium text-white shadow-sm hover:bg-[var(--tb-deep)] transition-colors"
+                : "inline-flex items-center gap-2 rounded-full border border-[var(--tb-border)] bg-white px-5 py-3 text-sm font-medium text-[var(--tb-ink)] shadow-sm transition-colors hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)]";
 
-            return provider.configured ? (
-              <a key={provider.id} href={provider.href} className={enabledClass}>
-                {provider.icon}
-                {provider.label}
+              return (
+                <a key={provider.id} href={provider.href} className={enabledClass}>
+                  {provider.icon}
+                  {provider.label}
+                </a>
+              );
+            })}
+
+            {session?.capabilities.devMockEnabled && (
+              <a
+                href={devMockHref}
+                className="inline-flex items-center gap-2 rounded-full border border-amber-400 bg-amber-50 px-5 py-3 text-sm font-medium text-amber-950 hover:bg-amber-100 transition-colors"
+              >
+                <Sparkles size={16} className="text-amber-700" />
+                <span>{copy.auth.devPreviewSignIn}</span>
+                <span className="rounded bg-amber-200 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase">
+                  {copy.auth.devPreviewBadge}
+                </span>
               </a>
-            ) : (
-              <button key={provider.id} type="button" disabled className={disabledClass}>
-                {provider.icon}
-                {provider.label}
-              </button>
-            );
-          })}
+            )}
+          </div>
 
-          {session?.capabilities.devMockEnabled && (
-            <a
-              href={devMockHref}
-              className="inline-flex items-center gap-2 rounded-full border border-amber-400 bg-amber-50 px-5 py-3 text-sm font-medium text-amber-950 hover:bg-amber-100 transition-colors"
-            >
-              <Sparkles size={16} className="text-amber-700" />
-              <span>{copy.auth.devPreviewSignIn}</span>
-              <span className="rounded bg-amber-200 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase">
-                {copy.auth.devPreviewBadge}
-              </span>
-            </a>
+          {hasUnconfiguredProviders && (
+            <p className="text-xs text-[var(--tb-muted)]">{copy.auth.otherProvidersUnavailable}</p>
           )}
         </div>
       )}

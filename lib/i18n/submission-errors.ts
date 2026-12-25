@@ -125,7 +125,7 @@ const submissionErrorsCopy: Record<Language, SubmissionErrorsCopy> = {
     unknown: "An unexpected error occurred while processing your request.",
   },
   zh: {
-    unauthorized: "登录状态已失效或未登录，请重新使用 GitHub 登录。",
+    unauthorized: "登录状态已失效或未登录，请重新登录。",
     csrf_origin_mismatch: "同源校验未通过，请刷新页面后重试。",
     invalid_repository: "仓库格式无效，请输入 owner/repo 或 https://github.com/owner/repo。",
     invalid_release_tag: "请选择目标 Release Tag。",

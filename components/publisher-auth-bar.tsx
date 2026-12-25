@@ -3,13 +3,14 @@
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { FolderGit2, LogIn, LogOut, PlusCircle, User, X } from "lucide-react";
+import { FolderGit2, LogIn, LogOut, PlusCircle, Sparkles, User, X } from "lucide-react";
 import { useRef, useState } from "react";
 import { DiscordIcon, GitHubIcon, GoogleIcon } from "@/components/auth-provider-icons";
 import { useLanguage } from "@/components/language-provider";
 import { OAuthErrorBanner } from "@/components/oauth-error-banner";
 import { usePublisherAuthSession } from "@/components/use-publisher-auth-session";
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { StatusBanner } from "@/components/ui/status-banner";
 import {
   buildDiscordLoginHref,
   buildGitHubLoginHref,
@@ -73,6 +74,11 @@ export function PublisherAuthBar() {
       icon: <GoogleIcon size={16} />,
     },
   ] as const;
+  const configuredProviders = oauthProviders.filter((provider) => provider.configured);
+  const hasUnconfiguredProviders = configuredProviders.length < oauthProviders.length;
+  const devMockEnabled = Boolean(session?.capabilities.devMockEnabled);
+  const devMockHref = buildGitHubLoginHref(modalReturnPath, { mock: true });
+  const hasAnySignInProvider = configuredProviders.length > 0 || devMockEnabled;
 
   const openSignInModal = (trigger: HTMLButtonElement | null, returnTo: string | null) => {
     finalFocusRef.current = trigger;
@@ -175,37 +181,48 @@ export function PublisherAuthBar() {
                 <X size={16} />
               </DialogClose>
             </div>
-            <div className="flex flex-col gap-2.5">
-              {oauthProviders.map((provider) => {
-                const toneClass = provider.primary
-                  ? "border-[var(--tb-violet)] bg-[var(--tb-violet)] text-white"
-                  : "border-[var(--tb-border)] bg-white text-[var(--tb-ink)]";
-                const hoverClass = provider.primary
-                  ? "hover:bg-[var(--tb-deep)]"
-                  : "hover:bg-[var(--tb-soft)]";
+            {!hasAnySignInProvider ? (
+              <StatusBanner tone="warning">{copy.auth.oauthUnavailable}</StatusBanner>
+            ) : (
+              <div className="flex flex-col gap-2.5">
+                {configuredProviders.map((provider, index) => {
+                  const isPrimary = provider.primary || index === 0;
+                  const toneClass = isPrimary
+                    ? "border-[var(--tb-violet)] bg-[var(--tb-violet)] text-white"
+                    : "border-[var(--tb-border)] bg-white text-[var(--tb-ink)]";
+                  const hoverClass = isPrimary
+                    ? "hover:bg-[var(--tb-deep)]"
+                    : "hover:bg-[var(--tb-soft)]";
 
-                return provider.configured ? (
+                  return (
+                    <a
+                      key={provider.id}
+                      href={provider.href}
+                      className={`inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border px-4 text-sm font-medium transition-colors ${toneClass} ${hoverClass}`}
+                    >
+                      {provider.icon}
+                      {provider.label}
+                    </a>
+                  );
+                })}
+
+                {devMockEnabled && (
                   <a
-                    key={provider.id}
-                    href={provider.href}
-                    className={`inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border px-4 text-sm font-medium transition-colors ${toneClass} ${hoverClass}`}
+                    href={devMockHref}
+                    className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-amber-400 bg-amber-50 px-4 text-sm font-medium text-amber-950 transition-colors hover:bg-amber-100"
                   >
-                    {provider.icon}
-                    {provider.label}
+                    <Sparkles size={16} className="text-amber-700" />
+                    <span>{copy.auth.devPreviewSignIn}</span>
                   </a>
-                ) : (
-                  <button
-                    key={provider.id}
-                    type="button"
-                    disabled
-                    className={`inline-flex min-h-[44px] w-full cursor-not-allowed items-center justify-center gap-2 rounded-xl border px-4 text-sm font-medium opacity-50 ${toneClass}`}
-                  >
-                    {provider.icon}
-                    {provider.label}
-                  </button>
-                );
-              })}
-            </div>
+                )}
+
+                {hasUnconfiguredProviders && (
+                  <p className="pt-1 text-center text-xs text-[var(--tb-muted)]">
+                    {copy.auth.otherProvidersUnavailable}
+                  </p>
+                )}
+              </div>
+            )}
           </DialogContent>
         </Dialog>
       </div>

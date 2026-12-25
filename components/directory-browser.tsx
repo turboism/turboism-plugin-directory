@@ -23,6 +23,7 @@ import {
   SlidersHorizontal,
   X,
 } from "lucide-react";
+import { Popover } from "@base-ui/react/popover";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
   DependencyPluginTarget,
@@ -270,8 +271,6 @@ export function DirectoryBrowser({
   const [query, setQuery] = useState(qParam);
   const [filterOpen, setFilterOpen] = useState(false);
   const [tagSearch, setTagSearch] = useState("");
-  const filterAnchorRef = useRef<HTMLDivElement | null>(null);
-  const filterTriggerRef = useRef<HTMLButtonElement | null>(null);
   const prevQParamRef = useRef(qParam);
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -311,30 +310,6 @@ export function DirectoryBrowser({
       }
     };
   }, [query, replaceQueryInUrl]);
-
-  useEffect(() => {
-    if (!filterOpen) return;
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        setFilterOpen(false);
-        filterTriggerRef.current?.focus();
-      }
-    };
-    const handlePointerDown = (event: MouseEvent) => {
-      const target = event.target as Node | null;
-      if (!target) return;
-      if (filterAnchorRef.current && !filterAnchorRef.current.contains(target)) {
-        setFilterOpen(false);
-      }
-    };
-    document.addEventListener("keydown", handleKeyDown);
-    document.addEventListener("mousedown", handlePointerDown);
-    return () => {
-      document.removeEventListener("keydown", handleKeyDown);
-      document.removeEventListener("mousedown", handlePointerDown);
-    };
-  }, [filterOpen]);
 
   const pushQueryParams = (params: URLSearchParams) => {
     const qs = params.toString();
@@ -492,14 +467,8 @@ export function DirectoryBrowser({
         </label>
 
         <div className="flex items-center justify-end gap-2.5 shrink-0">
-          <div ref={filterAnchorRef} className="relative">
-            <button
-              ref={filterTriggerRef}
-              type="button"
-              onClick={() => setFilterOpen((open) => !open)}
-              aria-expanded={filterOpen}
-              aria-haspopup="dialog"
-              aria-controls="directory-filter-popover"
+          <Popover.Root open={filterOpen} onOpenChange={setFilterOpen} modal="trap-focus">
+            <Popover.Trigger
               className={`inline-flex items-center gap-2 h-11 px-4 rounded-full bg-white text-sm font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tb-violet)]/60 focus-visible:ring-offset-2 ${
                 activeFacetCount > 0 || filterOpen
                   ? "border-2 border-[var(--tb-violet)] text-[var(--tb-violet)] shadow-sm"
@@ -513,20 +482,21 @@ export function DirectoryBrowser({
                   {activeFacetCount}
                 </span>
               )}
-            </button>
+            </Popover.Trigger>
 
-            {filterOpen && (
-              <>
-                <div
-                  className="fixed inset-0 z-40 bg-[var(--tb-ink)]/25 md:hidden"
-                  aria-hidden="true"
-                  onClick={() => setFilterOpen(false)}
-                />
-                <div
+            <Popover.Portal>
+              <Popover.Backdrop className="fixed inset-0 z-40 bg-[var(--tb-ink)]/25 md:hidden" />
+              <Popover.Positioner
+                side="bottom"
+                align="end"
+                sideOffset={8}
+                collisionAvoidance={{ side: "none", align: "shift" }}
+                className="z-50 max-md:fixed! max-md:inset-x-0! max-md:bottom-0! max-md:top-auto! max-md:left-0! max-md:transform-none!"
+              >
+                <Popover.Popup
                   id="directory-filter-popover"
-                  role="dialog"
                   aria-label={copy.filter}
-                  className="fixed inset-x-0 bottom-0 z-50 max-h-[85dvh] overflow-y-auto rounded-t-2xl border-t border-[var(--tb-border)] bg-white p-5 shadow-2xl md:absolute md:inset-x-auto md:bottom-auto md:right-0 md:top-full md:mt-2 md:w-[380px] md:max-h-none md:overflow-visible md:rounded-2xl md:border md:shadow-[0_12px_28px_rgba(48,41,75,0.12)]"
+                  className="w-full max-h-[85dvh] overflow-y-auto rounded-t-2xl border-t border-[var(--tb-border)] bg-white p-5 shadow-2xl md:w-[380px] md:max-h-none md:overflow-visible md:rounded-2xl md:border md:shadow-[0_12px_28px_rgba(48,41,75,0.12)]"
                 >
                   <div className="mb-5">
                     <div className="font-mono text-[11px] font-bold uppercase tracking-wider text-[var(--tb-muted)] mb-2.5">
@@ -650,17 +620,16 @@ export function DirectoryBrowser({
                         onChange={(event) => setTagSearch(event.target.value)}
                         placeholder={copy.filterTagsPlaceholder}
                         aria-label={copy.filterTagsPlaceholder}
-                        className="w-full h-9 pl-3.5 pr-8 rounded-full border border-[var(--tb-border)] bg-[var(--tb-paper)] text-xs text-[var(--tb-ink)] placeholder:text-[var(--tb-muted)] focus:outline-none focus:border-[var(--tb-violet)] focus:ring-2 focus:ring-[var(--tb-violet)]/20"
+                        className="w-full h-9 pl-3.5 pr-9 rounded-full border border-[var(--tb-border)] bg-[var(--tb-paper)] text-xs text-[var(--tb-ink)] placeholder:text-[var(--tb-muted)] focus:outline-none focus:border-[var(--tb-violet)] focus:ring-2 focus:ring-[var(--tb-violet)]/20"
                       />
                       {tagSearch && (
-                        <button
-                          type="button"
+                        <IconButton
                           onClick={() => setTagSearch("")}
                           aria-label={copy.clearSearch}
-                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--tb-muted)] hover:text-[var(--tb-ink)] p-0.5 rounded-full cursor-pointer"
+                          className="absolute right-1.5 top-1/2 -translate-y-1/2 text-[var(--tb-muted)] hover:text-[var(--tb-ink)] hover:bg-[var(--tb-soft)]/70"
                         >
-                          <X size={13} />
-                        </button>
+                          <X size={13} aria-hidden="true" />
+                        </IconButton>
                       )}
                     </div>
                     <div
@@ -699,25 +668,18 @@ export function DirectoryBrowser({
                     <button
                       type="button"
                       onClick={clearAllFilters}
-                      className="text-xs font-medium text-[var(--tb-muted)] hover:text-[var(--tb-violet)] underline underline-offset-2 transition-colors cursor-pointer"
+                      className="min-h-6 inline-flex items-center tb-focus-ring rounded-sm text-xs font-medium text-[var(--tb-muted)] hover:text-[var(--tb-violet)] underline underline-offset-2 transition-colors cursor-pointer"
                     >
                       {copy.clearAllFilters}
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setFilterOpen(false);
-                        filterTriggerRef.current?.focus();
-                      }}
-                      className="px-4 py-1.5 rounded-full bg-[var(--tb-violet)] text-white text-xs font-medium hover:bg-[var(--tb-deep)] transition-colors shadow-sm cursor-pointer"
-                    >
+                    <Popover.Close className="tb-focus-ring px-4 py-1.5 rounded-full bg-[var(--tb-violet)] text-white text-xs font-medium hover:bg-[var(--tb-deep)] transition-colors shadow-sm cursor-pointer">
                       {copy.doneLabel}
-                    </button>
+                    </Popover.Close>
                   </div>
-                </div>
-              </>
-            )}
-          </div>
+                </Popover.Popup>
+              </Popover.Positioner>
+            </Popover.Portal>
+          </Popover.Root>
 
           <a
             href={REPORT_URL}
@@ -1246,6 +1208,7 @@ export function PluginDetailView({
 
   const [selectedVersion, setSelectedVersion] = useState(plugin.recommendedVersion);
   const [compareOpen, setCompareOpen] = useState(false);
+  const compareButtonRef = useRef<HTMLButtonElement | null>(null);
   const [permissionsOpen, setPermissionsOpen] = useState(false);
   const [versionHistoryOpen, setVersionHistoryOpen] = useState(false);
   const [metric, setMetric] = useState<PluginMetricCounts>(initialMetric);
@@ -1524,10 +1487,11 @@ export function PluginDetailView({
           )}
           {isComparingAvailable && (
             <button
+              ref={compareButtonRef}
               type="button"
               onClick={() => setCompareOpen((open) => !open)}
               aria-expanded={compareOpen}
-              aria-controls="plugin-release-diff"
+              aria-controls={compareOpen ? "plugin-release-diff" : undefined}
               className={`inline-flex items-center gap-1.5 h-10 rounded-full border px-3.5 text-xs font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tb-violet)]/50 ${
                 compareOpen
                   ? "border-[var(--tb-violet)] bg-[var(--tb-soft)] text-[var(--tb-violet)] font-semibold"
@@ -1594,35 +1558,44 @@ export function PluginDetailView({
                 <h2 className="text-xs font-mono font-bold uppercase tracking-wider text-[var(--tb-ink)]">
                   {copy.releaseDiffTitle}
                 </h2>
-                <span className="font-mono text-xs text-[var(--tb-muted)]">
+                <span className="font-mono text-xs text-[var(--tb-muted-on-soft)]">
                   v{activeRelease.version} → v{recommendedRelease.version} ({copy.recommendedLabel})
                 </span>
               </div>
               <button
                 type="button"
-                onClick={() => setCompareOpen(false)}
+                onClick={() => {
+                  setCompareOpen(false);
+                  compareButtonRef.current?.focus();
+                }}
                 aria-label={copy.hideComparison}
-                className="inline-flex items-center justify-center h-7 w-7 rounded-full text-[var(--tb-muted)] hover:text-[var(--tb-ink)] hover:bg-white/80 transition-colors cursor-pointer"
+                className="tb-focus-ring inline-flex items-center justify-center h-7 w-7 rounded-full text-[var(--tb-muted-on-soft)] hover:text-[var(--tb-ink)] hover:bg-white/80 transition-colors cursor-pointer"
               >
-                <X size={14} />
+                <X size={14} aria-hidden="true" />
               </button>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-xs">
+                <caption className="sr-only">{copy.releaseDiffTitle}</caption>
                 <thead>
                   <tr className="border-b border-[var(--tb-border)] text-left font-mono text-[11px] uppercase tracking-wider text-[var(--tb-muted)] bg-[var(--tb-paper)]">
-                    <th className="px-4 py-2.5 w-44">{copy.releaseDiffFieldLabel}</th>
-                    <th className="px-4 py-2.5">
+                    <th scope="col" className="px-4 py-2.5 w-44">
+                      {copy.releaseDiffFieldLabel}
+                    </th>
+                    <th scope="col" className="px-4 py-2.5">
                       {copy.releaseDiffSelectedLabel} (v{activeRelease.version})
                     </th>
-                    <th className="px-4 py-2.5">
+                    <th scope="col" className="px-4 py-2.5">
                       {copy.releaseDiffLatestLabel} (v{recommendedRelease.version})
                     </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--tb-border)]/70">
                   <tr className={releaseDiff.frameworkFloor.changed ? "bg-amber-50/50" : ""}>
-                    <td className="px-4 py-3 font-medium text-[var(--tb-ink)] align-top">
+                    <th
+                      scope="row"
+                      className="px-4 py-3 text-left font-medium text-[var(--tb-ink)] align-top"
+                    >
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span>{copy.frameworkRequirementLabel}</span>
                         <span
@@ -1637,7 +1610,7 @@ export function PluginDetailView({
                             : copy.releaseDiffUnchanged}
                         </span>
                       </div>
-                    </td>
+                    </th>
                     <td className="px-4 py-3 font-mono text-[var(--tb-ink)] align-top">
                       <div>{releaseDiff.frameworkFloor.selected}</div>
                       <div className="text-[11px] text-[var(--tb-muted)] mt-0.5">
@@ -1653,7 +1626,10 @@ export function PluginDetailView({
                   </tr>
 
                   <tr className={releaseDiff.cubism.changed ? "bg-amber-50/50" : ""}>
-                    <td className="px-4 py-3 font-medium text-[var(--tb-ink)] align-top">
+                    <th
+                      scope="row"
+                      className="px-4 py-3 text-left font-medium text-[var(--tb-ink)] align-top"
+                    >
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span>{copy.cubismVersionsLabel}</span>
                         <span
@@ -1668,7 +1644,7 @@ export function PluginDetailView({
                             : copy.releaseDiffUnchanged}
                         </span>
                       </div>
-                    </td>
+                    </th>
                     <td className="px-4 py-3 font-mono text-[var(--tb-ink)] align-top">
                       {releaseDiff.cubism.selectedRange ? (
                         <>
@@ -1696,7 +1672,10 @@ export function PluginDetailView({
                   </tr>
 
                   <tr className={releaseDiff.permissions.changed ? "bg-amber-50/50" : ""}>
-                    <td className="px-4 py-3 font-medium text-[var(--tb-ink)] align-top">
+                    <th
+                      scope="row"
+                      className="px-4 py-3 text-left font-medium text-[var(--tb-ink)] align-top"
+                    >
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span>{copy.permissionsLabel}</span>
                         <span
@@ -1711,7 +1690,7 @@ export function PluginDetailView({
                             : copy.releaseDiffUnchanged}
                         </span>
                       </div>
-                    </td>
+                    </th>
                     <td className="px-4 py-3 font-mono text-[var(--tb-ink)] align-top">
                       {releaseDiff.permissions.selected.length === 0 ? (
                         <span className="text-[var(--tb-muted)]">{copy.noneValue}</span>
@@ -1741,7 +1720,10 @@ export function PluginDetailView({
                   </tr>
 
                   <tr className={releaseDiff.dependencies.changed ? "bg-amber-50/50" : ""}>
-                    <td className="px-4 py-3 font-medium text-[var(--tb-ink)] align-top">
+                    <th
+                      scope="row"
+                      className="px-4 py-3 text-left font-medium text-[var(--tb-ink)] align-top"
+                    >
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span>{copy.dependenciesLabel}</span>
                         <span
@@ -1756,7 +1738,7 @@ export function PluginDetailView({
                             : copy.releaseDiffUnchanged}
                         </span>
                       </div>
-                    </td>
+                    </th>
                     <td className="px-4 py-3 font-mono text-[var(--tb-ink)] align-top">
                       {releaseDiff.dependencies.selected.length === 0 ? (
                         <span className="text-[var(--tb-muted)]">{copy.noneValue}</span>
@@ -1786,7 +1768,10 @@ export function PluginDetailView({
                   </tr>
 
                   <tr className={releaseDiff.sha256.changed ? "bg-amber-50/50" : ""}>
-                    <td className="px-4 py-3 font-medium text-[var(--tb-ink)] align-top">
+                    <th
+                      scope="row"
+                      className="px-4 py-3 text-left font-medium text-[var(--tb-ink)] align-top"
+                    >
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span>{copy.sha256Label}</span>
                         <span
@@ -1801,7 +1786,7 @@ export function PluginDetailView({
                             : copy.releaseDiffUnchanged}
                         </span>
                       </div>
-                    </td>
+                    </th>
                     <td className="px-4 py-3 font-mono text-[var(--tb-ink)] align-top">
                       <div className="text-[11px] text-[var(--tb-muted)] mb-1">
                         {releaseDiff.sha256.selectedFileName}
@@ -2339,7 +2324,7 @@ export function PluginDetailView({
                 [&>p]:my-4 [&>p]:leading-relaxed
                 [&>ul]:my-4 [&>ul]:list-disc [&>ul]:pl-6 [&>ul]:space-y-1.5
                 [&>ol]:my-4 [&>ol]:list-decimal [&>ol]:pl-6 [&>ol]:space-y-1.5
-                [&>blockquote]:my-4 [&>blockquote]:pl-4 [&>blockquote]:border-l-4 [&>blockquote]:border-[var(--tb-violet)] [&>blockquote]:italic [&>blockquote]:text-[var(--tb-muted)] [&>blockquote]:bg-[var(--tb-soft)]/50 [&>blockquote]:py-2 [&>blockquote]:rounded-r
+                [&>blockquote]:my-4 [&>blockquote]:pl-4 [&>blockquote]:border-l-4 [&>blockquote]:border-[var(--tb-violet)] [&>blockquote]:italic [&>blockquote]:text-[var(--tb-muted-on-soft)] [&>blockquote]:bg-[var(--tb-soft)]/50 [&>blockquote]:py-2 [&>blockquote]:rounded-r
                 [&_table]:w-full [&_table]:my-0 [&_table]:border-collapse [&_table]:text-sm
                 [&_th]:border-b [&_th]:border-r [&_th:last-child]:border-r-0 [&_th]:border-[var(--tb-border)] [&_th]:bg-[var(--tb-soft)] [&_th]:px-4 [&_th]:py-3 [&_th]:text-left [&_th]:font-semibold [&_th]:text-[var(--tb-ink)]
                 [&_td]:border-b [&_td]:border-r [&_td:last-child]:border-r-0 [&_td]:border-[var(--tb-border)] [&_td]:px-4 [&_td]:py-3 [&_td]:text-[var(--tb-ink)] [&_tbody_tr:last-child_td]:border-b-0

@@ -46,21 +46,31 @@ test("submit-wizard.tsx removes all focus:outline-none and adopts StatusBanner a
   );
 });
 
-test("directory-browser.tsx adopts LiveRegion, StatusBanner, IconButton, and tb-focus-ring", () => {
+test("directory-browser.tsx and plugin-detail-view.tsx adopt LiveRegion, StatusBanner, IconButton, and tb-focus-ring", () => {
   const browser = read("components/directory-browser.tsx");
+  const detailView = read("components/plugin-detail-view.tsx");
   assert.match(browser, /from "@\/components\/ui\/icon-button"/);
   assert.match(browser, /from "@\/components\/ui\/live-region"/);
   assert.match(browser, /from "@\/components\/ui\/status-banner"/);
   assert.match(browser, /<LiveRegion message=\{liveStatusMessage\} \/>/);
 
+  assert.match(detailView, /from "@\/components\/ui\/live-region"/);
+  assert.match(detailView, /from "@\/components\/ui\/status-banner"/);
+
   const iconButtonMatches = browser.match(/<IconButton\b/g) ?? [];
   assert.equal(iconButtonMatches.length, 9, "Expected 9 filter chip IconButtons");
 
   assert.doesNotMatch(browser, /focus-visible:outline-none focus-visible:underline/);
-  const focusRingMatches = browser.match(/tb-focus-ring/g) ?? [];
+  assert.doesNotMatch(detailView, /focus-visible:outline-none focus-visible:underline/);
+  const browserFocusRingMatches = browser.match(/tb-focus-ring/g) ?? [];
   assert.ok(
-    focusRingMatches.length >= 2,
-    `Expected card title link and version button to use tb-focus-ring, found ${focusRingMatches.length}`,
+    browserFocusRingMatches.length >= 2,
+    `Expected card title link and controls in directory-browser.tsx to use tb-focus-ring, found ${browserFocusRingMatches.length}`,
+  );
+  const detailFocusRingMatches = detailView.match(/tb-focus-ring/g) ?? [];
+  assert.ok(
+    detailFocusRingMatches.length >= 2,
+    `Expected version button and controls in plugin-detail-view.tsx to use tb-focus-ring, found ${detailFocusRingMatches.length}`,
   );
 });
 
@@ -82,8 +92,11 @@ test("publisher-sign-in-gate.tsx adopts StatusBanner for loading and OAuth warni
   assert.match(gate, /<StatusBanner tone="warning">/);
 });
 
-test("directory-browser.tsx avoids prohibited aria-label on spans/divs, enforces like button target size and Label in Name, and localizes labels", () => {
+test("directory-browser.tsx, plugin-detail-view.tsx, and plugin-directory-shared.tsx avoid prohibited aria-label on spans/divs, enforce like button target size and Label in Name, and localize labels", () => {
   const browser = read("components/directory-browser.tsx");
+  const detailView = read("components/plugin-detail-view.tsx");
+  const shared = read("components/plugin-directory-shared.tsx");
+  const combinedViews = `${browser}\n${detailView}`;
 
   // Active filters container uses role="group" with aria-labelledby instead of aria-label on a roleless div
   assert.doesNotMatch(browser, /aria-label=\{copy\.activeFiltersLabel\}/);
@@ -98,9 +111,10 @@ test("directory-browser.tsx avoids prohibited aria-label on spans/divs, enforces
   assert.equal(removeFilterMatches.length, 9, "Expected 9 localized filter chip remove labels");
 
   // Download counters omit aria-label on generic spans and use sr-only localized copy
-  assert.doesNotMatch(browser, /aria-label=\{`Downloads:/);
+  assert.doesNotMatch(combinedViews, /aria-label=\{`Downloads:/);
   const downloadsLabelMatches =
-    browser.match(/copy\.downloadsCountLabel\.replace\("\{count\}", formattedDownloads\)/g) ?? [];
+    combinedViews.match(/copy\.downloadsCountLabel\.replace\("\{count\}", formattedDownloads\)/g) ??
+    [];
   assert.equal(
     downloadsLabelMatches.length,
     2,
@@ -108,22 +122,20 @@ test("directory-browser.tsx avoids prohibited aria-label on spans/divs, enforces
   );
 
   // Like buttons share PluginLikeButton, enforce >= 24x24px target size on cards, tb-focus-ring, decorative Heart aria-hidden, and Label in Name via sr-only action text + visible formattedLikes
-  assert.doesNotMatch(browser, /aria-label=\{`Likes:/);
-  assert.doesNotMatch(browser, /aria-label=\{copy\.likePluginLabel/);
-  assert.match(browser, /function PluginLikeButton\(/);
-  assert.match(browser, /min-h-6 min-w-6 items-center justify-center[\s\S]*?tb-focus-ring/);
+  assert.doesNotMatch(combinedViews, /aria-label=\{`Likes:/);
+  assert.doesNotMatch(combinedViews, /aria-label=\{copy\.likePluginLabel/);
+  assert.match(shared, /export function PluginLikeButton\(/);
+  assert.match(shared, /min-h-6 min-w-6 items-center justify-center[\s\S]*?tb-focus-ring/);
   assert.match(
-    browser,
+    shared,
     /<span className="sr-only">\{actionLabel\} <\/span>\s*<span>\{formattedLikes\}<\/span>/,
   );
-  const pluginLikeButtonUsages = browser.match(/<PluginLikeButton\b/g) ?? [];
-  assert.equal(
-    pluginLikeButtonUsages.length,
-    2,
-    "Expected shared PluginLikeButton in card and detail views",
-  );
+  const browserLikeButtonUsages = browser.match(/<PluginLikeButton\b/g) ?? [];
+  const detailLikeButtonUsages = detailView.match(/<PluginLikeButton\b/g) ?? [];
+  assert.equal(browserLikeButtonUsages.length, 1, "Expected shared PluginLikeButton in card view");
+  assert.equal(detailLikeButtonUsages.length, 1, "Expected shared PluginLikeButton in detail view");
   const likeLabelMatches =
-    browser.match(
+    combinedViews.match(
       /actionLabel=\{copy\.likePluginLabel\.replace\("\{name\}", localized\.name\)\}/g,
     ) ?? [];
   assert.equal(
@@ -133,28 +145,28 @@ test("directory-browser.tsx avoids prohibited aria-label on spans/divs, enforces
   );
 
   const formattedLikesMatches =
-    browser.match(/const formattedLikes = formatMetricCount\(metric\.likes\);/g) ?? [];
+    combinedViews.match(/const formattedLikes = formatMetricCount\(metric\.likes\);/g) ?? [];
   assert.equal(
     formattedLikesMatches.length,
     2,
     "Expected formatMetricCount(metric.likes) computed once in card and detail views",
   );
 
-  const hiddenArrowMatches = browser.match(/<ArrowDown\b[^>]*aria-hidden="true"/g) ?? [];
+  const hiddenArrowMatches = combinedViews.match(/<ArrowDown\b[^>]*aria-hidden="true"/g) ?? [];
   assert.equal(
     hiddenArrowMatches.length,
     2,
     'Expected decorative ArrowDown icons to have aria-hidden="true"',
   );
-  const hiddenHeartMatches = browser.match(/<Heart\b[\s\S]*?aria-hidden="true"/g) ?? [];
+  const hiddenHeartMatches = shared.match(/<Heart\b[\s\S]*?aria-hidden="true"/g) ?? [];
   assert.ok(
     hiddenHeartMatches.length >= 1,
     'Expected decorative Heart icon in PluginLikeButton to have aria-hidden="true"',
   );
 
   // README section uses localized label
-  assert.doesNotMatch(browser, /aria-label="Plugin documentation"/);
-  assert.match(browser, /aria-label=\{copy\.pluginDocumentationLabel\}/);
+  assert.doesNotMatch(detailView, /aria-label="Plugin documentation"/);
+  assert.match(detailView, /aria-label=\{copy\.pluginDocumentationLabel\}/);
 });
 
 test("language-provider.tsx defines localized accessibility copy keys across all four locales", () => {

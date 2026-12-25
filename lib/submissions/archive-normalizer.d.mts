@@ -18,14 +18,20 @@ export const ARCHIVE_ERROR_CODES: Readonly<{
 }>;
 
 export type ArchiveNormalizationMode =
-  "passthrough-jar" | "unwrapped-nested-jar" | "repacked-archive";
+  | "passthrough-jar"
+  | "passthrough-zip"
+  | "unwrapped-nested-jar"
+  | "repacked-archive"
+  | "repacked-zip";
 
 export type ArchiveNormalizationResult =
   | {
       ok: true;
       jarBytes: Buffer;
+      archiveContext?: Record<string, unknown>;
       suggestedFileName: string;
       normalizationMode: ArchiveNormalizationMode;
+      runtime?: "java" | "python";
       extractedReadmes: Partial<Record<"en" | "zh" | "ja" | "ko", string>>;
       descriptor: Record<string, unknown> | null;
     }

@@ -271,6 +271,7 @@ export function SubmitWizard() {
   const [step, setStep] = useState<1 | 2>(1);
   const [preflightLoading, setPreflightLoading] = useState(false);
   const [preflightError, setPreflightError] = useState<{
+    code?: string;
     message: string;
     issues: PreflightIssue[];
   } | null>(null);
@@ -279,7 +280,7 @@ export function SubmitWizard() {
   const [activeReadmeLocale, setActiveReadmeLocale] = useState<string>("en");
   const [acknowledged, setAcknowledged] = useState(false);
   const [submittingPr, setSubmittingPr] = useState(false);
-  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [submitError, setSubmitError] = useState<{ code?: string; message: string } | null>(null);
   const [submitResult, setSubmitResult] = useState<SubmitPrSuccessResponse | null>(null);
 
   const autoLoadedRepoRef = useRef<string>("");
@@ -744,14 +745,20 @@ export function SubmitWizard() {
     setAcknowledged(false);
 
     try {
-      const fetchInit = await prepareRequestInitForMode({ reuseStagedChunks: false });
+      const fetchInit = await prepareRequestInitForMode({
+        reuseStagedChunks: Boolean(stagedChunkedUpload),
+      });
       const response = await fetch(withBasePath("/api/submissions/preflight"), fetchInit);
       const payload = (await response.json().catch(() => ({}))) as
         PreflightSuccessResponse | SubmissionApiErrorPayload;
 
       if (!response.ok || !("ok" in payload) || !payload.ok) {
         const errObj = "error" in payload ? payload.error : undefined;
+        if (errObj?.code === "invalid_chunk_receipt") {
+          setStagedChunkedUpload(null);
+        }
         setPreflightError({
+          code: errObj?.code,
           message: resolveSubmissionErrorMessage(submissionErrors, errObj?.code, errObj?.message),
           issues: Array.isArray(errObj?.details?.issues) ? errObj.details.issues : [],
         });
@@ -772,11 +779,13 @@ export function SubmitWizard() {
       const errWithCode = error as Error & { apiCode?: string };
       if (errWithCode?.message === "PACKAGE_TOO_LARGE") {
         setPreflightError({
+          code: "package_too_large",
           message: resolveSubmissionErrorMessage(submissionErrors, "package_too_large"),
           issues: [],
         });
       } else if (errWithCode?.apiCode) {
         setPreflightError({
+          code: errWithCode.apiCode,
           message: resolveSubmissionErrorMessage(
             submissionErrors,
             errWithCode.apiCode,
@@ -798,6 +807,7 @@ export function SubmitWizard() {
 
     setSubmittingPr(true);
     setSubmitError(null);
+
     try {
       const fetchInit = await prepareRequestInitForMode({ reuseStagedChunks: true });
       const response = await fetch(withBasePath("/api/submissions/submit"), fetchInit);
@@ -806,9 +816,16 @@ export function SubmitWizard() {
 
       if (!response.ok || !("ok" in payload) || !payload.ok) {
         const errObj = "error" in payload ? payload.error : undefined;
-        setSubmitError(
-          resolveSubmissionErrorMessage(submissionErrors, errObj?.code, errObj?.message),
-        );
+        if (errObj?.code === "invalid_chunk_receipt") {
+          setStagedChunkedUpload(null);
+        }
+        if (errObj?.code === "slug_collision" && !slugOverride.trim()) {
+          setSlugOverride(preflightResult.preview.card.slug);
+        }
+        setSubmitError({
+          code: errObj?.code,
+          message: resolveSubmissionErrorMessage(submissionErrors, errObj?.code, errObj?.message),
+        });
         return;
       }
 
@@ -816,11 +833,83 @@ export function SubmitWizard() {
     } catch (error) {
       const errWithCode = error as Error & { apiCode?: string };
       if (errWithCode?.apiCode) {
-        setSubmitError(
-          resolveSubmissionErrorMessage(submissionErrors, errWithCode.apiCode, errWithCode.message),
-        );
+        setSubmitError({
+          code: errWithCode.apiCode,
+          message: resolveSubmissionErrorMessage(
+            submissionErrors,
+            errWithCode.apiCode,
+            errWithCode.message,
+          ),
+        });
       } else {
-        setSubmitError(submissionErrors.unknown);
+        setSubmitError({ message: submissionErrors.unknown });
+      }
+    } finally {
+      setSubmittingPr(false);
+      setUploadProgressText(null);
+    }
+  };
+
+  const handleRetryAfterSlugCollision = async () => {
+    if (!acknowledged || !preflightResult || !slugOverride.trim()) return;
+
+    setSubmittingPr(true);
+    setSubmitError(null);
+
+    try {
+      const preflightInit = await prepareRequestInitForMode({ reuseStagedChunks: true });
+      const preflightResponse = await fetch(
+        withBasePath("/api/submissions/preflight"),
+        preflightInit,
+      );
+      const preflightPayload = (await preflightResponse.json().catch(() => ({}))) as
+        PreflightSuccessResponse | SubmissionApiErrorPayload;
+
+      if (!preflightResponse.ok || !("ok" in preflightPayload) || !preflightPayload.ok) {
+        const errObj = "error" in preflightPayload ? preflightPayload.error : undefined;
+        if (errObj?.code === "invalid_chunk_receipt") {
+          setStagedChunkedUpload(null);
+        }
+        setSubmitError({
+          code: errObj?.code,
+          message: resolveSubmissionErrorMessage(submissionErrors, errObj?.code, errObj?.message),
+        });
+        return;
+      }
+
+      setPreflightResult(preflightPayload);
+
+      const submitInit = await prepareRequestInitForMode({ reuseStagedChunks: true });
+      const submitResponse = await fetch(withBasePath("/api/submissions/submit"), submitInit);
+      const submitPayload = (await submitResponse.json().catch(() => ({}))) as
+        SubmitPrSuccessResponse | SubmissionApiErrorPayload;
+
+      if (!submitResponse.ok || !("ok" in submitPayload) || !submitPayload.ok) {
+        const errObj = "error" in submitPayload ? submitPayload.error : undefined;
+        if (errObj?.code === "invalid_chunk_receipt") {
+          setStagedChunkedUpload(null);
+        }
+        setSubmitError({
+          code: errObj?.code,
+          message: resolveSubmissionErrorMessage(submissionErrors, errObj?.code, errObj?.message),
+        });
+        return;
+      }
+
+      setSubmitResult(submitPayload);
+    } catch (error) {
+      const errWithCode = error as Error & { apiCode?: string };
+      if (errWithCode?.apiCode) {
+        setSubmitError({
+          code: errWithCode.apiCode,
+          message: resolveSubmissionErrorMessage(
+            submissionErrors,
+            errWithCode.apiCode,
+            errWithCode.message,
+          ),
+        });
+      } else {
+        setSubmitError({ message: submissionErrors.unknown });
       }
     } finally {
       setSubmittingPr(false);
@@ -1106,6 +1195,7 @@ export function SubmitWizard() {
                           type="button"
                           onClick={() => {
                             setUploadTarget(null);
+                            setStagedChunkedUpload(null);
                             if (archiveInputRef.current) archiveInputRef.current.value = "";
                             if (folderInputRef.current) folderInputRef.current.value = "";
                           }}
@@ -1122,6 +1212,9 @@ export function SubmitWizard() {
                       submitCopy={submitCopy}
                       sharedCopy={sharedCopy}
                       showClassificationFields={true}
+                      slugOverride={slugOverride}
+                      onSlugChange={setSlugOverride}
+                      slugError={preflightError?.code === "slug_collision"}
                       categoryOverride={categoryOverride}
                       onCategoryChange={setCategoryOverride}
                       tagsInput={tagsInput}
@@ -1371,6 +1464,10 @@ export function SubmitWizard() {
                             submitCopy={submitCopy}
                             sharedCopy={sharedCopy}
                             showClassificationFields={false}
+                            slugOverride={slugOverride}
+                            onSlugChange={setSlugOverride}
+                            slugError={preflightError?.code === "slug_collision"}
+                            existingCatalogSlug={releasesData?.catalogedPlugin?.slug}
                             categoryOverride={categoryOverride}
                             onCategoryChange={setCategoryOverride}
                             tagsInput={tagsInput}
@@ -1428,6 +1525,9 @@ export function SubmitWizard() {
               submittingPr={submittingPr}
               submitError={submitError}
               submitResult={submitResult}
+              slugOverride={slugOverride}
+              onSlugChange={setSlugOverride}
+              onRetryAfterSlugCollision={() => void handleRetryAfterSlugCollision()}
               onBack={() => setStep(1)}
               onSubmit={() => void handleSubmitPr()}
               onReset={resetWizardForAnother}
@@ -1442,11 +1542,15 @@ export function SubmitWizard() {
   );
 }
 
-function OptionalOverridesPanel({
+export function OptionalOverridesPanel({
   categoryNames,
   submitCopy,
   sharedCopy,
   showClassificationFields,
+  slugOverride,
+  onSlugChange,
+  slugError = false,
+  existingCatalogSlug,
   categoryOverride,
   onCategoryChange,
   tagsInput,
@@ -1464,6 +1568,10 @@ function OptionalOverridesPanel({
   submitCopy: SubmitWizardCopy;
   sharedCopy: PublisherSharedCopy;
   showClassificationFields: boolean;
+  slugOverride: string;
+  onSlugChange: (val: string) => void;
+  slugError?: boolean;
+  existingCatalogSlug?: string;
   categoryOverride: string;
   onCategoryChange: (val: string) => void;
   tagsInput: string;
@@ -1479,6 +1587,10 @@ function OptionalOverridesPanel({
     React.SetStateAction<Record<PublisherSummaryLocale, string>>
   >;
 }) {
+  const slugDescribedBy = ["submit-slug-override-hint", slugError ? "submit-preflight-error" : null]
+    .filter(Boolean)
+    .join(" ");
+
   return (
     <div className="rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] p-5 space-y-4">
       <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-[var(--tb-muted)]">
@@ -1486,6 +1598,37 @@ function OptionalOverridesPanel({
       </h3>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <label className="block space-y-1.5">
+          <span
+            className={`text-xs font-medium ${slugError ? "text-rose-800 font-semibold" : "text-[var(--tb-ink)]"}`}
+          >
+            {submitCopy.slugOverrideLabel}
+          </span>
+          <input
+            id="submit-slug-override"
+            type="text"
+            maxLength={64}
+            value={slugOverride}
+            onChange={(event) => onSlugChange(event.target.value)}
+            placeholder={submitCopy.slugOverridePlaceholder}
+            aria-invalid={slugError}
+            aria-describedby={slugDescribedBy}
+            className={`tb-focus-ring w-full rounded-xl border px-3 py-2 text-sm font-mono text-[var(--tb-ink)] ${
+              slugError
+                ? "border-rose-400 bg-rose-50/40 ring-2 ring-rose-200 focus:border-rose-500"
+                : "border-[var(--tb-border)] bg-white focus:border-[var(--tb-violet)]"
+            }`}
+          />
+          <p
+            id="submit-slug-override-hint"
+            className={`text-[11px] leading-relaxed ${slugError ? "text-rose-700 font-medium" : "text-[var(--tb-muted)]"}`}
+          >
+            {existingCatalogSlug
+              ? submitCopy.slugExistingLockedHint.replace("{slug}", existingCatalogSlug)
+              : submitCopy.slugOverrideHint}
+          </p>
+        </label>
+
         <label className="block space-y-1.5">
           <span className="text-xs font-medium text-[var(--tb-ink)]">
             {sharedCopy.authorOverrideLabel}
@@ -1632,6 +1775,9 @@ export function Step2PreflightAndSubmit({
   submittingPr,
   submitError,
   submitResult,
+  slugOverride = "",
+  onSlugChange,
+  onRetryAfterSlugCollision,
   onBack,
   onSubmit,
   onReset,
@@ -1645,8 +1791,11 @@ export function Step2PreflightAndSubmit({
   acknowledged: boolean;
   onToggleAcknowledged: (checked: boolean) => void;
   submittingPr: boolean;
-  submitError: string | null;
+  submitError: { code?: string; message: string } | null;
   submitResult: SubmitPrSuccessResponse | null;
+  slugOverride?: string;
+  onSlugChange?: (val: string) => void;
+  onRetryAfterSlugCollision?: () => void;
   onBack: () => void;
   onSubmit: () => void;
   onReset: () => void;
@@ -2180,9 +2329,60 @@ export function Step2PreflightAndSubmit({
             </label>
 
             {submitError && (
-              <StatusBanner tone="error" id="submit-pr-error">
-                {submitError}
-              </StatusBanner>
+              <div className="space-y-3">
+                <StatusBanner tone="error" id="submit-pr-error">
+                  {submitError.message}
+                </StatusBanner>
+
+                {submitError.code === "slug_collision" &&
+                  onSlugChange &&
+                  onRetryAfterSlugCollision && (
+                    <div className="rounded-xl border border-rose-200 bg-[var(--tb-paper)] p-4 space-y-3">
+                      <p className="text-xs font-semibold text-[var(--tb-ink)]">
+                        {submitCopy.slugCollisionRecoveryTitle}
+                      </p>
+                      <div className="flex flex-col sm:flex-row gap-2.5 sm:items-start">
+                        <div className="flex-1 space-y-1">
+                          <label htmlFor="step2-slug-recovery-input" className="sr-only">
+                            {submitCopy.slugOverrideLabel}
+                          </label>
+                          <input
+                            id="step2-slug-recovery-input"
+                            type="text"
+                            maxLength={64}
+                            value={slugOverride}
+                            onChange={(event) => onSlugChange(event.target.value)}
+                            placeholder={submitCopy.slugOverridePlaceholder}
+                            aria-invalid="true"
+                            aria-describedby="submit-pr-error step2-slug-recovery-hint"
+                            className="tb-focus-ring w-full rounded-xl border border-rose-300 bg-white px-3.5 py-2 text-sm font-mono text-[var(--tb-ink)] focus:border-[var(--tb-violet)]"
+                          />
+                          <p
+                            id="step2-slug-recovery-hint"
+                            className="text-[11px] text-[var(--tb-muted)]"
+                          >
+                            {submitCopy.slugOverrideHint}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={onRetryAfterSlugCollision}
+                          disabled={!acknowledged || submittingPr || !slugOverride.trim()}
+                          className="inline-flex items-center justify-center gap-2 rounded-full bg-[var(--tb-violet)] px-5 py-2 text-xs font-medium text-white shadow-sm hover:bg-[var(--tb-deep)] disabled:opacity-50 cursor-pointer shrink-0"
+                        >
+                          {submittingPr ? (
+                            <Loader2 size={14} className="animate-spin" />
+                          ) : (
+                            <RefreshCw size={14} />
+                          )}
+                          {submittingPr
+                            ? submitCopy.slugCollisionRetrying
+                            : submitCopy.slugCollisionRetryButton}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+              </div>
             )}
 
             <div className="flex justify-end">

@@ -87,10 +87,10 @@ export type DashboardCopy = {
 const dashboardCopy: Record<Language, DashboardCopy> = {
   ko: {
     pageTitle: "게시자 콘솔",
-    pageSubtitle: "내 GitHub 계정에 귀속된 플러그인과 진행 중인 제출 Pull Request를 관리합니다.",
+    pageSubtitle: "제출 기록을 확인하고 내 게시자 계정에 귀속된 서드파티 플러그인을 관리합니다.",
     loginRequiredTitle: "게시자 콘솔을 보려면 로그인하세요",
     loginRequiredBody:
-      "GitHub 계정으로 로그인하면 제출한 심사 PR 상태와 소유가 확인된 디렉터리 플러그인을 확인할 수 있습니다.",
+      "지원하는 계정으로 로그인하면 제출 및 자동 게시 상태를 확인하고 소유가 확인된 플러그인의 새 버전을 제출할 수 있습니다.",
     loadingDashboard: "제출 내역 및 소유 플러그인을 불러오는 중...",
     prsSectionTitle: "제출 기록",
     prIntegrationNotice:
@@ -185,10 +185,10 @@ const dashboardCopy: Record<Language, DashboardCopy> = {
   en: {
     pageTitle: "Publisher Console",
     pageSubtitle:
-      "Track your submission pull requests and manage third-party plugins claimed by your GitHub account.",
+      "Track your submission records and manage third-party plugins claimed by your publisher account.",
     loginRequiredTitle: "Sign in to view your publisher console",
     loginRequiredBody:
-      "Authenticate with GitHub to inspect your active review pull requests and release updates for plugins claimed under your account.",
+      "Sign in with a supported account to inspect your submission status and publish new releases for plugins claimed under your account.",
     loadingDashboard: "Loading your submissions and claimed plugins...",
     prsSectionTitle: "Submission History",
     prIntegrationNotice:
@@ -202,7 +202,7 @@ const dashboardCopy: Record<Language, DashboardCopy> = {
     prUpdatedLabel: "Updated",
     openPrOnGitHub: "Open PR",
     claimedSectionTitle: "Published Plugins",
-    noClaimedPlugins: "No directory plugins are currently claimed by your GitHub account.",
+    noClaimedPlugins: "No directory plugins are currently claimed by your account.",
     claimedAtLabel: "Claimed",
     releasesCountLabel: "Active releases",
     directHostedBadge: "Directory-hosted package",
@@ -284,9 +284,10 @@ const dashboardCopy: Record<Language, DashboardCopy> = {
   },
   zh: {
     pageTitle: "发布者控制台",
-    pageSubtitle: "查看由您发起的插件审核 Pull Request，并管理名下已认领上架的第三方插件。",
+    pageSubtitle: "查看您发起的插件提交记录，并管理名下已认领上架的第三方插件。",
     loginRequiredTitle: "登录后查看发布者控制台",
-    loginRequiredBody: "使用 GitHub 登录后，可统一追踪待审核 PR 状态并一键为已认领插件提交新版本。",
+    loginRequiredBody:
+      "使用已启用的账号登录后，可查看插件提交与自动发布状态，并为名下已认领插件提交新版本。",
     loadingDashboard: "正在加载提交记录与名下插件...",
     prsSectionTitle: "提交记录",
     prIntegrationNotice:
@@ -300,7 +301,7 @@ const dashboardCopy: Record<Language, DashboardCopy> = {
     prUpdatedLabel: "更新时间",
     openPrOnGitHub: "查看 PR",
     claimedSectionTitle: "已发布插件",
-    noClaimedPlugins: "当前 GitHub 账号名下暂无已认领上架的目录插件。",
+    noClaimedPlugins: "当前账号名下暂无已认领上架的目录插件。",
     claimedAtLabel: "认领时间",
     releasesCountLabel: "已收录版本数",
     directHostedBadge: "目录直传托管",
@@ -377,11 +378,10 @@ const dashboardCopy: Record<Language, DashboardCopy> = {
   },
   ja: {
     pageTitle: "パブリッシャーコンソール",
-    pageSubtitle:
-      "提出した審査 Pull Request と、あなたの GitHub アカウントに紐づく掲載プラグインを管理します。",
+    pageSubtitle: "提出履歴を確認し、あなたの公開者アカウントに紐づく掲載プラグインを管理します。",
     loginRequiredTitle: "コンソールを表示するにはサインインしてください",
     loginRequiredBody:
-      "GitHub でサインインすると、審査中の PR 状況や所有登録済みプラグインの新バージョン提出を行えます。",
+      "対応するアカウントでサインインすると、提出・自動公開の状況確認や所有登録済みプラグインの新バージョン提出を行えます。",
     loadingDashboard: "提出履歴と登録済みプラグインを読み込み中...",
     prsSectionTitle: "提出履歴",
     prIntegrationNotice:
@@ -395,7 +395,7 @@ const dashboardCopy: Record<Language, DashboardCopy> = {
     prUpdatedLabel: "更新日時",
     openPrOnGitHub: "PR を開く",
     claimedSectionTitle: "公開済みプラグイン",
-    noClaimedPlugins: "この GitHub アカウントに紐づく掲載プラグインはまだありません。",
+    noClaimedPlugins: "このアカウントに紐づく掲載プラグインはまだありません。",
     claimedAtLabel: "登録日時",
     releasesCountLabel: "有効リリース数",
     directHostedBadge: "ディレクトリ直接ホスティング",

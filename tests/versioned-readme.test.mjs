@@ -150,12 +150,12 @@ test("useVersionedReadme hook, PluginDetailView, and LanguageProvider satisfy UI
   assert.match(hook, /retryNonce/);
   assert.match(hook, /"idle" \| "loading" \| "ready" \| "error"/);
 
-  const browser = read("components/directory-browser.tsx");
-  assert.match(browser, /useVersionedReadme\(/);
-  assert.match(browser, /https:\/\/turboism\.dev\/docs/);
-  assert.match(browser, /<LiveRegion message=\{copyAnnouncement\} debounceMs=\{0\} \/>/);
-  assert.match(browser, /readmeStatus === "loading"/);
-  assert.match(browser, /readmeStatus === "error"/);
+  const detailView = read("components/plugin-detail-view.tsx");
+  assert.match(detailView, /useVersionedReadme\(/);
+  assert.match(detailView, /https:\/\/turboism\.dev\/docs/);
+  assert.match(detailView, /<LiveRegion message=\{copyAnnouncement\} debounceMs=\{0\} \/>/);
+  assert.match(detailView, /readmeStatus === "loading"/);
+  assert.match(detailView, /readmeStatus === "error"/);
 
   const lang = read("components/language-provider.tsx");
   const requiredKeys = [

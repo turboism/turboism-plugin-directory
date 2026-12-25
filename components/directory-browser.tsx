@@ -54,6 +54,8 @@ import { StatusBanner } from "@/components/ui/status-banner";
 import { buildTurboismPluginUri } from "@/lib/protocol-uri";
 import { PLUGIN_CARD_MAX_TILT_DEG, applyTiltVariables, resetTiltVariables } from "@/lib/tilt-3d";
 
+const TURBOISM_HOME_URL = "https://turboism.dev";
+
 const REPORT_URL =
   "https://github.com/turboism/turboism-plugin-directory/issues/new?template=directory-report.md";
 const TURBOISM_DOCS_URL = "https://turboism.dev/docs";
@@ -1184,6 +1186,7 @@ function PluginCard({
   const formattedDownloads = formatMetricCount(metric.downloads);
   const formattedLikes = formatMetricCount(metric.likes);
   const protocolUri = buildTurboismPluginUri(plugin.id);
+  const [protocolHintVisible, setProtocolHintVisible] = useState(false);
 
   return (
     <article
@@ -1298,6 +1301,7 @@ function PluginCard({
           {protocolUri && (
             <a
               href={protocolUri}
+              onClick={() => setProtocolHintVisible(true)}
               className="inline-flex items-center gap-1 rounded-full border border-[var(--tb-border)] bg-white text-[var(--tb-ink)] px-3 py-1.5 text-xs font-medium hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)] transition-colors whitespace-nowrap shrink-0"
             >
               <ArrowUpRight size={13} aria-hidden="true" />
@@ -1306,6 +1310,33 @@ function PluginCard({
           )}
         </div>
       </div>
+      {protocolUri && protocolHintVisible && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--tb-border)] bg-[var(--tb-soft)]/70 px-3 py-2 text-[11px] text-[var(--tb-ink)]"
+        >
+          <span>{copy.openInTurboismHint}</span>
+          <div className="flex items-center gap-2 shrink-0">
+            <a
+              href={TURBOISM_HOME_URL}
+              target="_blank"
+              rel="noreferrer"
+              className="font-semibold text-[var(--tb-violet)] underline underline-offset-2 hover:text-[var(--tb-deep)]"
+            >
+              {copy.installTurboismLink}
+            </a>
+            <button
+              type="button"
+              onClick={() => setProtocolHintVisible(false)}
+              aria-label={copy.dismissHint}
+              className="rounded p-0.5 text-[var(--tb-muted)] hover:bg-white hover:text-[var(--tb-ink)] cursor-pointer"
+            >
+              <X size={12} aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+      )}
       {likeError && (
         <div
           role="status"

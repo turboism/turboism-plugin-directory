@@ -1485,7 +1485,7 @@ function PreflightErrorAlert({
   );
 }
 
-function Step2PreflightAndSubmit({
+export function Step2PreflightAndSubmit({
   preflightResult,
   activeReadmeLocale,
   onSelectReadmeLocale,
@@ -1540,11 +1540,17 @@ function Step2PreflightAndSubmit({
   const bytecodeAudit = {
     status: rawBytecodeAudit?.status,
     scannedClassCount: rawBytecodeAudit?.scannedClassCount ?? 0,
+    vendoredFileCount: rawBytecodeAudit?.vendoredFileCount,
     riskLevel: rawBytecodeAudit?.riskLevel ?? "none",
     undeclaredCapabilities: rawBytecodeAudit?.undeclaredCapabilities ?? [],
     findings: rawBytecodeAudit?.findings ?? [],
   };
-  const isPythonPackage = bytecodeAudit.status === "skipped-python";
+  const isPythonAst = bytecodeAudit.status === "python-ast";
+  const isSkippedPython = bytecodeAudit.status === "skipped-python";
+  const hasVendoredFiles =
+    isPythonAst &&
+    typeof bytecodeAudit.vendoredFileCount === "number" &&
+    bytecodeAudit.vendoredFileCount > 0;
 
   return (
     <div className="space-y-6">
@@ -1792,13 +1798,23 @@ function Step2PreflightAndSubmit({
 
           <div className="rounded-2xl border border-[var(--tb-border)] bg-white p-6 md:p-8 shadow-sm space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 className="text-lg font-bold text-[var(--tb-ink)]">{submitCopy.l2AuditTitle}</h2>
+              <h2 className="text-lg font-bold text-[var(--tb-ink)]">
+                {isPythonAst ? submitCopy.l2PythonAuditTitle : submitCopy.l2AuditTitle}
+              </h2>
               <div className="flex flex-wrap items-center gap-2">
-                {!isPythonPackage && (
+                {!isSkippedPython && (
                   <>
                     <span className="rounded-full border border-[var(--tb-border)] bg-[var(--tb-paper)] px-3 py-1 font-mono text-xs text-[var(--tb-ink)]">
-                      {submitCopy.scannedClassesLabel}: {bytecodeAudit.scannedClassCount}
+                      {isPythonAst
+                        ? submitCopy.scannedPythonFilesLabel
+                        : submitCopy.scannedClassesLabel}
+                      : {bytecodeAudit.scannedClassCount}
                     </span>
+                    {hasVendoredFiles && (
+                      <span className="rounded-full border border-[var(--tb-border)] bg-[var(--tb-paper)] px-3 py-1 font-mono text-xs text-[var(--tb-ink)]">
+                        {submitCopy.vendoredPythonFilesLabel}: {bytecodeAudit.vendoredFileCount}
+                      </span>
+                    )}
                     <span
                       className={`rounded-full border px-3 py-1 font-mono text-xs font-semibold ${riskBadgeClassName(bytecodeAudit.riskLevel)}`}
                     >
@@ -1811,7 +1827,7 @@ function Step2PreflightAndSubmit({
               </div>
             </div>
 
-            {isPythonPackage && (
+            {(isPythonAst || isSkippedPython) && (
               <p className="rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] px-4 py-3 text-sm text-[var(--tb-ink)]">
                 {submitCopy.pythonAuditNotice}
               </p>
@@ -1826,7 +1842,7 @@ function Step2PreflightAndSubmit({
               </div>
             )}
 
-            <div className={`grid grid-cols-1 gap-5 ${isPythonPackage ? "" : "md:grid-cols-2"}`}>
+            <div className={`grid grid-cols-1 gap-5 ${isSkippedPython ? "" : "md:grid-cols-2"}`}>
               <div className="space-y-2">
                 <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-[var(--tb-muted)]">
                   {submitCopy.declaredPermissionsTitle}
@@ -1857,14 +1873,18 @@ function Step2PreflightAndSubmit({
                 )}
               </div>
 
-              {!isPythonPackage && (
+              {!isSkippedPython && (
                 <div className="space-y-2">
                   <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-[var(--tb-muted)]">
-                    {submitCopy.bytecodeFindingsTitle}
+                    {isPythonAst
+                      ? submitCopy.pythonFindingsTitle
+                      : submitCopy.bytecodeFindingsTitle}
                   </h3>
                   {bytecodeAudit.findings.length === 0 ? (
                     <p className="rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] px-4 py-3 text-xs text-[var(--tb-muted)]">
-                      {submitCopy.noSensitiveCallsDetected}
+                      {isPythonAst
+                        ? submitCopy.noPythonSensitiveCallsDetected
+                        : submitCopy.noSensitiveCallsDetected}
                     </p>
                   ) : (
                     <ul className="space-y-2 max-h-64 overflow-y-auto pr-1">

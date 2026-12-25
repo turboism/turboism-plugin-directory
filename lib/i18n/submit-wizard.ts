@@ -70,14 +70,19 @@ export type SubmitWizardCopy = {
   artifactSizeLabel: string;
   pythonAuditNotice: string;
   l2AuditTitle: string;
+  l2PythonAuditTitle: string;
   scannedClassesLabel: string;
+  scannedPythonFilesLabel: string;
+  vendoredPythonFilesLabel: string;
   riskLevelLabel: string;
   riskLevelLabels: Record<string, string>;
   undeclaredCapabilitiesWarning: string;
   declaredPermissionsTitle: string;
   noPermissionsDeclared: string;
   bytecodeFindingsTitle: string;
+  pythonFindingsTitle: string;
   noSensitiveCallsDetected: string;
+  noPythonSensitiveCallsDetected: string;
   matchedPermissionLabel: string;
   unmatchedCapabilityLabel: string;
   previewSectionTitle: string;
@@ -130,8 +135,10 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
     channelPreviewOption: "프리뷰 (preview)",
     normalizationModeLabels: {
       "passthrough-jar": "표준 JAR 원본 유지",
+      "passthrough-zip": "표준 Python ZIP 원본 유지",
       "unwrapped-nested-jar": "압축 패키지 내부 JAR 자동 추출",
       "repacked-archive": "폴더/ZIP 구조 자동 정규화 패키징",
+      "repacked-zip": "폴더/ZIP 구조 자동 정규화 Python ZIP 패키징",
     },
     authorOverrideHint:
       "공개 목록에 표시되는 이름입니다. 소유권은 인증된 GitHub 계정에 안전하게 귀속됩니다.",
@@ -199,7 +206,10 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
     pythonAuditNotice:
       "Python 패키지는 L2 Python AST 정적 기능 스캔(파일당 2 MiB, 전체 Python 소스 16 MiB, 최대 512개 파일, AST 깊이 128)을 거쳐 감지된 민감 호출과 선언 권한을 대조합니다.",
     l2AuditTitle: "L2 바이트코드 정적 권한 감사",
+    l2PythonAuditTitle: "L2 Python AST 정적 권한 감사",
     scannedClassesLabel: "검사된 클래스 수",
+    scannedPythonFilesLabel: "검사된 .py 파일 수",
+    vendoredPythonFilesLabel: "건너뛴 외부 의존성 파일 수",
     riskLevelLabel: "위험 등급",
     riskLevelLabels: {
       none: "없음 (None)",
@@ -211,7 +221,9 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
     declaredPermissionsTitle: "선언된 권한",
     noPermissionsDeclared: "이 릴리스는 추가 권한을 선언하지 않았습니다.",
     bytecodeFindingsTitle: "감지된 민감 API 호출",
+    pythonFindingsTitle: "감지된 민감 Python API 호출",
     noSensitiveCallsDetected: "감지된 민감 API 호출이 없습니다.",
+    noPythonSensitiveCallsDetected: "감지된 민감 Python API 호출이 없습니다.",
     matchedPermissionLabel: "선언 일치",
     unmatchedCapabilityLabel: "미선언 호출",
     previewSectionTitle: "디렉터리 카드 및 README 미리보기",
@@ -269,8 +281,10 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
     channelPreviewOption: "Preview (preview)",
     normalizationModeLabels: {
       "passthrough-jar": "Exact JAR bytes preserved",
+      "passthrough-zip": "Exact Python ZIP bytes preserved",
       "unwrapped-nested-jar": "Extracted inner plugin JAR from archive/folder",
       "repacked-archive": "Normalized & packed from folder / ZIP tree",
+      "repacked-zip": "Normalized & packed into a Python ZIP from folder / ZIP tree",
     },
     authorOverrideHint:
       "Shown publicly on directory cards while keeping ownership bound to your verified GitHub ID.",
@@ -337,7 +351,10 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
     pythonAuditNotice:
       "Python packages undergo the L2 Python AST capability scan (up to 2 MiB per .py file, 16 MiB total Python source, 512 files, AST depth 128) to check detected sensitive calls against declared permissions.",
     l2AuditTitle: "L2 Bytecode Capability Audit",
+    l2PythonAuditTitle: "L2 Python AST Capability Audit",
     scannedClassesLabel: "Scanned .class files",
+    scannedPythonFilesLabel: "Scanned .py files",
+    vendoredPythonFilesLabel: "Skipped vendored files",
     riskLevelLabel: "Risk level",
     riskLevelLabels: {
       none: "None",
@@ -349,7 +366,9 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
     declaredPermissionsTitle: "Declared permissions",
     noPermissionsDeclared: "No permissions declared in plugin descriptor.",
     bytecodeFindingsTitle: "Detected sensitive bytecode references",
+    pythonFindingsTitle: "Detected sensitive Python API references",
     noSensitiveCallsDetected: "No sensitive bytecode calls detected.",
+    noPythonSensitiveCallsDetected: "No sensitive Python API calls detected.",
     matchedPermissionLabel: "Declared",
     unmatchedCapabilityLabel: "Undeclared",
     previewSectionTitle: "Directory Card & README Preview",
@@ -405,8 +424,10 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
     channelPreviewOption: "预览版 (preview)",
     normalizationModeLabels: {
       "passthrough-jar": "标准 JAR 原字节直通",
+      "passthrough-zip": "标准 Python ZIP 原字节直通",
       "unwrapped-nested-jar": "已从压缩包/目录中自动提取目标 JAR",
       "repacked-archive": "已将文件夹/ZIP 目录树自动标准化封装为 JAR",
+      "repacked-zip": "已将文件夹/ZIP 目录树自动标准化封装为 Python ZIP",
     },
     authorOverrideHint:
       "在插件市场与桌面端公开展示的创作者昵称；底层归属权仍安全绑定至您登录的 GitHub 账号 ID。",
@@ -472,7 +493,10 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
     pythonAuditNotice:
       "Python 插件包会执行 L2 Python AST 静态能力扫描（单 .py 文件 2 MiB、Python 源码总计 16 MiB、最多 512 个文件、AST 深度 128），核对检测到的敏感调用与已声明权限。",
     l2AuditTitle: "L2 字节码静态能力审计",
+    l2PythonAuditTitle: "L2 Python AST 静态能力审计",
     scannedClassesLabel: "已扫描 .class 数量",
+    scannedPythonFilesLabel: "已扫描 .py 文件数",
+    vendoredPythonFilesLabel: "已跳过第三方依赖文件数",
     riskLevelLabel: "风险等级",
     riskLevelLabels: {
       none: "无 (None)",
@@ -484,7 +508,9 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
     declaredPermissionsTitle: "插件声明权限",
     noPermissionsDeclared: "当前描述符未声明额外权限。",
     bytecodeFindingsTitle: "检测到的敏感字节码调用",
+    pythonFindingsTitle: "检测到的敏感 Python 调用",
     noSensitiveCallsDetected: "未检测到敏感系统/网络/反射调用。",
+    noPythonSensitiveCallsDetected: "未检测到敏感 Python API 调用。",
     matchedPermissionLabel: "已声明匹配",
     unmatchedCapabilityLabel: "未声明调用",
     previewSectionTitle: "目录卡片与 README 实时预览",
@@ -542,8 +568,10 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
     channelPreviewOption: "プレビュー版 (preview)",
     normalizationModeLabels: {
       "passthrough-jar": "標準 JAR バイトをそのまま維持",
+      "passthrough-zip": "標準 Python ZIP バイトをそのまま維持",
       "unwrapped-nested-jar": "アーカイブ/フォルダ内からプラグイン JAR を自動抽出",
       "repacked-archive": "フォルダ / ZIP ツリーから正規化 JAR を自動生成",
+      "repacked-zip": "フォルダ / ZIP ツリーから正規化 Python ZIP を自動生成",
     },
     authorOverrideHint:
       "ディレクトリ上で公開表示される名前です。所有権は認証済み GitHub ID に安全に紐づきます。",
@@ -612,7 +640,10 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
     pythonAuditNotice:
       "Python パッケージは L2 Python AST 静的機能スキャン（1 .py ファイル 2 MiB、Python ソース合計 16 MiB、最大 512 ファイル、AST 深度 128）の対象となり、検出された機密呼び出しと宣言済み権限が照合されます。",
     l2AuditTitle: "L2 バイトコード静的権限監査",
+    l2PythonAuditTitle: "L2 Python AST 静的権限監査",
     scannedClassesLabel: "検査済み .class 数",
+    scannedPythonFilesLabel: "検査済み .py ファイル数",
+    vendoredPythonFilesLabel: "スキップ済み依存ファイル数",
     riskLevelLabel: "リスクレベル",
     riskLevelLabels: {
       none: "なし (None)",
@@ -624,7 +655,9 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
     declaredPermissionsTitle: "宣言された権限",
     noPermissionsDeclared: "権限は宣言されていません。",
     bytecodeFindingsTitle: "検出されたバイトコード参照",
+    pythonFindingsTitle: "検出された機密 Python API 呼び出し",
     noSensitiveCallsDetected: "機密 API 呼び出しは検出されませんでした。",
+    noPythonSensitiveCallsDetected: "機密 Python API 呼び出しは検出されませんでした。",
     matchedPermissionLabel: "宣言一致",
     unmatchedCapabilityLabel: "未宣言",
     previewSectionTitle: "ディレクトリカード・README プレビュー",

@@ -31,12 +31,14 @@ import {
 } from "@/lib/metrics/client";
 import { AUTH_SESSION_SYNCED_EVENT, getLastKnownAuthenticated } from "@/lib/auth/client";
 import {
-  DIRECTORY_SORT_OPTIONS,
+  buildPluginDetailHref,
   collectAvailableCubismVersions,
   collectCategoryCounts,
+  collectCubismMinorCounts,
   collectTagCounts,
   filterPlugins,
   formatFrameworkRequirement,
+  normalizeDirectorySort,
   resolveLocalizedPlugin,
   sortPlugins,
 } from "@/lib/directory-view.mjs";
@@ -69,6 +71,7 @@ function normalizeTrustParam(rawTrust: string | null): PluginTrust | null {
 }
 
 const RE_HOST_VERSION = /^[0-9]+\.[0-9]+\.[0-9]+$/;
+const RE_CUBISM_MINOR = /^[0-9]+\.[0-9]+$/;
 const RE_STRICT_SEMVER = /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/;
 
 function normalizeRuntimeParam(rawRuntime: string | null): PluginRuntime | null {
@@ -79,10 +82,13 @@ function normalizeRuntimeParam(rawRuntime: string | null): PluginRuntime | null 
 }
 
 function normalizeSortParam(rawSort: string | null): DirectorySortOption {
-  if (rawSort && (DIRECTORY_SORT_OPTIONS as readonly string[]).includes(rawSort)) {
-    return rawSort as DirectorySortOption;
-  }
-  return "published-desc";
+  return normalizeDirectorySort(rawSort);
+}
+
+function normalizeCubismMinorParam(rawCubism: string | null): string | null {
+  if (!rawCubism) return null;
+  const trimmed = rawCubism.trim();
+  return RE_CUBISM_MINOR.test(trimmed) ? trimmed : null;
 }
 
 function normalizeCubismVersionParam(rawVersion: string | null): string | null {
@@ -110,9 +116,16 @@ export function DirectoryBrowser({
   const searchParams = useSearchParams();
   const [metricsById, setMetricsById] =
     useState<Record<string, PluginMetricCounts>>(initialMetrics);
+  const [sortMetricsSnapshot, setSortMetricsSnapshot] =
+    useState<Record<string, PluginMetricCounts>>(initialMetrics);
+  const metricsByIdRef = useRef<Record<string, PluginMetricCounts>>(metricsById);
   const [likedIds, setLikedIds] = useState<Set<string>>(() => new Set());
   const [togglingLikeId, setTogglingLikeId] = useState<string | null>(null);
   const [likeErrorById, setLikeErrorById] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    metricsByIdRef.current = metricsById;
+  }, [metricsById]);
 
   const hasInitialMetrics = Object.keys(initialMetrics).length > 0;
 
@@ -129,6 +142,9 @@ export function DirectoryBrowser({
         .then((payload) => {
           if (controller.signal.aborted) return;
           setMetricsById((prev) => ({ ...prev, ...payload.metrics }));
+          if (!hasInitialMetrics) {
+            setSortMetricsSnapshot((prev) => ({ ...prev, ...payload.metrics }));
+          }
           setLikedIds(new Set(payload.likedIds));
         })
         .catch(() => {
@@ -256,6 +272,7 @@ export function DirectoryBrowser({
   const tagParam = searchParams.get("tag") || null;
   const trustParam = normalizeTrustParam(searchParams.get("trust"));
   const runtimeParam = normalizeRuntimeParam(searchParams.get("runtime"));
+  const cubismParam = normalizeCubismMinorParam(searchParams.get("cubism"));
   const cubismVersionParam = normalizeCubismVersionParam(searchParams.get("cubismVersion"));
   const turboismApiParam = normalizeTurboismApiParam(searchParams.get("turboismApi"));
   const sortParam = normalizeSortParam(searchParams.get("sort"));
@@ -320,7 +337,7 @@ export function DirectoryBrowser({
     window.history.pushState(null, "", qs ? `${pathname}?${qs}` : pathname);
   };
 
-  const updateParam = (key: string, value: string | null) => {
+  const updateParams = (updates: Record<string, string | null>) => {
     const params = new URLSearchParams(searchParams.toString());
     const trimmed = query.trim();
     if (trimmed) {
@@ -328,13 +345,20 @@ export function DirectoryBrowser({
     } else {
       params.delete("q");
     }
-    if (value) {
-      params.set(key, value);
-    } else {
-      params.delete(key);
+    for (const [key, value] of Object.entries(updates)) {
+      if (value) {
+        params.set(key, value);
+      } else {
+        params.delete(key);
+      }
     }
     prevQParamRef.current = params.get("q") || "";
+    setSortMetricsSnapshot(metricsByIdRef.current);
     pushQueryParams(params);
+  };
+
+  const updateParam = (key: string, value: string | null) => {
+    updateParams({ [key]: value });
   };
 
   const clearSearchQuery = useCallback(() => {
@@ -343,6 +367,7 @@ export function DirectoryBrowser({
       debounceTimerRef.current = null;
     }
     setQuery("");
+    setSortMetricsSnapshot(metricsByIdRef.current);
     replaceQueryInUrl("");
   }, [replaceQueryInUrl]);
 
@@ -356,6 +381,7 @@ export function DirectoryBrowser({
     setQuery("");
     setTurboismApiInput("");
     setTagSearch("");
+    setSortMetricsSnapshot(metricsByIdRef.current);
     const nextParams = new URLSearchParams();
     if (sortParam !== "published-desc") {
       nextParams.set("sort", sortParam);
@@ -369,12 +395,14 @@ export function DirectoryBrowser({
   const selectedLicense = licenseParam;
   const selectedTrust = trustParam;
   const selectedRuntime = runtimeParam;
+  const selectedCubism = cubismParam;
   const selectedCubismVersion = cubismVersionParam;
   const selectedTurboismApi = turboismApiParam;
   const selectedSort = sortParam;
   const trimmedQuery = query.trim();
 
   const stableFrameworkApi = normalizeTurboismApiParam(frameworkChannels.stable ?? null);
+  const cubismMinorCounts = useMemo(() => collectCubismMinorCounts(plugins), [plugins]);
   const availableCubismVersions = useMemo(() => collectAvailableCubismVersions(plugins), [plugins]);
   const cubismVersionOptions = useMemo(() => {
     if (!selectedCubismVersion || availableCubismVersions.includes(selectedCubismVersion)) {
@@ -408,6 +436,44 @@ export function DirectoryBrowser({
     }
   };
 
+  const filterSortKey = useMemo(
+    () =>
+      JSON.stringify([
+        selectedSort,
+        trimmedQuery,
+        selectedTag,
+        selectedCategory,
+        selectedAuthor,
+        selectedLicense,
+        selectedTrust,
+        selectedRuntime,
+        selectedCubism,
+        selectedCubismVersion,
+        selectedTurboismApi,
+      ]),
+    [
+      selectedSort,
+      trimmedQuery,
+      selectedTag,
+      selectedCategory,
+      selectedAuthor,
+      selectedLicense,
+      selectedTrust,
+      selectedRuntime,
+      selectedCubism,
+      selectedCubismVersion,
+      selectedTurboismApi,
+    ],
+  );
+  const prevFilterSortKeyRef = useRef(filterSortKey);
+
+  useEffect(() => {
+    if (filterSortKey !== prevFilterSortKeyRef.current) {
+      prevFilterSortKeyRef.current = filterSortKey;
+      setSortMetricsSnapshot(metricsByIdRef.current);
+    }
+  }, [filterSortKey]);
+
   const filteredPlugins = useMemo(
     () =>
       filterPlugins(
@@ -422,6 +488,7 @@ export function DirectoryBrowser({
         selectedRuntime,
         {
           cubismVersion: selectedCubismVersion,
+          selectedCubism,
           turboismApi: selectedTurboismApi,
         },
       ),
@@ -435,6 +502,7 @@ export function DirectoryBrowser({
       selectedLicense,
       selectedTrust,
       selectedRuntime,
+      selectedCubism,
       selectedCubismVersion,
       selectedTurboismApi,
     ],
@@ -443,15 +511,26 @@ export function DirectoryBrowser({
   const sortedPlugins = useMemo(
     () =>
       sortPlugins(filteredPlugins, selectedSort, {
-        metricsById,
+        metricsById: sortMetricsSnapshot,
         locale: catalogLocale,
       }),
-    [filteredPlugins, selectedSort, metricsById, catalogLocale],
+    [filteredPlugins, selectedSort, sortMetricsSnapshot, catalogLocale],
   );
+
+  const currentDirectoryQuery = useMemo(() => {
+    const params = new URLSearchParams(searchParams.toString());
+    if (trimmedQuery) {
+      params.set("q", trimmedQuery);
+    } else {
+      params.delete("q");
+    }
+    return params.toString();
+  }, [searchParams, trimmedQuery]);
 
   const activeFacetCount = [
     selectedTrust,
     selectedRuntime,
+    selectedCubism,
     selectedCubismVersion,
     selectedTurboismApi,
     selectedCategory,
@@ -468,6 +547,7 @@ export function DirectoryBrowser({
     selectedTag ||
     selectedTrust ||
     selectedRuntime ||
+    selectedCubism ||
     selectedCubismVersion ||
     selectedTurboismApi,
   );
@@ -661,18 +741,56 @@ export function DirectoryBrowser({
 
                   <div className="mb-5 grid grid-cols-1 gap-4">
                     <div>
-                      <label
-                        htmlFor="directory-cubism-version-select"
-                        className="block font-mono text-[11px] font-bold uppercase tracking-wider text-[var(--tb-muted)] mb-2"
-                      >
+                      <div className="font-mono text-[11px] font-bold uppercase tracking-wider text-[var(--tb-muted)] mb-2">
                         {copy.cubismVersionFilterLabel}
-                      </label>
+                      </div>
+                      {cubismMinorCounts.length > 0 && (
+                        <div
+                          role="group"
+                          aria-label={copy.cubismVersionFilterLabel}
+                          className="grid grid-cols-2 gap-2 mb-2.5"
+                        >
+                          {cubismMinorCounts.map(({ version, count }) => {
+                            const active = selectedCubism === version;
+                            return (
+                              <button
+                                key={version}
+                                type="button"
+                                aria-pressed={active}
+                                onClick={() =>
+                                  updateParams({
+                                    cubism: active ? null : version,
+                                    cubismVersion: null,
+                                  })
+                                }
+                                className={`tb-focus-ring flex items-center justify-between gap-2 px-3 py-1.5 rounded-full text-xs border transition-colors cursor-pointer ${
+                                  active
+                                    ? "bg-[var(--tb-soft)] border-[var(--tb-violet)] text-[var(--tb-violet)] font-semibold"
+                                    : "bg-white border-[var(--tb-border)] text-[var(--tb-ink)] hover:border-[var(--tb-violet)]/60"
+                                }`}
+                              >
+                                <span className="font-mono">Cubism {version}</span>
+                                <span className="font-mono text-[11px] text-[var(--tb-muted)] shrink-0">
+                                  {count}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
                       <div className="relative">
+                        <label htmlFor="directory-cubism-version-select" className="sr-only">
+                          {copy.cubismVersionFilterLabel}
+                        </label>
                         <select
                           id="directory-cubism-version-select"
                           value={selectedCubismVersion ?? ""}
+                          aria-label={copy.cubismVersionFilterLabel}
                           onChange={(event) =>
-                            updateParam("cubismVersion", event.target.value || null)
+                            updateParams({
+                              cubismVersion: event.target.value || null,
+                              cubism: event.target.value ? null : selectedCubism,
+                            })
                           }
                           className="appearance-none w-full h-9 pl-3.5 pr-8 rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] text-xs font-medium text-[var(--tb-ink)] focus:outline-none focus:border-[var(--tb-violet)] focus:ring-2 focus:ring-[var(--tb-violet)]/20 cursor-pointer"
                         >
@@ -917,13 +1035,14 @@ export function DirectoryBrowser({
                 </IconButton>
               </span>
             )}
-            {selectedCubismVersion && (
+            {(selectedCubism || selectedCubismVersion) && (
               <span className="inline-flex items-center gap-1 pl-3 pr-1 py-0.5 rounded-full text-xs font-medium bg-[var(--tb-soft)] text-[var(--tb-violet)] border border-[var(--tb-violet)]/40">
                 <span>
-                  {copy.cubismVersionFilterLabel}: {selectedCubismVersion}
+                  {copy.cubismVersionFilterLabel}:{" "}
+                  {selectedCubism ? `Cubism ${selectedCubism}` : selectedCubismVersion}
                 </span>
                 <IconButton
-                  onClick={() => updateParam("cubismVersion", null)}
+                  onClick={() => updateParams({ cubism: null, cubismVersion: null })}
                   aria-label={copy.removeFilterLabel.replace(
                     "{filter}",
                     copy.cubismVersionFilterLabel,
@@ -1027,6 +1146,7 @@ export function DirectoryBrowser({
             selectedCategory={selectedCategory}
             selectedTrust={selectedTrust}
             selectedRuntime={selectedRuntime}
+            selectedCubism={selectedCubism}
             selectedCubismVersion={selectedCubismVersion}
             selectedTurboismApi={selectedTurboismApi}
             selectedAuthor={selectedAuthor}
@@ -1039,6 +1159,10 @@ export function DirectoryBrowser({
               <PluginCard
                 key={plugin.id}
                 plugin={plugin}
+                detailHref={buildPluginDetailHref(
+                  plugin.routePath ?? `/${plugin.slug}`,
+                  currentDirectoryQuery,
+                )}
                 frameworkChannels={frameworkChannels}
                 metric={metricsById[plugin.id] ?? { downloads: 0, likes: 0 }}
                 liked={likedIds.has(plugin.id)}
@@ -1083,6 +1207,7 @@ function EmptyDirectory({
   selectedCategory,
   selectedTrust,
   selectedRuntime,
+  selectedCubism,
   selectedCubismVersion,
   selectedTurboismApi,
   selectedAuthor,
@@ -1094,6 +1219,7 @@ function EmptyDirectory({
   selectedCategory: string | null;
   selectedTrust: PluginTrust | null;
   selectedRuntime: PluginRuntime | null;
+  selectedCubism: string | null;
   selectedCubismVersion: string | null;
   selectedTurboismApi: string | null;
   selectedAuthor: string | null;
@@ -1107,6 +1233,7 @@ function EmptyDirectory({
     selectedCategory ||
     selectedTrust ||
     selectedRuntime ||
+    selectedCubism ||
     selectedCubismVersion ||
     selectedTurboismApi ||
     selectedAuthor ||
@@ -1151,6 +1278,7 @@ function EmptyDirectory({
 
 function PluginCard({
   plugin,
+  detailHref,
   frameworkChannels,
   metric = { downloads: 0, likes: 0 },
   liked = false,
@@ -1161,6 +1289,7 @@ function PluginCard({
   onDismissLikeError,
 }: {
   plugin: DirectoryListingEntry;
+  detailHref: string;
   frameworkChannels: FrameworkChannelHeads;
   metric?: PluginMetricCounts;
   liked?: boolean;
@@ -1240,10 +1369,7 @@ function PluginCard({
       </div>
 
       <h2 className="text-xl font-bold text-[var(--tb-ink)] group-hover:text-[var(--tb-violet)] transition-colors mb-1.5 leading-snug">
-        <Link
-          href={plugin.routePath ?? `/${plugin.slug}`}
-          className="tb-focus-ring rounded-sm focus-visible:underline"
-        >
+        <Link href={detailHref} className="tb-focus-ring rounded-sm focus-visible:underline">
           {localized.name}
         </Link>
       </h2>

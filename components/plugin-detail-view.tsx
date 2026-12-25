@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import {
   AlertTriangle,
   ArrowDown,
@@ -18,7 +19,7 @@ import {
   ShieldAlert,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { DependencyPluginTarget, PluginEntry, PluginRuntime } from "@/lib/directory";
 import {
   type PluginMetricCounts,
@@ -28,6 +29,7 @@ import {
   trackPluginDownload,
 } from "@/lib/metrics/client";
 import {
+  buildDirectoryReturnHref,
   comparePluginReleases,
   formatFrameworkRequirement,
   formatPluginVersionLabel,
@@ -105,6 +107,20 @@ function isGitHubRepositoryUrl(rawUrl: string): boolean {
   } catch {
     return false;
   }
+}
+
+function BackToDirectoryLink({ label }: { label: string }) {
+  const searchParams = useSearchParams();
+  const returnHref = buildDirectoryReturnHref(searchParams.get("from"));
+  return (
+    <Link
+      href={returnHref}
+      className="tb-focus-ring inline-flex items-center gap-2 rounded-sm text-[var(--tb-muted)] hover:text-[var(--tb-violet)] transition-colors mb-10 font-medium text-sm group"
+    >
+      <ArrowLeft size={16} className="group-hover:-translate-x-1 transition-transform" />
+      {label}
+    </Link>
+  );
 }
 
 export function PluginDetailView({
@@ -341,13 +357,19 @@ export function PluginDetailView({
   return (
     <div className="flex flex-col min-h-screen pt-12 pb-16">
       <div className="container mx-auto px-6 max-w-4xl flex-1">
-        <Link
-          href="/"
-          className="inline-flex items-center gap-2 text-[var(--tb-muted)] hover:text-[var(--tb-violet)] transition-colors mb-10 font-medium text-sm group"
+        <Suspense
+          fallback={
+            <Link
+              href="/"
+              className="tb-focus-ring inline-flex items-center gap-2 rounded-sm text-[var(--tb-muted)] hover:text-[var(--tb-violet)] transition-colors mb-10 font-medium text-sm group"
+            >
+              <ArrowLeft size={16} className="group-hover:-translate-x-1 transition-transform" />
+              {copy.backToDirectory}
+            </Link>
+          }
         >
-          <ArrowLeft size={16} className="group-hover:-translate-x-1 transition-transform" />
-          {copy.backToDirectory}
-        </Link>
+          <BackToDirectoryLink label={copy.backToDirectory} />
+        </Suspense>
 
         <div className="flex flex-wrap items-center gap-2 mb-4">
           <span

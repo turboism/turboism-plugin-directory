@@ -17,6 +17,7 @@ export interface PluginHostCompatibility {
 
 export interface FilterPluginsOptions {
   cubismVersion?: string | null;
+  selectedCubism?: string | null;
   turboismApi?: string | null;
 }
 
@@ -155,6 +156,11 @@ export interface TagCountEntry {
   count: number;
 }
 
+export interface CubismMinorCountEntry {
+  version: string;
+  count: number;
+}
+
 export interface ReleaseComparisonResult {
   frameworkFloor: {
     selected: string;
@@ -202,6 +208,14 @@ export function collectAvailableCubismVersions(
     compatibility?: readonly PluginHostCompatibility[];
   })[],
 ): string[];
+export function collectCubismMinorCounts(
+  entries: readonly (Partial<
+    Pick<PluginEntry, "requiresCubism" | "cubismVersions" | "releases">
+  > & {
+    compatibility?: readonly PluginHostCompatibility[];
+  })[],
+): CubismMinorCountEntry[];
+export function normalizeDirectorySort(sortBy?: string | null): DirectorySortOption;
 export function sortPlugins<
   T extends Pick<PluginEntry, "id" | "name" | "summary" | "localizations"> & {
     publishedAt?: string;
@@ -288,3 +302,10 @@ export function resolveExternalPluginLink(
     verifiedOwnerLogin?: string | null;
   },
 ): string | null;
+
+export function buildPluginDetailHref(
+  routePath: string | null | undefined,
+  directorySearch?: string | null,
+): string;
+
+export function buildDirectoryReturnHref(rawFrom: string | null | undefined): string;

@@ -6,6 +6,7 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import ts from "typescript";
 import { resolveLocalizedPlugin } from "../lib/directory-view.mjs";
+import { summarizePermissionRisks } from "../lib/permissions/taxonomy.mjs";
 import { resolvePluginPublicRoutePath } from "../lib/submissions/slug-namespace.mjs";
 
 const require = createRequire(import.meta.url);
@@ -124,6 +125,12 @@ function loadStep2PreflightAndSubmit(getActiveCopy, getActiveLocale, i18nModules
     if (id === "@/lib/i18n/submission-errors") {
       return i18nModules.submissionErrors;
     }
+    if (id === "@/components/permission-list") {
+      return {
+        PermissionRiskSummaryStrip: () => null,
+        PermissionTieredList: () => null,
+      };
+    }
     if (id === "@/components/publisher-sign-in-gate") {
       return { PublisherSignInGate: () => null };
     }
@@ -151,6 +158,9 @@ function loadStep2PreflightAndSubmit(getActiveCopy, getActiveLocale, i18nModules
     }
     if (id === "@/lib/directory-view.mjs") {
       return { resolveLocalizedPlugin };
+    }
+    if (id === "@/lib/permissions/taxonomy.mjs") {
+      return { summarizePermissionRisks };
     }
     if (id === "@/lib/submissions/slug-namespace.mjs") {
       return { resolvePluginPublicRoutePath };

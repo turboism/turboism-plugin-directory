@@ -17,10 +17,10 @@ test("language-provider.tsx excludes publisher-only i18n namespaces and does not
   assert.doesNotMatch(provider, /\bhideConfirmDescription\b/);
   assert.doesNotMatch(provider, /\bchunk_integrity_failed\b/);
 
-  // Public browsing + auth provider file should stay well below the 94 KiB pre-split dictionary.
+  // Public browsing + permission taxonomy + auth provider file should stay well below the ~134 KiB pre-split size.
   assert.ok(
-    Buffer.byteLength(provider, "utf8") < 40_000,
-    `Expected components/language-provider.tsx to stay compact (< 40 KiB), got ${Buffer.byteLength(provider, "utf8")} bytes`,
+    Buffer.byteLength(provider, "utf8") < 70_000,
+    `Expected components/language-provider.tsx to stay compact (< 70 KiB), got ${Buffer.byteLength(provider, "utf8")} bytes`,
   );
 });
 

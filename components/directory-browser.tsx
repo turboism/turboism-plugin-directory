@@ -52,6 +52,15 @@ import {
   resolveLocalizedPlugin,
 } from "@/lib/directory-view.mjs";
 import { useLanguage } from "@/components/language-provider";
+import {
+  PermissionRiskSummaryStrip,
+  PermissionTieredList,
+  ReleaseDiffPermissionList,
+} from "@/components/permission-list";
+import {
+  classifyReleaseDiffPermissions,
+  summarizePermissionRisks,
+} from "@/lib/permissions/taxonomy.mjs";
 import { ScrollRegion } from "@/components/scroll-region";
 import { IconButton } from "@/components/ui/icon-button";
 import { LiveRegion } from "@/components/ui/live-region";
@@ -1280,8 +1289,9 @@ export function PluginDetailView({
 
   const [selectedVersion, setSelectedVersion] = useState(plugin.recommendedVersion);
   const [compareOpen, setCompareOpen] = useState(false);
-  const [permissionsOpen, setPermissionsOpen] = useState(false);
+  const [permissionsOpenOverride, setPermissionsOpenOverride] = useState<boolean | null>(null);
   const [versionHistoryOpen, setVersionHistoryOpen] = useState(false);
+  const permissionsToggleRef = useRef<HTMLButtonElement | null>(null);
   const [metric, setMetric] = useState<PluginMetricCounts>(initialMetric);
   const [liked, setLiked] = useState(false);
   const [liking, setLiking] = useState(false);
@@ -1374,7 +1384,15 @@ export function PluginDetailView({
     (activeRelease?.runtime ?? plugin.runtime) === "python" ? "python" : "java";
   const isZipArchive = activeRuntime === "python" || /\.zip$/i.test(activeFileName ?? "");
   const activeSha256 = activeRelease?.sha256 ?? plugin.sha256;
-  const activePermissions = activeRelease?.permissions ?? plugin.permissions;
+  const activePermissions = useMemo(
+    () => activeRelease?.permissions ?? plugin.permissions,
+    [activeRelease?.permissions, plugin.permissions],
+  );
+  const permissionSummary = useMemo(
+    () => summarizePermissionRisks(activePermissions),
+    [activePermissions],
+  );
+  const permissionsOpen = permissionsOpenOverride ?? permissionSummary.hasSystemAccess;
   const activeDependencies = activeRelease?.dependencies ?? plugin.dependencies;
   const isComparingAvailable = Boolean(
     selectedVersion !== plugin.recommendedVersion && activeRelease && recommendedRelease,
@@ -1386,6 +1404,19 @@ export function PluginDetailView({
         : null,
     [isComparingAvailable, activeRelease, recommendedRelease, frameworkChannels],
   );
+  const classifiedReleaseDiffPermissions = useMemo(
+    () => (releaseDiff ? classifyReleaseDiffPermissions(releaseDiff.permissions) : null),
+    [releaseDiff],
+  );
+
+  function handleJumpToPermissions() {
+    setPermissionsOpenOverride(true);
+    const section = document.getElementById("plugin-permissions-section");
+    if (section) {
+      section.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+    permissionsToggleRef.current?.focus({ preventScroll: true });
+  }
 
   const {
     status: readmeStatus,
@@ -1746,31 +1777,17 @@ export function PluginDetailView({
                         </span>
                       </div>
                     </td>
-                    <td className="px-4 py-3 font-mono text-[var(--tb-ink)] align-top">
-                      {releaseDiff.permissions.selected.length === 0 ? (
-                        <span className="text-[var(--tb-muted)]">{copy.noneValue}</span>
-                      ) : (
-                        <ul className="space-y-1">
-                          {releaseDiff.permissions.selected.map((perm) => (
-                            <li key={`${perm.id}-${perm.scope}`}>
-                              {perm.id} ({copy.permissionScopeLabels[perm.scope] ?? perm.scope})
-                            </li>
-                          ))}
-                        </ul>
-                      )}
+                    <td className="px-4 py-3 text-[var(--tb-ink)] align-top">
+                      <ReleaseDiffPermissionList
+                        items={classifiedReleaseDiffPermissions?.selected ?? []}
+                        copy={copy}
+                      />
                     </td>
-                    <td className="px-4 py-3 font-mono text-[var(--tb-ink)] align-top">
-                      {releaseDiff.permissions.latest.length === 0 ? (
-                        <span className="text-[var(--tb-muted)]">{copy.noneValue}</span>
-                      ) : (
-                        <ul className="space-y-1">
-                          {releaseDiff.permissions.latest.map((perm) => (
-                            <li key={`${perm.id}-${perm.scope}`}>
-                              {perm.id} ({copy.permissionScopeLabels[perm.scope] ?? perm.scope})
-                            </li>
-                          ))}
-                        </ul>
-                      )}
+                    <td className="px-4 py-3 text-[var(--tb-ink)] align-top">
+                      <ReleaseDiffPermissionList
+                        items={classifiedReleaseDiffPermissions?.latest ?? []}
+                        copy={copy}
+                      />
                     </td>
                   </tr>
 
@@ -1907,10 +1924,28 @@ export function PluginDetailView({
             role="note"
             className="flex gap-4 p-5 rounded-2xl border border-amber-300/80 bg-amber-50/80 mb-8"
           >
-            <ShieldAlert size={22} className="text-amber-700 shrink-0 mt-0.5" />
-            <div className="space-y-1">
-              <h2 className="text-sm font-semibold text-amber-950">{copy.thirdPartyNoticeTitle}</h2>
-              <p className="text-sm text-amber-900 leading-relaxed">{copy.thirdPartyNoticeBody}</p>
+            <ShieldAlert size={22} className="text-amber-700 shrink-0 mt-0.5" aria-hidden="true" />
+            <div className="space-y-2">
+              <div className="space-y-1">
+                <h2 className="text-sm font-semibold text-amber-950">
+                  {copy.thirdPartyNoticeTitle}
+                </h2>
+                <p className="text-sm text-amber-900 leading-relaxed">
+                  {copy.thirdPartyNoticeBody}
+                </p>
+              </div>
+              {activePermissions.length > 0 && (
+                <div>
+                  <button
+                    type="button"
+                    onClick={handleJumpToPermissions}
+                    className="tb-focus-ring inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-white/90 px-3 py-1.5 text-xs font-semibold text-amber-950 hover:bg-amber-100/70 transition-colors cursor-pointer"
+                  >
+                    <span>{copy.permissionJumpToSection}</span>
+                    <ChevronDown size={13} aria-hidden="true" />
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -2095,46 +2130,46 @@ export function PluginDetailView({
         </dl>
 
         {activePermissions.length > 0 && (
-          <section className="mb-10" aria-label={copy.permissionsLabel}>
+          <section
+            id="plugin-permissions-section"
+            className="mb-10 scroll-mt-24"
+            aria-label={copy.permissionsLabel}
+          >
             <button
+              ref={permissionsToggleRef}
               type="button"
               aria-expanded={permissionsOpen}
               aria-controls="plugin-declared-permissions"
-              onClick={() => setPermissionsOpen((open) => !open)}
-              className="w-full flex items-center justify-between gap-3 rounded-xl border border-[var(--tb-border)] bg-white px-4 py-3 text-left hover:border-[var(--tb-violet)]/60 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tb-violet)]/40 cursor-pointer"
+              onClick={() => setPermissionsOpenOverride(!permissionsOpen)}
+              className={`w-full flex items-start sm:items-center justify-between gap-3 rounded-xl border bg-white px-4 py-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tb-violet)]/40 cursor-pointer ${
+                permissionSummary.hasSystemAccess
+                  ? "border-amber-300/90 hover:border-amber-400"
+                  : "border-[var(--tb-border)] hover:border-[var(--tb-violet)]/60"
+              }`}
             >
-              <span className="flex items-center gap-2">
+              <span className="flex flex-wrap items-center gap-2 min-w-0">
                 <span className="text-xs font-mono font-bold text-[var(--tb-muted)] uppercase tracking-widest">
                   {copy.permissionsLabel}
                 </span>
                 <span className="rounded-full bg-[var(--tb-soft)] px-2 py-0.5 font-mono text-[11px] font-semibold text-[var(--tb-violet)]">
                   {activePermissions.length}
                 </span>
+                <PermissionRiskSummaryStrip summary={permissionSummary} copy={copy} />
               </span>
               <ChevronDown
                 size={16}
-                className={`transition-transform ${permissionsOpen ? "rotate-180" : ""}`}
+                aria-hidden="true"
+                className={`shrink-0 mt-0.5 sm:mt-0 transition-transform ${
+                  permissionsOpen ? "rotate-180" : ""
+                }`}
               />
             </button>
             {permissionsOpen && (
-              <ul id="plugin-declared-permissions" className="mt-3 space-y-2">
-                {activePermissions.map((perm) => (
-                  <li
-                    key={perm.id}
-                    className="text-sm bg-white rounded-xl border border-[var(--tb-border)] px-4 py-3 flex flex-col md:flex-row md:items-center md:justify-between gap-2"
-                  >
-                    <div className="flex flex-wrap items-center gap-2">
-                      <code className="font-mono text-xs font-semibold text-[var(--tb-ink)]">
-                        {perm.id}
-                      </code>
-                      <span className="rounded-full border border-[var(--tb-border)] bg-[var(--tb-soft)] px-2 py-0.5 font-mono text-[11px] text-[var(--tb-violet)]">
-                        {copy.permissionScopeLabels[perm.scope] ?? perm.scope}
-                      </span>
-                    </div>
-                    <span className="text-[var(--tb-muted)] text-xs">{perm.reason}</span>
-                  </li>
-                ))}
-              </ul>
+              <PermissionTieredList
+                id="plugin-declared-permissions"
+                permissions={activePermissions}
+                copy={copy}
+              />
             )}
           </section>
         )}

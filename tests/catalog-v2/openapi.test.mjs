@@ -129,3 +129,80 @@ test("Artifact schema allows both .jar and .zip filenames and media types", () =
   assert.ok(!fileNameRe.test("demo-1.0.0.tar.gz"));
   assert.deepEqual(artifact.mediaType.enum, ["application/java-archive", "application/zip"]);
 });
+
+test("docs/plugin-directory-api-v2.md aligns with publish-contract.json and OpenAPI", () => {
+  const contract = JSON.parse(
+    readFileSync(path.join(process.cwd(), "lib", "submissions", "publish-contract.json"), "utf8"),
+  );
+  const apiDoc = readFileSync(
+    path.join(process.cwd(), "docs", "plugin-directory-api-v2.md"),
+    "utf8",
+  );
+
+  assert.equal(
+    spec.components.schemas.Artifact.properties.size.maximum,
+    contract.artifacts.java.maxCompressedBytes,
+  );
+  assert.deepEqual(spec.components.schemas.Artifact.properties.mediaType.enum, [
+    contract.artifacts.java.mediaType,
+    contract.artifacts.python.mediaType,
+  ]);
+
+  assert.ok(apiDoc.includes("application/java-archive"));
+  assert.ok(apiDoc.includes("application/zip"));
+  assert.ok(apiDoc.includes("100 MiB"));
+  assert.ok(apiDoc.includes("32 MiB"));
+  assert.ok(apiDoc.includes("128 MiB"));
+  assert.ok(apiDoc.includes("2,048"));
+  assert.ok(apiDoc.includes("64 KiB"));
+  assert.ok(apiDoc.includes("META-INF/turboism/plugin.json"));
+  assert.ok(apiDoc.includes("`plugin.json`"));
+  assert.match(apiDoc, /schemaVersion`?\s+2,\s*3,\s*4,\s*or\s*5/);
+  assert.match(apiDoc, /schemaVersion`?\s+3,\s*4,\s*or\s*5/);
+  assert.doesNotMatch(
+    apiDoc,
+    /`artifact\.fileName`\s+ends\s+in\s+`\.jar`,\s+media\s+type\s+is\s+exactly\s+`application\/java-archive`/,
+  );
+  assert.doesNotMatch(apiDoc, /Every release is backed by a JAR whose/);
+});
+
+test("lib/i18n/submit-wizard.ts and lib/i18n/submission-errors.ts wizard copy aligns with publish-contract.json across all 4 locales", () => {
+  const submitWizardI18n = readFileSync(
+    path.join(process.cwd(), "lib", "i18n", "submit-wizard.ts"),
+    "utf8",
+  );
+  const submissionErrorsI18n = readFileSync(
+    path.join(process.cwd(), "lib", "i18n", "submission-errors.ts"),
+    "utf8",
+  );
+
+  assert.doesNotMatch(
+    submitWizardI18n,
+    /Python Schema v2(?!\/v3\/v4\/v5)/,
+    "submit-wizard.ts must document Python Schema v2/v3/v4/v5 across all locales",
+  );
+
+  const dropzoneHints = [
+    ...submitWizardI18n.matchAll(/directDropzoneHint:\s*\n?\s*"([^"]+)"/g),
+  ].map((m) => m[1]);
+  assert.equal(dropzoneHints.length, 4, "Expected 4 localized directDropzoneHint entries");
+  for (const hint of dropzoneHints) {
+    assert.ok(hint.includes("128 MiB"), `directDropzoneHint missing 128 MiB: ${hint}`);
+    assert.ok(hint.includes("100 MiB"), `directDropzoneHint missing 100 MiB: ${hint}`);
+    assert.ok(hint.includes("32 MiB"), `directDropzoneHint missing 32 MiB: ${hint}`);
+    assert.ok(hint.includes("2,048"), `directDropzoneHint missing 2,048: ${hint}`);
+    assert.ok(hint.includes("16 MiB"), `directDropzoneHint missing 16 MiB: ${hint}`);
+  }
+
+  const tooLargeMsgs = [
+    ...submissionErrorsI18n.matchAll(/package_too_large:\s*\n?\s*"([^"]+)"/g),
+  ].map((m) => m[1]);
+  assert.equal(tooLargeMsgs.length, 4, "Expected 4 localized package_too_large entries");
+  for (const msg of tooLargeMsgs) {
+    assert.ok(msg.includes("100 MiB"), `package_too_large missing 100 MiB: ${msg}`);
+    assert.ok(msg.includes("32 MiB"), `package_too_large missing 32 MiB: ${msg}`);
+    assert.ok(msg.includes("128 MiB"), `package_too_large missing 128 MiB: ${msg}`);
+    assert.ok(msg.includes("2,048"), `package_too_large missing 2,048: ${msg}`);
+    assert.ok(msg.includes("64 KiB"), `package_too_large missing 64 KiB: ${msg}`);
+  }
+});

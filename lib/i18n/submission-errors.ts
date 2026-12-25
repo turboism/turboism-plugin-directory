@@ -58,7 +58,7 @@ const submissionErrorsCopy: Record<Language, SubmissionErrorsCopy> = {
     catalog_signing_not_configured:
       "서버에 카탈로그 서명 키가 구성되어 있지 않아 즉시 업데이트할 수 없습니다.",
     plugin_not_found: "디렉터리에서 해당 플러그인을 찾을 수 없습니다.",
-    not_plugin_owner: "이 플러그인의 공개 상태를 변경할 권한이 없습니다.",
+    not_plugin_owner: "이 플러그인을 관리하거나 수정할 권한이 없습니다.",
     slug_collision:
       "해당 디렉터리 슬러그는 이미 다른 작성자가 사용 중입니다. 다른 슬러그를 입력해 주세요.",
     unknown: "요청을 처리하는 중 예기치 않은 오류가 발생했습니다.",
@@ -121,7 +121,7 @@ const submissionErrorsCopy: Record<Language, SubmissionErrorsCopy> = {
     catalog_signing_not_configured:
       "Catalog signing key is not configured on this server for instant metadata updates.",
     plugin_not_found: "This plugin could not be found in the directory registry.",
-    not_plugin_owner: "You do not have permission to change visibility for this plugin.",
+    not_plugin_owner: "You do not have permission to manage or update this plugin.",
     unknown: "An unexpected error occurred while processing your request.",
   },
   zh: {
@@ -173,7 +173,7 @@ const submissionErrorsCopy: Record<Language, SubmissionErrorsCopy> = {
       "插件基本信息修改请求无效，请检查展示昵称、HTTPS 链接、分类、标签与多语言简介格式。",
     catalog_signing_not_configured: "当前服务器尚未配置目录签名密钥，暂无法即时保存插件元数据。",
     plugin_not_found: "在目录归属清单中未找到该插件。",
-    not_plugin_owner: "您不是该插件的认领所有者，无权调整其可见性。",
+    not_plugin_owner: "您不是该插件的认领所有者，无权管理或修改此插件。",
     unknown: "处理请求时发生未知错误，请稍后重试。",
   },
   ja: {
@@ -235,7 +235,7 @@ const submissionErrorsCopy: Record<Language, SubmissionErrorsCopy> = {
     catalog_signing_not_configured:
       "サーバーにカタログ署名鍵が設定されていないため、即時更新できません。",
     plugin_not_found: "対象のプラグインがディレクトリに見つかりませんでした。",
-    not_plugin_owner: "このプラグインの公開設定を変更する権限がありません。",
+    not_plugin_owner: "このプラグインを管理または更新する権限がありません。",
     unknown: "リクエストの処理中に予期しないエラーが発生しました。",
   },
 };

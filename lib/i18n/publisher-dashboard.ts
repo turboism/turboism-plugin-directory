@@ -1,5 +1,43 @@
 import type { Language } from "@/components/language-provider";
 
+export type MetadataEditorCopy = {
+  requiredIndicator: string;
+  authorLabel: string;
+  authorPlaceholder: string;
+  categoryLabel: string;
+  categoryPlaceholder: string;
+  tagsLabel: string;
+  tagsPlaceholder: string;
+  homepageUrlLabel: string;
+  homepageUrlPlaceholder: string;
+  supportUrlLabel: string;
+  supportUrlPlaceholder: string;
+  summariesLabel: string;
+  summaryLocaleLabels: Record<"en" | "zh" | "ja" | "ko", string>;
+  summaryLocalePlaceholders: Record<"en" | "zh" | "ja" | "ko", string>;
+  discardConfirmPrompt: string;
+  discardConfirmKeepEditingButton: string;
+  discardConfirmDiscardButton: string;
+  errors: {
+    author_required: string;
+    author_too_long: string;
+    author_invalid_chars: string;
+    author_reserved_brand: string;
+    url_required: string;
+    invalid_https_url: string;
+    invalid_category: string;
+    invalid_tags_type: string;
+    tags_too_many: string;
+    invalid_tag_format: string;
+    summary_en_required: string;
+    summary_too_long: string;
+    unsupported_summary_locale: string;
+    invalid_summary_type: string;
+    no_editable_fields: string;
+    generic: string;
+  };
+};
+
 export type DashboardCopy = {
   pageTitle: string;
   pageSubtitle: string;
@@ -43,6 +81,7 @@ export type DashboardCopy = {
   editMetadataSuccessNotice: string;
   editMetadataNoChangeNotice: string;
   editMetadataSimulatedSuffix: string;
+  metadataEditor: MetadataEditorCopy;
 };
 
 const dashboardCopy: Record<Language, DashboardCopy> = {
@@ -98,6 +137,50 @@ const dashboardCopy: Record<Language, DashboardCopy> = {
     editMetadataSuccessNotice: "플러그인 기본 정보가 업데이트되었습니다.",
     editMetadataNoChangeNotice: "변경된 내용이 없습니다.",
     editMetadataSimulatedSuffix: "(로컬 미리보기 시뮬레이션)",
+    metadataEditor: {
+      requiredIndicator: "필수",
+      authorLabel: "표시 작성자 / 스튜디오 이름",
+      authorPlaceholder: "예: Studio Aria",
+      categoryLabel: "플러그인 카테고리",
+      categoryPlaceholder: "카테고리를 선택하세요",
+      tagsLabel: "태그 (선택, 쉼표로 구분)",
+      tagsPlaceholder: "예: rigging, symmetry, helper (최대 12개)",
+      homepageUrlLabel: "프로젝트 / 홈페이지 URL",
+      homepageUrlPlaceholder: "https://example.com 또는 GitHub 저장소 URL",
+      supportUrlLabel: "지원 / 피드백 URL",
+      supportUrlPlaceholder: "https://example.com/support 또는 GitHub Issues URL",
+      summariesLabel: "언어별 한 줄 요약",
+      summaryLocaleLabels: { en: "영어", zh: "중국어", ja: "일본어", ko: "한국어" },
+      summaryLocalePlaceholders: {
+        en: "영어로 플러그인의 핵심 기능을 한 문장으로 설명해 주세요.",
+        zh: "중국어 요약 (선택)",
+        ja: "일본어 요약 (선택)",
+        ko: "한국어 요약 (선택)",
+      },
+      discardConfirmPrompt: "저장하지 않은 변경 사항이 있습니다. 변경 내용을 버릴까요?",
+      discardConfirmKeepEditingButton: "계속 편집",
+      discardConfirmDiscardButton: "변경 사항 버리기",
+      errors: {
+        author_required: "표시 작성자 이름을 입력해 주세요.",
+        author_too_long: "작성자 이름은 최대 {max}자까지 입력할 수 있습니다.",
+        author_invalid_chars: "작성자 이름에 제어 문자나 양방향 제어 문자를 포함할 수 없습니다.",
+        author_reserved_brand: "작성자 이름에는 공식 브랜드나 예약된 명칭을 사용할 수 없습니다.",
+        url_required: "공개 HTTPS URL을 입력해 주세요.",
+        invalid_https_url:
+          "인증 정보나 로컬 주소(localhost)가 포함되지 않은 유효한 공개 HTTPS URL을 입력해 주세요.",
+        invalid_category: "목록에서 공식 카테고리를 선택해 주세요.",
+        invalid_tags_type: "태그는 쉼표로 구분된 소문자 kebab-case 형식으로 입력해 주세요.",
+        tags_too_many: "태그는 최대 {max}개까지 입력할 수 있습니다.",
+        invalid_tag_format:
+          '"{tag}" 태그는 {min}~{max}자의 영문 소문자, 숫자, 하이픈(-)으로 구성된 kebab-case여야 합니다.',
+        summary_en_required: "영어 요약은 필수 입력 항목입니다.",
+        summary_too_long: "요약은 최대 {max}자까지 입력할 수 있습니다.",
+        unsupported_summary_locale: "지원하지 않는 요약 언어입니다.",
+        invalid_summary_type: "요약 값은 텍스트여야 합니다.",
+        no_editable_fields: "수정할 항목을 하나 이상 입력해 주세요.",
+        generic: "입력 값을 다시 확인해 주세요.",
+      },
+    },
   },
   en: {
     pageTitle: "Publisher Console",
@@ -153,6 +236,51 @@ const dashboardCopy: Record<Language, DashboardCopy> = {
     editMetadataSuccessNotice: "Plugin basic info updated.",
     editMetadataNoChangeNotice: "No changes detected.",
     editMetadataSimulatedSuffix: "(local preview simulation)",
+    metadataEditor: {
+      requiredIndicator: "Required",
+      authorLabel: "Display author / studio name",
+      authorPlaceholder: "e.g. Studio Aria",
+      categoryLabel: "Plugin category",
+      categoryPlaceholder: "Select a category",
+      tagsLabel: "Tags (optional, comma-separated)",
+      tagsPlaceholder: "e.g. rigging, symmetry, helper (up to 12)",
+      homepageUrlLabel: "Project / homepage URL",
+      homepageUrlPlaceholder: "https://example.com or GitHub repository URL",
+      supportUrlLabel: "Support / feedback URL",
+      supportUrlPlaceholder: "https://example.com/support or GitHub Issues URL",
+      summariesLabel: "Localized one-sentence summaries",
+      summaryLocaleLabels: { en: "English", zh: "Chinese", ja: "Japanese", ko: "Korean" },
+      summaryLocalePlaceholders: {
+        en: "Describe what your plugin does in one clear sentence.",
+        zh: "Optional Chinese summary",
+        ja: "Optional Japanese summary",
+        ko: "Optional Korean summary",
+      },
+      discardConfirmPrompt: "You have unsaved changes. Discard them?",
+      discardConfirmKeepEditingButton: "Keep editing",
+      discardConfirmDiscardButton: "Discard changes",
+      errors: {
+        author_required: "Enter a display author or studio name.",
+        author_too_long: "Author name must be at most {max} characters.",
+        author_invalid_chars:
+          "Author name cannot contain control or bidirectional override characters.",
+        author_reserved_brand: "Author name cannot use reserved official or brand terminology.",
+        url_required: "Enter a public HTTPS URL.",
+        invalid_https_url:
+          "Enter a valid public HTTPS URL without credentials or localhost hostnames.",
+        invalid_category: "Select one of the official plugin categories.",
+        invalid_tags_type: "Enter tags as comma-separated lowercase kebab-case tokens.",
+        tags_too_many: "Enter at most {max} tags.",
+        invalid_tag_format:
+          'Tag "{tag}" must be {min}–{max} characters in lowercase kebab-case (letters, numbers, and hyphens).',
+        summary_en_required: "English summary is required.",
+        summary_too_long: "Summary must be at most {max} characters.",
+        unsupported_summary_locale: "This summary language is not supported.",
+        invalid_summary_type: "Summary must be plain text.",
+        no_editable_fields: "Provide at least one editable metadata field.",
+        generic: "Please check this field and try again.",
+      },
+    },
   },
   zh: {
     pageTitle: "发布者控制台",
@@ -203,6 +331,49 @@ const dashboardCopy: Record<Language, DashboardCopy> = {
     editMetadataSuccessNotice: "插件基本信息已更新。",
     editMetadataNoChangeNotice: "未检测到内容变更。",
     editMetadataSimulatedSuffix: "（本地预览模拟）",
+    metadataEditor: {
+      requiredIndicator: "必填",
+      authorLabel: "展示作者 / 工作室名称",
+      authorPlaceholder: "例如：Studio Aria",
+      categoryLabel: "插件分类",
+      categoryPlaceholder: "请选择分类",
+      tagsLabel: "标签（可选，逗号分隔）",
+      tagsPlaceholder: "例如：rigging, symmetry, helper（最多 12 个）",
+      homepageUrlLabel: "项目 / 主页 URL",
+      homepageUrlPlaceholder: "https://example.com 或 GitHub 仓库链接",
+      supportUrlLabel: "支持 / 反馈 URL",
+      supportUrlPlaceholder: "https://example.com/support 或 GitHub Issues 链接",
+      summariesLabel: "多语言一句话简介",
+      summaryLocaleLabels: { en: "英文", zh: "中文", ja: "日文", ko: "韩文" },
+      summaryLocalePlaceholders: {
+        en: "用一句简明的英文介绍插件的核心功能。",
+        zh: "中文简介（可选）",
+        ja: "日文简介（可选）",
+        ko: "韩文简介（可选）",
+      },
+      discardConfirmPrompt: "您有尚未保存的更改，确定要放弃吗？",
+      discardConfirmKeepEditingButton: "继续编辑",
+      discardConfirmDiscardButton: "放弃更改",
+      errors: {
+        author_required: "请填写展示作者或工作室名称。",
+        author_too_long: "作者名称最多不能超过 {max} 个字符。",
+        author_invalid_chars: "作者名称不能包含控制字符或双向文本控制符。",
+        author_reserved_brand: "作者名称不能包含官方或受保护的品牌保留词。",
+        url_required: "请填写公开的 HTTPS 链接。",
+        invalid_https_url: "请输入有效的公开 HTTPS 链接，不能包含账号凭据或 localhost 本地地址。",
+        invalid_category: "请从官方分类列表中选择一项。",
+        invalid_tags_type: "请使用逗号分隔的小写 kebab-case 标签。",
+        tags_too_many: "最多只能填写 {max} 个标签。",
+        invalid_tag_format:
+          "标签“{tag}”须为 {min}–{max} 位小写 kebab-case（仅限小写字母、数字和连字符）。",
+        summary_en_required: "英文简介为必填项，不能为空。",
+        summary_too_long: "简介长度不能超过 {max} 个字符。",
+        unsupported_summary_locale: "不支持该简介语言。",
+        invalid_summary_type: "简介内容必须为纯文本。",
+        no_editable_fields: "请至少修改一项基本信息。",
+        generic: "请检查该项输入后重试。",
+      },
+    },
   },
   ja: {
     pageTitle: "パブリッシャーコンソール",
@@ -257,6 +428,50 @@ const dashboardCopy: Record<Language, DashboardCopy> = {
     editMetadataSuccessNotice: "プラグインの基本情報を更新しました。",
     editMetadataNoChangeNotice: "変更はありませんでした。",
     editMetadataSimulatedSuffix: "（ローカルプレビュー）",
+    metadataEditor: {
+      requiredIndicator: "必須",
+      authorLabel: "表示作成者 / スタジオ名",
+      authorPlaceholder: "例: Studio Aria",
+      categoryLabel: "プラグインカテゴリ",
+      categoryPlaceholder: "カテゴリを選択してください",
+      tagsLabel: "タグ（任意・カンマ区切り）",
+      tagsPlaceholder: "例: rigging, symmetry, helper（最大 12 件）",
+      homepageUrlLabel: "プロジェクト / ホームページ URL",
+      homepageUrlPlaceholder: "https://example.com または GitHub リポジトリ URL",
+      supportUrlLabel: "サポート / フィードバック URL",
+      supportUrlPlaceholder: "https://example.com/support または GitHub Issues URL",
+      summariesLabel: "各言語の一言サマリー",
+      summaryLocaleLabels: { en: "英語", zh: "中国語", ja: "日本語", ko: "韓国語" },
+      summaryLocalePlaceholders: {
+        en: "プラグインの概要を英語で簡潔に一文で入力してください。",
+        zh: "中国語サマリー（任意）",
+        ja: "日本語サマリー（任意）",
+        ko: "韓国語サマリー（任意）",
+      },
+      discardConfirmPrompt: "未保存の変更があります。変更を破棄しますか？",
+      discardConfirmKeepEditingButton: "編集を続ける",
+      discardConfirmDiscardButton: "変更を破棄",
+      errors: {
+        author_required: "表示作成者またはスタジオ名を入力してください。",
+        author_too_long: "作成者名は {max} 文字以内で入力してください。",
+        author_invalid_chars: "作成者名に制御文字や双方向制御文字は使用できません。",
+        author_reserved_brand: "作成者名に公式ブランドや予約語は使用できません。",
+        url_required: "公開 HTTPS URL を入力してください。",
+        invalid_https_url:
+          "認証情報や localhost を含まない有効な公開 HTTPS URL を入力してください。",
+        invalid_category: "公式カテゴリから選択してください。",
+        invalid_tags_type: "タグはカンマ区切りの小文字 kebab-case で入力してください。",
+        tags_too_many: "タグは最大 {max} 件まで指定できます。",
+        invalid_tag_format:
+          "タグ「{tag}」は {min}〜{max} 文字の小文字 kebab-case（英小文字・数字・ハイフン）で入力してください。",
+        summary_en_required: "英語サマリーは必須です。",
+        summary_too_long: "サマリーは {max} 文字以内で入力してください。",
+        unsupported_summary_locale: "サポートされていないサマリー言語です。",
+        invalid_summary_type: "サマリーはテキストで入力してください。",
+        no_editable_fields: "更新する項目を 1 つ以上指定してください。",
+        generic: "入力内容を確認してもう一度お試しください。",
+      },
+    },
   },
 };
 

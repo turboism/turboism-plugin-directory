@@ -65,21 +65,9 @@ export function normalizeUploadedArchive(input: {
   bytes: Buffer | Uint8Array;
   fileName?: string;
   descriptorOverrides?: DescriptorClassificationOverrides;
-}): ArchiveNormalizationResult;
-
-export function normalizeUploadedArchiveAsync(input: {
-  bytes: Buffer | Uint8Array;
-  fileName?: string;
-  descriptorOverrides?: DescriptorClassificationOverrides;
 }): Promise<ArchiveNormalizationResult>;
 
 export function normalizeUploadedDirectoryEntries(input: {
-  entries: Array<{ path: string; bytes: Buffer | Uint8Array }>;
-  folderName?: string;
-  descriptorOverrides?: DescriptorClassificationOverrides;
-}): ArchiveNormalizationResult;
-
-export function normalizeUploadedDirectoryEntriesAsync(input: {
   entries: Array<{ path: string; bytes: Buffer | Uint8Array }>;
   folderName?: string;
   descriptorOverrides?: DescriptorClassificationOverrides;

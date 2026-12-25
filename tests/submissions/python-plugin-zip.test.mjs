@@ -121,9 +121,12 @@ function postPreflight(form) {
 
 test("Python ZIP preflight rejects a non reverse-domain plugin id", async () => {
   const zipBytes = makePythonPluginZip({ id: "py-quick-hello" });
+  const normalizedForPreflight = await normalizeUploadedArchive({
+    bytes: zipBytes,
+    fileName: "py-quick-hello.zip",
+  });
   const result = runSubmissionPreflight({
-    jarPathOrBytes: normalizeUploadedArchive({ bytes: zipBytes, fileName: "py-quick-hello.zip" })
-      .jarBytes,
+    jarPathOrBytes: normalizedForPreflight.jarBytes,
     slug: "py-quick-hello-fixed",
     assetFileName: "py-quick-hello.zip",
     artifactUrl: `https://github.com/${DIRECTORY_REPO}/releases/download/third-party-py-quick-hello-fixed-v1.0.0/py-quick-hello.zip`,
@@ -195,7 +198,7 @@ test("Python ZIP direct upload returns a canonical SubmissionManifest that inges
     findings: [],
   });
 
-  const normalized = normalizeUploadedArchive({
+  const normalized = await normalizeUploadedArchive({
     bytes: zipBytes,
     fileName: "py-quick-hello.zip",
     descriptorOverrides: { category: "development", tags: ["test"] },
@@ -359,11 +362,13 @@ test("Python ZIP direct upload submit stages a hosted .zip release and commits a
   assert.match(uploadedAssetName, /\.zip$/);
   assert.equal(
     uploadedAssetBytes.byteLength,
-    normalizeUploadedArchive({
-      bytes: zipBytes,
-      fileName: "py-quick-hello.zip",
-      descriptorOverrides: { category: "development" },
-    }).jarBytes.byteLength,
+    (
+      await normalizeUploadedArchive({
+        bytes: zipBytes,
+        fileName: "py-quick-hello.zip",
+        descriptorOverrides: { category: "development" },
+      })
+    ).jarBytes.byteLength,
   );
   assert.equal(committedManifest.release.runtime, "python");
   assert.equal(committedManifest.release.artifact.mediaType, "application/zip");
@@ -768,7 +773,7 @@ test("Python ZIP preflight rejects unknown python fields, invalid requiresPython
   assert.ok(symlinkVendorResult.errors.some((e) => e.path === "descriptor.python.vendorDir"));
 });
 
-test("official Python starter template manifest with python.requiresPython and vendorDir passes normalization and preflight", () => {
+test("official Python starter template manifest with python.requiresPython and vendorDir passes normalization and preflight", async () => {
   const starterManifest = {
     schemaVersion: 2,
     id: "com.example.starter-python",
@@ -794,7 +799,10 @@ test("official Python starter template manifest with python.requiresPython and v
     { name: "vendor/helper.py", data: "VALUE = 42\n" },
   ]);
 
-  const normalized = normalizeUploadedArchive({ bytes: zipBytes, fileName: "starter-python.zip" });
+  const normalized = await normalizeUploadedArchive({
+    bytes: zipBytes,
+    fileName: "starter-python.zip",
+  });
   assert.equal(normalized.ok, true, normalized.message);
   assert.equal(normalized.runtime, "python");
 
@@ -911,7 +919,7 @@ test("Python ZIP preflight flags dangerous vendored code and native extensions i
   assert.deepEqual(audit.undeclaredCapabilities, ["native_or_unsafe", "process_execution"]);
 });
 
-test("Python manifests with schemaVersion 3, 4, and 5 and canonical fields pass normalization and preflight", () => {
+test("Python manifests with schemaVersion 3, 4, and 5 and canonical fields pass normalization and preflight", async () => {
   for (const schemaVersion of [3, 4, 5]) {
     const manifest = {
       format: "turboism.plugin.meta",
@@ -944,7 +952,7 @@ test("Python manifests with schemaVersion 3, 4, and 5 and canonical fields pass 
       { name: "vendor/helper.py", data: "VALUE = 1\n" },
     ]);
 
-    const normalized = normalizeUploadedArchive({
+    const normalized = await normalizeUploadedArchive({
       bytes: zipBytes,
       fileName: `py-v${schemaVersion}.zip`,
     });
@@ -982,7 +990,7 @@ test("Python manifests with schemaVersion 3, 4, and 5 and canonical fields pass 
   }
 });
 
-test("normalizeUploadedArchive applies descriptorOverrides to Python plugin.json in fast path and unpacked-folder path", () => {
+test("normalizeUploadedArchive applies descriptorOverrides to Python plugin.json in fast path and unpacked-folder path", async () => {
   const baseDescriptor = {
     schemaVersion: 2,
     id: "com.example.override-py",
@@ -1003,7 +1011,7 @@ test("normalizeUploadedArchive applies descriptorOverrides to Python plugin.json
     { name: "plugin.json", data: JSON.stringify(baseDescriptor, null, 2) },
     { name: "main.py", data: "def on_enable(ctx):\n    pass\n" },
   ]);
-  const fastNormalized = normalizeUploadedArchive({
+  const fastNormalized = await normalizeUploadedArchive({
     bytes: fastZip,
     fileName: "override-py.zip",
     descriptorOverrides: { category: "automation", tags: ["batch", "python"] },
@@ -1023,7 +1031,7 @@ test("normalizeUploadedArchive applies descriptorOverrides to Python plugin.json
     { name: "my-plugin/plugin.json", data: JSON.stringify(baseDescriptor, null, 2) },
     { name: "my-plugin/main.py", data: "def on_enable(ctx):\n    pass\n" },
   ]);
-  const wrappedNormalized = normalizeUploadedArchive({
+  const wrappedNormalized = await normalizeUploadedArchive({
     bytes: wrappedZip,
     fileName: "override-py-wrapped.zip",
     descriptorOverrides: { category: "development", tags: ["wrapped"] },
@@ -1039,7 +1047,7 @@ test("normalizeUploadedArchive applies descriptorOverrides to Python plugin.json
   assert.deepEqual(wrappedDescriptor.tags, ["wrapped"]);
 });
 
-test("Python ZIP caps reject archives exceeding 2048 entries while preserving higher Java JAR entry limits", () => {
+test("Python ZIP caps reject archives exceeding 2048 entries while preserving higher Java JAR entry limits", async () => {
   const pyEntries = [
     {
       name: "plugin.json",
@@ -1065,7 +1073,10 @@ test("Python ZIP caps reject archives exceeding 2048 entries while preserving hi
   }
   const pyZip = makeZip(pyEntries);
 
-  const normalizedPy = normalizeUploadedArchive({ bytes: pyZip, fileName: "too-many.zip" });
+  const normalizedPy = await normalizeUploadedArchive({
+    bytes: pyZip,
+    fileName: "too-many.zip",
+  });
   assert.equal(normalizedPy.ok, false);
   assert.match(normalizedPy.message, /2048/);
 
@@ -1121,12 +1132,15 @@ test("Python ZIP caps reject archives exceeding 2048 entries while preserving hi
     javaEntries.push({ name: `res/f_${i}.txt`, data: "a" });
   }
   const javaJar = makeZip(javaEntries);
-  const normalizedJava = normalizeUploadedArchive({ bytes: javaJar, fileName: "many-java.jar" });
+  const normalizedJava = await normalizeUploadedArchive({
+    bytes: javaJar,
+    fileName: "many-java.jar",
+  });
   assert.equal(normalizedJava.ok, true, normalizedJava.message);
   assert.notEqual(normalizedJava.runtime, "python");
 });
 
-test("Python ZIP enforces the 64 KiB plugin.json manifest cap in both preflight and archive-normalizer", () => {
+test("Python ZIP enforces the 64 KiB plugin.json manifest cap in both preflight and archive-normalizer", async () => {
   const maxBytes = publishContract.artifacts.python.maxDescriptorBytes;
   assert.equal(maxBytes, 64 * 1024);
 
@@ -1166,7 +1180,10 @@ test("Python ZIP enforces the 64 KiB plugin.json manifest cap in both preflight 
     { name: "plugin.json", data: exact64KiB },
     { name: "main.py", data: "def on_enable(ctx):\n    pass\n" },
   ]);
-  const normalizedExact = normalizeUploadedArchive({ bytes: exactZip, fileName: "exact-64k.zip" });
+  const normalizedExact = await normalizeUploadedArchive({
+    bytes: exactZip,
+    fileName: "exact-64k.zip",
+  });
   assert.equal(normalizedExact.ok, true, normalizedExact.message);
   const preflightExact = runPreflightForPythonZip(exactZip, "manifest-size-exact");
   assert.equal(preflightExact.ok, true, JSON.stringify(preflightExact.errors));
@@ -1177,7 +1194,10 @@ test("Python ZIP enforces the 64 KiB plugin.json manifest cap in both preflight 
     { name: "plugin.json", data: over64KiB },
     { name: "main.py", data: "def on_enable(ctx):\n    pass\n" },
   ]);
-  const normalizedOver = normalizeUploadedArchive({ bytes: overZip, fileName: "over-64k.zip" });
+  const normalizedOver = await normalizeUploadedArchive({
+    bytes: overZip,
+    fileName: "over-64k.zip",
+  });
   assert.equal(normalizedOver.ok, false);
   assert.equal(normalizedOver.code, "package_too_large");
   assert.match(normalizedOver.message, /65536/);
@@ -1302,7 +1322,7 @@ test("Python archive normalizer returns passthrough-zip for clean root ZIP and r
     { name: "main.py", data: "def enable():\n    pass\n" },
     { name: "vendor/dep.py", data: "X = 1\n" },
   ]);
-  const passthroughRes = normalizeUploadedArchive({
+  const passthroughRes = await normalizeUploadedArchive({
     bytes: rootZip,
     fileName: "norm-modes.zip",
   });
@@ -1327,7 +1347,7 @@ test("Python archive normalizer returns passthrough-zip for clean root ZIP and r
   assert.equal(passthroughBody.preview.bytecodeAudit.vendoredFileCount, 1);
 
   // 2. Root plugin.json .zip with descriptor overrides (mutated) -> repacked-zip
-  const mutatedRes = normalizeUploadedArchive({
+  const mutatedRes = await normalizeUploadedArchive({
     bytes: rootZip,
     fileName: "norm-modes.zip",
     descriptorOverrides: { category: "workflow", tags: ["python"] },
@@ -1338,7 +1358,7 @@ test("Python archive normalizer returns passthrough-zip for clean root ZIP and r
 
   // 3. Wrapped Python .zip (outer directory) -> repacked-zip
   const wrappedZip = makePythonPluginZip({ id: "com.example.wrapped-norm" });
-  const wrappedRes = normalizeUploadedArchive({
+  const wrappedRes = await normalizeUploadedArchive({
     bytes: wrappedZip,
     fileName: "wrapped-norm.zip",
   });
@@ -1359,7 +1379,7 @@ test("Python archive normalizer returns passthrough-zip for clean root ZIP and r
   assert.equal(wrappedBody.preview.packageNormalization.mode, "repacked-zip");
 
   // 4. Local Python directory upload -> repacked-zip
-  const dirRes = normalizeUploadedDirectoryEntries({
+  const dirRes = await normalizeUploadedDirectoryEntries({
     folderName: "my-python-plugin",
     entries: [
       {

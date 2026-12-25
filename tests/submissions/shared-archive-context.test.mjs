@@ -20,8 +20,7 @@ import {
   buildDeterministicJarBytes,
   buildDeterministicJarBytesAsync,
   normalizeUploadedArchive,
-  normalizeUploadedArchiveAsync,
-  normalizeUploadedDirectoryEntriesAsync,
+  normalizeUploadedDirectoryEntries,
 } from "../../lib/submissions/archive-normalizer.mjs";
 import { scanJarBytecode } from "../../lib/submissions/bytecode-scan.mjs";
 import { handleSubmissionsPreflight } from "../../lib/submissions/http.mjs";
@@ -182,11 +181,11 @@ function createHttpEnv() {
   };
 }
 
-test("normalizeUploadedArchive clean passthrough .jar skips decompressing unrelated resources and preserves exact bytes", () => {
+test("normalizeUploadedArchive clean passthrough .jar skips decompressing unrelated resources and preserves exact bytes", async () => {
   const jarBytes = buildCleanJavaJarBytes();
 
   resetZipReaderMetricsForTest();
-  const normalized = normalizeUploadedArchive({
+  const normalized = await normalizeUploadedArchive({
     bytes: jarBytes,
     fileName: "perf-demo-1.0.0.jar",
   });
@@ -203,11 +202,11 @@ test("normalizeUploadedArchive clean passthrough .jar skips decompressing unrela
   assert.ok(!metrics.readEntryNames.includes("com/perf/demo/PerfDemoPlugin.class"));
 });
 
-test("normalizeUploadedArchive clean passthrough Python .zip skips decompressing unrelated resources and preserves exact bytes", () => {
+test("normalizeUploadedArchive clean passthrough Python .zip skips decompressing unrelated resources and preserves exact bytes", async () => {
   const zipBytes = buildCleanPythonZipBytes({ vendorDir: "third_party" });
 
   resetZipReaderMetricsForTest();
-  const normalized = normalizeUploadedArchive({
+  const normalized = await normalizeUploadedArchive({
     bytes: zipBytes,
     fileName: "perf-py-1.0.0.zip",
   });
@@ -446,7 +445,7 @@ test("non-passthrough repacked archive parses central directory once and avoids 
   assert.equal(wrappedMetrics.parseCentralDirectoryCalls, 1);
 });
 
-test("large passthrough .jar avoids inflating multi-MiB resource blobs during normalization and preflight", () => {
+test("large passthrough .jar avoids inflating multi-MiB resource blobs during normalization and preflight", async () => {
   // Build 8 x 5 MiB = 40 MiB of incompressible-enough-for-ratio-cap resource entries (stored, method 0)
   const chunk = Buffer.alloc(5 * 1024 * 1024, 0x41);
   const largeResources = [];
@@ -484,7 +483,7 @@ test("large passthrough .jar avoids inflating multi-MiB resource blobs during no
 
   const { catalog, ownership } = createEmptyCatalogAndOwnership();
   resetZipReaderMetricsForTest();
-  const normalized = normalizeUploadedArchive({
+  const normalized = await normalizeUploadedArchive({
     bytes: largeJar,
     fileName: "large-assets-1.0.0.jar",
   });
@@ -586,7 +585,7 @@ test("all repacked and directory normalization branches return archiveContext wi
   {
     const jarBytes = buildCleanJavaJarBytes();
     resetZipReaderMetricsForTest();
-    const normalized = await normalizeUploadedArchiveAsync({
+    const normalized = await normalizeUploadedArchive({
       bytes: jarBytes,
       fileName: "perf-demo-1.0.0.jar",
       descriptorOverrides: { category: "modeling" },
@@ -612,7 +611,7 @@ test("all repacked and directory normalization branches return archiveContext wi
   {
     const pyZipBytes = buildCleanPythonZipBytes({ vendorDir: "third_party" });
     resetZipReaderMetricsForTest();
-    const normalized = await normalizeUploadedArchiveAsync({
+    const normalized = await normalizeUploadedArchive({
       bytes: pyZipBytes,
       fileName: "perf-py-1.0.0.zip",
       descriptorOverrides: { category: "modeling" },
@@ -643,7 +642,7 @@ test("all repacked and directory normalization branches return archiveContext wi
       { name: "release-bundle/README.md", data: "# Outer Bundle Readme\n", method: 8 },
     ]);
     resetZipReaderMetricsForTest();
-    const normalized = await normalizeUploadedArchiveAsync({
+    const normalized = await normalizeUploadedArchive({
       bytes: outerZip,
       fileName: "release-bundle.zip",
       descriptorOverrides: { category: "modeling" },
@@ -668,7 +667,7 @@ test("all repacked and directory normalization branches return archiveContext wi
     );
   }
 
-  // 4. normalizeUploadedDirectoryEntriesAsync (unpacked folder drop -> 0 central directory parses & 0 inflations total!)
+  // 4. normalizeUploadedDirectoryEntries (unpacked folder drop -> 0 central directory parses & 0 inflations total!)
   {
     const descriptor = {
       format: "turboism.plugin.meta",
@@ -710,7 +709,7 @@ test("all repacked and directory normalization branches return archiveContext wi
       },
     ];
     resetZipReaderMetricsForTest();
-    const normalized = await normalizeUploadedDirectoryEntriesAsync({
+    const normalized = await normalizeUploadedDirectoryEntries({
       entries: dirEntries,
       folderName: "dir-helper",
     });
@@ -741,8 +740,16 @@ test("buildDeterministicJarBytesAsync produces byte-identical deterministic arch
     ["assets/incompressible.bin", Buffer.from([1, 2, 3, 4])],
   ]);
 
+  // Pin the exact level-6 deterministic fixture digest so any unintentional change to
+  // DEFAULT_DEFLATE_LEVEL or ZIP header layout is caught immediately.
+  const PINNED_LEVEL6_FIXTURE_SHA256 =
+    "df3806b64e8af56ab1f5e25dc80d598ed441288ab73d09bec92b5d72e3de0b51";
+  const PINNED_LEVEL6_FIXTURE_BYTES = 1162;
+
   const syncBytes = buildDeterministicJarBytes(entries);
   const syncSha = createHash("sha256").update(syncBytes).digest("hex");
+  assert.equal(syncBytes.byteLength, PINNED_LEVEL6_FIXTURE_BYTES);
+  assert.equal(syncSha, PINNED_LEVEL6_FIXTURE_SHA256);
 
   const asyncRuns = await Promise.all([
     buildDeterministicJarBytesAsync(entries, { concurrency: 1 }),

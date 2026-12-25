@@ -234,6 +234,7 @@ export function PluginDetailView({
   const activeFileName = activeRelease?.fileName ?? plugin.fileName;
   const activeRuntime: PluginRuntime =
     (activeRelease?.runtime ?? plugin.runtime) === "python" ? "python" : "java";
+  const activeRequiresPython = activeRelease?.requiresPython ?? plugin.requiresPython;
   const isZipArchive = activeRuntime === "python" || /\.zip$/i.test(activeFileName ?? "");
   const activeSha256 = activeRelease?.sha256 ?? plugin.sha256;
   const activePermissions = useMemo(
@@ -927,6 +928,16 @@ export function PluginDetailView({
                 : copy.cubismIndependent}
             </dd>
           </div>
+          {activeRequiresPython && (
+            <div>
+              <dt className="text-xs font-mono font-bold text-[var(--tb-muted)] uppercase tracking-widest mb-1.5">
+                {copy.requiresPythonLabel}
+              </dt>
+              <dd className="font-mono text-sm text-[var(--tb-ink)] bg-white px-3 py-2 rounded-xl border border-[var(--tb-border)]">
+                Python {activeRequiresPython}
+              </dd>
+            </div>
+          )}
           <div className="col-span-1 md:col-span-2 min-w-0">
             <dt className="text-xs font-mono font-bold text-[var(--tb-muted)] uppercase tracking-widest mb-1.5">
               {copy.sha256Label} ({activeFileName})

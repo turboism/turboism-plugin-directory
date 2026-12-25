@@ -125,6 +125,7 @@ function buildCleanPythonZipBytes({ vendorDir = undefined } = {}) {
     license: "MIT",
     category: "workflow",
     tags: ["python", "automation"],
+    environment: { requiresCubism: false },
     ...(vendorDir !== undefined ? { python: { requiresPython: ">=3.11", vendorDir } } : {}),
   };
 

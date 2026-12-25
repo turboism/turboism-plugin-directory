@@ -18,6 +18,7 @@ function makePythonZipWithSource(sourceCode, permissions = ["turboism.action.reg
     language: "py",
     entry: "main.py",
     turboismApi: "[0.70.0,1.0.0)",
+    environment: { requiresCubism: false },
     authors: [{ name: "Audit Tester" }],
     permissions,
   };

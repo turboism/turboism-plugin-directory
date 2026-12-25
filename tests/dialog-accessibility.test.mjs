@@ -29,7 +29,7 @@ test("PublisherAuthBar uses Base UI Dialog and removes manual Escape listener", 
   assert.doesNotMatch(publisherAuthBar, /event\.key === "Escape"/);
 });
 
-test("PublisherAuthBar renders disabled buttons for unconfigured Discord and Google OAuth providers", () => {
+test("PublisherAuthBar filters out unconfigured OAuth providers instead of rendering disabled buttons", () => {
   assert.doesNotMatch(publisherAuthBar, /pointer-events-none/);
   assert.doesNotMatch(publisherAuthBar, /aria-disabled=/);
   assert.match(
@@ -42,10 +42,14 @@ test("PublisherAuthBar renders disabled buttons for unconfigured Discord and Goo
     /copy\.auth\.signInWithGoogle[\s\S]*?googleOauthConfigured/,
     "Google OAuth provider must bind copy.auth.signInWithGoogle to googleOauthConfigured",
   );
-  const disabledButtons =
-    publisherAuthBar.match(/<button[\s\S]*?type="button"[\s\S]*?disabled[\s\S]*?<\/button>/g) ?? [];
-  assert.ok(
-    disabledButtons.some((snippet) => snippet.includes("{provider.label}")),
-    'Unconfigured OAuth providers must render a native disabled <button type="button" disabled>',
+  assert.match(
+    publisherAuthBar,
+    /oauthProviders\.filter\(\(provider\) => provider\.configured\)/,
+    "Unconfigured OAuth providers must be filtered out rather than rendered as dimmed disabled buttons",
+  );
+  assert.match(
+    publisherAuthBar,
+    /<StatusBanner tone="warning">\{copy\.auth\.oauthUnavailable\}<\/StatusBanner>/,
+    "When no providers are configured, PublisherAuthBar must render the oauthUnavailable warning banner",
   );
 });

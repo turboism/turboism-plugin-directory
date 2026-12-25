@@ -145,11 +145,6 @@ function mergeVisibilityOverrides(
   return merged;
 }
 
-/** Clears the cached remote ownership registry so the next read fetches fresh state. */
-export function invalidateLiveOwnershipCache(): void {
-  liveOwnershipCache = null;
-}
-
 /** Records an immediate in-process visibility change and drops stale remote ownership cache. */
 export function applyLocalVisibilityOverride(pluginId: string, hidden: boolean): void {
   if (typeof pluginId !== "string" || pluginId.trim().length === 0) return;
@@ -469,26 +464,6 @@ function buildPluginDetailWithClaims(
   };
 }
 
-/**
- * Reads one plugin together with the generation that owns its README files and optional
- * verified GitHub submitter provenance (`ownerLogin`) from `catalog/v2/ownership.json`.
- */
-export function getPluginDetail(
-  slug: string,
-  storage?: DirectoryStorageOptions,
-):
-  | {
-      plugin: PluginEntry;
-      readmeBasePath: string;
-      dependencyPlugins: Record<string, DependencyPluginTarget>;
-      verifiedOwnerLogin: string | null;
-    }
-  | undefined {
-  const { ownershipFile } = resolveStoragePaths(storage);
-  const claims = mergeVisibilityOverrides(loadBundledOwnershipClaims(ownershipFile));
-  return buildPluginDetailWithClaims(slug, claims, storage);
-}
-
 /** Reads one plugin detail view using live ownership visibility state. */
 export async function getLivePluginDetail(slug: string, storage?: DirectoryStorageOptions) {
   const [claims, snapshot] = await Promise.all([
@@ -550,16 +525,6 @@ function resolvePluginDetailByOwnerAndSlugWithClaims(
     }
   }
   return undefined;
-}
-
-export function getPluginDetailByOwnerAndSlug(
-  owner: string,
-  localSlug: string,
-  storage?: DirectoryStorageOptions,
-) {
-  const { ownershipFile } = resolveStoragePaths(storage);
-  const claims = mergeVisibilityOverrides(loadBundledOwnershipClaims(ownershipFile));
-  return resolvePluginDetailByOwnerAndSlugWithClaims(owner, localSlug, claims, storage);
 }
 
 /** Resolves a third-party owner/slug detail view using live ownership visibility state. */

@@ -12,8 +12,13 @@ import {
   selectLocalizedReadme,
 } from "../../lib/readme-renderer.ts";
 import {
+  buildDirectoryReturnHref,
+  buildPluginDetailHref,
   collectAvailableCubismVersions,
+  collectCubismMinorCounts,
   filterPlugins,
+  normalizeDirectorySort,
+  projectCatalogToDirectory,
   sortPlugins,
 } from "../../lib/directory-view.mjs";
 import { validateCatalogBytes } from "../../lib/catalog-v2/catalog.mjs";
@@ -1008,4 +1013,219 @@ test("language-provider.tsx defines sort and host compatibility filter labels ac
   assert.match(browserSource, /sortByLabel/);
   assert.match(browserSource, /cubismVersionFilterLabel/);
   assert.match(browserSource, /turboismApiFilterLabel/);
+});
+
+test("normalizeDirectorySort and sortPlugins support short sort aliases and safe fallbacks", () => {
+  assert.equal(normalizeDirectorySort("newest"), "published-desc");
+  assert.equal(normalizeDirectorySort("downloads"), "downloads-desc");
+  assert.equal(normalizeDirectorySort("likes"), "likes-desc");
+  assert.equal(normalizeDirectorySort("name"), "name-asc");
+  assert.equal(normalizeDirectorySort("bogus"), "published-desc");
+  assert.equal(normalizeDirectorySort(null), "published-desc");
+
+  const entries = [
+    {
+      id: "plugin.b",
+      name: "Beta Tool",
+      summary: "B",
+      publishedAt: "2026-08-10T00:00:00Z",
+      localizations: {},
+    },
+    {
+      id: "plugin.a",
+      name: "Alpha Tool",
+      summary: "A",
+      publishedAt: "2026-08-10T00:00:00Z",
+      localizations: {},
+    },
+    {
+      id: "plugin.c",
+      name: "Gamma Tool",
+      summary: "C",
+      publishedAt: "2026-08-12T00:00:00Z",
+      localizations: {},
+    },
+  ];
+  const metricsById = {
+    "plugin.a": { downloads: 120, likes: 5 },
+    "plugin.b": { downloads: 120, likes: 30 },
+  };
+
+  assert.deepEqual(
+    sortPlugins(entries, "newest", { metricsById }).map((e) => e.id),
+    ["plugin.c", "plugin.a", "plugin.b"],
+  );
+  assert.deepEqual(
+    sortPlugins(entries, "downloads", { metricsById }).map((e) => e.id),
+    ["plugin.a", "plugin.b", "plugin.c"],
+  );
+  assert.deepEqual(
+    sortPlugins(entries, "likes", { metricsById }).map((e) => e.id),
+    ["plugin.b", "plugin.a", "plugin.c"],
+  );
+  assert.deepEqual(
+    sortPlugins(entries, "name", { locale: "en" }).map((e) => e.id),
+    ["plugin.a", "plugin.b", "plugin.c"],
+  );
+});
+
+test("collectCubismMinorCounts and filterPlugins selectedCubism handle major.minor prefixes, requiresCubism=false, and invalid inputs", () => {
+  const samplePlugins = [
+    {
+      id: "plugin.independent",
+      slug: "independent",
+      name: "Independent",
+      summary: "No Cubism needed",
+      author: "Turboism",
+      license: "MIT",
+      category: "workflow",
+      tags: [],
+      latestVersion: "1.0.0",
+      requiresCubism: false,
+      cubismVersions: [],
+      localizations: {},
+      releases: [
+        {
+          status: "active",
+          turboismApi: "[0.67.0,1.0.0)",
+          requiresCubism: false,
+          cubismVersions: [],
+        },
+      ],
+    },
+    {
+      id: "plugin.v52_53",
+      slug: "v52-53",
+      name: "V52 53",
+      summary: "Supports 5.2 and 5.3",
+      author: "Alice",
+      license: "MIT",
+      category: "modeling",
+      tags: [],
+      latestVersion: "1.0.0",
+      requiresCubism: true,
+      cubismVersions: ["5.2.00", "5.2.01", "5.3.04"],
+      localizations: {},
+      releases: [
+        {
+          status: "active",
+          turboismApi: "[0.67.0,1.0.0)",
+          requiresCubism: true,
+          cubismVersions: ["5.2.00", "5.2.01", "5.3.04"],
+        },
+        {
+          status: "yanked",
+          turboismApi: "[0.67.0,1.0.0)",
+          requiresCubism: true,
+          cubismVersions: ["4.2.00"],
+        },
+      ],
+    },
+    {
+      id: "plugin.v53_only",
+      slug: "v53-only",
+      name: "V53 Only",
+      summary: "Only 5.3.05",
+      author: "Bob",
+      license: "MIT",
+      category: "modeling",
+      tags: [],
+      latestVersion: "1.0.0",
+      requiresCubism: true,
+      cubismVersions: ["5.3.05"],
+      localizations: {},
+    },
+    {
+      id: "plugin.v520_boundary",
+      slug: "v520-boundary",
+      name: "V520 Boundary",
+      summary: "Must not match 5.2 prefix",
+      author: "Carol",
+      license: "MIT",
+      category: "modeling",
+      tags: [],
+      latestVersion: "1.0.0",
+      requiresCubism: true,
+      cubismVersions: ["5.20.00"],
+      localizations: {},
+    },
+  ];
+
+  // Counts include requiresCubism=false in every discovered minor and ignore yanked 4.2
+  assert.deepEqual(collectCubismMinorCounts(samplePlugins), [
+    { version: "5.20", count: 2 },
+    { version: "5.3", count: 3 },
+    { version: "5.2", count: 2 },
+  ]);
+
+  // selectedCubism=5.2 matches v52_53 and independent, excludes v53_only and v520_boundary
+  assert.deepEqual(
+    filterPlugins(samplePlugins, "", null, null, "en", null, null, null, null, {
+      selectedCubism: "5.2",
+    }).map((p) => p.id),
+    ["plugin.independent", "plugin.v52_53"],
+  );
+
+  // Invalid selectedCubism safely falls back to unfiltered list
+  assert.equal(
+    filterPlugins(samplePlugins, "", null, null, "en", null, null, null, null, {
+      selectedCubism: "invalid-minor",
+    }).length,
+    samplePlugins.length,
+  );
+  assert.equal(
+    filterPlugins(samplePlugins, "", null, null, "en", null, null, null, null, {
+      selectedCubism: "5.2.00",
+    }).length,
+    samplePlugins.length,
+  );
+});
+
+test("filterPlugins selectedCubism=5.2 on real catalog includes zhidian-automesh and requiresCubism=false plugins while excluding physics-links", async () => {
+  const fs = await import("node:fs");
+  const path = await import("node:path");
+  const catalog = JSON.parse(
+    fs.readFileSync(path.join(process.cwd(), "catalog", "v2", "catalog.json"), "utf8"),
+  );
+  const snapshot = projectCatalogToDirectory(catalog);
+  const minorCounts = collectCubismMinorCounts(snapshot.plugins);
+  assert.ok(minorCounts.some((item) => item.version === "5.2"));
+  assert.ok(minorCounts.some((item) => item.version === "5.3"));
+
+  const matched52 = filterPlugins(snapshot.plugins, "", null, null, "en", null, null, null, null, {
+    selectedCubism: "5.2",
+  });
+  const ids52 = new Set(matched52.map((p) => p.id));
+  assert.equal(ids52.has("local.zhidian-automesh"), true);
+  assert.equal(ids52.has("local.physics-links"), false);
+
+  const independentPlugins = snapshot.plugins.filter((p) => p.requiresCubism === false);
+  assert.equal(independentPlugins.length, 3);
+  for (const independent of independentPlugins) {
+    assert.equal(ids52.has(independent.id), true, `Expected ${independent.id} in 5.2 results`);
+  }
+
+  const countEntry52 = minorCounts.find((item) => item.version === "5.2");
+  assert.equal(countEntry52?.count, matched52.length);
+});
+
+test("buildPluginDetailHref and buildDirectoryReturnHref preserve allowed query params and sanitize unsafe values", () => {
+  const detailHref = buildPluginDetailHref("/zhidian-automesh", "sort=downloads&cubism=5.2&q=mesh");
+  assert.match(detailHref, /^\/zhidian-automesh\?from=/);
+
+  const parsed = new URL(`https://example.com${detailHref}`);
+  const returnHref = buildDirectoryReturnHref(parsed.searchParams.get("from"));
+  assert.equal(returnHref, "/?sort=downloads&cubism=5.2&q=mesh");
+
+  // Empty query leaves detail link clean and returns "/"
+  assert.equal(buildPluginDetailHref("/zhidian-automesh", ""), "/zhidian-automesh");
+  assert.equal(buildDirectoryReturnHref(null), "/");
+  assert.equal(buildDirectoryReturnHref(""), "/");
+
+  // Unknown params and open-redirect attempts are stripped
+  assert.equal(buildDirectoryReturnHref("https://evil.example/?sort=likes&evil=1"), "/");
+  assert.equal(
+    buildDirectoryReturnHref("?sort=likes&cubism=5.3&unknown=drop"),
+    "/?sort=likes&cubism=5.3",
+  );
 });

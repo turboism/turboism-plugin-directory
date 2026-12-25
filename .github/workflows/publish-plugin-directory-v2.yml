@@ -20,7 +20,9 @@
 #   runs the existing publisher. Partial input is rejected.
 #
 # Security posture:
-# - workflow_dispatch ONLY, guarded to refs/heads/main; never PR/push/schedule.
+# - Triggered ONLY by workflow_dispatch (guarded to refs/heads/main) or push
+#   to main restricted to catalog/v2/submissions/**/*.json and
+#   catalog/v2/ownership.json; never pull_request or schedule.
 # - Runs in the catalog-signing environment; the Ed25519 private key exists
 #   only as the PLUGIN_CATALOG_ED25519_PRIVATE_KEY_PEM environment secret.
 # - The key is materialized and consumed INSIDE ONE secret-scoped step: umask
@@ -53,11 +55,13 @@
 #   the separate post-deployment verify-production command; this source lane
 #   does not claim deployment evidence before its generated commit is live.
 # - After publishing, EVERY working-tree entry (tracked or untracked) is
-#   validated by path: only catalog/v2/catalog.json and public/api/v2/ are
-#   allowed; anything outside those roots fails. git diff --check and a
-#   private-key marker scan (excluding Markdown/test fixtures) run before the
-#   generated pair is committed as github-actions[bot] and pushed to main
-#   without force.
+#   validated by path: only catalog/v2/catalog.json, catalog/v2/ownership.json,
+#   and public/api/v2/ are allowed; anything outside those roots fails.
+#   git diff --check, a private-key marker scan (excluding Markdown/test
+#   fixtures), and mandatory post-generation repository gates
+#   (npm run release:check and npm run build) run for both push and
+#   workflow_dispatch invocations before the generated pair is committed as
+#   github-actions[bot] and pushed to main without force.
 name: Publish Plugin Directory v2 catalog
 run-name: Publish Plugin Directory v2 catalog · request ${{ inputs.request_id || github.run_id }}
 
@@ -122,8 +126,15 @@ jobs:
           cache: npm
 
       - name: Install dependencies
-        if: github.event_name != 'push'
         run: npm ci --prefer-offline --no-audit --no-fund
+
+      - name: Cache Next.js and ESLint
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .next/cache
+          key: ${{ runner.os }}-next-${{ hashFiles('package-lock.json') }}-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-next-${{ hashFiles('package-lock.json') }}-
 
       - name: Validate dispatch inputs are all-or-none
         env:
@@ -146,15 +157,6 @@ jobs:
             exit 1
           fi
           echo "dispatch inputs valid (automated=$([ "$present" -eq 3 ] && echo yes || echo no))"
-
-      - name: Run repository gates
-        if: github.event_name != 'push'
-        env:
-          NEXT_TELEMETRY_DISABLED: "1"
-        run: |
-          set -euo pipefail
-          npm run release:check
-          npm run build
 
       - name: Verify source run and download its artifact
         if: inputs.source_run_id != ''
@@ -289,6 +291,14 @@ jobs:
             exit 1
           fi
           echo "private-key marker scan clean"
+
+      - name: Run repository gates
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+        run: |
+          set -euo pipefail
+          npm run release:check
+          npm run build
 
       - name: Commit the generated pair and push to main
         env:

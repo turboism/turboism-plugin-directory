@@ -1277,9 +1277,74 @@ test("Python manifest validator rejects invalid language, malformed entry, and i
   }
 });
 
-test("Python manifest defaults requiresCubism to true when environment is omitted and enforces v2-only legacy rules", () => {
-  // Omitted environment defaults requiresCubism to true -> preflight requires cubism-versions.json
-  const omittedEnvZip = makeZip([
+test("Python manifest defaults requiresCubism to true when environment or requiresCubism is omitted/null and enforces v2-only legacy rules", () => {
+  // Omitted environment, empty environment {}, and requiresCubism: null all default requiresCubism to true -> preflight requires cubism-versions.json
+  for (const [label, envField] of [
+    ["omitted environment", undefined],
+    ["empty environment object", {}],
+    ["null requiresCubism", { requiresCubism: null }],
+  ]) {
+    const manifest = {
+      schemaVersion: 3,
+      id: "com.example.default-cubism",
+      name: "Default Cubism",
+      version: "1.0.0",
+      language: "python",
+      entry: "main.py",
+      authors: [{ name: "Tester" }],
+      ...(envField !== undefined ? { environment: envField } : {}),
+    };
+    const zip = makeZip([
+      { name: "plugin.json", data: JSON.stringify(manifest) },
+      { name: "main.py", data: "def enable():\n    pass\n" },
+    ]);
+    const preflight = runPreflightForPythonZip(zip, "default-cubism");
+    assert.equal(preflight.ok, false, `Expected ${label} to require cubism-versions.json`);
+    assert.ok(
+      preflight.errors.some((e) => e.path === "zip.cubismVersions"),
+      `Expected zip.cubismVersions error for ${label}, got ${JSON.stringify(preflight.errors)}`,
+    );
+
+    // bindReleaseToDescriptor agrees: expects release.requiresCubism === true
+    const boundMismatch = bindReleaseToDescriptor(
+      {
+        version: "1.0.0",
+        turboismApi: "[0.70.0,1.0.0)",
+        requiresCubism: false,
+        runtime: "python",
+        permissions: [],
+        dependencies: [],
+      },
+      "com.example.default-cubism",
+      manifest,
+    );
+    assert.equal(
+      boundMismatch.ok,
+      false,
+      `Expected ${label} to disagree with requiresCubism=false`,
+    );
+    assert.ok(
+      boundMismatch.issues.some((e) => e.path === "descriptor.environment.requiresCubism"),
+      `Expected requiresCubism binding mismatch for ${label}`,
+    );
+
+    const boundMatch = bindReleaseToDescriptor(
+      {
+        version: "1.0.0",
+        turboismApi: "[0.70.0,1.0.0)",
+        requiresCubism: true,
+        runtime: "python",
+        permissions: [],
+        dependencies: [],
+      },
+      "com.example.default-cubism",
+      manifest,
+    );
+    assert.equal(boundMatch.ok, true, `Expected ${label} to agree with requiresCubism=true`);
+  }
+
+  // Explicit environment.requiresCubism: false succeeds without cubism-versions.json
+  const explicitFalseZip = makeZip([
     {
       name: "plugin.json",
       data: JSON.stringify({
@@ -1289,37 +1354,15 @@ test("Python manifest defaults requiresCubism to true when environment is omitte
         version: "1.0.0",
         language: "python",
         entry: "main.py",
+        environment: { requiresCubism: false },
         authors: [{ name: "Tester" }],
       }),
     },
     { name: "main.py", data: "def enable():\n    pass\n" },
   ]);
-  const omittedEnvPreflight = runPreflightForPythonZip(omittedEnvZip, "default-cubism");
-  assert.equal(omittedEnvPreflight.ok, false);
-  assert.ok(omittedEnvPreflight.errors.some((e) => e.path === "zip.cubismVersions"));
-
-  // bindReleaseToDescriptor agrees: omitted environment expects release.requiresCubism === true
-  const boundMismatch = bindReleaseToDescriptor(
-    {
-      version: "1.0.0",
-      turboismApi: "[0.70.0,1.0.0)",
-      requiresCubism: false,
-      runtime: "python",
-      permissions: [],
-      dependencies: [],
-    },
-    "com.example.default-cubism",
-    {
-      schemaVersion: 3,
-      id: "com.example.default-cubism",
-      name: "Default Cubism",
-      version: "1.0.0",
-      language: "python",
-      entry: "main.py",
-    },
-  );
-  assert.equal(boundMismatch.ok, false);
-  assert.ok(boundMismatch.issues.some((e) => e.path === "descriptor.environment.requiresCubism"));
+  const explicitFalsePreflight = runPreflightForPythonZip(explicitFalseZip, "default-cubism");
+  assert.equal(explicitFalsePreflight.ok, true, JSON.stringify(explicitFalsePreflight.errors));
+  assert.equal(explicitFalsePreflight.manifest.release.requiresCubism, false);
 
   // schemaVersion 3 rejects v2 legacy shorthands (top-level hotReload, string permissions, string authors, versionRange, optional)
   const v3LegacyCases = [
@@ -1449,6 +1492,184 @@ test("requiresPython propagates end-to-end from Python plugin.json through prefl
   const directory = projectCatalogToDirectory(ingested.catalog);
   assert.equal(directory.plugins[0].requiresPython, ">=3.10,<3.14");
   assert.equal(directory.plugins[0].releases[0].requiresPython, ">=3.10,<3.14");
+});
+
+test("Python manifest enforces environment.ui allowlist and rejects unknown environment keys in preflight and bindReleaseToDescriptor", () => {
+  const baseRelease = {
+    version: "1.0.0",
+    turboismApi: "[0.70.17,)",
+    requiresCubism: false,
+    runtime: "python",
+    permissions: [],
+    dependencies: [],
+  };
+  const baseDescriptor = {
+    schemaVersion: 3,
+    id: "com.example.py-vendor",
+    name: "Env Validation",
+    version: "1.0.0",
+    language: "python",
+    entry: "main.py",
+    turboismApi: "[0.70.17,)",
+    authors: [{ name: "Tester" }],
+  };
+
+  // Allowed environment.ui values pass both preflight and bindReleaseToDescriptor
+  for (const validUi of ["none", "swing", "embedded"]) {
+    const environment = { requiresCubism: false, ui: validUi };
+    const zip = makePythonZipWithEntries({ environment });
+    const preflight = runPreflightForPythonZip(zip, `env-ui-${validUi}`);
+    assert.equal(
+      preflight.ok,
+      true,
+      `Expected environment.ui="${validUi}" to pass preflight: ${JSON.stringify(preflight.errors)}`,
+    );
+
+    const bound = bindReleaseToDescriptor(baseRelease, baseDescriptor.id, {
+      ...baseDescriptor,
+      environment,
+    });
+    assert.equal(
+      bound.ok,
+      true,
+      `Expected environment.ui="${validUi}" to pass bindReleaseToDescriptor: ${JSON.stringify(bound.issues)}`,
+    );
+  }
+
+  // Invalid environment.ui values fail both preflight and bindReleaseToDescriptor
+  for (const invalidUi of ["qt", "gtk", "", 123, null]) {
+    const environment = { requiresCubism: false, ui: invalidUi };
+    const zip = makePythonZipWithEntries({ environment });
+    const preflight = runPreflightForPythonZip(zip, "env-ui-invalid");
+    assert.equal(
+      preflight.ok,
+      false,
+      `Expected environment.ui=${JSON.stringify(invalidUi)} to fail preflight`,
+    );
+    assert.ok(
+      preflight.errors.some((e) => e.path === "descriptor.environment.ui"),
+      `Expected descriptor.environment.ui error for ${JSON.stringify(invalidUi)}, got ${JSON.stringify(preflight.errors)}`,
+    );
+
+    const bound = bindReleaseToDescriptor(baseRelease, baseDescriptor.id, {
+      ...baseDescriptor,
+      environment,
+    });
+    assert.equal(
+      bound.ok,
+      false,
+      `Expected environment.ui=${JSON.stringify(invalidUi)} to fail bindReleaseToDescriptor`,
+    );
+    assert.ok(
+      bound.issues.some((e) => e.path === "descriptor.environment.ui"),
+      `Expected descriptor.environment.ui binding error for ${JSON.stringify(invalidUi)}, got ${JSON.stringify(bound.issues)}`,
+    );
+  }
+
+  // Unknown environment keys fail both preflight and bindReleaseToDescriptor
+  for (const [unknownKey, unknownValue] of [
+    ["headless", true],
+    ["platform", "windows"],
+    ["cubism", "5.0"],
+  ]) {
+    const environment = { requiresCubism: false, [unknownKey]: unknownValue };
+    const zip = makePythonZipWithEntries({ environment });
+    const preflight = runPreflightForPythonZip(zip, `env-unknown-${unknownKey}`);
+    assert.equal(
+      preflight.ok,
+      false,
+      `Expected unknown environment key "${unknownKey}" to fail preflight`,
+    );
+    assert.ok(
+      preflight.errors.some(
+        (e) =>
+          e.path === "descriptor.environment" &&
+          e.message.includes(`unknown environment field "${unknownKey}"`),
+      ),
+      `Expected unknown environment field "${unknownKey}" error, got ${JSON.stringify(preflight.errors)}`,
+    );
+
+    const bound = bindReleaseToDescriptor(baseRelease, baseDescriptor.id, {
+      ...baseDescriptor,
+      environment,
+    });
+    assert.equal(
+      bound.ok,
+      false,
+      `Expected unknown environment key "${unknownKey}" to fail bindReleaseToDescriptor`,
+    );
+    assert.ok(
+      bound.issues.some(
+        (e) =>
+          e.path === "descriptor.environment" &&
+          e.message.includes(`unknown environment field "${unknownKey}"`),
+      ),
+      `Expected unknown environment field "${unknownKey}" binding error, got ${JSON.stringify(bound.issues)}`,
+    );
+  }
+});
+
+test("requiresPython binding normalizes whitespace around commas for equivalent specifiers", () => {
+  const spacedZip = makePythonZipWithEntries({
+    python: { requiresPython: ">=3.10, <3.14" },
+  });
+  const compactZip = makePythonZipWithEntries({
+    python: { requiresPython: ">=3.10,<3.14" },
+  });
+
+  const spacedPreflight = runPreflightForPythonZip(spacedZip, "py-spec-spaced");
+  assert.equal(spacedPreflight.ok, true, JSON.stringify(spacedPreflight.errors));
+  assert.equal(spacedPreflight.manifest.release.requiresPython, ">=3.10,<3.14");
+
+  const compactPreflight = runPreflightForPythonZip(compactZip, "py-spec-compact");
+  assert.equal(compactPreflight.ok, true, JSON.stringify(compactPreflight.errors));
+  assert.equal(compactPreflight.manifest.release.requiresPython, ">=3.10,<3.14");
+
+  const makeRelease = (requiresPython) => ({
+    version: "1.0.0",
+    turboismApi: "[0.70.17,)",
+    requiresCubism: false,
+    requiresPython,
+    runtime: "python",
+    permissions: [],
+    dependencies: [],
+  });
+  const makeDescriptor = (requiresPython) => ({
+    schemaVersion: 3,
+    id: "com.example.py-vendor",
+    name: "Spec Whitespace",
+    version: "1.0.0",
+    language: "python",
+    entry: "main.py",
+    turboismApi: "[0.70.17,)",
+    environment: { requiresCubism: false },
+    python: { requiresPython },
+  });
+
+  for (const [descriptorSpec, releaseSpec] of [
+    [">=3.10, <3.14", ">=3.10,<3.14"],
+    [">=3.10,<3.14", ">=3.10, <3.14"],
+    [">= 3.10 , < 3.14", ">=3.10,<3.14"],
+  ]) {
+    const bound = bindReleaseToDescriptor(
+      makeRelease(releaseSpec),
+      "com.example.py-vendor",
+      makeDescriptor(descriptorSpec),
+    );
+    assert.equal(
+      bound.ok,
+      true,
+      `Expected "${descriptorSpec}" and "${releaseSpec}" to match: ${JSON.stringify(bound.issues)}`,
+    );
+  }
+
+  const mismatch = bindReleaseToDescriptor(
+    makeRelease(">=3.11,<3.14"),
+    "com.example.py-vendor",
+    makeDescriptor(">=3.10, <3.14"),
+  );
+  assert.equal(mismatch.ok, false);
+  assert.ok(mismatch.issues.some((e) => e.path === "descriptor.python.requiresPython"));
 });
 
 test("Python ZIP enforces the 64 KiB plugin.json manifest cap in both preflight and archive-normalizer", () => {

@@ -22,12 +22,15 @@ test("approved palette, shared fonts, and identical site navigation", () => {
   assert.doesNotMatch(css, /--color-(red|amber|green)-\d+\s*:/);
   assert.ok(css.includes("prefers-reduced-motion"));
   assert.ok(css.includes(".tb-sr-only{"));
+  assert.ok(css.includes(".tb-footer-legal{"));
   assert.deepEqual(
     nav.links.map(([key]) => key),
     ["home", "features", "docs", "sdk", "plugins", "sponsor", "thanks", "download", "about"],
   );
-  for (const locale of ["en", "zh", "ja", "ko"])
+  for (const locale of ["en", "zh", "ja", "ko"]) {
     for (const [key] of nav.links) assert.ok(nav.labels[locale][key]);
+    for (const key of ["legal", "privacy", "terms"]) assert.ok(nav.labels[locale][key]);
+  }
   for (const family of ["Geist", "Tinos", "Noto_Serif_SC", "Noto_Serif_JP"])
     assert.ok(fonts.includes(family));
   assert.match(shell, /data-turboism-brand/);
@@ -36,6 +39,9 @@ test("approved palette, shared fonts, and identical site navigation", () => {
   assert.match(shell, /attachMenu/);
   assert.match(shell, /contact@turboism\.dev/);
   assert.match(shell, /mailto:/);
+  assert.match(shell, /https:\/\/turboism\.dev\/privacy/);
+  assert.match(shell, /https:\/\/turboism\.dev\/terms/);
+  assert.match(shell, /tb-footer-legal/);
   assert.doesNotMatch(
     shell,
     /tb-tools|非 Live2D 官方出品|给想法一点活动空间|首页设计预览|为创作者而做/,

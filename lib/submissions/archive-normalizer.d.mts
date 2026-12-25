@@ -51,6 +51,11 @@ export function buildDeterministicJarBytes(
   entriesInput: Map<string, Buffer> | Array<{ name: string; data: Buffer | Uint8Array | string }>,
 ): Buffer;
 
+export function buildDeterministicJarBytesAsync(
+  entriesInput: Map<string, Buffer> | Array<{ name: string; data: Buffer | Uint8Array | string }>,
+  options?: { concurrency?: number; level?: number },
+): Promise<Buffer>;
+
 export interface DescriptorClassificationOverrides {
   category?: string;
   tags?: string[];
@@ -62,8 +67,20 @@ export function normalizeUploadedArchive(input: {
   descriptorOverrides?: DescriptorClassificationOverrides;
 }): ArchiveNormalizationResult;
 
+export function normalizeUploadedArchiveAsync(input: {
+  bytes: Buffer | Uint8Array;
+  fileName?: string;
+  descriptorOverrides?: DescriptorClassificationOverrides;
+}): Promise<ArchiveNormalizationResult>;
+
 export function normalizeUploadedDirectoryEntries(input: {
   entries: Array<{ path: string; bytes: Buffer | Uint8Array }>;
   folderName?: string;
   descriptorOverrides?: DescriptorClassificationOverrides;
 }): ArchiveNormalizationResult;
+
+export function normalizeUploadedDirectoryEntriesAsync(input: {
+  entries: Array<{ path: string; bytes: Buffer | Uint8Array }>;
+  folderName?: string;
+  descriptorOverrides?: DescriptorClassificationOverrides;
+}): Promise<ArchiveNormalizationResult>;

@@ -190,3 +190,73 @@ test("language-provider.tsx defines localized accessibility copy keys across all
     );
   }
 });
+
+test("submit-wizard.tsx implements semantic stepper, focus management, tablist keyboard navigation, README aria-pressed, and form ARIA", () => {
+  const submitWizard = read("components/submit-wizard.tsx");
+
+  // Semantic stepper landmark, ordered list, aria-current="step", and hidden divider icon
+  assert.match(submitWizard, /<nav aria-label=\{copy\.submit\.pageTitle\}>/);
+  assert.match(submitWizard, /<ol className="flex flex-wrap items-center gap-3">/);
+  assert.match(submitWizard, /aria-current=\{step === 1 \? "step" : undefined\}/);
+  assert.match(submitWizard, /aria-current=\{step === 2 \? "step" : undefined\}/);
+  assert.match(submitWizard, /<ArrowRight\b[^>]*aria-hidden="true"/);
+
+  // Programmatic focus refs with tabIndex={-1} for step and result transitions
+  assert.match(submitWizard, /ref=\{step1ContainerRef\}[\s\S]*?tabIndex=\{-1\}/);
+  assert.match(submitWizard, /ref=\{step2HeadingRef\}[\s\S]*?tabIndex=\{-1\}/);
+  assert.match(submitWizard, /ref=\{submitSuccessHeadingRef\}[\s\S]*?tabIndex=\{-1\}/);
+  assert.match(submitWizard, /step1ContainerRef\.current\?\.focus\(\)/);
+  assert.match(submitWizard, /step2HeadingRef\.current\?\.focus\(\)/);
+  assert.match(submitWizard, /submitSuccessHeadingRef\.current\?\.focus\(\)/);
+
+  // Mode switcher tablist, tabs, roving tabIndex, keyboard navigation, and tabpanels
+  assert.match(submitWizard, /id="submit-mode-label"/);
+  assert.match(submitWizard, /role="tablist"[\s\S]*?aria-labelledby="submit-mode-label"/);
+  assert.match(
+    submitWizard,
+    /id="submit-tab-upload"[\s\S]*?role="tab"[\s\S]*?aria-controls="submit-panel-upload"[\s\S]*?tabIndex=\{mode === "upload" \? 0 : -1\}/,
+  );
+  assert.match(
+    submitWizard,
+    /id="submit-tab-github"[\s\S]*?role="tab"[\s\S]*?aria-controls="submit-panel-github"[\s\S]*?tabIndex=\{mode === "github" && isGitHubAccount \? 0 : -1\}/,
+  );
+  assert.match(submitWizard, /event\.key === "ArrowRight"/);
+  assert.match(submitWizard, /event\.key === "ArrowLeft"/);
+  assert.match(submitWizard, /event\.key === "Home"/);
+  assert.match(submitWizard, /event\.key === "End"/);
+  assert.match(
+    submitWizard,
+    /id="submit-panel-upload"[\s\S]*?role="tabpanel"[\s\S]*?aria-labelledby="submit-tab-upload"[\s\S]*?tabIndex=\{0\}/,
+  );
+  assert.match(
+    submitWizard,
+    /id="submit-panel-github"[\s\S]*?role="tabpanel"[\s\S]*?aria-labelledby="submit-tab-github"[\s\S]*?tabIndex=\{0\}/,
+  );
+
+  // README locale buttons expose aria-pressed and labeled group
+  assert.match(submitWizard, /id="submit-readme-preview-heading"/);
+  assert.match(submitWizard, /role="group"[\s\S]*?aria-labelledby="submit-readme-preview-heading"/);
+  assert.match(submitWizard, /aria-pressed=\{activeReadmeLocale === loc\}/);
+
+  // Localized summary overrides grouped in fieldset + legend
+  assert.match(
+    submitWizard,
+    /<fieldset\b[\s\S]*?<legend\b[^>]*>[\s\S]*?copy\.submit\.summaryOverridesLabel[\s\S]*?<\/legend>/,
+  );
+
+  // Required selectors and acknowledgement checkbox expose aria-required, aria-invalid, and conditional aria-describedby
+  assert.match(submitWizard, /id="submit-repos-error"/);
+  assert.match(submitWizard, /id="submit-releases-error"/);
+  assert.match(submitWizard, /id="submit-preflight-error"/);
+  assert.match(submitWizard, /id="submit-pr-error"/);
+  const ariaRequiredMatches = submitWizard.match(/aria-required="true"/g) ?? [];
+  assert.equal(
+    ariaRequiredMatches.length,
+    5,
+    "Expected aria-required on repo select, manual repo input, release select, asset select, and acknowledgement checkbox",
+  );
+  assert.match(submitWizard, /aria-invalid=\{Boolean\(reposError \|\| releasesError\)\}/);
+  assert.match(submitWizard, /aria-invalid=\{Boolean\(releasesError\)\}/);
+  assert.match(submitWizard, /aria-invalid=\{Boolean\(preflightError\)\}/);
+  assert.match(submitWizard, /aria-invalid=\{Boolean\(submitError\)\}/);
+});

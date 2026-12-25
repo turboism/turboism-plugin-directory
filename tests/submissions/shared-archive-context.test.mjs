@@ -206,7 +206,7 @@ test("normalizeUploadedArchive clean passthrough Python .zip skips decompressing
   const metrics = getZipReaderMetricsForTest();
 
   assert.equal(normalized.ok, true);
-  assert.equal(normalized.normalizationMode, "passthrough-jar");
+  assert.equal(normalized.normalizationMode, "passthrough-zip");
   assert.equal(normalized.runtime, "python");
   assert.equal(normalized.jarBytes, zipBytes);
   assert.equal(isParsedArchiveContext(normalized.archiveContext), true);
@@ -263,7 +263,7 @@ test("direct upload HTTP preflight parses central directory once for clean Pytho
 
     assert.equal(response.status, 200, JSON.stringify(body));
     assert.equal(body.ok, true);
-    assert.equal(body.preview.packageNormalization.mode, "passthrough-jar");
+    assert.equal(body.preview.packageNormalization.mode, "passthrough-zip");
     assert.equal(body.preview.bytecodeAudit.scannedClassCount, 1);
     assert.equal(body.preview.bytecodeAudit.vendoredFileCount, 1);
     assert.equal(body.preview.bytecodeAudit.findings.length, 0);

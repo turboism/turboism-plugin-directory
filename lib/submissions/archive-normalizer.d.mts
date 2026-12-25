@@ -18,7 +18,11 @@ export const ARCHIVE_ERROR_CODES: Readonly<{
 }>;
 
 export type ArchiveNormalizationMode =
-  "passthrough-jar" | "unwrapped-nested-jar" | "repacked-archive";
+  | "passthrough-jar"
+  | "passthrough-zip"
+  | "unwrapped-nested-jar"
+  | "repacked-archive"
+  | "repacked-zip";
 
 export type ArchiveNormalizationResult =
   | {

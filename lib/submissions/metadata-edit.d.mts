@@ -19,9 +19,16 @@ export interface EditablePluginMetadata {
   localizations: Record<string, { name: string; summary: string }>;
 }
 
+export interface MetadataValidationIssue {
+  path: string;
+  message: string;
+  code?: string;
+  params?: Record<string, string | number>;
+}
+
 export type NormalizeMetadataEditResult =
   | { ok: true; pluginId: string; metadata: PluginMetadataEditPayload }
-  | { ok: false; errors: Array<{ path: string; message: string }> };
+  | { ok: false; errors: MetadataValidationIssue[] };
 
 export type ApplyPluginMetadataResult =
   | { ok: true; changed: boolean; catalog: RawCatalogV2; plugin: Record<string, unknown> }

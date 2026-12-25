@@ -11,6 +11,8 @@ export type BrandSite =
 const BRAND_HOME_HREF = "https://turboism.dev/";
 const CONTACT_EMAIL = "contact@turboism.dev";
 const CONTACT_EMAIL_HREF = `mailto:${CONTACT_EMAIL}`;
+const PRIVACY_HREF = "https://turboism.dev/privacy";
+const TERMS_HREF = "https://turboism.dev/terms";
 function BrandQQ({ locale }: { locale: BrandLocale }) {
   const root = useRef<HTMLSpanElement>(null);
   // React compares dangerouslySetInnerHTML by object identity and rewrites innerHTML whenever it changes, which would
@@ -91,10 +93,12 @@ export function BrandHeader({
   active,
   locale = "en",
   languageControl,
+  skipHref = "#main-content",
 }: {
   active?: BrandSite;
   locale?: BrandLocale;
   languageControl?: ReactNode;
+  skipHref?: string | null;
 }) {
   const text = navigation.labels[locale];
   const menu = useRef<HTMLDetailsElement>(null);
@@ -115,6 +119,11 @@ export function BrandHeader({
   );
   return (
     <header className="tb-header" data-turboism-brand={navigation.version}>
+      {skipHref && (
+        <a className="tb-skip-link" href={skipHref}>
+          {text.skipToMain}
+        </a>
+      )}
       <div className="tb-header-row">
         <a className="tb-logo" href="https://turboism.dev/" aria-label="Turboism">
           Turboism.
@@ -137,7 +146,14 @@ export function BrandHeader({
     </header>
   );
 }
-export function BrandFooter({ children }: { children?: ReactNode } = {}) {
+export function BrandFooter({
+  locale = "en",
+  children,
+}: {
+  locale?: BrandLocale;
+  children?: ReactNode;
+} = {}) {
+  const text = navigation.labels[locale] ?? navigation.labels.en;
   return (
     <footer className="tb-footer">
       <div>
@@ -147,6 +163,10 @@ export function BrandFooter({ children }: { children?: ReactNode } = {}) {
         <a className="tb-footer-contact" href={CONTACT_EMAIL_HREF}>
           {CONTACT_EMAIL}
         </a>
+        <nav aria-label={text.legal} className="tb-footer-legal">
+          <a href={PRIVACY_HREF}>{text.privacy}</a>
+          <a href={TERMS_HREF}>{text.terms}</a>
+        </nav>
         {children}
       </div>
     </footer>

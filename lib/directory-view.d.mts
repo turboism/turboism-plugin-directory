@@ -3,8 +3,27 @@ export type PluginChannel = "stable" | "preview";
 export type PluginRuntime = "java" | "python";
 export type VerificationState = "verified" | "pending-current-version" | "withdrawn";
 export type CatalogLocale = "en" | "zh-Hans" | "zh-Hant" | "ja" | "ko";
+export type DirectorySortOption =
+  "published-desc" | "downloads-desc" | "likes-desc" | "name-asc" | "name-desc";
 
 export const CATALOG_LOCALES: readonly CatalogLocale[];
+export const DIRECTORY_SORT_OPTIONS: readonly DirectorySortOption[];
+
+export interface PluginHostCompatibility {
+  turboismApi: string;
+  requiresCubism: boolean;
+  cubismVersions: string[];
+}
+
+export interface FilterPluginsOptions {
+  cubismVersion?: string | null;
+  turboismApi?: string | null;
+}
+
+export interface SortPluginsOptions {
+  metricsById?: Readonly<Record<string, { downloads?: number; likes?: number }>>;
+  locale?: string;
+}
 
 export interface LocalizedPluginText {
   name: string;
@@ -178,6 +197,20 @@ export function collectAvailableTags(entries: readonly Pick<PluginEntry, "tags">
 export function collectAvailableCategories(
   entries: readonly Pick<PluginEntry, "category">[],
 ): string[];
+export function collectAvailableCubismVersions(
+  entries: readonly (Partial<Pick<PluginEntry, "cubismVersions" | "releases">> & {
+    compatibility?: readonly PluginHostCompatibility[];
+  })[],
+): string[];
+export function sortPlugins<
+  T extends Pick<PluginEntry, "id" | "name" | "summary" | "localizations"> & {
+    publishedAt?: string;
+  },
+>(
+  entries: readonly T[],
+  sortBy?: DirectorySortOption | string | null,
+  options?: SortPluginsOptions,
+): T[];
 export function collectCategoryCounts(
   entries: readonly Pick<PluginEntry, "category">[],
 ): CategoryCountEntry[];
@@ -224,7 +257,17 @@ export function filterPlugins<
     | "tags"
     | "latestVersion"
     | "cubismVersions"
-  > & { trust?: PluginTrust; runtime?: PluginRuntime },
+  > & {
+    trust?: PluginTrust;
+    runtime?: PluginRuntime;
+    requiresCubism?: boolean;
+    turboismApi?: string;
+    releases?: readonly Pick<
+      PluginReleaseEntry,
+      "status" | "turboismApi" | "requiresCubism" | "cubismVersions"
+    >[];
+    compatibility?: readonly PluginHostCompatibility[];
+  },
 >(
   entries: readonly T[],
   query: string,
@@ -235,6 +278,7 @@ export function filterPlugins<
   selectedLicense?: string | null,
   selectedTrust?: PluginTrust | null,
   selectedRuntime?: PluginRuntime | null,
+  options?: FilterPluginsOptions,
 ): T[];
 
 export function resolveExternalPluginLink(

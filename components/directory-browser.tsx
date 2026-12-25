@@ -6,6 +6,7 @@ import {
   ArrowDown,
   ArrowUpDown,
   ArrowUpRight,
+  Check,
   ChevronDown,
   Download,
   PlusCircle,
@@ -80,6 +81,31 @@ function normalizeRuntimeParam(rawRuntime: string | null): PluginRuntime | null 
   }
   return null;
 }
+
+const SORT_FIELD_BY_OPTION: Record<
+  DirectorySortOption,
+  "published" | "downloads" | "likes" | "name"
+> = {
+  "published-desc": "published",
+  "published-asc": "published",
+  "downloads-desc": "downloads",
+  "downloads-asc": "downloads",
+  "likes-desc": "likes",
+  "likes-asc": "likes",
+  "name-asc": "name",
+  "name-desc": "name",
+};
+
+const SORT_DIRECTION_BY_OPTION: Record<DirectorySortOption, "asc" | "desc"> = {
+  "published-desc": "desc",
+  "published-asc": "asc",
+  "downloads-desc": "desc",
+  "downloads-asc": "asc",
+  "likes-desc": "desc",
+  "likes-asc": "asc",
+  "name-asc": "asc",
+  "name-desc": "desc",
+};
 
 function normalizeSortParam(rawSort: string | null): DirectorySortOption {
   return normalizeDirectorySort(rawSort);
@@ -281,6 +307,7 @@ export function DirectoryBrowser({
   const [query, setQuery] = useState(qParam);
   const [turboismApiInput, setTurboismApiInput] = useState(turboismApiParam ?? "");
   const [filterOpen, setFilterOpen] = useState(false);
+  const [sortOpen, setSortOpen] = useState(false);
   const [tagSearch, setTagSearch] = useState("");
   const prevQParamRef = useRef(qParam);
   const prevTurboismApiParamRef = useRef(turboismApiParam ?? "");
@@ -399,6 +426,18 @@ export function DirectoryBrowser({
   const selectedCubismVersion = cubismVersionParam;
   const selectedTurboismApi = turboismApiParam;
   const selectedSort = sortParam;
+  const selectedSortField = SORT_FIELD_BY_OPTION[selectedSort];
+  const selectedSortDirection = SORT_DIRECTION_BY_OPTION[selectedSort];
+  const sortFieldOptions = [
+    { value: "published", label: copy.sortFieldPublished },
+    { value: "downloads", label: copy.sortFieldDownloads },
+    { value: "likes", label: copy.sortFieldLikes },
+    { value: "name", label: copy.sortFieldName },
+  ] as const;
+  const applySort = (field: string, direction: "asc" | "desc") => {
+    const nextSort = normalizeSortParam(`${field}-${direction}`);
+    updateParam("sort", nextSort === "published-desc" ? null : nextSort);
+  };
   const trimmedQuery = query.trim();
 
   const stableFrameworkApi = normalizeTurboismApiParam(frameworkChannels.stable ?? null);
@@ -582,7 +621,7 @@ export function DirectoryBrowser({
         </a>
       </div>
       <div className="relative z-30 flex flex-col sm:flex-row items-stretch sm:items-center gap-3 mb-4">
-        <label className="flex items-center gap-3 w-full flex-1 h-11 px-4 rounded-full border border-[var(--tb-border)] bg-white shadow-sm focus-within:border-[var(--tb-violet)] focus-within:ring-4 focus-within:ring-[var(--tb-violet)]/10 transition-all">
+        <label className="tb-search-field flex items-center gap-3 w-full flex-1 h-11 px-4 rounded-full border border-[var(--tb-border)] bg-white shadow-sm focus-within:border-[var(--tb-violet)] focus-within:ring-4 focus-within:ring-[var(--tb-violet)]/10 transition-all">
           <Search size={18} className="text-[var(--tb-muted)] shrink-0" />
           <span className="sr-only">{copy.search}</span>
           <input
@@ -604,37 +643,107 @@ export function DirectoryBrowser({
         </label>
 
         <div className="flex flex-wrap sm:flex-nowrap items-center justify-end gap-2.5 shrink-0">
-          <div className="relative inline-flex items-center">
-            <ArrowUpDown
-              size={15}
-              aria-hidden="true"
-              className="pointer-events-none absolute left-3.5 text-[var(--tb-muted)]"
-            />
-            <label htmlFor="directory-sort-select" className="sr-only">
-              {copy.sortByLabel}
-            </label>
-            <select
-              id="directory-sort-select"
-              value={selectedSort}
-              aria-label={copy.sortByLabel}
-              onChange={(event) => {
-                const nextSort = normalizeSortParam(event.target.value);
-                updateParam("sort", nextSort === "published-desc" ? null : nextSort);
-              }}
-              className="appearance-none h-11 pl-9 pr-8 rounded-full border border-[var(--tb-border)] bg-white text-sm font-medium text-[var(--tb-ink)] transition-colors hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tb-violet)]/60 focus-visible:ring-offset-2 cursor-pointer"
+          <Popover.Root open={sortOpen} onOpenChange={setSortOpen} modal="trap-focus">
+            <Popover.Trigger
+              className={`inline-flex items-center gap-2 h-11 px-4 rounded-full bg-white text-sm font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tb-violet)]/60 focus-visible:ring-offset-2 ${
+                selectedSort !== "published-desc" || sortOpen
+                  ? "border-2 border-[var(--tb-violet)] text-[var(--tb-violet)] shadow-sm"
+                  : "border border-[var(--tb-border)] text-[var(--tb-ink)] hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)]"
+              }`}
             >
-              <option value="published-desc">{copy.sortPublishedDesc}</option>
-              <option value="downloads-desc">{copy.sortDownloadsDesc}</option>
-              <option value="likes-desc">{copy.sortLikesDesc}</option>
-              <option value="name-asc">{copy.sortNameAsc}</option>
-              <option value="name-desc">{copy.sortNameDesc}</option>
-            </select>
-            <ChevronDown
-              size={15}
-              aria-hidden="true"
-              className="pointer-events-none absolute right-3 text-[var(--tb-muted)]"
-            />
-          </div>
+              <ArrowUpDown size={16} className="shrink-0" />
+              <span>{copy.sortByLabel}</span>
+            </Popover.Trigger>
+
+            <Popover.Portal>
+              <Popover.Backdrop className="fixed inset-0 z-40 bg-[var(--tb-ink)]/25 md:hidden" />
+              <Popover.Positioner
+                side="bottom"
+                align="end"
+                sideOffset={8}
+                collisionAvoidance={{ side: "none", align: "shift" }}
+                className="z-50 max-md:fixed! max-md:inset-x-0! max-md:bottom-0! max-md:top-auto! max-md:left-0! max-md:transform-none!"
+              >
+                <Popover.Popup
+                  id="directory-sort-popover"
+                  aria-label={copy.sortByLabel}
+                  className="w-full max-h-[85dvh] overflow-y-auto rounded-t-2xl border-t border-[var(--tb-border)] bg-white p-5 shadow-2xl md:w-[360px] md:max-h-none md:rounded-2xl md:border md:shadow-[0_12px_28px_rgba(48,41,75,0.12)]"
+                >
+                  <div className="mb-5">
+                    <div className="font-mono text-[11px] font-bold uppercase tracking-wider text-[var(--tb-muted)] mb-2.5">
+                      {copy.sortDirectionLabel}
+                    </div>
+                    <div
+                      role="group"
+                      aria-label={copy.sortDirectionLabel}
+                      className="grid grid-cols-2 gap-1 p-1 rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)]"
+                    >
+                      {(
+                        [
+                          { value: "asc", label: copy.sortAscending },
+                          { value: "desc", label: copy.sortDescending },
+                        ] as const
+                      ).map((option) => {
+                        const active = selectedSortDirection === option.value;
+                        return (
+                          <button
+                            key={option.value}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => applySort(selectedSortField, option.value)}
+                            className={`py-1.5 px-2 rounded-lg text-xs font-medium text-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tb-violet)]/50 cursor-pointer ${
+                              active
+                                ? "bg-[var(--tb-soft)] text-[var(--tb-violet)] font-semibold shadow-xs"
+                                : "text-[var(--tb-muted)] hover:text-[var(--tb-ink)]"
+                            }`}
+                          >
+                            {option.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="mb-4">
+                    <div className="font-mono text-[11px] font-bold uppercase tracking-wider text-[var(--tb-muted)] mb-2.5">
+                      {copy.sortFieldLabel}
+                    </div>
+                    <div
+                      role="group"
+                      aria-label={copy.sortFieldLabel}
+                      className="grid grid-cols-2 gap-2"
+                    >
+                      {sortFieldOptions.map((option) => {
+                        const active = selectedSortField === option.value;
+                        return (
+                          <button
+                            key={option.value}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => applySort(option.value, selectedSortDirection)}
+                            className={`flex items-center justify-between gap-2 px-3 py-1.5 rounded-full text-xs border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tb-violet)]/50 cursor-pointer ${
+                              active
+                                ? "bg-[var(--tb-soft)] border-[var(--tb-violet)] text-[var(--tb-violet)] font-semibold"
+                                : "bg-white border-[var(--tb-border)] text-[var(--tb-ink)] hover:border-[var(--tb-violet)]/60"
+                            }`}
+                          >
+                            <span className="truncate">{option.label}</span>
+                            {active && <Check size={13} className="shrink-0" aria-hidden="true" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-end pt-3 border-t border-[var(--tb-border)]">
+                    <Popover.Close className="tb-focus-ring px-4 py-1.5 rounded-full bg-[var(--tb-violet)] text-white text-xs font-medium hover:bg-[var(--tb-deep)] transition-colors shadow-sm cursor-pointer">
+                      {copy.doneLabel}
+                    </Popover.Close>
+                  </div>
+                </Popover.Popup>
+              </Popover.Positioner>
+            </Popover.Portal>
+          </Popover.Root>
 
           <Popover.Root open={filterOpen} onOpenChange={setFilterOpen} modal="trap-focus">
             <Popover.Trigger

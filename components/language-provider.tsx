@@ -102,11 +102,14 @@ export type Copy = {
   runtimeJava: string;
   runtimePython: string;
   sortByLabel: string;
-  sortPublishedDesc: string;
-  sortDownloadsDesc: string;
-  sortLikesDesc: string;
-  sortNameAsc: string;
-  sortNameDesc: string;
+  sortDirectionLabel: string;
+  sortFieldLabel: string;
+  sortAscending: string;
+  sortDescending: string;
+  sortFieldPublished: string;
+  sortFieldDownloads: string;
+  sortFieldLikes: string;
+  sortFieldName: string;
   cubismVersionFilterLabel: string;
   allCubismVersions: string;
   turboismApiFilterLabel: string;
@@ -260,11 +263,14 @@ const copy: Record<Language, Copy> = {
     runtimeJava: "Java",
     runtimePython: "Python",
     sortByLabel: "정렬",
-    sortPublishedDesc: "최신순",
-    sortDownloadsDesc: "다운로드순",
-    sortLikesDesc: "좋아요순",
-    sortNameAsc: "이름 (A–Z)",
-    sortNameDesc: "이름 (Z–A)",
+    sortDirectionLabel: "정렬 방향",
+    sortFieldLabel: "정렬 기준",
+    sortAscending: "오름차순",
+    sortDescending: "내림차순",
+    sortFieldPublished: "최신 릴리스",
+    sortFieldDownloads: "다운로드 수",
+    sortFieldLikes: "좋아요 수",
+    sortFieldName: "이름",
     cubismVersionFilterLabel: "Cubism 버전",
     allCubismVersions: "모든 Cubism 버전",
     turboismApiFilterLabel: "Turboism API",
@@ -537,11 +543,14 @@ const copy: Record<Language, Copy> = {
     runtimeJava: "Java",
     runtimePython: "Python",
     sortByLabel: "Sort",
-    sortPublishedDesc: "Newest",
-    sortDownloadsDesc: "Most downloaded",
-    sortLikesDesc: "Most liked",
-    sortNameAsc: "Name (A–Z)",
-    sortNameDesc: "Name (Z–A)",
+    sortDirectionLabel: "Order",
+    sortFieldLabel: "Sort by",
+    sortAscending: "Ascending",
+    sortDescending: "Descending",
+    sortFieldPublished: "Newest release",
+    sortFieldDownloads: "Downloads",
+    sortFieldLikes: "Likes",
+    sortFieldName: "Name",
     cubismVersionFilterLabel: "Cubism version",
     allCubismVersions: "All Cubism versions",
     turboismApiFilterLabel: "Turboism API",
@@ -815,11 +824,14 @@ const copy: Record<Language, Copy> = {
     runtimeJava: "Java",
     runtimePython: "Python",
     sortByLabel: "排序",
-    sortPublishedDesc: "最新发布",
-    sortDownloadsDesc: "最多下载",
-    sortLikesDesc: "最多点赞",
-    sortNameAsc: "名称 (A–Z)",
-    sortNameDesc: "名称 (Z–A)",
+    sortDirectionLabel: "排序方向",
+    sortFieldLabel: "排序依据",
+    sortAscending: "升序",
+    sortDescending: "降序",
+    sortFieldPublished: "最新发布",
+    sortFieldDownloads: "下载量",
+    sortFieldLikes: "点赞数",
+    sortFieldName: "名称",
     cubismVersionFilterLabel: "Cubism 版本",
     allCubismVersions: "全部 Cubism 版本",
     turboismApiFilterLabel: "Turboism API",
@@ -1082,11 +1094,14 @@ const copy: Record<Language, Copy> = {
     runtimeJava: "Java",
     runtimePython: "Python",
     sortByLabel: "並び替え",
-    sortPublishedDesc: "新着順",
-    sortDownloadsDesc: "ダウンロード数順",
-    sortLikesDesc: "いいね数順",
-    sortNameAsc: "名前 (A–Z)",
-    sortNameDesc: "名前 (Z–A)",
+    sortDirectionLabel: "並び順",
+    sortFieldLabel: "並び替え基準",
+    sortAscending: "昇順",
+    sortDescending: "降順",
+    sortFieldPublished: "最新リリース",
+    sortFieldDownloads: "ダウンロード数",
+    sortFieldLikes: "いいね数",
+    sortFieldName: "名前",
     cubismVersionFilterLabel: "Cubism バージョン",
     allCubismVersions: "すべての Cubism バージョン",
     turboismApiFilterLabel: "Turboism API",

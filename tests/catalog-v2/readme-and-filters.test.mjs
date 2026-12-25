@@ -901,7 +901,7 @@ test("collectAvailableCubismVersions deduplicates active versions in descending 
   ]);
 });
 
-test("sortPlugins supports all 5 sort modes, missing metric fallbacks, localized names, and deterministic tie-breakers", () => {
+test("sortPlugins supports every sort mode, missing metric fallbacks, localized names, and deterministic tie-breakers", () => {
   const entries = [
     {
       id: "plugin.b",
@@ -971,6 +971,21 @@ test("sortPlugins supports all 5 sort modes, missing metric fallbacks, localized
     ["plugin.b", "plugin.c", "plugin.a"],
   );
 
+  // The ascending variants mirror the descending ones, keeping the published
+  // tie-breaker so equal keys stay ordered.
+  assert.deepEqual(
+    sortPlugins(entries, "published-asc", { metricsById }).map((e) => e.id),
+    ["plugin.a", "plugin.b", "plugin.c"],
+  );
+  assert.deepEqual(
+    sortPlugins(entries, "downloads-asc", { metricsById }).map((e) => e.id),
+    ["plugin.c", "plugin.a", "plugin.b"],
+  );
+  assert.deepEqual(
+    sortPlugins(entries, "likes-asc", { metricsById }).map((e) => e.id),
+    ["plugin.c", "plugin.a", "plugin.b"],
+  );
+
   // Input array must not be mutated
   assert.deepEqual(
     entries.map((e) => e.id),
@@ -992,11 +1007,14 @@ test("language-provider.tsx defines sort and host compatibility filter labels ac
 
   for (const key of [
     "sortByLabel:",
-    "sortPublishedDesc:",
-    "sortDownloadsDesc:",
-    "sortLikesDesc:",
-    "sortNameAsc:",
-    "sortNameDesc:",
+    "sortDirectionLabel:",
+    "sortFieldLabel:",
+    "sortAscending:",
+    "sortDescending:",
+    "sortFieldPublished:",
+    "sortFieldDownloads:",
+    "sortFieldLikes:",
+    "sortFieldName:",
     "cubismVersionFilterLabel:",
     "allCubismVersions:",
     "turboismApiFilterLabel:",

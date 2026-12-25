@@ -442,13 +442,16 @@ test("listEligibleRepositoryReleases resolves 30 releases in 2 GitHub API calls 
   }
 });
 
-test("listEligibleRepositoryReleases skips /tags lookup when no releases are eligible", async () => {
-  let calledUrls = [];
+test("listEligibleRepositoryReleases ignores /tags result when no releases are eligible", async () => {
+  const calledUrls = [];
   const releases = await listEligibleRepositoryReleases({
     owner: TEST_REPO_OWNER,
     repo: TEST_REPO_NAME,
     fetchImpl: async (url) => {
       calledUrls.push(url);
+      if (url.endsWith("/tags?per_page=100")) {
+        return new Response(JSON.stringify({ message: "Internal Server Error" }), { status: 500 });
+      }
       return new Response(
         JSON.stringify([
           {
@@ -479,8 +482,9 @@ test("listEligibleRepositoryReleases skips /tags lookup when no releases are eli
   });
 
   assert.deepEqual(releases, []);
-  assert.equal(calledUrls.length, 1);
-  assert.ok(calledUrls[0].endsWith("/releases?per_page=30"));
+  assert.equal(calledUrls.length, 2);
+  assert.ok(calledUrls.some((url) => url.endsWith("/releases?per_page=30")));
+  assert.ok(calledUrls.some((url) => url.endsWith("/tags?per_page=100")));
 });
 
 test("listEligibleRepositoryReleases falls back to bounded parallel tag resolution (concurrency <= 6) when tags are unmatched or invalid", async () => {
@@ -612,7 +616,7 @@ test("getEligibleRepositoryReleaseByTag handles 404, ineligible releases, non-40
   });
   assert.equal(missing, null);
 
-  // Draft release -> null without calling resolveReleaseTagCommitSha
+  // Draft release -> null even when concurrent resolveReleaseTagCommitSha fails
   let tagResolutionAttempted = false;
   const draftResult = await getEligibleRepositoryReleaseByTag({
     owner: TEST_REPO_OWNER,
@@ -621,6 +625,7 @@ test("getEligibleRepositoryReleaseByTag handles 404, ineligible releases, non-40
     fetchImpl: async (url) => {
       if (url.includes("/git/ref/tags/")) {
         tagResolutionAttempted = true;
+        return new Response(JSON.stringify({ message: "Not Found" }), { status: 404 });
       }
       return new Response(
         JSON.stringify({ ...fixtures[0].release, tag_name: "v1.0.0-draft", draft: true }),
@@ -629,7 +634,7 @@ test("getEligibleRepositoryReleaseByTag handles 404, ineligible releases, non-40
     },
   });
   assert.equal(draftResult, null);
-  assert.equal(tagResolutionAttempted, false);
+  assert.equal(tagResolutionAttempted, true);
 
   // Non-404 GitHub API error -> rethrown
   await assert.rejects(
@@ -784,5 +789,6 @@ test("HTTP releases, preflight, and submit endpoints meet GitHub API call budget
   const notFoundJson = await notFoundRes.json();
   assert.equal(notFoundJson.error.code, "release_not_found");
   assert.equal(notFoundHarness.stats.releaseByTagCalls, 1);
-  assert.equal(notFoundHarness.stats.gitRefTagCalls, 0);
+  assert.equal(notFoundHarness.stats.gitRefTagCalls, 1);
+  assert.equal(notFoundHarness.stats.gitTagObjectCalls, 0);
 });

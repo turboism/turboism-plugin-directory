@@ -112,6 +112,7 @@ export type Copy = {
   supportChannel: string;
   noneValue: string;
   hotReloadLabel: string;
+  requiresPythonLabel: string;
   hotUpdateSupported: string;
   hotUpdateRequiredRestart: string;
   activeFiltersLabel: string;
@@ -264,6 +265,7 @@ const copy: Record<Language, Copy> = {
     supportChannel: "지원 채널",
     noneValue: "없음",
     hotReloadLabel: "핫 업데이트",
+    requiresPythonLabel: "Python 버전 요구사항",
     hotUpdateSupported: "핫 업데이트 지원",
     hotUpdateRequiredRestart: "업데이트를 적용하려면 Cubism 재시작 필요",
     activeFiltersLabel: "적용된 필터:",
@@ -516,6 +518,7 @@ const copy: Record<Language, Copy> = {
     supportChannel: "Support channel",
     noneValue: "None",
     hotReloadLabel: "Hot update",
+    requiresPythonLabel: "Python requirement",
     hotUpdateSupported: "Hot update supported",
     hotUpdateRequiredRestart: "Restart Cubism to apply updates",
     activeFiltersLabel: "Active filters:",
@@ -770,6 +773,7 @@ const copy: Record<Language, Copy> = {
     supportChannel: "问题与支持",
     noneValue: "无",
     hotReloadLabel: "热更新",
+    requiresPythonLabel: "Python 版本要求",
     hotUpdateSupported: "支持热更新",
     hotUpdateRequiredRestart: "更新后需重启 Cubism",
     activeFiltersLabel: "已启用的筛选：",
@@ -1019,6 +1023,7 @@ const copy: Record<Language, Copy> = {
     supportChannel: "サポートチャンネル",
     noneValue: "なし",
     hotReloadLabel: "ホットアップデート",
+    requiresPythonLabel: "Python バージョン要件",
     hotUpdateSupported: "ホットアップデート対応",
     hotUpdateRequiredRestart: "更新の適用には Cubism の再起動が必要",
     activeFiltersLabel: "適用中のフィルター：",

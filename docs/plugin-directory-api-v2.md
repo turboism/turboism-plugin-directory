@@ -183,7 +183,7 @@ Before publication, every release must be backed by a strictly inspected Java `.
 - release `tags` equals the descriptor's immutable ordered tag list;
 - the artifact passes Turboism's strict plugin JAR or Python ZIP archive and capability audit policy.
 
-Permissions normalize omitted descriptor scope to `application`; catalog reasons remain required. Dependencies normalize omitted type to `required` and ordering to `none`.
+Permissions normalize omitted descriptor scope to `application`; catalog reasons remain required. Dependencies normalize omitted type to `required` and ordering to `none`. For Python `.zip` manifests, omitted or `null` `environment` / `environment.requiresCubism` defaults to `true` (matching `Turboism`'s `PythonPluginManifestReader.normalize`), so Cubism-independent Python plugins must declare `"environment": { "requiresCubism": false }`.
 
 ### 5.4 Example
 

@@ -37,6 +37,7 @@ export interface BytecodeAuditReport {
   status?: "skipped-python" | "python-ast";
   scannedClassCount: number;
   vendoredFileCount?: number;
+  nativeExtensionFiles?: string[];
   riskLevel: BytecodeRiskLevel;
   undeclaredCapabilities: CapabilityCategory[];
   findings: BytecodeFinding[];

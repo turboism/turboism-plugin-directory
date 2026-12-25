@@ -264,17 +264,19 @@ test("direct upload HTTP preflight parses central directory once for clean Pytho
     assert.equal(response.status, 200, JSON.stringify(body));
     assert.equal(body.ok, true);
     assert.equal(body.preview.packageNormalization.mode, "passthrough-zip");
-    assert.equal(body.preview.bytecodeAudit.scannedClassCount, 1);
+    // Vendored Python sources are statically audited too, so the scan covers both files and
+    // reports the vendored subprocess use.
+    assert.equal(body.preview.bytecodeAudit.scannedClassCount, 2);
     assert.equal(body.preview.bytecodeAudit.vendoredFileCount, 1);
-    assert.equal(body.preview.bytecodeAudit.findings.length, 0);
+    assert.equal(body.preview.bytecodeAudit.findings.length, 2);
     assert.equal(metrics.parseCentralDirectoryCalls, 1);
     // Normalization reads plugin.json once + preflight reads plugin.json once (scanPythonZip does NOT re-read it)
     const pluginJsonReads = metrics.readEntryNames.filter((name) => name === "plugin.json").length;
     assert.equal(pluginJsonReads, 2);
     assert.ok(!metrics.readEntryNames.includes("assets/model.bin"));
     assert.ok(
-      !metrics.readEntryNames.includes(`${vendorDir ?? "vendor"}/third_party_lib.py`),
-      "vendored python file must not be decompressed",
+      metrics.readEntryNames.includes(`${vendorDir ?? "vendor"}/third_party_lib.py`),
+      "vendored python sources must be statically audited without executing them",
     );
   }
 });
@@ -357,7 +359,7 @@ test("runSubmissionPreflight (GitHub Release path) parses central directory once
         "Python preflight must not decompress plugin.json twice",
       );
       assert.equal(pyRes.manifest.bytecodeAudit.vendoredFileCount, 1);
-      assert.equal(pyRes.manifest.bytecodeAudit.findings.length, 0);
+      assert.equal(pyRes.manifest.bytecodeAudit.findings.length, 2);
     }
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -530,9 +532,9 @@ test("standalone scanJarBytecode, scanPythonZip, and extractJarReadmes remain ba
   assert.equal(bytecode.riskLevel, "low");
 
   const pyScan = scanPythonZip(pyBytes, []);
-  assert.equal(pyScan.scannedClassCount, 1);
+  assert.equal(pyScan.scannedClassCount, 2);
   assert.equal(pyScan.vendoredFileCount, 1);
-  assert.equal(pyScan.findings.length, 0);
+  assert.equal(pyScan.findings.length, 2);
 
   const jarReadmes = extractJarReadmes(jarBytes);
   assert.equal(jarReadmes.en.content, "# Perf Demo Helper\n");

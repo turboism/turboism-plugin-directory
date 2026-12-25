@@ -298,8 +298,9 @@ test("Python AST scanner allows getattr, setattr, and delattr without flagging d
   assert.deepEqual(declaredUnsafe.undeclaredCapabilities, []);
 });
 
-test("scanPythonZip skips vendored .py files from 512 file limit and AST scanning and reports vendoredFileCount", () => {
-  const entries = [
+test("scanPythonZip scans vendored .py/.pyw files in default and custom vendorDir and reports scanned vendoredFileCount", () => {
+  // Custom vendorDir with benign vendored files exceeding first-party 512 cap (within 1024 vendored cap)
+  const benignEntries = [
     {
       name: "plugin.json",
       data: JSON.stringify({
@@ -313,31 +314,148 @@ test("scanPythonZip skips vendored .py files from 512 file limit and AST scannin
     },
     { name: "main.py", data: "def on_enable(ctx):\n    return 1\n" },
   ];
-  // Add 520 vendored .py files including eval() which would fail if scanned
   for (let i = 0; i < 520; i += 1) {
-    entries.push({
+    benignEntries.push({
       name: `third_party/libs/pkg_${i}.py`,
-      data: 'eval("vendored_code")\n',
+      data: `VALUE_${i} = ${i}\n`,
     });
   }
-  const zipBytes = makeZip(entries);
-  const report = scanPythonZip(zipBytes, []);
-  assert.equal(report.status, "python-ast");
-  assert.equal(report.scannedClassCount, 1);
-  assert.equal(report.vendoredFileCount, 520);
-  assert.equal(report.riskLevel, "low");
-  assert.deepEqual(report.findings, []);
+  const benignReport = scanPythonZip(makeZip(benignEntries), []);
+  assert.equal(benignReport.status, "python-ast");
+  assert.equal(benignReport.scannedClassCount, 521);
+  assert.equal(benignReport.vendoredFileCount, 520);
+  assert.equal(benignReport.riskLevel, "low");
+  assert.deepEqual(benignReport.findings, []);
 
-  const md = formatBytecodeAuditMarkdown(report);
-  assert.match(md, /\*\*Vendored Python files \(skipped\)\*\*: 520/);
+  const benignMd = formatBytecodeAuditMarkdown(benignReport);
+  assert.doesNotMatch(benignMd, /Vendored Python files \(skipped\)/);
+  assert.match(benignMd, /\*\*Scanned Python files\*\*: 521/);
+  assert.match(benignMd, /\*\*Scanned vendored Python files\*\*: 520/);
 
-  // Default vendor/ directory when python.vendorDir is omitted
+  // Custom vendorDir with dangerous calls must be detected and elevate riskLevel
+  const customDangerousEntries = [
+    {
+      name: "plugin.json",
+      data: JSON.stringify({
+        schemaVersion: 2,
+        id: "com.example.vendored-danger",
+        name: "Vendored Danger",
+        version: "1.0.0",
+        entry: "main.py",
+        python: { requiresPython: ">=3.10", vendorDir: "third_party/libs" },
+      }),
+    },
+    { name: "main.py", data: "def on_enable(ctx):\n    return 1\n" },
+    {
+      name: "third_party/libs/runner.py",
+      data: "import os\nimport subprocess\nimport ctypes\nimport socket\nos.system('id')\nsubprocess.run(['id'])\nctypes.CDLL('libc.so.6')\nsocket.socket()\neval('1+1')\n",
+    },
+    {
+      name: "third_party/libs/gui_helper.pyw",
+      data: 'exec("x = 1")\n',
+    },
+  ];
+  const customDangerousReport = scanPythonZip(makeZip(customDangerousEntries), []);
+  assert.equal(customDangerousReport.scannedClassCount, 3);
+  assert.equal(customDangerousReport.vendoredFileCount, 2);
+  assert.equal(customDangerousReport.riskLevel, "high");
+  assert.deepEqual(customDangerousReport.undeclaredCapabilities, [
+    "dynamic_loading_or_reflection",
+    "native_or_unsafe",
+    "network_io",
+    "process_execution",
+  ]);
+  assert.ok(
+    customDangerousReport.findings.some(
+      (f) => f.className === "third_party/libs/runner.py" && f.category === "process_execution",
+    ),
+  );
+  assert.ok(
+    customDangerousReport.findings.some(
+      (f) =>
+        f.className === "third_party/libs/gui_helper.pyw" &&
+        f.category === "dynamic_loading_or_reflection",
+    ),
+  );
+
+  const dangerMd = formatBytecodeAuditMarkdown(customDangerousReport);
+  assert.doesNotMatch(dangerMd, /Vendored Python files \(skipped\)/);
+  assert.match(dangerMd, /\*\*Scanned vendored Python files\*\*: 2/);
+  assert.match(dangerMd, /third_party\/libs\/runner\.py/);
+  assert.match(dangerMd, /third_party\/libs\/gui_helper\.pyw/);
+
+  // Default vendor/ directory when python.vendorDir is omitted must also be scanned
   const defaultVendorEntries = [
     { name: "main.py", data: "x = 1\n" },
     { name: "vendor/dep.py", data: 'exec("ok")\n' },
   ];
   const defaultReport = scanPythonZip(makeZip(defaultVendorEntries), []);
-  assert.equal(defaultReport.scannedClassCount, 1);
+  assert.equal(defaultReport.scannedClassCount, 2);
   assert.equal(defaultReport.vendoredFileCount, 1);
-  assert.equal(defaultReport.riskLevel, "low");
+  assert.equal(defaultReport.riskLevel, "high");
+  assert.ok(defaultReport.undeclaredCapabilities.includes("dynamic_loading_or_reflection"));
+  assert.ok(defaultReport.findings.some((f) => f.className === "vendor/dep.py"));
+
+  // Network-only vendored dependency without declaration yields non-low (medium) riskLevel
+  const networkVendorEntries = [
+    { name: "main.py", data: "x = 1\n" },
+    { name: "vendor/net.py", data: "import socket\nsocket.socket()\n" },
+  ];
+  const networkReport = scanPythonZip(makeZip(networkVendorEntries), []);
+  assert.equal(networkReport.riskLevel, "medium");
+  assert.deepEqual(networkReport.undeclaredCapabilities, ["network_io"]);
+  assert.ok(networkReport.findings.some((f) => f.className === "vendor/net.py"));
+});
+
+test("scanPythonZip enforces separate vendored file count quota", () => {
+  const entries = [{ name: "main.py", data: "x = 1\n" }];
+  for (let i = 0; i < 1025; i += 1) {
+    entries.push({ name: `vendor/mod_${i}.py`, data: "x = 1\n" });
+  }
+  assert.throws(
+    () => scanPythonZip(makeZip(entries), []),
+    /Vendored Python directory contains more than 1024 Python source files/,
+  );
+});
+
+test("scanPythonZip flags native extensions (.so, .pyd, .dll, .dylib) as high-risk native_or_unsafe", () => {
+  const nativeSamples = [
+    "vendor/pkg/_accel.cpython-311-x86_64-linux-gnu.so",
+    "vendor/pkg/_accel.cp311-win_amd64.pyd",
+    "native/helper.dll",
+    "native/libhelper.dylib",
+  ];
+  for (const nativePath of nativeSamples) {
+    const zipBytes = makeZip([
+      { name: "main.py", data: "x = 1\n" },
+      { name: nativePath, data: Buffer.from([0x7f, 0x45, 0x4c, 0x46]) },
+    ]);
+
+    const undeclared = scanPythonZip(zipBytes, []);
+    assert.equal(undeclared.riskLevel, "high", `Expected high risk for ${nativePath}`);
+    assert.deepEqual(undeclared.undeclaredCapabilities, ["native_or_unsafe"]);
+    assert.deepEqual(undeclared.nativeExtensionFiles, [nativePath]);
+    assert.ok(
+      undeclared.findings.some(
+        (f) =>
+          f.category === "native_or_unsafe" &&
+          f.className === nativePath &&
+          f.declaredPermissionMatched === false,
+      ),
+      `Expected undeclared native_or_unsafe finding for ${nativePath}`,
+    );
+
+    const md = formatBytecodeAuditMarkdown(undeclared);
+    assert.match(md, /\*\*Native extension binaries\*\*/);
+    assert.ok(md.includes(nativePath));
+
+    const declared = scanPythonZip(zipBytes, ["turboism.host.unsafe"]);
+    assert.equal(declared.riskLevel, "high");
+    assert.deepEqual(declared.undeclaredCapabilities, []);
+    assert.ok(
+      declared.findings.every(
+        (f) => f.category === "native_or_unsafe" && f.declaredPermissionMatched === true,
+      ),
+    );
+  }
 });

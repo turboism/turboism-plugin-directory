@@ -23,6 +23,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { trustBadgeClassName } from "@/components/directory-browser";
 import { useLanguage, type Copy } from "@/components/language-provider";
+import { PermissionRiskSummaryStrip, PermissionTieredList } from "@/components/permission-list";
 import { PublisherSignInGate } from "@/components/publisher-sign-in-gate";
 import { usePublisherAuthSession } from "@/components/use-publisher-auth-session";
 import { StatusBanner } from "@/components/ui/status-banner";
@@ -42,6 +43,7 @@ import {
 import { withBasePath } from "@/lib/base-path.mjs";
 import { OFFICIAL_CATEGORIES } from "@/lib/catalog-v2/categories.mjs";
 import { resolveLocalizedPlugin } from "@/lib/directory-view.mjs";
+import { summarizePermissionRisks } from "@/lib/permissions/taxonomy.mjs";
 import { resolvePluginPublicRoutePath } from "@/lib/submissions/slug-namespace.mjs";
 import {
   CHUNK_BYTE_SIZE,
@@ -1806,33 +1808,24 @@ export function Step2PreflightAndSubmit({
             )}
 
             <div className={`grid grid-cols-1 gap-5 ${isSkippedPython ? "" : "md:grid-cols-2"}`}>
-              <div className="space-y-2">
-                <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-[var(--tb-muted)]">
-                  {copy.submit.declaredPermissionsTitle}
-                </h3>
+              <div className="space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-[var(--tb-muted)]">
+                    {copy.submit.declaredPermissionsTitle}
+                  </h3>
+                  {preview.permissions.length > 0 && (
+                    <PermissionRiskSummaryStrip
+                      summary={summarizePermissionRisks(preview.permissions)}
+                      copy={copy}
+                    />
+                  )}
+                </div>
                 {preview.permissions.length === 0 ? (
                   <p className="rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] px-4 py-3 text-xs text-[var(--tb-muted)]">
                     {copy.submit.noPermissionsDeclared}
                   </p>
                 ) : (
-                  <ul className="space-y-2">
-                    {preview.permissions.map((perm) => (
-                      <li
-                        key={perm.id}
-                        className="rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] px-3.5 py-2.5 text-xs space-y-1"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <code className="font-mono font-semibold text-[var(--tb-ink)]">
-                            {perm.id}
-                          </code>
-                          <span className="font-mono text-[11px] text-[var(--tb-violet)]">
-                            {copy.permissionScopeLabels[perm.scope] ?? perm.scope}
-                          </span>
-                        </div>
-                        <p className="text-[var(--tb-muted)]">{perm.reason}</p>
-                      </li>
-                    ))}
-                  </ul>
+                  <PermissionTieredList permissions={preview.permissions} copy={copy} compact />
                 )}
               </div>
 

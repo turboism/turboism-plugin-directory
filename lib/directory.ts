@@ -11,7 +11,9 @@ import {
 } from "./catalog-v2/storage-files.mjs";
 import {
   CATALOG_LOCALES,
+  DIRECTORY_SORT_OPTIONS,
   collectAvailableCategories,
+  collectAvailableCubismVersions,
   collectAvailableTags,
   collectCategoryCounts,
   collectTagCounts,
@@ -24,13 +26,17 @@ import {
   projectCatalogToDirectory,
   resolveLocalizedPlugin,
   selectRecommendedRelease,
+  sortPlugins,
   type CatalogLocale,
   type CategoryCountEntry,
   type DirectorySnapshot,
+  type DirectorySortOption,
+  type FilterPluginsOptions,
   type LocalizedPluginText,
   type PluginChannel,
   type PluginDependencyEntry,
   type PluginEntry,
+  type PluginHostCompatibility,
   type PluginLocalizations,
   type PluginPermissionEntry,
   type PluginReleaseEntry,
@@ -38,6 +44,7 @@ import {
   type PluginTrust,
   type RawCatalogV2,
   type ReleaseComparisonResult,
+  type SortPluginsOptions,
   type TagCountEntry,
   type VerificationState,
 } from "./directory-view.mjs";
@@ -61,7 +68,9 @@ import {
 
 export {
   CATALOG_LOCALES,
+  DIRECTORY_SORT_OPTIONS,
   collectAvailableCategories,
+  collectAvailableCubismVersions,
   collectAvailableTags,
   collectCategoryCounts,
   collectTagCounts,
@@ -74,13 +83,17 @@ export {
   projectCatalogToDirectory,
   resolveLocalizedPlugin,
   selectRecommendedRelease,
+  sortPlugins,
   type CatalogLocale,
   type CategoryCountEntry,
   type DirectorySnapshot,
+  type DirectorySortOption,
+  type FilterPluginsOptions,
   type LocalizedPluginText,
   type PluginChannel,
   type PluginDependencyEntry,
   type PluginEntry,
+  type PluginHostCompatibility,
   type PluginLocalizations,
   type PluginPermissionEntry,
   type PluginReleaseEntry,
@@ -88,6 +101,7 @@ export {
   type PluginTrust,
   type RawCatalogV2,
   type ReleaseComparisonResult,
+  type SortPluginsOptions,
   type TagCountEntry,
   type VerificationState,
 };
@@ -394,7 +408,10 @@ export type DirectoryListingEntry = Pick<
   | "tags"
   | "latestVersion"
   | "channel"
+  | "publishedAt"
   | "downloadUrl"
+  | "turboismApi"
+  | "requiresCubism"
   | "cubismVersions"
   | "recommendedVersion"
   | "recommendedChannel"
@@ -403,7 +420,26 @@ export type DirectoryListingEntry = Pick<
   | "runtime"
 > & {
   routePath?: string;
+  compatibility?: PluginHostCompatibility[];
 };
+
+function collectListingCompatibility(plugin: PluginEntry): PluginHostCompatibility[] {
+  const seen = new Set<string>();
+  const compatibility: PluginHostCompatibility[] = [];
+  for (const release of plugin.releases ?? []) {
+    if (release.status !== "active") continue;
+    const cubismVersions = release.requiresCubism ? [...release.cubismVersions] : [];
+    const key = `${release.turboismApi}\0${release.requiresCubism ? "1" : "0"}\0${cubismVersions.join(",")}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    compatibility.push({
+      turboismApi: release.turboismApi,
+      requiresCubism: release.requiresCubism,
+      cubismVersions,
+    });
+  }
+  return compatibility;
+}
 
 function mapDirectoryListingEntry(
   plugin: PluginEntry,
@@ -424,8 +460,12 @@ function mapDirectoryListingEntry(
     tags: plugin.tags,
     latestVersion: plugin.latestVersion,
     channel: plugin.channel,
+    publishedAt: plugin.publishedAt,
     downloadUrl: plugin.downloadUrl,
+    turboismApi: plugin.turboismApi,
+    requiresCubism: plugin.requiresCubism,
     cubismVersions: plugin.cubismVersions,
+    compatibility: collectListingCompatibility(plugin),
     recommendedVersion: plugin.recommendedVersion,
     recommendedChannel: plugin.recommendedChannel,
     recommendedDownloadUrl: plugin.recommendedDownloadUrl,

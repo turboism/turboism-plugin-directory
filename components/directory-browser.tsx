@@ -4,7 +4,9 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
   ArrowDown,
+  ArrowUpDown,
   ArrowUpRight,
+  ChevronDown,
   Download,
   PlusCircle,
   Search,
@@ -13,7 +15,12 @@ import {
 } from "lucide-react";
 import { Popover } from "@base-ui/react/popover";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { DirectoryListingEntry, PluginRuntime, PluginTrust } from "@/lib/directory";
+import type {
+  DirectoryListingEntry,
+  DirectorySortOption,
+  PluginRuntime,
+  PluginTrust,
+} from "@/lib/directory";
 import {
   type PluginMetricCounts,
   fetchPluginMetrics,
@@ -24,11 +31,14 @@ import {
 } from "@/lib/metrics/client";
 import { AUTH_SESSION_SYNCED_EVENT, getLastKnownAuthenticated } from "@/lib/auth/client";
 import {
+  DIRECTORY_SORT_OPTIONS,
+  collectAvailableCubismVersions,
   collectCategoryCounts,
   collectTagCounts,
   filterPlugins,
   formatFrameworkRequirement,
   resolveLocalizedPlugin,
+  sortPlugins,
 } from "@/lib/directory-view.mjs";
 import { useLanguage } from "@/components/language-provider";
 import {
@@ -55,11 +65,33 @@ function normalizeTrustParam(rawTrust: string | null): PluginTrust | null {
   return null;
 }
 
+const RE_HOST_VERSION = /^[0-9]+\.[0-9]+\.[0-9]+$/;
+const RE_STRICT_SEMVER = /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/;
+
 function normalizeRuntimeParam(rawRuntime: string | null): PluginRuntime | null {
   if (rawRuntime === "java" || rawRuntime === "python") {
     return rawRuntime;
   }
   return null;
+}
+
+function normalizeSortParam(rawSort: string | null): DirectorySortOption {
+  if (rawSort && (DIRECTORY_SORT_OPTIONS as readonly string[]).includes(rawSort)) {
+    return rawSort as DirectorySortOption;
+  }
+  return "published-desc";
+}
+
+function normalizeCubismVersionParam(rawVersion: string | null): string | null {
+  if (!rawVersion) return null;
+  const trimmed = rawVersion.trim();
+  return RE_HOST_VERSION.test(trimmed) ? trimmed : null;
+}
+
+function normalizeTurboismApiParam(rawVersion: string | null): string | null {
+  if (!rawVersion) return null;
+  const trimmed = rawVersion.trim();
+  return RE_STRICT_SEMVER.test(trimmed) ? trimmed : null;
 }
 
 export function DirectoryBrowser({
@@ -221,12 +253,17 @@ export function DirectoryBrowser({
   const tagParam = searchParams.get("tag") || null;
   const trustParam = normalizeTrustParam(searchParams.get("trust"));
   const runtimeParam = normalizeRuntimeParam(searchParams.get("runtime"));
+  const cubismVersionParam = normalizeCubismVersionParam(searchParams.get("cubismVersion"));
+  const turboismApiParam = normalizeTurboismApiParam(searchParams.get("turboismApi"));
+  const sortParam = normalizeSortParam(searchParams.get("sort"));
   const qParam = searchParams.get("q") || "";
 
   const [query, setQuery] = useState(qParam);
+  const [turboismApiInput, setTurboismApiInput] = useState(turboismApiParam ?? "");
   const [filterOpen, setFilterOpen] = useState(false);
   const [tagSearch, setTagSearch] = useState("");
   const prevQParamRef = useRef(qParam);
+  const prevTurboismApiParamRef = useRef(turboismApiParam ?? "");
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -235,6 +272,14 @@ export function DirectoryBrowser({
       setQuery(qParam);
     }
   }, [qParam]);
+
+  useEffect(() => {
+    const nextApi = turboismApiParam ?? "";
+    if (nextApi !== prevTurboismApiParamRef.current) {
+      prevTurboismApiParamRef.current = nextApi;
+      setTurboismApiInput(nextApi);
+    }
+  }, [turboismApiParam]);
 
   const replaceQueryInUrl = useCallback((nextTrimmed: string) => {
     const params = new URLSearchParams(window.location.search);
@@ -304,9 +349,15 @@ export function DirectoryBrowser({
       debounceTimerRef.current = null;
     }
     prevQParamRef.current = "";
+    prevTurboismApiParamRef.current = "";
     setQuery("");
+    setTurboismApiInput("");
     setTagSearch("");
-    pushQueryParams(new URLSearchParams());
+    const nextParams = new URLSearchParams();
+    if (sortParam !== "published-desc") {
+      nextParams.set("sort", sortParam);
+    }
+    pushQueryParams(nextParams);
   };
 
   const selectedCategory = categoryParam;
@@ -315,7 +366,19 @@ export function DirectoryBrowser({
   const selectedLicense = licenseParam;
   const selectedTrust = trustParam;
   const selectedRuntime = runtimeParam;
+  const selectedCubismVersion = cubismVersionParam;
+  const selectedTurboismApi = turboismApiParam;
+  const selectedSort = sortParam;
   const trimmedQuery = query.trim();
+
+  const stableFrameworkApi = normalizeTurboismApiParam(frameworkChannels.stable ?? null);
+  const availableCubismVersions = useMemo(() => collectAvailableCubismVersions(plugins), [plugins]);
+  const cubismVersionOptions = useMemo(() => {
+    if (!selectedCubismVersion || availableCubismVersions.includes(selectedCubismVersion)) {
+      return availableCubismVersions;
+    }
+    return [selectedCubismVersion, ...availableCubismVersions];
+  }, [availableCubismVersions, selectedCubismVersion]);
 
   const categoryCounts = useMemo(() => collectCategoryCounts(plugins), [plugins]);
   const tagCounts = useMemo(() => collectTagCounts(plugins), [plugins]);
@@ -324,6 +387,23 @@ export function DirectoryBrowser({
     if (!needle) return tagCounts;
     return tagCounts.filter((item) => item.tag.toLowerCase().includes(needle));
   }, [tagCounts, tagSearch]);
+
+  const handleTurboismApiInputChange = (rawValue: string) => {
+    setTurboismApiInput(rawValue);
+    const trimmed = rawValue.trim();
+    if (!trimmed) {
+      prevTurboismApiParamRef.current = "";
+      if (selectedTurboismApi !== null) {
+        updateParam("turboismApi", null);
+      }
+      return;
+    }
+    const valid = normalizeTurboismApiParam(trimmed);
+    if (valid && valid !== selectedTurboismApi) {
+      prevTurboismApiParamRef.current = valid;
+      updateParam("turboismApi", valid);
+    }
+  };
 
   const filteredPlugins = useMemo(
     () =>
@@ -337,6 +417,10 @@ export function DirectoryBrowser({
         selectedLicense,
         selectedTrust,
         selectedRuntime,
+        {
+          cubismVersion: selectedCubismVersion,
+          turboismApi: selectedTurboismApi,
+        },
       ),
     [
       plugins,
@@ -348,12 +432,25 @@ export function DirectoryBrowser({
       selectedLicense,
       selectedTrust,
       selectedRuntime,
+      selectedCubismVersion,
+      selectedTurboismApi,
     ],
+  );
+
+  const sortedPlugins = useMemo(
+    () =>
+      sortPlugins(filteredPlugins, selectedSort, {
+        metricsById,
+        locale: catalogLocale,
+      }),
+    [filteredPlugins, selectedSort, metricsById, catalogLocale],
   );
 
   const activeFacetCount = [
     selectedTrust,
     selectedRuntime,
+    selectedCubismVersion,
+    selectedTurboismApi,
     selectedCategory,
     selectedTag,
     selectedAuthor,
@@ -367,7 +464,9 @@ export function DirectoryBrowser({
     selectedCategory ||
     selectedTag ||
     selectedTrust ||
-    selectedRuntime,
+    selectedRuntime ||
+    selectedCubismVersion ||
+    selectedTurboismApi,
   );
   const hasAnyFilter = Boolean(query || hasActiveFilters);
   const liveStatusMessage =
@@ -421,7 +520,39 @@ export function DirectoryBrowser({
           )}
         </label>
 
-        <div className="flex items-center justify-end gap-2.5 shrink-0">
+        <div className="flex flex-wrap sm:flex-nowrap items-center justify-end gap-2.5 shrink-0">
+          <div className="relative inline-flex items-center">
+            <ArrowUpDown
+              size={15}
+              aria-hidden="true"
+              className="pointer-events-none absolute left-3.5 text-[var(--tb-muted)]"
+            />
+            <label htmlFor="directory-sort-select" className="sr-only">
+              {copy.sortByLabel}
+            </label>
+            <select
+              id="directory-sort-select"
+              value={selectedSort}
+              aria-label={copy.sortByLabel}
+              onChange={(event) => {
+                const nextSort = normalizeSortParam(event.target.value);
+                updateParam("sort", nextSort === "published-desc" ? null : nextSort);
+              }}
+              className="appearance-none h-11 pl-9 pr-8 rounded-full border border-[var(--tb-border)] bg-white text-sm font-medium text-[var(--tb-ink)] transition-colors hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tb-violet)]/60 focus-visible:ring-offset-2 cursor-pointer"
+            >
+              <option value="published-desc">{copy.sortPublishedDesc}</option>
+              <option value="downloads-desc">{copy.sortDownloadsDesc}</option>
+              <option value="likes-desc">{copy.sortLikesDesc}</option>
+              <option value="name-asc">{copy.sortNameAsc}</option>
+              <option value="name-desc">{copy.sortNameDesc}</option>
+            </select>
+            <ChevronDown
+              size={15}
+              aria-hidden="true"
+              className="pointer-events-none absolute right-3 text-[var(--tb-muted)]"
+            />
+          </div>
+
           <Popover.Root open={filterOpen} onOpenChange={setFilterOpen} modal="trap-focus">
             <Popover.Trigger
               className={`inline-flex items-center gap-2 h-11 px-4 rounded-full bg-white text-sm font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tb-violet)]/60 focus-visible:ring-offset-2 ${
@@ -451,7 +582,7 @@ export function DirectoryBrowser({
                 <Popover.Popup
                   id="directory-filter-popover"
                   aria-label={copy.filter}
-                  className="w-full max-h-[85dvh] overflow-y-auto rounded-t-2xl border-t border-[var(--tb-border)] bg-white p-5 shadow-2xl md:w-[380px] md:max-h-none md:overflow-visible md:rounded-2xl md:border md:shadow-[0_12px_28px_rgba(48,41,75,0.12)]"
+                  className="w-full max-h-[85dvh] overflow-y-auto rounded-t-2xl border-t border-[var(--tb-border)] bg-white p-5 shadow-2xl md:w-[380px] md:max-h-[min(78dvh,640px)] md:overflow-y-auto md:rounded-2xl md:border md:shadow-[0_12px_28px_rgba(48,41,75,0.12)]"
                 >
                   <div className="mb-5">
                     <div className="font-mono text-[11px] font-bold uppercase tracking-wider text-[var(--tb-muted)] mb-2.5">
@@ -522,6 +653,84 @@ export function DirectoryBrowser({
                           </button>
                         );
                       })}
+                    </div>
+                  </div>
+
+                  <div className="mb-5 grid grid-cols-1 gap-4">
+                    <div>
+                      <label
+                        htmlFor="directory-cubism-version-select"
+                        className="block font-mono text-[11px] font-bold uppercase tracking-wider text-[var(--tb-muted)] mb-2"
+                      >
+                        {copy.cubismVersionFilterLabel}
+                      </label>
+                      <div className="relative">
+                        <select
+                          id="directory-cubism-version-select"
+                          value={selectedCubismVersion ?? ""}
+                          onChange={(event) =>
+                            updateParam("cubismVersion", event.target.value || null)
+                          }
+                          className="appearance-none w-full h-9 pl-3.5 pr-8 rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] text-xs font-medium text-[var(--tb-ink)] focus:outline-none focus:border-[var(--tb-violet)] focus:ring-2 focus:ring-[var(--tb-violet)]/20 cursor-pointer"
+                        >
+                          <option value="">{copy.allCubismVersions}</option>
+                          {cubismVersionOptions.map((version) => (
+                            <option key={version} value={version}>
+                              {version}
+                            </option>
+                          ))}
+                        </select>
+                        <ChevronDown
+                          size={14}
+                          aria-hidden="true"
+                          className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--tb-muted)]"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <div className="flex items-center justify-between gap-2 mb-2">
+                        <label
+                          htmlFor="directory-turboism-api-input"
+                          className="font-mono text-[11px] font-bold uppercase tracking-wider text-[var(--tb-muted)]"
+                        >
+                          {copy.turboismApiFilterLabel}
+                        </label>
+                        {stableFrameworkApi && selectedTurboismApi !== stableFrameworkApi && (
+                          <button
+                            type="button"
+                            onClick={() => handleTurboismApiInputChange(stableFrameworkApi)}
+                            className="font-mono text-[11px] font-medium text-[var(--tb-violet)] hover:text-[var(--tb-deep)] hover:underline cursor-pointer"
+                          >
+                            {copy.turboismApiUseStableLabel.replace(
+                              "{version}",
+                              stableFrameworkApi,
+                            )}
+                          </button>
+                        )}
+                      </div>
+                      <div className="relative">
+                        <input
+                          id="directory-turboism-api-input"
+                          type="text"
+                          inputMode="decimal"
+                          value={turboismApiInput}
+                          onChange={(event) => handleTurboismApiInputChange(event.target.value)}
+                          placeholder={copy.turboismApiFilterPlaceholder}
+                          aria-label={copy.turboismApiFilterLabel}
+                          className="w-full h-9 pl-3.5 pr-8 rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] font-mono text-xs text-[var(--tb-ink)] placeholder:font-sans placeholder:text-[var(--tb-muted)] focus:outline-none focus:border-[var(--tb-violet)] focus:ring-2 focus:ring-[var(--tb-violet)]/20"
+                        />
+                        {turboismApiInput && (
+                          <button
+                            type="button"
+                            onClick={() => handleTurboismApiInputChange("")}
+                            aria-label={copy.clearSearch}
+                            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--tb-muted)] hover:text-[var(--tb-ink)] p-0.5 rounded-full cursor-pointer"
+                          >
+                            <X size={13} />
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </div>
 
@@ -705,6 +914,40 @@ export function DirectoryBrowser({
                 </IconButton>
               </span>
             )}
+            {selectedCubismVersion && (
+              <span className="inline-flex items-center gap-1 pl-3 pr-1 py-0.5 rounded-full text-xs font-medium bg-[var(--tb-soft)] text-[var(--tb-violet)] border border-[var(--tb-violet)]/40">
+                <span>
+                  {copy.cubismVersionFilterLabel}: {selectedCubismVersion}
+                </span>
+                <IconButton
+                  onClick={() => updateParam("cubismVersion", null)}
+                  aria-label={copy.removeFilterLabel.replace(
+                    "{filter}",
+                    copy.cubismVersionFilterLabel,
+                  )}
+                  className="text-[var(--tb-violet)] hover:text-[var(--tb-deep)] hover:bg-white/60"
+                >
+                  <X size={12} aria-hidden="true" />
+                </IconButton>
+              </span>
+            )}
+            {selectedTurboismApi && (
+              <span className="inline-flex items-center gap-1 pl-3 pr-1 py-0.5 rounded-full text-xs font-medium bg-[var(--tb-soft)] text-[var(--tb-violet)] border border-[var(--tb-violet)]/40">
+                <span>
+                  {copy.turboismApiFilterLabel}: {selectedTurboismApi}
+                </span>
+                <IconButton
+                  onClick={() => handleTurboismApiInputChange("")}
+                  aria-label={copy.removeFilterLabel.replace(
+                    "{filter}",
+                    copy.turboismApiFilterLabel,
+                  )}
+                  className="text-[var(--tb-violet)] hover:text-[var(--tb-deep)] hover:bg-white/60"
+                >
+                  <X size={12} aria-hidden="true" />
+                </IconButton>
+              </span>
+            )}
             {selectedAuthor && (
               <span className="inline-flex items-center gap-1 pl-3 pr-1 py-0.5 rounded-full text-xs font-medium bg-[var(--tb-soft)] text-[var(--tb-violet)] border border-[var(--tb-violet)]/40">
                 <span>
@@ -774,20 +1017,22 @@ export function DirectoryBrowser({
 
       <LiveRegion message={liveStatusMessage} />
       <div className="min-h-[calc(100vh-20rem)]">
-        {filteredPlugins.length === 0 ? (
+        {sortedPlugins.length === 0 ? (
           <EmptyDirectory
             query={query}
             selectedTag={selectedTag}
             selectedCategory={selectedCategory}
             selectedTrust={selectedTrust}
             selectedRuntime={selectedRuntime}
+            selectedCubismVersion={selectedCubismVersion}
+            selectedTurboismApi={selectedTurboismApi}
             selectedAuthor={selectedAuthor}
             selectedLicense={selectedLicense}
             onReset={clearAllFilters}
           />
         ) : (
           <div className="tb-plugin-grid-3d grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {filteredPlugins.map((plugin) => (
+            {sortedPlugins.map((plugin) => (
               <PluginCard
                 key={plugin.id}
                 plugin={plugin}
@@ -835,6 +1080,8 @@ function EmptyDirectory({
   selectedCategory,
   selectedTrust,
   selectedRuntime,
+  selectedCubismVersion,
+  selectedTurboismApi,
   selectedAuthor,
   selectedLicense,
   onReset,
@@ -844,6 +1091,8 @@ function EmptyDirectory({
   selectedCategory: string | null;
   selectedTrust: PluginTrust | null;
   selectedRuntime: PluginRuntime | null;
+  selectedCubismVersion: string | null;
+  selectedTurboismApi: string | null;
   selectedAuthor: string | null;
   selectedLicense: string | null;
   onReset?: () => void;
@@ -855,6 +1104,8 @@ function EmptyDirectory({
     selectedCategory ||
     selectedTrust ||
     selectedRuntime ||
+    selectedCubismVersion ||
+    selectedTurboismApi ||
     selectedAuthor ||
     selectedLicense,
   );

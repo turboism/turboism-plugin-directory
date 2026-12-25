@@ -24,7 +24,10 @@
       "nav": "Turboism sites",
       "skipToMain": "Skip to main content",
       "sponsor": "Sponsor",
-      "about": "About"
+      "about": "About",
+      "legal": "Legal",
+      "privacy": "Privacy",
+      "terms": "Terms"
     },
     "zh": {
       "home": "首页",
@@ -38,7 +41,10 @@
       "nav": "Turboism 站点",
       "skipToMain": "跳至正文内容",
       "sponsor": "赞助",
-      "about": "关于"
+      "about": "关于",
+      "legal": "法律条款",
+      "privacy": "隐私权政策",
+      "terms": "服务条款"
     },
     "ko": {
       "home": "홈",
@@ -52,7 +58,10 @@
       "nav": "Turboism 사이트",
       "skipToMain": "본문으로 바로가기",
       "sponsor": "후원",
-      "about": "소개"
+      "about": "소개",
+      "legal": "법적 고지",
+      "privacy": "개인정보 처리방침",
+      "terms": "이용약관"
     },
     "ja": {
       "home": "ホーム",
@@ -66,7 +75,10 @@
       "nav": "Turboism サイト",
       "skipToMain": "メインコンテンツへスキップ",
       "sponsor": "支援",
-      "about": "概要"
+      "about": "概要",
+      "legal": "法的情報",
+      "privacy": "プライバシーポリシー",
+      "terms": "利用規約"
     }
   },
   "socials": [

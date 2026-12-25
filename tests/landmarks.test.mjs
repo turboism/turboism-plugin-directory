@@ -50,10 +50,18 @@ test("DirectoryBrowser renders a visible localized h1 before h2 cards/empty stat
   assert.ok(indexH1Pos < cardH2Pos, "DirectoryBrowser <h1> must appear before plugin card <h2>");
 });
 
-test("NotFound does not nest a second main landmark and renders an h1", () => {
+test("NotFound does not nest a second main landmark and renders a localized Violet V4 h1", () => {
   const notFound = readRepoFile("app/not-found.tsx");
   assert.equal(countMatches(notFound, /<main\b/g), 0);
   assert.equal(countMatches(notFound, /<h1\b/g), 1);
+  assert.match(notFound, /useLanguage/);
+  assert.doesNotMatch(notFound, /className="(?:not-found|eyebrow)"/);
+});
+
+test("SiteFooter passes active locale from useLanguage to BrandFooter", () => {
+  const shell = readRepoFile("components/site-shell.tsx");
+  assert.match(shell, /export function SiteFooter\(\)/);
+  assert.match(shell, /<BrandFooter\s+locale=\{language\}\s*\/>/);
 });
 
 test("LanguageProvider defines localized directoryLabel strings for all supported locales", () => {

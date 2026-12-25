@@ -44,6 +44,10 @@ export type Copy = {
   filter: string;
   clearSearch: string;
   directoryLabel: string;
+  notFoundEyebrow: string;
+  notFoundTitle: string;
+  notFoundDescription: string;
+  notFoundAction: string;
   writePluginDocsLink: string;
   tagsLabel: string;
   tagsSectionLabel: string;
@@ -190,6 +194,10 @@ const copy: Record<Language, Copy> = {
     filter: "필터",
     clearSearch: "검색 지우기",
     directoryLabel: "플러그인 디렉터리",
+    notFoundEyebrow: "404",
+    notFoundTitle: "해당 플러그인을 찾을 수 없습니다.",
+    notFoundDescription: "항목이 존재하지 않거나 디렉터리에서 내려갔을 수 있습니다.",
+    notFoundAction: "디렉터리로 돌아가기",
     writePluginDocsLink: "나만의 플러그인을 만드는 방법",
     tagsLabel: "플러그인 태그",
     tagsSectionLabel: "태그",
@@ -437,6 +445,11 @@ const copy: Record<Language, Copy> = {
     filter: "Filter",
     clearSearch: "Clear search",
     directoryLabel: "Plugin directory",
+    notFoundEyebrow: "404",
+    notFoundTitle: "That plugin is not listed.",
+    notFoundDescription:
+      "The listing may not exist, or may have been withdrawn from the directory.",
+    notFoundAction: "Return to the directory",
     writePluginDocsLink: "How to write your own plugin?",
     tagsLabel: "Plugin tags",
     tagsSectionLabel: "Tags",
@@ -687,6 +700,10 @@ const copy: Record<Language, Copy> = {
     filter: "筛选",
     clearSearch: "清除搜索",
     directoryLabel: "插件目录",
+    notFoundEyebrow: "404",
+    notFoundTitle: "未找到该插件。",
+    notFoundDescription: "该条目可能不存在，或已从插件目录中下架。",
+    notFoundAction: "返回插件目录",
     writePluginDocsLink: "如何编写自己的插件？",
     tagsLabel: "插件标签",
     tagsSectionLabel: "标签",
@@ -932,6 +949,10 @@ const copy: Record<Language, Copy> = {
     filter: "絞り込み",
     clearSearch: "検索をクリア",
     directoryLabel: "プラグインディレクトリ",
+    notFoundEyebrow: "404",
+    notFoundTitle: "そのプラグインは掲載されていません。",
+    notFoundDescription: "この掲載は存在しないか、ディレクトリから取り下げられた可能性があります。",
+    notFoundAction: "ディレクトリに戻る",
     writePluginDocsLink: "プラグインの作り方",
     tagsLabel: "プラグインタグ",
     tagsSectionLabel: "タグ",

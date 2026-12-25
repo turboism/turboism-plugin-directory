@@ -58,7 +58,11 @@ test("directory-browser.tsx and plugin-detail-view.tsx adopt LiveRegion, StatusB
   assert.match(detailView, /from "@\/components\/ui\/status-banner"/);
 
   const iconButtonMatches = browser.match(/<IconButton\b/g) ?? [];
-  assert.equal(iconButtonMatches.length, 9, "Expected 9 filter chip IconButtons");
+  assert.equal(
+    iconButtonMatches.length,
+    10,
+    "Expected 9 filter chip IconButtons plus 1 tag-search clear IconButton",
+  );
 
   assert.doesNotMatch(browser, /focus-visible:outline-none focus-visible:underline/);
   assert.doesNotMatch(detailView, /focus-visible:outline-none focus-visible:underline/);
@@ -167,6 +171,51 @@ test("directory-browser.tsx, plugin-detail-view.tsx, and plugin-directory-shared
   // README section uses localized label
   assert.doesNotMatch(detailView, /aria-label="Plugin documentation"/);
   assert.match(detailView, /aria-label=\{copy\.pluginDocumentationLabel\}/);
+});
+
+test("directory-browser.tsx and plugin-detail-view.tsx adopt Base UI Popover, 24px filter targets, diff focus/table semantics, and --tb-muted-on-soft contrast", () => {
+  const browser = read("components/directory-browser.tsx");
+  const detailView = read("components/plugin-detail-view.tsx");
+
+  // Base UI Popover with modal focus trap and Popover.Close
+  assert.match(browser, /from "@base-ui\/react\/popover"/);
+  assert.match(
+    browser,
+    /<Popover\.Root\s+open=\{filterOpen\}\s+onOpenChange=\{setFilterOpen\}\s+modal="trap-focus"/,
+  );
+  assert.match(browser, /<Popover\.Trigger/);
+  assert.match(browser, /<Popover\.Portal>/);
+  assert.match(browser, /<Popover\.Backdrop/);
+  assert.match(browser, /<Popover\.Positioner/);
+  assert.match(browser, /<Popover\.Popup[\s\S]*?id="directory-filter-popover"/);
+  assert.match(browser, /<Popover\.Close/);
+  assert.doesNotMatch(browser, /aria-controls="directory-filter-popover"/);
+
+  // Filter popover Clear all button enforces >= 24px height and focus ring
+  assert.match(
+    browser,
+    /onClick=\{clearAllFilters\}[\s\S]*?className="[^"]*min-h-6[^"]*tb-focus-ring/,
+  );
+
+  // Release diff trigger uses conditional aria-controls and restores focus on close
+  assert.doesNotMatch(detailView, /aria-controls="plugin-release-diff"/);
+  assert.match(detailView, /aria-controls=\{compareOpen \? "plugin-release-diff" : undefined\}/);
+  assert.match(detailView, /ref=\{compareButtonRef\}/);
+  assert.match(detailView, /compareButtonRef\.current\?\.focus\(\)/);
+
+  // Release diff table includes sr-only caption, 3 scope="col" headers, and 5 scope="row" headers
+  const diffSectionMatch = detailView.match(/id="plugin-release-diff"[\s\S]*?<\/table>/);
+  assert.ok(diffSectionMatch, "Expected #plugin-release-diff table markup");
+  const diffSection = diffSectionMatch[0];
+  assert.match(diffSection, /<caption className="sr-only">\{copy\.releaseDiffTitle\}<\/caption>/);
+  const colHeaders = diffSection.match(/<th\s+scope="col"/g) ?? [];
+  assert.equal(colHeaders.length, 3, "Expected 3 column headers with scope='col' in release diff");
+  const rowHeaders = diffSection.match(/<th[\s\S]*?scope="row"/g) ?? [];
+  assert.equal(rowHeaders.length, 5, "Expected 5 row headers with scope='row' in release diff");
+
+  // Soft-surface contrast token on diff header version range and README blockquotes
+  assert.match(diffSection, /text-\[var\(--tb-muted-on-soft\)\][\s\S]*?activeRelease\.version/);
+  assert.match(detailView, /\[&>blockquote\]:text-\[var\(--tb-muted-on-soft\)\]/);
 });
 
 test("language-provider.tsx defines localized accessibility copy keys across all four locales", () => {

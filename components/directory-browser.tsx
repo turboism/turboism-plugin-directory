@@ -13,6 +13,7 @@ import {
   SlidersHorizontal,
   X,
 } from "lucide-react";
+import { Popover } from "@base-ui/react/popover";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
   DirectoryListingEntry,
@@ -261,8 +262,6 @@ export function DirectoryBrowser({
   const [turboismApiInput, setTurboismApiInput] = useState(turboismApiParam ?? "");
   const [filterOpen, setFilterOpen] = useState(false);
   const [tagSearch, setTagSearch] = useState("");
-  const filterAnchorRef = useRef<HTMLDivElement | null>(null);
-  const filterTriggerRef = useRef<HTMLButtonElement | null>(null);
   const prevQParamRef = useRef(qParam);
   const prevTurboismApiParamRef = useRef(turboismApiParam ?? "");
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -311,30 +310,6 @@ export function DirectoryBrowser({
       }
     };
   }, [query, replaceQueryInUrl]);
-
-  useEffect(() => {
-    if (!filterOpen) return;
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        setFilterOpen(false);
-        filterTriggerRef.current?.focus();
-      }
-    };
-    const handlePointerDown = (event: MouseEvent) => {
-      const target = event.target as Node | null;
-      if (!target) return;
-      if (filterAnchorRef.current && !filterAnchorRef.current.contains(target)) {
-        setFilterOpen(false);
-      }
-    };
-    document.addEventListener("keydown", handleKeyDown);
-    document.addEventListener("mousedown", handlePointerDown);
-    return () => {
-      document.removeEventListener("keydown", handleKeyDown);
-      document.removeEventListener("mousedown", handlePointerDown);
-    };
-  }, [filterOpen]);
 
   const pushQueryParams = (params: URLSearchParams) => {
     const qs = params.toString();
@@ -578,14 +553,8 @@ export function DirectoryBrowser({
             />
           </div>
 
-          <div ref={filterAnchorRef} className="relative">
-            <button
-              ref={filterTriggerRef}
-              type="button"
-              onClick={() => setFilterOpen((open) => !open)}
-              aria-expanded={filterOpen}
-              aria-haspopup="dialog"
-              aria-controls="directory-filter-popover"
+          <Popover.Root open={filterOpen} onOpenChange={setFilterOpen} modal="trap-focus">
+            <Popover.Trigger
               className={`inline-flex items-center gap-2 h-11 px-4 rounded-full bg-white text-sm font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tb-violet)]/60 focus-visible:ring-offset-2 ${
                 activeFacetCount > 0 || filterOpen
                   ? "border-2 border-[var(--tb-violet)] text-[var(--tb-violet)] shadow-sm"
@@ -599,20 +568,21 @@ export function DirectoryBrowser({
                   {activeFacetCount}
                 </span>
               )}
-            </button>
+            </Popover.Trigger>
 
-            {filterOpen && (
-              <>
-                <div
-                  className="fixed inset-0 z-40 bg-[var(--tb-ink)]/25 md:hidden"
-                  aria-hidden="true"
-                  onClick={() => setFilterOpen(false)}
-                />
-                <div
+            <Popover.Portal>
+              <Popover.Backdrop className="fixed inset-0 z-40 bg-[var(--tb-ink)]/25 md:hidden" />
+              <Popover.Positioner
+                side="bottom"
+                align="end"
+                sideOffset={8}
+                collisionAvoidance={{ side: "none", align: "shift" }}
+                className="z-50 max-md:fixed! max-md:inset-x-0! max-md:bottom-0! max-md:top-auto! max-md:left-0! max-md:transform-none!"
+              >
+                <Popover.Popup
                   id="directory-filter-popover"
-                  role="dialog"
                   aria-label={copy.filter}
-                  className="fixed inset-x-0 bottom-0 z-50 max-h-[85dvh] overflow-y-auto rounded-t-2xl border-t border-[var(--tb-border)] bg-white p-5 shadow-2xl md:absolute md:inset-x-auto md:bottom-auto md:right-0 md:top-full md:mt-2 md:w-[380px] md:max-h-[min(78dvh,640px)] md:overflow-y-auto md:rounded-2xl md:border md:shadow-[0_12px_28px_rgba(48,41,75,0.12)]"
+                  className="w-full max-h-[85dvh] overflow-y-auto rounded-t-2xl border-t border-[var(--tb-border)] bg-white p-5 shadow-2xl md:w-[380px] md:max-h-[min(78dvh,640px)] md:overflow-y-auto md:rounded-2xl md:border md:shadow-[0_12px_28px_rgba(48,41,75,0.12)]"
                 >
                   <div className="mb-5">
                     <div className="font-mono text-[11px] font-bold uppercase tracking-wider text-[var(--tb-muted)] mb-2.5">
@@ -814,17 +784,16 @@ export function DirectoryBrowser({
                         onChange={(event) => setTagSearch(event.target.value)}
                         placeholder={copy.filterTagsPlaceholder}
                         aria-label={copy.filterTagsPlaceholder}
-                        className="w-full h-9 pl-3.5 pr-8 rounded-full border border-[var(--tb-border)] bg-[var(--tb-paper)] text-xs text-[var(--tb-ink)] placeholder:text-[var(--tb-muted)] focus:outline-none focus:border-[var(--tb-violet)] focus:ring-2 focus:ring-[var(--tb-violet)]/20"
+                        className="w-full h-9 pl-3.5 pr-9 rounded-full border border-[var(--tb-border)] bg-[var(--tb-paper)] text-xs text-[var(--tb-ink)] placeholder:text-[var(--tb-muted)] focus:outline-none focus:border-[var(--tb-violet)] focus:ring-2 focus:ring-[var(--tb-violet)]/20"
                       />
                       {tagSearch && (
-                        <button
-                          type="button"
+                        <IconButton
                           onClick={() => setTagSearch("")}
                           aria-label={copy.clearSearch}
-                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--tb-muted)] hover:text-[var(--tb-ink)] p-0.5 rounded-full cursor-pointer"
+                          className="absolute right-1.5 top-1/2 -translate-y-1/2 text-[var(--tb-muted)] hover:text-[var(--tb-ink)] hover:bg-[var(--tb-soft)]/70"
                         >
-                          <X size={13} />
-                        </button>
+                          <X size={13} aria-hidden="true" />
+                        </IconButton>
                       )}
                     </div>
                     <div
@@ -863,25 +832,18 @@ export function DirectoryBrowser({
                     <button
                       type="button"
                       onClick={clearAllFilters}
-                      className="text-xs font-medium text-[var(--tb-muted)] hover:text-[var(--tb-violet)] underline underline-offset-2 transition-colors cursor-pointer"
+                      className="min-h-6 inline-flex items-center tb-focus-ring rounded-sm text-xs font-medium text-[var(--tb-muted)] hover:text-[var(--tb-violet)] underline underline-offset-2 transition-colors cursor-pointer"
                     >
                       {copy.clearAllFilters}
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setFilterOpen(false);
-                        filterTriggerRef.current?.focus();
-                      }}
-                      className="px-4 py-1.5 rounded-full bg-[var(--tb-violet)] text-white text-xs font-medium hover:bg-[var(--tb-deep)] transition-colors shadow-sm cursor-pointer"
-                    >
+                    <Popover.Close className="tb-focus-ring px-4 py-1.5 rounded-full bg-[var(--tb-violet)] text-white text-xs font-medium hover:bg-[var(--tb-deep)] transition-colors shadow-sm cursor-pointer">
                       {copy.doneLabel}
-                    </button>
+                    </Popover.Close>
                   </div>
-                </div>
-              </>
-            )}
-          </div>
+                </Popover.Popup>
+              </Popover.Positioner>
+            </Popover.Portal>
+          </Popover.Root>
 
           <a
             href={REPORT_URL}

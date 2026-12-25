@@ -19,9 +19,12 @@ import {
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { trustBadgeClassName } from "@/components/directory-browser";
+import { trustBadgeClassName } from "@/components/plugin-directory-shared";
 import { useLanguage } from "@/components/language-provider";
 import { PluginMetadataEditorModal } from "@/components/plugin-metadata-editor-modal";
+import { getDashboardCopy } from "@/lib/i18n/publisher-dashboard";
+import { getPublisherSharedCopy } from "@/lib/i18n/publisher-shared";
+import { getSubmissionErrors } from "@/lib/i18n/submission-errors";
 import { PublisherSignInGate } from "@/components/publisher-sign-in-gate";
 import { usePublisherAuthSession } from "@/components/use-publisher-auth-session";
 import {
@@ -81,7 +84,10 @@ function extractTargetVersion(title: string): string | null {
  * and published plugins with marketplace visibility controls on the right.
  */
 export function PublisherDashboard() {
-  const { copy } = useLanguage();
+  const { copy, language } = useLanguage();
+  const dashboardCopy = getDashboardCopy(language);
+  const sharedCopy = getPublisherSharedCopy(language);
+  const submissionErrors = getSubmissionErrors(language);
   const router = useRouter();
   const { session, loading: sessionLoading } = usePublisherAuthSession();
   const [data, setData] = useState<SubmissionsMineResponse | null>(null);
@@ -110,7 +116,7 @@ export function PublisherDashboard() {
           if (!signal?.aborted) {
             setError(
               resolveSubmissionErrorMessage(
-                copy,
+                submissionErrors,
                 errPayload.error?.code,
                 errPayload.error?.message,
               ),
@@ -125,7 +131,7 @@ export function PublisherDashboard() {
         }
       } catch {
         if (!signal?.aborted) {
-          setError(copy.submissionErrors.unknown);
+          setError(submissionErrors.unknown);
         }
       } finally {
         if (!signal?.aborted) {
@@ -133,7 +139,7 @@ export function PublisherDashboard() {
         }
       }
     },
-    [copy],
+    [submissionErrors],
   );
 
   const handleToggleVisibility = useCallback(
@@ -155,7 +161,11 @@ export function PublisherDashboard() {
         if (!response.ok) {
           const errPayload = (await response.json().catch(() => ({}))) as SubmissionApiErrorPayload;
           setError(
-            resolveSubmissionErrorMessage(copy, errPayload.error?.code, errPayload.error?.message),
+            resolveSubmissionErrorMessage(
+              submissionErrors,
+              errPayload.error?.code,
+              errPayload.error?.message,
+            ),
           );
           return;
         }
@@ -170,10 +180,10 @@ export function PublisherDashboard() {
           };
         });
         const baseMessage = payload.hidden
-          ? copy.dashboard.visibilityUpdatedHiddenNotice
-          : copy.dashboard.visibilityUpdatedVisibleNotice;
+          ? dashboardCopy.visibilityUpdatedHiddenNotice
+          : dashboardCopy.visibilityUpdatedVisibleNotice;
         const message = payload.simulated
-          ? `${baseMessage} ${copy.dashboard.visibilitySimulatedSuffix}`
+          ? `${baseMessage} ${dashboardCopy.visibilitySimulatedSuffix}`
           : baseMessage;
         setVisibilityNotice({
           message,
@@ -181,13 +191,13 @@ export function PublisherDashboard() {
         });
         router.refresh();
       } catch {
-        setError(copy.submissionErrors.unknown);
+        setError(submissionErrors.unknown);
       } finally {
         setTogglingPluginId(null);
         setConfirmHidePlugin(null);
       }
     },
-    [copy, router],
+    [dashboardCopy, router, submissionErrors],
   );
 
   const handleMetadataSaveStart = useCallback(() => {
@@ -217,11 +227,11 @@ export function PublisherDashboard() {
         };
       });
       const baseMessage = payload.changed
-        ? copy.dashboard.editMetadataSuccessNotice
-        : copy.dashboard.editMetadataNoChangeNotice;
+        ? dashboardCopy.editMetadataSuccessNotice
+        : dashboardCopy.editMetadataNoChangeNotice;
       setVisibilityNotice({
         message: payload.simulated
-          ? `${baseMessage} ${copy.dashboard.editMetadataSimulatedSuffix}`
+          ? `${baseMessage} ${dashboardCopy.editMetadataSimulatedSuffix}`
           : baseMessage,
       });
       setEditingPlugin(null);
@@ -260,10 +270,10 @@ export function PublisherDashboard() {
             {copy.backToDirectory}
           </Link>
           <h1 className="text-3xl md:text-4xl font-bold tracking-tight text-[var(--tb-ink)] mb-2">
-            {copy.dashboard.pageTitle}
+            {dashboardCopy.pageTitle}
           </h1>
           <p className="text-base text-[var(--tb-muted)] max-w-2xl leading-relaxed">
-            {copy.dashboard.pageSubtitle}
+            {dashboardCopy.pageSubtitle}
           </p>
         </div>
 
@@ -276,7 +286,7 @@ export function PublisherDashboard() {
               className="inline-flex items-center gap-1.5 rounded-full border border-[var(--tb-border)] bg-white px-4 py-2 text-xs font-medium text-[var(--tb-ink)] hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)] disabled:opacity-50 transition-colors cursor-pointer"
             >
               <RefreshCw size={14} className={loadingMine ? "animate-spin" : ""} />
-              {copy.dashboard.refreshButton}
+              {sharedCopy.refreshButton}
             </button>
             <Link
               href="/submit"
@@ -294,8 +304,8 @@ export function PublisherDashboard() {
           loading={sessionLoading}
           session={session}
           returnPath="/dashboard"
-          title={copy.dashboard.loginRequiredTitle}
-          body={copy.dashboard.loginRequiredBody}
+          title={dashboardCopy.loginRequiredTitle}
+          body={dashboardCopy.loginRequiredBody}
           cardClassName="max-w-3xl"
         />
       ) : !activeData && !error ? (
@@ -305,7 +315,7 @@ export function PublisherDashboard() {
           className="rounded-2xl border border-[var(--tb-border)] bg-white p-8 flex items-center gap-3 text-sm text-[var(--tb-muted)]"
         >
           <Loader2 size={18} className="animate-spin text-[var(--tb-violet)]" />
-          {copy.dashboard.loadingDashboard}
+          {dashboardCopy.loadingDashboard}
         </StatusBanner>
       ) : (
         <div className="space-y-6">
@@ -358,7 +368,7 @@ export function PublisherDashboard() {
                     ) : (
                       <Undo2 size={12} aria-hidden="true" />
                     )}
-                    {copy.dashboard.visibilityUndoButton}
+                    {dashboardCopy.visibilityUndoButton}
                   </button>
                 )}
               </div>
@@ -373,7 +383,7 @@ export function PublisherDashboard() {
                   <div className="flex items-center gap-2">
                     <GitPullRequest size={18} className="text-[var(--tb-violet)]" />
                     <h2 className="text-lg font-bold text-[var(--tb-ink)]">
-                      {copy.dashboard.prsSectionTitle}
+                      {dashboardCopy.prsSectionTitle}
                     </h2>
                   </div>
                   <span className="inline-flex items-center rounded-full border border-[var(--tb-border)] bg-[var(--tb-paper)] px-2.5 py-0.5 font-mono text-xs font-semibold text-[var(--tb-muted)]">
@@ -383,13 +393,13 @@ export function PublisherDashboard() {
 
                 {activeData && !activeData.prIntegrationConfigured && (
                   <StatusBanner tone="warning" className="text-xs leading-relaxed text-amber-950">
-                    {copy.dashboard.prIntegrationNotice}
+                    {dashboardCopy.prIntegrationNotice}
                   </StatusBanner>
                 )}
 
                 {activeData && submissions.length === 0 ? (
                   <p className="rounded-xl border border-dashed border-[var(--tb-border)] bg-[var(--tb-paper)] px-5 py-8 text-center text-sm text-[var(--tb-muted)]">
-                    {copy.dashboard.noPrsYet}
+                    {dashboardCopy.noPrsYet}
                   </p>
                 ) : (
                   <ul className="divide-y divide-[var(--tb-border)]">
@@ -403,7 +413,7 @@ export function PublisherDashboard() {
                               <span
                                 className={`inline-flex items-center rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-semibold ${prStatusBadgeClass(statusKey)}`}
                               >
-                                {copy.dashboard.prStatusLabels[statusKey] ?? item.state}
+                                {dashboardCopy.prStatusLabels[statusKey] ?? item.state}
                               </span>
                               <span className="font-mono text-xs text-[var(--tb-muted)]">
                                 #{item.number}
@@ -426,7 +436,7 @@ export function PublisherDashboard() {
                               rel="noreferrer"
                               className="inline-flex items-center gap-1 rounded-full border border-[var(--tb-border)] bg-[var(--tb-paper)] px-3 py-1 text-xs font-medium text-[var(--tb-ink)] hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)] transition-colors shrink-0"
                             >
-                              {copy.dashboard.openPrOnGitHub}
+                              {dashboardCopy.openPrOnGitHub}
                               <ArrowUpRight size={13} />
                             </a>
                           </div>
@@ -436,7 +446,7 @@ export function PublisherDashboard() {
                           </p>
 
                           <p className="text-xs text-[var(--tb-muted)] font-mono">
-                            {copy.dashboard.prUpdatedLabel}: {item.updatedAt.slice(0, 10)}
+                            {dashboardCopy.prUpdatedLabel}: {item.updatedAt.slice(0, 10)}
                           </p>
                         </li>
                       );
@@ -451,7 +461,7 @@ export function PublisherDashboard() {
                   <div className="flex items-center gap-2">
                     <FolderGit2 size={18} className="text-[var(--tb-violet)]" />
                     <h2 className="text-lg font-bold text-[var(--tb-ink)]">
-                      {copy.dashboard.claimedSectionTitle}
+                      {dashboardCopy.claimedSectionTitle}
                     </h2>
                   </div>
                   <span className="inline-flex items-center rounded-full border border-[var(--tb-border)] bg-[var(--tb-paper)] px-2.5 py-0.5 font-mono text-xs font-semibold text-[var(--tb-muted)]">
@@ -462,14 +472,14 @@ export function PublisherDashboard() {
                 {activeData && catalogedPlugins.length === 0 ? (
                   <div className="rounded-xl border border-dashed border-[var(--tb-border)] bg-[var(--tb-paper)] p-8 text-center space-y-4">
                     <p className="text-sm text-[var(--tb-muted)]">
-                      {copy.dashboard.noClaimedPlugins}
+                      {dashboardCopy.noClaimedPlugins}
                     </p>
                     <Link
                       href="/submit"
                       className="inline-flex items-center gap-2 rounded-full bg-[var(--tb-violet)] px-5 py-2.5 text-sm font-medium text-white hover:bg-[var(--tb-deep)] transition-colors"
                     >
                       <PlusCircle size={15} />
-                      {copy.dashboard.submitFirstPluginButton}
+                      {dashboardCopy.submitFirstPluginButton}
                     </Link>
                   </div>
                 ) : (
@@ -510,7 +520,7 @@ export function PublisherDashboard() {
                               {isDirectHosted && (
                                 <span className="inline-flex items-center gap-1 rounded-full border border-[var(--tb-border)] bg-[var(--tb-soft)] px-2.5 py-0.5 font-mono text-[11px] font-semibold text-[var(--tb-violet)]">
                                   <Package size={11} />
-                                  {copy.dashboard.directHostedBadge}
+                                  {dashboardCopy.directHostedBadge}
                                 </span>
                               )}
                               {plugin.latestVersion && (
@@ -527,8 +537,8 @@ export function PublisherDashboard() {
                               >
                                 {isHidden ? <EyeOff size={11} /> : <Eye size={11} />}
                                 {isHidden
-                                  ? copy.dashboard.visibilityHiddenBadge
-                                  : copy.dashboard.visibilityVisibleBadge}
+                                  ? dashboardCopy.visibilityHiddenBadge
+                                  : dashboardCopy.visibilityVisibleBadge}
                               </span>
                             </div>
 
@@ -536,11 +546,11 @@ export function PublisherDashboard() {
                               <span className="font-mono break-all">{plugin.pluginId}</span>
                               <span aria-hidden="true">·</span>
                               <span>
-                                {copy.dashboard.releasesCountLabel}: {plugin.releasesCount}
+                                {dashboardCopy.releasesCountLabel}: {plugin.releasesCount}
                               </span>
                               <span aria-hidden="true">·</span>
                               <span>
-                                {copy.dashboard.claimedAtLabel}: {plugin.claimedAt.slice(0, 10)}
+                                {dashboardCopy.claimedAtLabel}: {plugin.claimedAt.slice(0, 10)}
                               </span>
                               <span aria-hidden="true">·</span>
                               <a
@@ -558,7 +568,7 @@ export function PublisherDashboard() {
 
                             {isHidden && (
                               <p className="text-xs text-amber-900 bg-amber-100/60 border border-amber-200 rounded-lg px-3 py-1.5">
-                                {copy.dashboard.visibilityHiddenHint}
+                                {dashboardCopy.visibilityHiddenHint}
                               </p>
                             )}
                           </div>
@@ -569,7 +579,7 @@ export function PublisherDashboard() {
                               className="inline-flex items-center gap-1.5 rounded-full bg-[var(--tb-violet)] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[var(--tb-deep)] transition-colors whitespace-nowrap"
                             >
                               <PlusCircle size={13} />
-                              {copy.dashboard.submitNewReleaseButton}
+                              {dashboardCopy.submitNewReleaseButton}
                             </Link>
                             <button
                               type="button"
@@ -580,7 +590,7 @@ export function PublisherDashboard() {
                               className="tb-focus-ring inline-flex items-center gap-1.5 rounded-full border border-[var(--tb-border)] bg-white px-3.5 py-1.5 text-xs font-medium text-[var(--tb-ink)] hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)] transition-colors cursor-pointer whitespace-nowrap"
                             >
                               <Pencil size={13} />
-                              {copy.dashboard.editMetadataButton}
+                              {dashboardCopy.editMetadataButton}
                             </button>
                             {!isHidden && (
                               <Link
@@ -590,7 +600,7 @@ export function PublisherDashboard() {
                                 )}
                                 className="inline-flex items-center gap-1.5 rounded-full border border-[var(--tb-border)] bg-white px-3.5 py-1.5 text-xs font-medium text-[var(--tb-ink)] hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)] transition-colors whitespace-nowrap"
                               >
-                                {copy.dashboard.viewListingButton}
+                                {dashboardCopy.viewListingButton}
                               </Link>
                             )}
                             <button
@@ -618,10 +628,10 @@ export function PublisherDashboard() {
                                 <EyeOff size={13} />
                               )}
                               {isToggling
-                                ? copy.dashboard.visibilityUpdatingLabel
+                                ? dashboardCopy.visibilityUpdatingLabel
                                 : isHidden
-                                  ? copy.dashboard.visibilityShowButton
-                                  : copy.dashboard.visibilityHideButton}
+                                  ? dashboardCopy.visibilityShowButton
+                                  : dashboardCopy.visibilityHideButton}
                             </button>
                           </div>
                         </article>
@@ -650,10 +660,10 @@ export function PublisherDashboard() {
           <div className="flex items-start justify-between gap-4 mb-4">
             <DialogHeader>
               <DialogTitle className="text-base font-bold text-[var(--tb-ink)]">
-                {copy.dashboard.hideConfirmTitle}
+                {dashboardCopy.hideConfirmTitle}
               </DialogTitle>
               <DialogDescription className="text-sm text-[var(--tb-muted)] leading-relaxed">
-                {copy.dashboard.hideConfirmDescription}
+                {dashboardCopy.hideConfirmDescription}
               </DialogDescription>
             </DialogHeader>
             <DialogClose
@@ -671,7 +681,7 @@ export function PublisherDashboard() {
                 {confirmHidePlugin.name}
               </p>
               <p className="text-xs text-[var(--tb-muted)]">
-                <span>{copy.submit.pluginIdLabel}: </span>
+                <span>{sharedCopy.pluginIdLabel}: </span>
                 <span className="font-mono break-all text-[var(--tb-ink)]">
                   {confirmHidePlugin.pluginId}
                 </span>
@@ -684,7 +694,7 @@ export function PublisherDashboard() {
               disabled={isConfirmingHide}
               className="tb-focus-ring inline-flex items-center justify-center rounded-full border border-[var(--tb-border)] bg-white px-4 py-2 text-xs font-medium text-[var(--tb-ink)] hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)] transition-colors cursor-pointer disabled:opacity-50"
             >
-              {copy.dashboard.hideConfirmCancelButton}
+              {dashboardCopy.hideConfirmCancelButton}
             </DialogClose>
             <button
               type="button"
@@ -702,8 +712,8 @@ export function PublisherDashboard() {
                 <EyeOff size={13} aria-hidden="true" />
               )}
               {isConfirmingHide
-                ? copy.dashboard.visibilityUpdatingLabel
-                : copy.dashboard.hideConfirmConfirmButton}
+                ? dashboardCopy.visibilityUpdatingLabel
+                : dashboardCopy.hideConfirmConfirmButton}
             </button>
           </DialogFooter>
         </DialogContent>

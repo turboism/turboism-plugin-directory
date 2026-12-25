@@ -2,7 +2,9 @@
 
 import { Loader2, X } from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
-import { useLanguage, type MetadataEditorCopy } from "@/components/language-provider";
+import { useLanguage } from "@/components/language-provider";
+import { getDashboardCopy, type MetadataEditorCopy } from "@/lib/i18n/publisher-dashboard";
+import { getSubmissionErrors } from "@/lib/i18n/submission-errors";
 import {
   Dialog,
   DialogClose,
@@ -147,8 +149,10 @@ export function PluginMetadataEditorModal({
   onSaveStart,
   onSaved,
 }: PluginMetadataEditorModalProps) {
-  const { copy } = useLanguage();
-  const editorCopy = copy.dashboard.metadataEditor;
+  const { copy, language } = useLanguage();
+  const editorCopy = getDashboardCopy(language).metadataEditor;
+  const dashboardCopy = getDashboardCopy(language);
+  const submissionErrors = getSubmissionErrors(language);
 
   const initialValues = useMemo(() => buildInitialMetadataFormValues(plugin), [plugin]);
 
@@ -311,7 +315,7 @@ export function PluginMetadataEditorModal({
           setErrorState({
             pluginId: plugin.pluginId,
             bannerMessage: resolveSubmissionErrorMessage(
-              copy,
+              submissionErrors,
               errPayload.error?.code,
               errPayload.error?.message,
             ),
@@ -327,7 +331,7 @@ export function PluginMetadataEditorModal({
       } catch {
         setErrorState({
           pluginId: plugin.pluginId,
-          bannerMessage: copy.submissionErrors.unknown,
+          bannerMessage: submissionErrors.unknown,
           formMessages: [],
           fieldErrors: {},
         });
@@ -354,11 +358,11 @@ export function PluginMetadataEditorModal({
         <div className="flex items-start justify-between gap-4 mb-4">
           <DialogHeader>
             <DialogTitle className="text-lg font-bold text-[var(--tb-ink)]">
-              {copy.dashboard.editMetadataTitle}
+              {dashboardCopy.editMetadataTitle}
               {plugin ? ` · ${plugin.name}` : ""}
             </DialogTitle>
             <DialogDescription className="text-xs text-[var(--tb-muted)]">
-              {copy.dashboard.editMetadataSubtitle}
+              {dashboardCopy.editMetadataSubtitle}
             </DialogDescription>
           </DialogHeader>
           <DialogClose
@@ -592,7 +596,7 @@ export function PluginMetadataEditorModal({
                   onClick={requestClose}
                   className="tb-focus-ring inline-flex items-center justify-center rounded-full border border-[var(--tb-border)] bg-white px-4 py-2 text-xs font-medium text-[var(--tb-ink)] hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)] transition-colors cursor-pointer disabled:opacity-50"
                 >
-                  {copy.dashboard.editMetadataCancelButton}
+                  {dashboardCopy.editMetadataCancelButton}
                 </button>
                 <button
                   type="submit"
@@ -601,8 +605,8 @@ export function PluginMetadataEditorModal({
                 >
                   {saving && <Loader2 size={13} className="animate-spin" aria-hidden="true" />}
                   {saving
-                    ? copy.dashboard.editMetadataSavingLabel
-                    : copy.dashboard.editMetadataSaveButton}
+                    ? dashboardCopy.editMetadataSavingLabel
+                    : dashboardCopy.editMetadataSaveButton}
                 </button>
               </>
             )}

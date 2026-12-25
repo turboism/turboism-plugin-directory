@@ -8,7 +8,8 @@ const publisherAuthBar = read("components/publisher-auth-bar.tsx");
 const publisherSignInGate = read("components/publisher-sign-in-gate.tsx");
 const submitWizard = read("components/submit-wizard.tsx");
 const providerIcons = read("components/auth-provider-icons.tsx");
-const languageProvider = read("components/language-provider.tsx");
+const submitWizardI18n = read("lib/i18n/submit-wizard.ts");
+const publisherSharedI18n = read("lib/i18n/publisher-shared.ts");
 
 test("provider icons module exports GitHub, Discord, and Google marks as decorative SVGs", () => {
   for (const name of ["GitHubIcon", "DiscordIcon", "GoogleIcon"]) {
@@ -62,7 +63,7 @@ test("submit page disables the GitHub release import for non-GitHub sessions", (
   assert.match(submitWizard, /\(session\.user\?\.provider \?\? "github"\) === "github"/);
   assert.match(submitWizard, /disabled=\{!isGitHubAccount\}/);
   assert.match(submitWizard, /aria-disabled=\{!isGitHubAccount\}/);
-  assert.match(submitWizard, /copy\.submit\.modeGitHubRequiresAuth/);
+  assert.match(submitWizard, /submitCopy\.modeGitHubRequiresAuth/);
   assert.match(
     submitWizard,
     /next\.authenticated && \(next\.user\?\.provider \?\? "github"\) !== "github"[\s\S]*?setMode\("upload"\);/,
@@ -77,9 +78,9 @@ test("submit page disables the GitHub release import for non-GitHub sessions", (
 });
 
 test("GitHub import copy is localized and the tags hint accepts Chinese commas", () => {
-  const localized = languageProvider.match(/modeGitHubRequiresAuth/g) ?? [];
+  const localized = submitWizardI18n.match(/modeGitHubRequiresAuth/g) ?? [];
   assert.equal(localized.length, 5, "Interface plus four locales must define the gated copy");
-  assert.match(languageProvider, /tagsInputLabel: "自定义 Tags（可选，中英文逗号分隔）"/);
+  assert.match(publisherSharedI18n, /tagsInputLabel: "自定义 Tags（可选，中英文逗号分隔）"/);
 });
 
 test("tag overrides split on both ASCII and Chinese commas", () => {

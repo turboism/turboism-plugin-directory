@@ -183,7 +183,8 @@ test("PluginMetadataEditorModal extracts metadata editing with en-first summarie
 
   const dashboard = read("components/publisher-dashboard.tsx");
   const modal = read("components/plugin-metadata-editor-modal.tsx");
-  const provider = read("components/language-provider.tsx");
+  const dashboardCopy = read("lib/i18n/publisher-dashboard.ts");
+  const submissionErrorsCopy = read("lib/i18n/submission-errors.ts");
 
   // Dashboard delegates to PluginMetadataEditorModal and no longer references copy.submit for metadata editing.
   assert.match(dashboard, /<PluginMetadataEditorModal\b/);
@@ -206,11 +207,11 @@ test("PluginMetadataEditorModal extracts metadata editing with en-first summarie
   assert.equal(dialogMatches.length, 1);
 
   // All 4 locales define dashboard.metadataEditor and generalized not_plugin_owner copy.
-  const metadataEditorBlocks = provider.match(/\bmetadataEditor:\s*\{/g) ?? [];
+  const metadataEditorBlocks = dashboardCopy.match(/\bmetadataEditor:\s*\{/g) ?? [];
   assert.equal(metadataEditorBlocks.length, 4);
 
-  assert.doesNotMatch(provider, /not_plugin_owner:\s*"[^"]*visibility[^"]*"/i);
-  assert.doesNotMatch(provider, /not_plugin_owner:\s*"[^"]*공개 상태[^"]*"/);
-  assert.doesNotMatch(provider, /not_plugin_owner:\s*"[^"]*可见性[^"]*"/);
-  assert.doesNotMatch(provider, /not_plugin_owner:\s*"[^"]*公開設定[^"]*"/);
+  assert.doesNotMatch(submissionErrorsCopy, /not_plugin_owner:\s*"[^"]*visibility[^"]*"/i);
+  assert.doesNotMatch(submissionErrorsCopy, /not_plugin_owner:\s*"[^"]*공개 상태[^"]*"/);
+  assert.doesNotMatch(submissionErrorsCopy, /not_plugin_owner:\s*"[^"]*可见性[^"]*"/);
+  assert.doesNotMatch(submissionErrorsCopy, /not_plugin_owner:\s*"[^"]*公開設定[^"]*"/);
 });

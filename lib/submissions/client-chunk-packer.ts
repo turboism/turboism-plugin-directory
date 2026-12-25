@@ -4,7 +4,7 @@
 
 export const CHUNK_UPLOAD_THRESHOLD_BYTES = 3 * 1024 * 1024; // 3 MiB
 export const CHUNK_BYTE_SIZE = 3 * 1024 * 1024; // 3 MiB per chunk
-export const MAX_TOTAL_UPLOAD_BYTES = 128 * 1024 * 1024; // 128 MiB raw archive cap (normalized JAR remains capped at 100 MiB)
+export const MAX_TOTAL_UPLOAD_BYTES = 128 * 1024 * 1024; // 128 MiB raw archive cap (normalized artifact remains capped at 32 MiB)
 export const CHUNK_UPLOAD_CONCURRENCY = 4; // Matches server reassembly concurrency in chunk-staging.mjs
 
 const ZIP_LOCAL_SIG = 0x04034b50;

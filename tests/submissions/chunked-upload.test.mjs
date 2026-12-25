@@ -770,3 +770,33 @@ test("benchmark: 4-way concurrent chunk upload is at least 3x faster than serial
     `Expected >= 3.0x speedup over serial baseline, got ${speedup.toFixed(2)}x (serial=${serialElapsedMs.toFixed(1)}ms, concurrent=${concurrentElapsedMs.toFixed(1)}ms)`,
   );
 });
+
+test("non-chunked multipart upload exceeding 33 MiB names the limit and chunk upload fallback", async () => {
+  const sessionToken = sealSession(TEST_USER, TEST_SESSION_SECRET);
+  const env = {
+    AUTH_SESSION_SECRET: TEST_SESSION_SECRET,
+    PUBLIC_ORIGIN,
+  };
+  const oversizedContentLength = 40 * 1024 * 1024; // 40 MiB (between 33 MiB and legacy 100 MiB)
+
+  const res = await handleSubmissionsPreflight(
+    new Request(`${PUBLIC_ORIGIN}/plugins/api/submissions/preflight`, {
+      method: "POST",
+      headers: {
+        origin: PUBLIC_ORIGIN,
+        cookie: `${SESSION_COOKIE_NAME}=${sessionToken}`,
+        "content-type": "multipart/form-data; boundary=----testboundary",
+        "content-length": String(oversizedContentLength),
+      },
+      body: "------testboundary--\r\n",
+    }),
+    { env },
+  );
+
+  assert.equal(res.status, 400);
+  const json = await res.json();
+  assert.equal(json.error?.code, "package_too_large");
+  assert.match(json.error?.message ?? "", /33 MiB/);
+  assert.match(json.error?.message ?? "", /34603008/);
+  assert.match(json.error?.message ?? "", /POST \/api\/submissions\/upload-chunk/);
+});

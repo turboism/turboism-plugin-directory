@@ -41,6 +41,7 @@ import path from "node:path";
 import {
   checkJarBinding,
   loadTrustedKeys,
+  resolvePublishMaxArtifactSize,
   signCatalogBytes,
   stringifyCanonical,
   validateCatalogBytes,
@@ -66,11 +67,12 @@ const keyPath = argValue("--key");
 const keyId = argValue("--key-id");
 const keysPath = argValue("--keys");
 const outDir = argValue("--out");
+const maxArtifactBytesArg = argValue("--max-artifact-bytes");
 const dryRun = args.includes("--dry-run");
 
 if (!catalogPath || !jarsPath || !keyPath || !keyId || !keysPath || !outDir) {
   console.error(
-    "usage: node scripts/catalog-v2/publish.mjs --catalog <source.json> --jars <manifest.json> --key <private.pem> --key-id <key-id> --keys <allowlist.json> --out <dir> [--dry-run]",
+    "usage: node scripts/catalog-v2/publish.mjs --catalog <source.json> --jars <manifest.json> --key <private.pem> --key-id <key-id> --keys <allowlist.json> --out <dir> [--max-artifact-bytes <bytes>] [--dry-run]",
   );
   process.exit(2);
 }
@@ -79,6 +81,14 @@ const fail = (stage, message) => {
   console.error(`publish failed at ${stage}: ${message}`);
   process.exit(1);
 };
+
+const publishLimit = resolvePublishMaxArtifactSize(
+  maxArtifactBytesArg ?? process.env.CATALOG_PUBLISH_MAX_ARTIFACT_BYTES,
+);
+if (!publishLimit.ok) {
+  fail("configuration", publishLimit.message);
+}
+const publishMaxArtifactBytes = publishLimit.maxBytes;
 
 /**
  * Frozen catalogVersion publication invariant (contract 8, section 8).
@@ -180,9 +190,9 @@ function checkPublicationInvariant(outDir, canonicalBuf, keyId, trustedKeys, sou
   return { ok: true };
 }
 
-// Stage 1: strict schema v2 validation of the source catalog.
+// Stage 1: strict schema v2 validation of the source catalog (with active publish size gate).
 const sourceBytes = readFileSync(catalogPath);
-const validated = validateCatalogBytes(sourceBytes);
+const validated = validateCatalogBytes(sourceBytes, { maxArtifactSize: publishMaxArtifactBytes });
 if (!validated.ok) {
   for (const issue of validated.errors) {
     console.error(`catalog error: ${issue.path}: ${issue.message}`);

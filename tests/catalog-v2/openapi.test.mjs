@@ -108,7 +108,7 @@ test("release classification is release-owned: no top-level category/tags on Plu
 test("limits in the OpenAPI match the implementation", () => {
   assert.equal(spec.components.schemas.PluginCatalog.properties.plugins.maxItems, 10000);
   assert.equal(spec.components.schemas.Plugin.properties.releases.maxItems, 100);
-  assert.equal(spec.components.schemas.Artifact.properties.size.maximum, 104857600);
+  assert.equal(spec.components.schemas.Artifact.properties.size.maximum, 33554432);
   assert.equal(spec.components.schemas.SearchResponse.properties.items.maxItems, 100);
   assert.equal(spec.components.schemas.Pagination.properties.pageSize.maximum, 100);
   assert.equal(spec.components.schemas.NormalizedQuery.properties.q.maxLength, 200);
@@ -150,7 +150,7 @@ test("docs/plugin-directory-api-v2.md aligns with publish-contract.json and Open
 
   assert.ok(apiDoc.includes("application/java-archive"));
   assert.ok(apiDoc.includes("application/zip"));
-  assert.ok(apiDoc.includes("100 MiB"));
+  assert.ok(!apiDoc.includes("100 MiB"));
   assert.ok(apiDoc.includes("32 MiB"));
   assert.ok(apiDoc.includes("128 MiB"));
   assert.ok(apiDoc.includes("2,048"));
@@ -188,7 +188,7 @@ test("lib/i18n/submit-wizard.ts and lib/i18n/submission-errors.ts wizard copy al
   assert.equal(dropzoneHints.length, 4, "Expected 4 localized directDropzoneHint entries");
   for (const hint of dropzoneHints) {
     assert.ok(hint.includes("128 MiB"), `directDropzoneHint missing 128 MiB: ${hint}`);
-    assert.ok(hint.includes("100 MiB"), `directDropzoneHint missing 100 MiB: ${hint}`);
+    assert.ok(!hint.includes("100 MiB"), `directDropzoneHint still mentions 100 MiB: ${hint}`);
     assert.ok(hint.includes("32 MiB"), `directDropzoneHint missing 32 MiB: ${hint}`);
     assert.ok(hint.includes("2,048"), `directDropzoneHint missing 2,048: ${hint}`);
     assert.ok(hint.includes("16 MiB"), `directDropzoneHint missing 16 MiB: ${hint}`);
@@ -199,7 +199,7 @@ test("lib/i18n/submit-wizard.ts and lib/i18n/submission-errors.ts wizard copy al
   ].map((m) => m[1]);
   assert.equal(tooLargeMsgs.length, 4, "Expected 4 localized package_too_large entries");
   for (const msg of tooLargeMsgs) {
-    assert.ok(msg.includes("100 MiB"), `package_too_large missing 100 MiB: ${msg}`);
+    assert.ok(!msg.includes("100 MiB"), `package_too_large still mentions 100 MiB: ${msg}`);
     assert.ok(msg.includes("32 MiB"), `package_too_large missing 32 MiB: ${msg}`);
     assert.ok(msg.includes("128 MiB"), `package_too_large missing 128 MiB: ${msg}`);
     assert.ok(msg.includes("2,048"), `package_too_large missing 2,048: ${msg}`);

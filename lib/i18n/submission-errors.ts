@@ -26,7 +26,7 @@ const submissionErrorsCopy: Record<Language, SubmissionErrorsCopy> = {
       "릴리스 자산 다운로드 호스트가 신뢰할 수 있는 GitHub 도메인이 아닙니다.",
     redirect_limit_exceeded: "다운로드 리디렉션 횟수 제한을 초과했습니다.",
     artifact_size_invalid:
-      "플러그인 자산 크기가 허용 범위(.jar 100 MiB / Python .zip 32 MiB)를 벗어났습니다.",
+      "플러그인 자산 크기가 허용 범위(.jar / Python .zip 최대 32 MiB)를 벗어났습니다.",
     artifact_hash_conflict:
       "동일 버전의 호스팅 릴리스가 이미 다른 바이트로 존재합니다. plugin.json 버전을 올려 주세요.",
     tag_resolution_failed: "릴리스 태그의 40자리 커밋 SHA를 확인할 수 없습니다.",
@@ -38,7 +38,7 @@ const submissionErrorsCopy: Record<Language, SubmissionErrorsCopy> = {
       "tar.gz 압축은 지원되지 않습니다. .jar, .zip 또는 폴더를 직접 업로드해 주세요.",
     empty_package: "업로드된 패키지가 비어 있습니다.",
     package_too_large:
-      "업로드된 패키지가 허용 한도(Java .jar 100 MiB, Python .zip 32 MiB 압축 / 128 MiB 압축 해제 / 2,048개 항목 / plugin.json 64 KiB)를 초과했습니다.",
+      "업로드된 패키지가 허용 한도(Java .jar 32 MiB, Python .zip 32 MiB 압축 / 128 MiB 압축 해제 / 2,048개 항목 / plugin.json 64 KiB)를 초과했습니다.",
     invalid_archive_format: "올바른 .jar 또는 .zip 아카이브 파일이 아닙니다.",
     ambiguous_nested_jars:
       "압축 파일/폴더 안에 여러 개의 플러그인 .jar가 있습니다. 제출할 .jar 하나만 선택해 주세요.",
@@ -85,7 +85,7 @@ const submissionErrorsCopy: Record<Language, SubmissionErrorsCopy> = {
     untrusted_download_host: "Release download redirected to an untrusted host.",
     redirect_limit_exceeded: "Release download exceeded the redirect limit.",
     artifact_size_invalid:
-      "Plugin asset size is outside the allowed range (<= 100 MiB for .jar, <= 32 MiB for Python .zip).",
+      "Plugin asset size is outside the allowed range (<= 32 MiB for .jar and Python .zip).",
     artifact_hash_conflict:
       "A hosted release for this version already exists with different bytes. Bump the version in plugin.json first.",
     tag_resolution_failed: "Could not resolve the 40-character commit SHA for this release tag.",
@@ -97,7 +97,7 @@ const submissionErrorsCopy: Record<Language, SubmissionErrorsCopy> = {
       "Gzip/tar archives are not supported. Please upload a .jar file, a .zip archive, or drop the unpacked plugin folder directly.",
     empty_package: "Uploaded package contains no plugin files.",
     package_too_large:
-      "Uploaded package exceeds the allowed limits (Java .jar <= 100 MiB; Python .zip <= 32 MiB compressed, 128 MiB uncompressed, 2,048 entries, 64 KiB plugin.json).",
+      "Uploaded package exceeds the allowed limits (Java .jar <= 32 MiB; Python .zip <= 32 MiB compressed, 128 MiB uncompressed, 2,048 entries, 64 KiB plugin.json).",
     invalid_archive_format: "Uploaded file is not a valid .jar or .zip archive.",
     ambiguous_nested_jars:
       "Multiple plugin .jar files were found inside the archive/folder. Please upload only the target .jar file.",
@@ -142,7 +142,7 @@ const submissionErrorsCopy: Record<Language, SubmissionErrorsCopy> = {
     github_api_error: "GitHub API 调用失败，请稍后重试。",
     untrusted_download_host: "Release 下载重定向到了不受信任的主机。",
     redirect_limit_exceeded: "Release 资产下载重定向次数超出安全限制。",
-    artifact_size_invalid: "插件资产大小超出允许范围（.jar <= 100 MiB，Python .zip <= 32 MiB）。",
+    artifact_size_invalid: "插件资产大小超出允许范围（.jar 与 Python .zip 均须 <= 32 MiB）。",
     artifact_hash_conflict:
       "该版本的托管 Release 已存在且文件内容不同，请先在 plugin.json 中升级版本号后再提交。",
     tag_resolution_failed: "无法解析该 Release Tag 对应的 40 位提交 SHA。",
@@ -153,7 +153,7 @@ const submissionErrorsCopy: Record<Language, SubmissionErrorsCopy> = {
       "暂不支持 tar.gz 压缩格式；请直接上传 .jar、.zip 或解压后的插件文件夹。",
     empty_package: "上传的文件或文件夹为空，未找到有效插件文件。",
     package_too_large:
-      "上传的插件包超出允许上限（Java .jar <= 100 MiB；Python .zip <= 32 MiB 压缩、128 MiB 解压、2,048 个条目、64 KiB plugin.json）。",
+      "上传的插件包超出允许上限（Java .jar <= 32 MiB；Python .zip <= 32 MiB 压缩、128 MiB 解压、2,048 个条目、64 KiB plugin.json）。",
     invalid_archive_format: "上传的文件不是有效的 .jar 或 .zip 压缩归档。",
     ambiguous_nested_jars:
       "压缩包或文件夹内检测到多个插件 .jar 文件，请仅选择您需要提交的那一个 .jar 文件。",
@@ -198,7 +198,7 @@ const submissionErrorsCopy: Record<Language, SubmissionErrorsCopy> = {
     untrusted_download_host: "ダウンロードリダイレクト先が信頼されたホストではありません。",
     redirect_limit_exceeded: "ダウンロードのリダイレクト回数が上限を超えました。",
     artifact_size_invalid:
-      "アセットサイズが許可範囲外です（.jar は 100 MiB 以下、Python .zip は 32 MiB 以下）。",
+      "アセットサイズが許可範囲外です（.jar および Python .zip は 32 MiB 以下）。",
     artifact_hash_conflict:
       "同じバージョンのホスティング済みリリースが異なる内容で既に存在します。plugin.json のバージョンを上げてください。",
     tag_resolution_failed: "リリースタグの 40 文字コミット SHA を解決できませんでした。",
@@ -210,7 +210,7 @@ const submissionErrorsCopy: Record<Language, SubmissionErrorsCopy> = {
       "tar.gz 形式はサポートされていません。.jar、.zip、または解凍済みフォルダをアップロードしてください。",
     empty_package: "アップロードされたパッケージに有効なファイルがありません。",
     package_too_large:
-      "アップロードされたパッケージが上限を超えています（Java .jar は 100 MiB 以下、Python .zip は圧縮 32 MiB・展開後 128 MiB・2,048 エントリ・plugin.json 64 KiB 以下）。",
+      "アップロードされたパッケージが上限を超えています（Java .jar は 32 MiB 以下、Python .zip は圧縮 32 MiB・展開後 128 MiB・2,048 エントリ・plugin.json 64 KiB 以下）。",
     invalid_archive_format: "有効な .jar または .zip アーカイブではありません。",
     ambiguous_nested_jars:
       "複数のプラグイン .jar が検出されました。提出する .jar ファイル 1 つだけを選択してください。",

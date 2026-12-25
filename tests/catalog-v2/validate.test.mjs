@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  DEFAULT_PUBLISH_MAX_ARTIFACT_SIZE,
   MAX_ARTIFACT_SIZE,
   MAX_CATALOG_BYTES,
   MAX_SIGNATURE_BYTES,
@@ -9,6 +10,7 @@ import {
   loadTrustedKeys,
   parseStrictJson,
   parseStrictJsonBytes,
+  resolvePublishMaxArtifactSize,
   validateCatalogBytes,
   validateEnvelopeBytes,
   validateParsedCatalog,
@@ -385,6 +387,54 @@ test("artifact bounds: hashes, size, media type, file name, URL scheme", () => {
     );
     assert.ok(errors.length > 0, `expected rejection for ${JSON.stringify(artifact)}`);
   }
+});
+
+test("artifact size contract is unified at 32 MiB with optional lower publish gate", () => {
+  const sixteenMiB = 16 * 1024 * 1024;
+  const thirtyTwoMiB = 32 * 1024 * 1024;
+  assert.equal(MAX_ARTIFACT_SIZE, thirtyTwoMiB);
+  assert.equal(DEFAULT_PUBLISH_MAX_ARTIFACT_SIZE, thirtyTwoMiB);
+
+  // resolvePublishMaxArtifactSize defaults to 32 MiB (aligned with preflight & validate:directory),
+  // allows lowering to e.g. 16 MiB, and rejects >32 MiB or invalid inputs.
+  assert.deepEqual(resolvePublishMaxArtifactSize(undefined), { ok: true, maxBytes: thirtyTwoMiB });
+  assert.deepEqual(resolvePublishMaxArtifactSize(""), { ok: true, maxBytes: thirtyTwoMiB });
+  assert.deepEqual(resolvePublishMaxArtifactSize(String(sixteenMiB)), {
+    ok: true,
+    maxBytes: sixteenMiB,
+  });
+  assert.deepEqual(resolvePublishMaxArtifactSize(String(thirtyTwoMiB)), {
+    ok: true,
+    maxBytes: thirtyTwoMiB,
+  });
+  assert.equal(resolvePublishMaxArtifactSize(String(thirtyTwoMiB + 1)).ok, false);
+  assert.equal(resolvePublishMaxArtifactSize("0").ok, false);
+  assert.equal(resolvePublishMaxArtifactSize("abc").ok, false);
+
+  const base = makeRelease().artifact;
+  const makeSizedBytes = (size) =>
+    Buffer.from(
+      JSON.stringify(
+        makeCatalog({
+          plugins: [makePlugin({ releases: [makeRelease({ artifact: { ...base, size } })] })],
+        }),
+      ),
+    );
+
+  // Default catalog validation accepts 16 MiB and 32 MiB, rejects 32 MiB + 1.
+  assert.equal(validateCatalogBytes(makeSizedBytes(sixteenMiB)).ok, true);
+  assert.equal(validateCatalogBytes(makeSizedBytes(thirtyTwoMiB)).ok, true);
+  assert.equal(validateCatalogBytes(makeSizedBytes(thirtyTwoMiB + 1)).ok, false);
+
+  // Phased 16 MiB publish gate accepts 16 MiB and rejects 16 MiB + 1.
+  assert.equal(
+    validateCatalogBytes(makeSizedBytes(sixteenMiB), { maxArtifactSize: sixteenMiB }).ok,
+    true,
+  );
+  assert.equal(
+    validateCatalogBytes(makeSizedBytes(sixteenMiB + 1), { maxArtifactSize: sixteenMiB }).ok,
+    false,
+  );
 });
 
 test("publishedAt rejects rollover, non-UTC, and garbage", () => {

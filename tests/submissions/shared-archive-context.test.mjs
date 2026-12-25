@@ -447,10 +447,10 @@ test("non-passthrough repacked archive parses central directory once and avoids 
 });
 
 test("large passthrough .jar avoids inflating multi-MiB resource blobs during normalization and preflight", async () => {
-  // Build 8 x 5 MiB = 40 MiB of incompressible-enough-for-ratio-cap resource entries (stored, method 0)
+  // Build 5 x 5 MiB = 25 MiB of incompressible-enough-for-ratio-cap resource entries (stored, method 0)
   const chunk = Buffer.alloc(5 * 1024 * 1024, 0x41);
   const largeResources = [];
-  for (let i = 0; i < 8; i += 1) {
+  for (let i = 0; i < 5; i += 1) {
     largeResources.push({ name: `assets/blob-${i}.bin`, data: chunk, method: 0 });
   }
   const descriptor = {

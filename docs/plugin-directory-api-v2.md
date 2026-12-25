@@ -94,7 +94,7 @@ Limits:
 
 A publisher increments `catalogVersion` for every semantic catalog change. Rebuilding identical bytes MUST NOT increment it.
 
-Within a catalog, plugin IDs and slugs are unique and release versions are unique within a plugin. Every artifact URL is immutable. Hashes are lowercase SHA-256. Each artifact is either a Java `.jar` (`artifact.fileName` ends in `.jar`, media type `application/java-archive`, size 1 through 100 MiB inclusive) or a Python `.zip` (`artifact.fileName` ends in `.zip`, media type `application/zip`, size 1 through 32 MiB inclusive, at most 128 MiB uncompressed and 2,048 entries).
+Within a catalog, plugin IDs and slugs are unique and release versions are unique within a plugin. Every artifact URL is immutable. Hashes are lowercase SHA-256. Each artifact is either a Java `.jar` (`artifact.fileName` ends in `.jar`, media type `application/java-archive`, size 1 through 32 MiB inclusive) or a Python `.zip` (`artifact.fileName` ends in `.zip`, media type `application/zip`, size 1 through 32 MiB inclusive, at most 128 MiB uncompressed and 2,048 entries).
 
 The detached envelope is:
 
@@ -174,7 +174,7 @@ A yanked release remains identifiable in the signed catalog but MUST NOT be offe
 Before publication, every release must be backed by a strictly inspected Java `.jar` or Python `.zip` artifact. The publisher requires:
 
 - artifact SHA-256 and byte length equal `artifact.sha256` and `artifact.size`;
-- for Java `.jar` (`application/java-archive`, up to 100 MiB compressed, 400 MiB uncompressed, 65,536 entries): exactly one `META-INF/turboism/plugin.json` (at most 1 MiB) with `schemaVersion` 3, 4, or 5;
+- for Java `.jar` (`application/java-archive`, up to 32 MiB compressed, 128 MiB uncompressed, 65,536 entries): exactly one `META-INF/turboism/plugin.json` (at most 1 MiB) with `schemaVersion` 3, 4, or 5;
 - for Python `.zip` (`application/zip`, up to 32 MiB compressed, 128 MiB uncompressed, 2,048 entries): exactly one `plugin.json` (at most 64 KiB) at archive root or inside a single top-level folder, with `schemaVersion` 2, 3, 4, or 5, case-insensitive `language` `"py"` or `"python"`, and valid PEP 440 `python.requiresPython` when declared;
 - descriptor SHA-256 equals `artifact.descriptorSha256`;
 - descriptor ID and version equal plugin ID and release version;

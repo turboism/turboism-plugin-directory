@@ -404,26 +404,26 @@ export function PluginDetailView({
         </div>
 
         <div className="flex flex-wrap items-center gap-3 mb-4">
-          {protocolUri && (
-            <a
-              href={protocolUri}
-              onClick={() => setProtocolHintVisible(true)}
-              className="inline-flex items-center gap-2 rounded-full bg-[var(--tb-violet)] text-white px-5 py-2.5 text-sm font-medium shadow-sm hover:bg-[var(--tb-deep)] transition-colors"
-            >
-              <ArrowUpRight size={15} aria-hidden="true" />
-              {copy.openInTurboism}
-            </a>
-          )}
           <a
             href={activeRelease?.downloadUrl ?? plugin.recommendedDownloadUrl}
             target="_blank"
             rel="noreferrer"
             onClick={handleDetailDownload}
-            className="inline-flex items-center gap-2 rounded-full border border-[var(--tb-border)] bg-white text-[var(--tb-ink)] px-5 py-2.5 text-sm font-medium hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)] transition-colors"
+            className="inline-flex items-center gap-2 rounded-full bg-[var(--tb-violet)] text-white px-5 py-2.5 text-sm font-medium shadow-sm hover:bg-[var(--tb-deep)] transition-colors"
           >
             <Download size={15} aria-hidden="true" />
             {isZipArchive ? copy.downloadZip : copy.downloadJar}
           </a>
+          {protocolUri && (
+            <a
+              href={protocolUri}
+              onClick={() => setProtocolHintVisible(true)}
+              className="inline-flex items-center gap-2 rounded-full border border-[var(--tb-border)] bg-white text-[var(--tb-ink)] px-5 py-2.5 text-sm font-medium hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)] transition-colors"
+            >
+              <ArrowUpRight size={15} aria-hidden="true" />
+              {copy.openInTurboism}
+            </a>
+          )}
           {plugin.releases.length > 0 && (
             <div className="relative inline-flex items-center">
               <label htmlFor="plugin-version-selector" className="sr-only">

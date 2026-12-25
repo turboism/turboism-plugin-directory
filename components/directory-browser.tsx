@@ -970,6 +970,7 @@ function PluginCard({
       : "text-violet-700 bg-violet-50 border-violet-200";
   const formattedDownloads = formatMetricCount(metric.downloads);
   const formattedLikes = formatMetricCount(metric.likes);
+  const protocolUri = buildTurboismPluginUri(plugin.id);
 
   return (
     <article
@@ -1071,25 +1072,25 @@ function PluginCard({
           />
         </div>
         <div className="flex flex-wrap items-center justify-end gap-1.5">
-          {buildTurboismPluginUri(plugin.id) && (
-            <a
-              href={buildTurboismPluginUri(plugin.id) ?? undefined}
-              className="inline-flex items-center gap-1 rounded-full bg-[var(--tb-violet)] text-white px-3 py-1.5 text-xs font-medium shadow-sm hover:bg-[var(--tb-deep)] transition-colors whitespace-nowrap shrink-0"
-            >
-              <ArrowUpRight size={13} aria-hidden="true" />
-              {copy.openInTurboism}
-            </a>
-          )}
           <a
             href={plugin.recommendedDownloadUrl}
             target="_blank"
             rel="noreferrer"
             onClick={() => onDownload?.(plugin.id)}
-            className="inline-flex items-center gap-1 rounded-full border border-[var(--tb-border)] bg-white text-[var(--tb-ink)] px-3 py-1.5 text-xs font-medium hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)] transition-colors whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1 rounded-full bg-[var(--tb-violet)] text-white px-3 py-1.5 text-xs font-medium shadow-sm hover:bg-[var(--tb-deep)] transition-colors whitespace-nowrap shrink-0"
           >
             <Download size={13} aria-hidden="true" />
             {isZipDownload ? copy.downloadZip : copy.downloadJar}
           </a>
+          {protocolUri && (
+            <a
+              href={protocolUri}
+              className="inline-flex items-center gap-1 rounded-full border border-[var(--tb-border)] bg-white text-[var(--tb-ink)] px-3 py-1.5 text-xs font-medium hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)] transition-colors whitespace-nowrap shrink-0"
+            >
+              <ArrowUpRight size={13} aria-hidden="true" />
+              {copy.openInTurboism}
+            </a>
+          )}
         </div>
       </div>
       {likeError && (

@@ -16,9 +16,10 @@ import {
   SITE_ORIGIN,
   TITLE_TEMPLATE,
   buildDirectoryJsonLd,
+  serializeJsonLd,
 } from '@/lib/seo';
 
-const directoryJsonLd = JSON.stringify(buildDirectoryJsonLd());
+const directoryJsonLd = serializeJsonLd(buildDirectoryJsonLd());
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_ORIGIN),
@@ -53,7 +54,11 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         <LanguageProvider>
           <SiteHeader />
           <AnnouncementBanner />
-          <main className="tb-directory-main flex-1 relative z-10 pt-20">
+          <main
+            id="main-content"
+            tabIndex={-1}
+            className="tb-directory-main flex-1 relative z-10 pt-20"
+          >
             <SiteActions />
             {children}
           </main>

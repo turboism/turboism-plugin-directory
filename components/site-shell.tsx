@@ -1,8 +1,11 @@
 "use client";
-import { BrandHeader, BrandLanguage } from "@/brand/shell";
+import { BrandFooter, BrandHeader, BrandLanguage } from "@/brand/shell";
 import { useLanguage } from "@/components/language-provider";
 import { PublisherAuthBar } from "@/components/publisher-auth-bar";
-export { BrandFooter as SiteFooter } from "@/brand/shell";
+export function SiteFooter() {
+  const { language } = useLanguage();
+  return <BrandFooter locale={language} />;
+}
 export function SiteHeader() {
   const { language, setLanguage } = useLanguage();
   return (

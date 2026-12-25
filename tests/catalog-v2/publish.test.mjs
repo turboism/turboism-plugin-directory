@@ -790,11 +790,12 @@ test("publisher workflow static assertions: trigger, guard, permissions, environ
   assert.match(workflow, /environment:\s*catalog-signing/);
   assert.match(workflow, /runs-on:\s*ubuntu-24\.04\n\s+timeout-minutes:\s*\d+/);
   assert.match(workflow, /timeout-minutes:\s*30/);
-  // Exactly the two pinned actions, nothing else.
+  // Exactly the three pinned actions, nothing else.
   const uses = [...workflow.matchAll(/^\s*uses:\s*(\S+)/gm)].map((m) => m[1]);
   assert.deepEqual(uses, [
     "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
     "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
+    "actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
   ]);
   // Permissions block: contents: write ONLY.
   const permissions = workflow.match(/permissions:\n((?:[ \t]+\S[^\n]*\n)+)/);
@@ -839,20 +840,43 @@ test("publisher workflow static assertions: trigger, guard, permissions, environ
       `step "${step.name}" must not access the key or the secret`,
     );
   }
-  // Gates run before the publisher; publisher uses the committed
-  // source/manifest/allowlist, the fixed keyId, and out public/api/v2.
-  for (const gate of [
-    "npm test",
-    "npm run validate:directory",
-    "npm run typecheck",
-    "npm run lint",
-    "npm run build",
-  ]) {
-    assert.ok(
-      workflow.indexOf(gate) < workflow.indexOf("publish.mjs"),
-      `${gate} must run before publish`,
-    );
-  }
+  // Dependency installation and repository gates must never be skipped on push.
+  const installStep = stepBlocks.find((s) => s.name === "Install dependencies");
+  const gatesStep = stepBlocks.find((s) => s.name === "Run repository gates");
+  assert.ok(installStep, "Install dependencies step must exist");
+  assert.ok(gatesStep, "Run repository gates step must exist");
+  assert.doesNotMatch(
+    installStep.body,
+    /^\s*if:/m,
+    "Install dependencies must run on both push and workflow_dispatch",
+  );
+  assert.doesNotMatch(
+    gatesStep.body,
+    /^\s*if:/m,
+    "Run repository gates must run on both push and workflow_dispatch",
+  );
+  assert.match(gatesStep.body, /npm run release:check/);
+  assert.match(gatesStep.body, /npm run build/);
+  // Post-generation gates run after publish, allowed-path verification, and diff
+  // hygiene checks, and strictly before committing/pushing to main.
+  const publishStepIndex = stepBlocks.findIndex(
+    (s) => s.name === "Publish the catalog/signature pair",
+  );
+  const allowedPathsIndex = stepBlocks.findIndex(
+    (s) => s.name === "Verify only the allowed paths changed",
+  );
+  const diffHygieneIndex = stepBlocks.findIndex((s) => s.name === "Check diff hygiene");
+  const gatesStepIndex = stepBlocks.findIndex((s) => s.name === "Run repository gates");
+  const commitStepIndex = stepBlocks.findIndex(
+    (s) => s.name === "Commit the generated pair and push to main",
+  );
+  assert.ok(
+    publishStepIndex < allowedPathsIndex &&
+      allowedPathsIndex < diffHygieneIndex &&
+      diffHygieneIndex < gatesStepIndex &&
+      gatesStepIndex < commitStepIndex,
+    "Run repository gates must execute after publish/path/diff checks and before commit/push",
+  );
   assert.match(publishBlock.body, /--catalog catalog\/v2\/catalog\.json/);
   assert.match(publishBlock.body, /--jars "\$RUNNER_TEMP\/market-jars\/jars\.json"/);
   assert.match(publishBlock.body, /--key-id turboism-official-v1/);
@@ -955,7 +979,7 @@ test("publisher workflow static assertions: automated lane inputs, all-or-none g
   }
   // Turboism core dispatches this exact Provider workflow/ref with these exact
   // JSON input names; keep the protected source-lane contract visible here.
-  assert.match(workflow, /workflow_dispatch ONLY/);
+  assert.match(workflow, /Triggered ONLY by workflow_dispatch \(guarded to refs\/heads\/main\)/);
   assert.match(workflow, /\.github\/workflows\/publish-selected-plugins\.yml on main/);
   assert.match(workflow, /this exact workflow filename\/ref and input set/);
   assert.match(workflow, /source_run_id, source_sha, and/);
@@ -1114,4 +1138,17 @@ test("publisher workflow static assertions: automated lane inputs, all-or-none g
   assert.match(commit.body, /git push origin HEAD:refs\/heads\/main/);
   assert.match(commit.body, /https:\/\/api\.vercel\.com\/v1\/integrations\/deploy\//);
   assert.doesNotMatch(commit.body, /--force|\s-f\s/);
+});
+
+test("CI workflow does not ignore catalog/v2/submissions/** on pull_request or push", () => {
+  const ciWorkflow = readFileSync(path.join(ROOT, ".github", "workflows", "ci.yml"), "utf8");
+  const onBlock = ciWorkflow.match(/^on:\n((?:[ \t]+\S[^\n]*\n?)*)/m);
+  assert.ok(onBlock, "ci.yml on: trigger block must be present");
+  assert.match(onBlock[1], /pull_request:/);
+  assert.match(onBlock[1], /push:/);
+  assert.doesNotMatch(
+    onBlock[1],
+    /catalog\/v2\/submissions/,
+    "ci.yml must not ignore catalog/v2/submissions/** on pull_request or push",
+  );
 });

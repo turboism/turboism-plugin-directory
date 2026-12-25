@@ -1,0 +1,916 @@
+
+> turboism-plugin-directory@0.1.0 release:check
+> node scripts/run-release-check.mjs
+
+
+=== [FAIL] test (84.22s) ===
+
+> turboism-plugin-directory@0.1.0 test
+> node --test "tests/**/*.test.mjs"
+
+✔ shared two-color focus utility is defined in app/globals.css without editing brand.css (62.9596ms)
+✔ StatusBanner, LiveRegion, and IconButton primitives satisfy WCAG 2.2 ARIA and target size contracts (144.9332ms)
+✔ submit-wizard.tsx removes all focus:outline-none and adopts StatusBanner and tb-focus-ring (38.7272ms)
+✔ directory-browser.tsx adopts LiveRegion, StatusBanner, IconButton, and tb-focus-ring (30.3454ms)
+✔ publisher-dashboard.tsx adopts StatusBanner with onDismiss and leaves announcement-banner.tsx intact (97.5359ms)
+✔ publisher-sign-in-gate.tsx adopts StatusBanner for loading and OAuth warning states (34.1546ms)
+✔ directory-browser.tsx avoids prohibited aria-label on spans/divs, enforces like button target size and Label in Name, and localizes labels (13.7362ms)
+✔ language-provider.tsx defines localized accessibility copy keys across all four locales (52.2578ms)
+✔ provider icons module exports GitHub, Discord, and Google marks as decorative SVGs (2.5759ms)
+✔ sign-in modal labels each provider with its brand mark instead of the generic arrow (130.0078ms)
+✔ unauthenticated submit entry opens the sign-in modal instead of routing to /submit (0.296ms)
+✔ submit page offers every configured sign-in provider (0.3044ms)
+✔ submit page disables the GitHub release import for non-GitHub sessions (0.3326ms)
+✔ GitHub import copy is localized and the tags hint accepts Chinese commas (0.2058ms)
+✔ tag overrides split on both ASCII and Chinese commas (79.5082ms)
+migrate-artifact-urls: migrated 1 release URL(s) to plugins-0.67.0; catalogVersion 2 -> 3; wrote C:\Users\Tan\AppData\Local\Temp\combined-releases-test-L4YRvU\migrated-catalog.json
+downloading dev.turboism.plugin.sample@0.67.0 from http://127.0.0.1:51492/turboism/turboism-plugin-directory/releases/download/plugin-sample-v0.67.0/sample-0.67.0.jar...
+✔ combinedReleaseTag and title resolve framework version or fallback to revision (49.1285ms)
+✔ generateCombinedReleaseBody lists plugin id, version, and SHA-256 in markdown table (1.1276ms)
+✔ migrate-artifact-urls repoints matching releases to combined release and bumps catalogVersion (344.6959ms)
+✔ buildMigrationPlan builds canonical plan and markdown body from the immutable pre-migration snapshot (114.5446ms)
+✔ assertUrlOnlyDiff passes on valid URL migration and rejects non-URL changes (352.486ms)
+verified dev.turboism.plugin.sample@0.67.0 (527 bytes, sha256: 8e3cb00c30adbf87..., descriptorSha256: 2e41d1da1a959373...)
+downloaded and verified 1 JAR(s); manifest written to C:\Users\Tan\AppData\Local\Temp\combined-releases-test-3zasu9\jars.json
+[DRY RUN] Target tag: plugins-0.67.0
+[DRY RUN] Release title: Turboism plugins · 0.67.0
+[DRY RUN] Planned assets to stage into combined release (1 total):
+  - sample-0.67.0.jar (527 bytes, sha256: 8e3cb00c30adbf87068b7751442096560e5fb528ff4442fa2125a12369874ea1) from C:\Users\Tan\AppData\Local\Temp\combined-releases-test-gYmXPF\sample-0.67.0.jar
+[DRY RUN] Release body preview:
+| Plugin ID | Version | SHA-256 |
+|---|---|---|
+| `dev.turboism.plugin.sample` | `0.67.0` | `8e3cb00c30adbf87068b7751442096560e5fb528ff4442fa2125a12369874ea1` |
+[DRY RUN] No GitHub releases mutated or created.
+✔ downloadAndVerifyOldJars downloads, verifies integrity and bindings, and writes manifest (844.381ms)
+Release tag plugins-0.67.0 not found, creating new Release...
+created release plugins-0.67.0 -> https://github.com/turboism/turboism-plugin-directory/releases/tag/plugins-0.67.0
+uploading sample-0.67.0.jar (527 bytes) to release plugins-0.67.0...
+uploaded sample-0.67.0.jar
+verifying anonymous download of sample-0.67.0.jar from http://127.0.0.1:51494/download/plugins-0.67.0/sample-0.67.0.jar...
+asset sample-0.67.0.jar byte-identical verified (527 bytes, sha256: 8e3cb00c30adbf87068b7751442096560e5fb528ff4442fa2125a12369874ea1)
+all 1 asset(s) verified on combined release plugins-0.67.0
+resumed existing release plugins-0.67.0 -> https://github.com/turboism/turboism-plugin-directory/releases/tag/plugins-0.67.0
+asset sample-0.67.0.jar already present on plugins-0.67.0, checking byte-identity...
+verifying anonymous download of sample-0.67.0.jar from http://127.0.0.1:51494/download/plugins-0.67.0/sample-0.67.0.jar...
+asset sample-0.67.0.jar byte-identical verified (527 bytes, sha256: 8e3cb00c30adbf87068b7751442096560e5fb528ff4442fa2125a12369874ea1)
+all 1 asset(s) verified on combined release plugins-0.67.0
+polling http://127.0.0.1:51497/api/v2/catalog.json for catalogVersion >= 3 (timeout 5s, interval 0.1s)...
+✔ syncCombinedRelease creates release, uploads asset, re-downloads anonymously, and resumes idempotently (238.958ms)
+current live catalogVersion: 2 (looking for 3)
+current live catalogVersion: 3 (looking for 3)
+production catalogVersion 3 is live!
+polling http://127.0.0.1:51497/api/v2/catalog.json for catalogVersion >= 99 (timeout 0.3s, interval 0.1s)...
+current live catalogVersion: 3 (looking for 99)
+✔ pollProductionLive resolves when expected catalogVersion appears and times out if not (258.2111ms)
+✔ migration workflow YAML parses cleanly and validates structure (848.5965ms)
+✔ migration workflow static assertions: trigger, concurrency, single-step key lifetime, dry-run safety (1.7617ms)
+✔ lib/directory.json is retired and current committed generation loads cleanly (676.7843ms)
+✔ populated signed generation projects latest active releases, 5 locales with fallbacks, Cubism versions, SHA-256, and download URLs (189.6021ms)
+✔ recommended release prefers stable over a newer preview and keeps the framework floor (0.5712ms)
+✔ recommended release falls back to the newest preview when no stable release exists (0.9267ms)
+✔ framework floor badge names the exact prerelease when no stable build provides the floor (3.7441ms)
+✔ plugin version label renders plain version without channel suffix (0.3267ms)
+✔ directory view preserves reviewed-third-party trust, forwards permissions, filters by trust, and normalizes basePath (56.7811ms)
+✔ live visibility overrides hide and restore third-party plugins immediately across listing, detail, and legacy API (376.3469ms)
+✔ resolveExternalPluginLink hides empty, brand-placeholder, and directory-host fallback URLs on third-party plugins (0.5891ms)
+✔ collectCategoryCounts and collectTagCounts aggregate counts sorted descending with alphabetical tie-breakers (0.8863ms)
+✔ comparePluginReleases reports side-by-side differences across framework floor, Cubism, permissions, dependencies, and SHA-256 (1.0787ms)
+✔ importing lib/directory.ts does not eagerly load disk catalog and loads/caches snapshot on demand (1681.8625ms)
+✔ loadDirectorySnapshot rejects oversized pointer files and bypasses cached snapshots (366.6737ms)
+✖ loadDirectorySnapshot rejects symlinked generation directories and bypasses cached snapshots (390.2927ms)
+✔ without a provisioned pair every endpoint fails closed with 503 catalog_unavailable (437.3226ms)
+✔ fail-closed errors never leak paths or stacks (158.571ms)
+✔ catalog endpoint serves exact identity bytes with v2 media type, ETag, and cache policy (238.1786ms)
+✔ signature endpoint serves exact envelope bytes (195.0924ms)
+✔ HEAD returns the same headers with no body and a Content-Length (206.3994ms)
+✔ If-None-Match returns 304 with no body on every endpoint (254.1985ms)
+✔ If-None-Match with a weak or star value also revalidates (180.4693ms)
+✔ Accept negotiation: version=1 and unrelated media types return 406 not_acceptable (217.6026ms)
+✔ search endpoint returns the canonical discovery response and 400 invalid_query with field (145.8515ms)
+✔ tampered deployed catalog fails closed with 500 catalog_invalid (220.3485ms)
+✔ a pair signed with a test-purpose key is rejected by production routes (185.4922ms)
+✔ the committed production allowlist carries exactly the reviewed turboism-official-v1 and v2 public keys (1.7955ms)
+✔ served catalog and signature form a verifiable pair (52.7257ms)
+✔ search with a yanked-only catalog still serves a valid response (188.1748ms)
+✔ catalog key order in deployed bytes is canonical and deterministic (397.1157ms)
+✔ hostile CATALOG_V2_* environment variables are NEVER consulted by routes (2213.1382ms)
+✔ HEAD mirrors GET for error responses: same status, Content-Length, no body (561.374ms)
+✔ Accept negotiation honors q=0, malformed qvalues, and requires vendor version=2 (725.5845ms)
+✖ generation pointer: missing, torn, escaping, and symlinked pointers fail closed (353.8342ms)
+✔ replacement and rollback: the pointer is the single atomic switch (783.1857ms)
+✔ publish staging refuses to overwrite an existing generation (323.2272ms)
+✔ verify-run proves the source run identity, polls to completion, and extracts exactly the artifact (3283.6833ms)
+✔ verify-run accepts publish-selected-plugins.yml (push or workflow_dispatch) and release.yml (workflow_dispatch) (14893.8443ms)
+✔ verify-run fails closed on forged run identity (repo/path/event/branch/SHA) (7287.0709ms)
+✔ verify-run fails on failed conclusion, missing artifact, ambiguity, and timeout (5259.5947ms)
+✔ verify-run follows only bounded same-approved-host redirects and rejects unapproved hops (4246.5431ms)
+✔ verify-run enforces the redirect hop cap (1774.5084ms)
+✔ redirect-safe fetch forbids an HTTPS downgrade before the downgraded request (4.4296ms)
+✔ verify-run rejects traversal, absolute-path, symlink, and oversize zip entries (7916.8332ms)
+✔ validate-bundle accepts the canonical bundle and writes a normalized manifest (305.4668ms)
+✔ validate-bundle accepts schemaVersion 4 descriptors and unbounded [a,) turboismApi ranges (276.7043ms)
+✔ validate-bundle rejects malformed, unknown-field, and duplicated sidecars (6885.2812ms)
+✔ validate-bundle rejects duplicate modules, plugin ids, and versions in one bundle (339.8855ms)
+✖ validate-bundle rejects symlink, missing, oversize, and extra bundle files, and sidecar/descriptor drift (182.6974ms)
+✔ sync-releases creates a release and uploads the asset once when the tag is absent (588.048ms)
+✔ sync-releases resumes a byte-identical release without uploading, and uploads a missing asset (668.4524ms)
+✔ sync-releases fails closed on differing bytes, drafts, and bad metadata (1310.0487ms)
+✔ ingest creates the first release with a single catalogVersion bump and is deterministic (497.1373ms)
+✔ ingest appends strictly higher versions retaining history and never removes other plugins (878.5562ms)
+✔ ingest rejects lower versions, same-version byte changes, and leaves the source untouched on failure (1103.0556ms)
+✔ ingest applies a same-version metadata semantic update without touching artifact/timestamps (552.0648ms)
+✔ ingest rejects forged or inconsistent release metadata (1127.142ms)
+✔ hydrate downloads every release asset, verifies bytes, and writes the publish manifest (194.2946ms)
+✔ hydrate reuses bundle bytes only on an exact match and fails on hash/size/redirect/status failures (1064.166ms)
+✖ hydrate rejects a symlinked bundle JAR on the reuse path and hydrates manual non-empty catalogs (134.7963ms)
+✔ verify-production proves identity encoding and reports honest zero JAR evidence for an empty catalog (174.3838ms)
+✔ verify-production rejects encoded catalog bytes, redirect escape, and hop overflow (686.6746ms)
+sign error: key: must be a valid PEM private key
+publish failed at signing: could not sign the staged catalog
+✔ e2e: first publish, update, retry/no-op, and rollback-on-failure through the real publisher (3454.6015ms)
+✔ R2: verify-run rejects a run without authoritative run_attempt and a non-conventional artifact name (320.5081ms)
+✔ R2: validate-bundle rejects a sidecar revision that is not the verified source SHA (128.1402ms)
+✔ R3: preflight accepts a clean bundle and writes nothing (333.1695ms)
+✔ R3: preflight rejects lower versions, identity conflicts, and same-version byte drift before any Release mutation (1459.8006ms)
+✔ R4: sync-releases never recreates or re-uploads an already-cataloged release (zero POSTs) (1197.0285ms)
+✔ R4: sync-releases fails closed when cataloged authoritative metadata conflicts with GitHub (828.4134ms)
+✔ R7: sync-releases rejects prerelease, name-mismatch, and duplicate canonical assets on existing releases (1207.0528ms)
+✔ R4/R3: an absent tag stays resumable only for a version not yet cataloged (zero POSTs on conflict) (858.2958ms)
+✔ R5: a strictly higher version refreshes plugin display/i18n/policy metadata while identity stays immutable (631.0199ms)
+✔ R6: top-level publishedAt never moves backward (704.0113ms)
+✔ T1: preflight rejects the 101st release of a plugin with zero API POSTs and a byte-identical catalog (324.1795ms)
+✔ T1: the plugin-count gate rejects the 10001st plugin before any mutation (pure, no I/O) (3.0959ms)
+✔ T1: preflight rejects a tentative catalog over the 5 MiB canonical body cap with zero API POSTs (626.0294ms)
+✔ T2: strict release-response booleans on resumed AND created releases (956.2652ms)
+✔ T3: forged release metadata is rejected before any catalog merge (source catalog unchanged) (1128.7587ms)
+✔ verify-run approves GitHub artifact result-storage redirects by exact host name (4.0703ms)
+✔ official release ingestion accepts a valid Python .zip artifact with application/zip mediaType (348.3018ms)
+✔ exact schema-v3 JAR binding succeeds (159.0889ms)
+✔ ordered-tag mismatch fails binding (45.7978ms)
+✔ category mismatch fails binding (281.3627ms)
+✔ descriptor id and version mismatches fail binding (351.4962ms)
+✔ descriptor schemaVersion outside 3-5 fails binding and schema 4-5 with unbounded API succeed (480.973ms)
+✔ JAR hash, size, and descriptor hash mismatches fail inspection (18.7957ms)
+✔ missing descriptor entry fails inspection (25.3547ms)
+✔ two descriptor entries fail inspection (134.9343ms)
+✔ path traversal entry names fail the strict JAR policy (23.2161ms)
+✔ non-ZIP input and truncated ZIPs fail without throwing (51.3788ms)
+✔ stored (method 0) descriptors are accepted (99.2385ms)
+✔ unsupported ZIP method fails inspection (21.6617ms)
+✔ descriptor larger than 1 MiB fails inspection (100.8229ms)
+✔ bounded central directory: inflated cdSize is rejected without walking (28.4ms)
+✔ normalization: omitted permission scope and dependency type/ordering bind after defaults (29.6477ms)
+✔ permission and dependency set mismatches fail binding (270.1508ms)
+✔ environment.requiresCubism disagreement fails binding (24.8071ms)
+✔ turboismApi disagreement fails binding (9.1055ms)
+✖ symlink and non-regular JAR paths fail inspection (4.8606ms)
+✔ size cap is enforced before reading via fstat (a >100 MiB file is rejected) (13.7185ms)
+✔ strict EOCD endpoint: trailing junk and comment-embedded fake signatures fail closed (117.7856ms)
+✔ multi-disk, ZIP64 markers, and encrypted entries fail inspection (340.9935ms)
+✔ local/central name, method, and flags must agree (468.6956ms)
+✔ descriptor bytes must equal the declared uncompressed size (111.094ms)
+✔ descriptor format must be exactly turboism.plugin.meta (289.5699ms)
+✔ empty descriptor tags bind to empty release tags (198.1515ms)
+✔ descriptor with duplicate JSON keys is rejected (182.7221ms)
+✔ central directory length and count must be exact (249.4564ms)
+✔ fs-guards: isPlainObject distinguishes plain objects from arrays, null, and primitives (1.3975ms)
+✖ fs-guards: readBoundedRegularFile reads valid files and rejects missing, symlink, directory, and oversize files (5.3178ms)
+✖ fs-guards: writeFileAtomic writes with 0o600, overwrites atomically, and cleans up temp files on failure (361.4154ms)
+✔ fs-guards: catalog, ownership, and submission manifest loaders validate and format errors (134.9229ms)
+✔ fs-guards: runCliIfMain invokes mainFn only when argv[1] resolves to metaUrl (1.2352ms)
+✔ http-guards: fail and usageError set expected error markers (0.3492ms)
+✔ http-guards: parseFlags and requireFlag enforce strict flag validation (0.8659ms)
+✔ http-guards: allowedRequestHosts enforces HTTPS and localhost-only HTTP without credentials (1.0178ms)
+✔ http-guards: uploadTarget and downloadTarget validate hosts and remapping (2.093ms)
+✔ http-guards: readResponseBounded enforces Content-Length, stream caps, null-body, and error modes (147.2325ms)
+✔ http-guards: fetchBounded uses injectable fetch transport and cancels body on non-OK status (0.7987ms)
+✔ migrate-combined-release re-exports preserve signatures and behavior (0.2069ms)
+✔ warm loadNeonSignedCatalog hits conditional query with 0 catalog_json bytes and reuses verified snapshot (450.711ms)
+✔ metadata changes (catalog_version, generation_id, updated_at, signature_json) miss in a single query and re-verify (792.0811ms)
+✔ tampered Neon snapshot after version change fails closed and never serves stale cached snapshot (183.5918ms)
+✖ trustedKeysFile rotation, symlink replacement, or deletion immediately invalidates cache and fails closed (808.3288ms)
+✔ updateNeonPluginVisibility writes through to local cache and ensureNeonStoreInitialized invalidates it (1208.5324ms)
+✖ write-through cache falls back to invalidation for symlink trustedKeysFile and invalidates sibling cache keys (661.5213ms)
+✔ options.sqlImpl bypasses cache and cache size is bounded to 8 entries (1131.9967ms)
+✔ loadLiveDirectorySnapshot caches projected DirectorySnapshot and re-projects on snapshot change (1186.2113ms)
+✔ loadVerifiedCurrentGeneration caches disk-fallback reads and fails closed on tampering or symlinked keys (521.5262ms)
+✔ serveLiveCatalog, serveLiveSignature, and serveLiveSearch preserve exact HTTP semantics on warm cache hits (495.6732ms)
+✔ loadLiveOwnershipClaims caches Neon plugin_visibility reads for 30s, deduplicates concurrent reads, and invalidates on invalidateLiveOwnershipCache or updateNeonPluginVisibility (1468.2954ms)
+✔ loadPluginMetricsMap caches by connection key within TTL, invalidates on download/like/visibility writes, and bypasses cache for injected sqlImpl (1562.733ms)
+✔ handleGetPluginMetrics separates public edge-cacheable anonymous responses from private personalized responses (100.3593ms)
+✔ PluginDetailPage starts loadFrameworkChannelHeads in parallel with resolveDetail (308.4499ms)
+✔ OpenAPI parses as 3.1 with the v2 title and server (2.5224ms)
+✔ every local $ref resolves (1.4774ms)
+✔ v2 endpoints exist with GET and HEAD and no v1 paths (0.2965ms)
+✔ media types are the exact v2 vendor types (0.2641ms)
+✔ error envelope codes match the contract (0.2647ms)
+✔ strict objects forbid additional properties (69.1468ms)
+✔ release classification is release-owned: no top-level category/tags on Plugin (0.3451ms)
+✔ limits in the OpenAPI match the implementation (0.5576ms)
+✔ Artifact schema allows both .jar and .zip filenames and media types (0.3747ms)
+✔ docs/plugin-directory-api-v2.md aligns with publish-contract.json and OpenAPI (407.5023ms)
+✔ components/language-provider.tsx wizard copy aligns with publish-contract.json across all 4 locales (3.2363ms)
+publish failed at binding: artifact for dev.turboism.plugin.project-inspector@0.1.0 must be a .jar or .zip file, got "C:\Users\Tan\AppData\Local\Temp\catalog-v2-publish-fUsEwj\plugin.tplugin"
+verify error: signature.signature: Ed25519 signature verification failed
+publish failed at verification: staged pair did not verify against the trusted allowlist
+publish failed at invariant: source catalogVersion 1 is not exactly current + 1 (1 + 1); equal, lower, or skipped versions fail before signing
+publish failed at invariant: source catalogVersion 3 is not exactly current + 1 (1 + 1); equal, lower, or skipped versions fail before signing
+publish failed at invariant: source catalogVersion 1 is not exactly current + 1 (2 + 1); equal, lower, or skipped versions fail before signing
+publish failed at invariant: malformed partial publication root: no current pointer but "C:\Users\Tan\AppData\Local\Temp\catalog-v2-publish-z5CQD8\partial" is not empty; initial publication is not allowed
+publish failed at invariant: malformed partial publication root: no current pointer but "C:\Users\Tan\AppData\Local\Temp\catalog-v2-publish-z5CQD8\stray" is not empty; initial publication is not allowed
+publish failed at invariant: the current pair is missing or torn (the current pointer is not a valid generation id); refusing to publish around it
+publish failed at invariant: the current pair failed production verification against the trusted allowlist; refusing to publish around it
+publish failed at invariant: cannot read the publication root (ENOTDIR); refusing to publish
+✔ publish pipeline publishes a verifiable pair for a descriptor-bound catalog (2047.7833ms)
+✔ publish refuses a .tplugin artifact and non-.jar manifest entries (1511.9071ms)
+✔ publish fails when the allowlist cannot verify the staged bytes (2071.5274ms)
+✔ publish --dry-run writes nothing (1653.5534ms)
+✔ replacement publishes a new generation and switches the pointer atomically (10466.9328ms)
+✔ injected fault before the pointer commit leaves the old generation served (769.459ms)
+✔ frozen invariant: identical bytes + same keyId is idempotent and writes nothing (1397.2812ms)
+✔ frozen invariant: identical bytes + a different keyId rotates the key at the same catalogVersion (979.8159ms)
+✔ frozen invariant: changed bytes must advance catalogVersion by exactly one; equal, lower, and skipped versions fail before writing (3629.9204ms)
+✔ frozen invariant: a malformed partial publication root is not treated as initial (833.6398ms)
+✔ frozen invariant: a torn or invalid current pair fails closed and is never overwritten (538.2931ms)
+✔ frozen invariant: a non-ENOENT root error fails closed before signing and writes nothing (284.2505ms)
+✔ publisher workflow static assertions: trigger, guard, permissions, environment, pins, timeout, and single-step key lifetime (2.8108ms)
+✔ publisher workflow static assertions: automated lane inputs, all-or-none gate, token scope, no-clobber, hydration, and allowed diff (5.4481ms)
+✔ defaults: page 1, pageSize 20, en, published-desc, empty filters (20.471ms)
+✔ unknown parameters return 400 invalid_query (0.8367ms)
+✔ duplicate scalar parameters return 400 even with equal values (0.6015ms)
+✔ repeated parameters normalize duplicates and are OR within a field (1.9918ms)
+✔ cross-field filters are AND (1.3305ms)
+✔ trust filter (0.9438ms)
+✔ channel filter selects the highest matching release (0.81ms)
+✔ category filter is release-owned and selects the highest matching release (0.3683ms)
+✔ tag filter uses release tags (0.2931ms)
+✔ turboismApi range filter (exact and half-open) (1.1401ms)
+✔ turboismApi range filter admits unbounded [a,) intervals (1.1706ms)
+✔ cubismVersion matches only Cubism-bound releases that list the exact Editor release (0.4444ms)
+✔ q normalization: trim, NFKC, lowercase, Unicode (4.497ms)
+✔ q over 200 Unicode code points returns 400 (0.4456ms)
+✔ q matching only release classification selects the release that contains the match (0.3205ms)
+✔ q matching a category token selects the matching release (3.4803ms)
+✔ q with another filter is AND (0.4708ms)
+✔ invalid values return 400 with the offending field (0.8973ms)
+✔ locale changes display fields and falls back to English (96.196ms)
+✔ sort: published-desc uses the selected release date with id tie-break (0.4104ms)
+✔ sort: updated-desc uses the most recent MATCHING candidate release (0.2954ms)
+✔ sort: name-asc and name-desc with locale display names (0.5176ms)
+✔ pagination edges (0.3301ms)
+✔ zero results have totalPages=0 and items=[] (0.1991ms)
+✔ yanked releases are never selected (1.2003ms)
+✔ releases with empty tags are valid, selectable, and never match q through tags (0.3864ms)
+✔ search items carry category/tags only inside latestCompatibleRelease (0.1858ms)
+✔ search response is deterministic across runs (2.3267ms)
+✔ search response uses canonical key order (0.4353ms)
+✔ runtime filter supports repeated java/python values, defaults omitted runtime to java, and rejects invalid values (0.6483ms)
+﹣ extractJarReadmes extracts en, ja, and zh READMEs with SHA-256 from live jar (2.808ms) # SKIP
+✔ sanitizeMarkdownSource strips YAML frontmatter and compatibility comment markers (0.5558ms)
+✔ renderSafeReadmeMarkdown prevents XSS and strips raw HTML (382.4839ms)
+✔ renderSafeReadmeMarkdown neutralizes nested-tag link bypasses and preserves inline link formatting (284.4483ms)
+✔ resolveLinkHref resolves relative links against GitHub repo and neutralizes unknown (1.4484ms)
+✔ renderSafeReadmeMarkdown allows images only from approved hosts (2.3497ms)
+✔ renderSafeReadmeMarkdown wraps tables in focusable scroll regions with captions and scope=col (176.1053ms)
+✔ renderSafeReadmeMarkdown adds keyboard focus and region labels to code blocks (2.937ms)
+✔ renderSafeReadmeMarkdown demotes headings from h1 to h2, caps at h6, and normalizes skipped levels (14.8096ms)
+✔ renderSafeReadmeMarkdown generates deterministic deduplicated heading IDs and resets state per parse (1.7318ms)
+✔ renderSafeReadmeMarkdown rewrites #anchor links for same-tab navigation with Violet V4 styling (9.21ms)
+✔ renderSafeReadmeMarkdown and resolveImageSrc resolve relative GitHub images with default and custom gitRef (13.2898ms)
+✔ deriveGitRefFromReleaseUrl extracts tag only when releaseUrl matches plugin repository (1.8607ms)
+✔ selectLocalizedReadme selects active locale and falls back to English (1.2596ms)
+✔ filterPlugins filters by author, license, category, tag, and search query (1.8291ms)
+✔ loadPluginReadmes loads extracted generation 2 readmes from disk (106.5009ms)
+✔ catalog validation accepts optional release.hotReload boolean (443.5852ms)
+✔ filterPlugins filters by selectedRuntime and defaults omitted runtime to java (0.41ms)
+✔ language-provider.tsx defines Python .zip install instructions and runtime labels across en, ko, zh, and ja (13.4244ms)
+✔ deterministic Ed25519 signing and verification round-trip (66.7643ms)
+✔ wrong key fails verification (2.5581ms)
+✔ tampered catalog bytes fail on the hash comparison (19.1136ms)
+✔ tampered signature fails verification (1.7015ms)
+✔ tampered catalogSha256 in the envelope fails (9.6122ms)
+✔ unknown key id fails before any signature work (1.4441ms)
+✔ normative order: unknown algorithm is rejected before key lookup (1.9494ms)
+✔ requireProduction rejects test-purpose keys (2.1259ms)
+✔ empty allowlist fails closed (1.7941ms)
+✔ signing rejects a non-Ed25519 key and a malformed catalog (319.9086ms)
+✔ verification order: catalog schema is validated only after signature passes (2.1106ms)
+✔ verify rejects oversized catalog and signature bytes (107.0188ms)
+✔ malformed signature input never throws (3.6877ms)
+✔ duplicate envelope keys and fatal UTF-8 reject before any signature work (7.9304ms)
+✔ oversized catalog input fails closed without throwing (normative order: envelope first) (21.1756ms)
+✔ signValidatedCatalogBytes and verifyCatalogSignatureBytes skip redundant catalog schema validation (3.0119ms)
+✔ default path helpers and MAX_OWNERSHIP_BYTES match expected runtime locations (1.6503ms)
+✖ readRegularFileStamp stamps regular files and rejects missing paths, directories, and symlinks (17.3254ms)
+✖ loadBundledOwnershipClaims parses valid files and fails closed on symlinks, oversized files, and invalid data (36.722ms)
+✖ computeVerifiedGenerationFingerprint enforces pointer caps, strict generation IDs, and symlink guards (492.6592ms)
+✔ empty catalog from the contract example validates (19.1368ms)
+✔ populated catalog with official category validates and preserves tag order (5.2467ms)
+✔ catalog localizations accept optional zh-Hant and ko in canonical order (5.9788ms)
+✔ unknown fields reject at every object level (1.8597ms)
+✔ canonical key order is enforced (3.7241ms)
+✔ missing required fields reject (0.594ms)
+✔ wrong format and schema version reject (1.5692ms)
+✔ duplicate plugin ids, slugs, and release versions reject (114.1801ms)
+✔ release versions must be strictly ascending (0.5503ms)
+✔ version grammar rejects prerelease and leading zeros (1.1898ms)
+✔ catalog body cap: 5 MiB (56367.753ms)
+✔ plugin count cap: 10,000 (unreachable through bytes; checked on the parsed object) (212.2213ms)
+✔ release count cap: 100 per plugin (8.9758ms)
+✔ tag bounds: count, length, duplicate, grammar; empty tags are valid (1.7301ms)
+✔ category bounds and grammar (1.181ms)
+✔ official trust requires a registered category; reviewed third-party accepts unknown valid tokens (2.6504ms)
+✔ requiresCubism / cubismVersions agreement (0.7708ms)
+✔ artifact bounds: hashes, size, media type, file name, URL scheme (1.9755ms)
+✔ publishedAt rejects rollover, non-UTC, and garbage (0.7776ms)
+✔ version range must be exact, bounded [a,b) with a < b, or unbounded [a,) (1.1398ms)
+✔ duplicate dependency and permission ids reject (0.6187ms)
+✔ malformed JSON and non-object roots reject without throwing (0.2469ms)
+✔ signature envelope: 16 KiB cap (0.1966ms)
+✔ signature envelope: unknown fields and bad signature bytes reject (0.5794ms)
+✔ strict JSON: duplicate object keys reject at every nesting level (0.9594ms)
+✔ fatal UTF-8: invalid byte sequences reject instead of being replaced (0.6574ms)
+✔ caps are enforced BEFORE parsing: oversized non-JSON reports the cap (1.8641ms)
+✔ artifact URL must be an exact GitHub releases download URL matching fileName (1.5728ms)
+✔ trusted-keys manifest: mandatory purpose, bounds, duplicate keys, and strict JSON (72.6466ms)
+✔ strict JSON: escaped duplicate keys and __proto__ keys (1.6488ms)
+✔ strict JSON: nesting depth boundary at 128 vs 129 (0.9852ms)
+✔ strict JSON: surrogates, unescaped control chars, overflow numbers, and trailing content (1.0437ms)
+✔ decodeUtf8Fatal singleton resets cleanly after fatal decode error (0.3808ms)
+✔ codePointLength matches spread code-point count for emojis and lone surrogates (1.4472ms)
+✔ Dialog wrapper uses @base-ui/react/dialog primitives (1.1147ms)
+✔ PublisherAuthBar uses Base UI Dialog and removes manual Escape listener (0.6298ms)
+✔ PublisherAuthBar renders disabled buttons for unconfigured Discord and Google OAuth providers (0.5084ms)
+✔ RootLayout owns the single main landmark and defines templated metadata title (5.7958ms)
+✔ DirectoryBrowser renders a visible localized h1 before h2 cards/empty states and PluginDetailView has no nested main (1.6448ms)
+✔ NotFound does not nest a second main landmark and renders an h1 (119.4896ms)
+✔ LanguageProvider defines localized directoryLabel strings for all supported locales (2.183ms)
+✔ explicit selection retires conflicting host/path cookies without touching login state (11.0284ms)
+✔ subdomain migration and blocked storage still preserve the selected language (1.5985ms)
+✔ preview hosts keep an origin-local cookie and invalid preferences do nothing (0.4333ms)
+✔ both current and legacy local-storage readers see the same explicit selection (0.3527ms)
+✔ submission scanners and capability-scoring share canonical system permission constants from taxonomy (3.168ms)
+✔ all live catalog permission IDs and host.unsafe are classified in taxonomy and localized in en, zh, ja, and ko (25.1887ms)
+✔ unknown future turboism.* IDs and malformed inputs resolve deterministically without throwing (0.8195ms)
+✔ groupPermissionsByRiskTier and summarizePermissionRisks order system -> model_data -> editor_ui (57.7499ms)
+✔ classifyReleaseDiffPermissions marks added, removed, unchanged, and newly added system capabilities (1.4264ms)
+✔ PublisherDashboard gates Hide behind an accessible Base UI Dialog with focus restoration and keeps Show single-click (4.9873ms)
+✔ PublisherDashboard provides an inline Undo button after hiding and clears stale undo state (1.4102ms)
+✔ PublisherDashboard suppresses empty panels on initial load failure and renders an inline Retry button (1.3725ms)
+✔ language-provider.tsx defines all new hide confirmation and undo copy keys across all four locales (3.3402ms)
+✔ buildGitHubAuthorizeUrl includes scope for Ov* OAuth Apps and omits scope for Iv* GitHub Apps (5.696ms)
+✔ createGitHubAppJwt signs valid RS256 token with clock-drift backdate and 9-minute expiry (354.4067ms)
+✔ downloadGitHubReleaseJar follows allowlisted redirects, rejects untrusted hosts, and cleans up oversized files (1396.3284ms)
+✔ createOrUpdateSubmissionPr enforces per-author open PR limit for new submissions (161.9315ms)
+✔ OAuth login, callback, session, logout, state mismatch, CSRF guard, and dev mock switch (20.5594ms)
+✔ preflight and submit routes verify JAR on server, block CSRF, and open submission PR (658.1566ms)
+✔ login clears the legacy /plugins session cookie so the host-wide session wins (8.2915ms)
+✔ dev mock mode completes login, preflight, and simulated PR without GitHub secrets (9.3381ms)
+✔ ingest-submission --dry-run and sync-merged-submissions verify remote JAR and merge idempotently (302.6443ms)
+✔ handleSubmissionsVisibility enforces ownership and updates catalog/v2/ownership.json (496.7226ms)
+✔ Neon Postgres store updates visibility and re-signs Ed25519 catalog instantaneously (635.7567ms)
+✔ plugin metrics endpoints track downloads and toggle likes across web and desktop client (8.7538ms)
+✔ loadPluginMetrics queries a single plugin_id row in Neon and reads memory fallback without mutation (1107.387ms)
+✔ detail page caches primitive-argument lookups per request and queries single-row plugin metrics (321.7127ms)
+✔ Neon cold-start initialization coalesces concurrent callers and batches queries into one HTTP round trip (86.4377ms)
+✔ Neon cold-start initialization clears rejected promise cache and recovers on retry (84.5031ms)
+✔ Neon cold-start initialization chunks ownership inserts over 1000 rows and supports query-only sqlImpl fallback (531.8609ms)
+✔ GitHub repository endpoints and verifyRemoteRepositoryPublisher reject Google and Discord sessions (26.3695ms)
+✖ submission source catalog and ownership caches reuse unchanged files, invalidate on stat change, evict oldest, and fail closed (712.5928ms)
+✔ handleSubmissionsVisibility skips catalog reads in all modes and skips local ownership reads when Neon or GitHub bot is configured (259.3473ms)
+✔ metadata-edit validates editable upload fields and patches catalog canonically (3.7609ms)
+✔ applyPluginMetadataToCatalog validates by default and GitHub updatePluginMetadata validates once after fetch (4.7378ms)
+✔ handleSubmissionsMetadata enforces auth/ownership and updates signed Neon catalog + mine listing (657.7958ms)
+✔ handleSubmissionsMine overlaps Neon queries with token creation and overlaps ownership and issues fetches (664.4865ms)
+✔ handleSubmissionsMine starts Neon queries before the token resolves and overlaps ownership with issues (479.2687ms)
+✔ handleSubmissionsMine preserves optional fallbacks, required 503 errors, and avoids unhandled rejections (830.9595ms)
+✔ stageDirectUploadReleaseAsset runs pre-checks concurrently, reuses artifactSha256, and skips tag lookup only on new releases (239.4379ms)
+✔ stageDirectUploadReleaseAsset rejects an artifactSha256 that does not match the archive bytes (3.7477ms)
+✔ stageDirectUploadReleaseAsset enforces exact submitter ID matching and rejects missing or non-string markers (26.7185ms)
+✔ stageDirectUploadReleaseAsset verifies recorded JAR SHA-256 when reusing an existing asset (4.1788ms)
+✔ stageDirectUploadReleaseAsset fails closed when cross-author slug collision check errors (11.1848ms)
+✔ capability-scoring exports permission constants and bytecode-scan re-exports enums (3.7653ms)
+✔ normalizeDeclaredPermissions trims whitespace and ignores invalid or blank entries (1.5037ms)
+✔ computeRiskLevel enforces low, medium, and high thresholds (0.4328ms)
+✔ finalizeCapabilityFindings sorts findings, deduplicates undeclared capabilities, and preserves input array (4.2282ms)
+✔ client-chunk-packer: filters .git/node_modules/OS junk and packs directory entries into a valid ZIP archive (21.79ms)
+✔ chunk-staging: seals and verifies HMAC chunk receipts and rejects cross-user or tampered tokens (18.3236ms)
+✔ end-to-end multi-request >5 MiB chunked upload: stages 3 MiB Git Blobs, reassembles on preflight, and reuses receipts on submit without re-uploading (7949.4218ms)
+✔ uploadChunksConcurrently: enforces bounded 4-way concurrency and never exceeds limit (206.1343ms)
+✔ uploadChunksConcurrently: preserves 0..totalChunks-1 receipt ordering and monotonic progress under out-of-order responses (233.5695ms)
+✔ uploadChunksConcurrently: aborts all in-flight requests immediately on first failure and surfaces original error (31.2151ms)
+✔ sha256HexBrowser: hashes subarray slices accurately without copying ArrayBuffer-backed views (2.5912ms)
+✔ benchmark: 4-way concurrent chunk upload is at least 3x faster than serial baseline for 12 chunks at 100 ms latency (1917.8509ms)
+✔ archive-normalizer: preserves clean JAR bytes, unwraps nested JAR inside ZIP, packs zipped folder tree, and rejects RAR/uncompiled Java (125.3179ms)
+✔ anti-impersonation & custom HTTPS URL validation enforce brand boundaries and public HTTPS rules (3.1361ms)
+✔ custom nickname, homepageUrl, supportUrl, and summaryOverrides persist in SubmissionManifest and survive ingestSubmissionManifest (2759.5887ms)
+✔ multipart Direct Package Upload preflight & submit stage immutable hosted GitHub Release and open review PR (801.4946ms)
+✔ author-namespaced slugs allow authorA/plugin-x and authorB/plugin-x to coexist without colliding (0.7227ms)
+✔ handleSubmissionsPreflight sanitizes nested-tag HTML payloads in README preview HTML (27.9697ms)
+✔ finalizeDirectUploadManifest produces byte-for-byte identical manifest to runSubmissionPreflight without mutating input (7.8355ms)
+✔ direct-upload submit avoids duplicate GitHub pre-check GETs, runs pre-checks concurrently, and skips tag ref lookup on new releases (1643.9173ms)
+✔ Discord login redirects to the consent screen with PKCE and fails closed when unconfigured (402.3639ms)
+✔ Discord callback rejects a mismatched state without contacting Discord (83.1871ms)
+✔ Discord callback exchanges the code, seals a Discord session, and exposes it through the session API (706.375ms)
+✔ Google login redirects to the consent screen with PKCE and fails closed when unconfigured (750.3914ms)
+✔ Google callback rejects a mismatched state without contacting Google (5.4207ms)
+✔ Google callback exchanges the code, seals a Google session, and exposes it through the session API (264.1373ms)
+✔ createInstallationAccessToken caches valid tokens until 5-minute refresh window begins (291.0432ms)
+✔ createInstallationAccessToken skips caching when expires_at is missing or unparseable (6.8952ms)
+✔ createInstallationAccessToken deduplicates concurrent cold-cache misses via single-flight (6.4226ms)
+✔ createInstallationAccessToken clears failed in-flight promise so next call retries normally (7.9515ms)
+✔ invalidateInstallationAccessToken evicts stale token so caller can recover from HTTP 401 (12.2014ms)
+✔ cache isolates fetchImpl instances, bypasses when nowSeconds is set, and keys by appId/installationId/PEM fingerprint (18.5422ms)
+✔ in-process token cache enforces bounded entry count when credentials rotate (70.0058ms)
+✔ createGitHubAppJwt caches parsed KeyObject across repeated signings (8.6191ms)
+✔ chunked upload regression: uploading multiple chunks mints only 1 installation access token (40.292ms)
+✔ withInstallationAccessToken retries once with a freshly minted token after HTTP 401 (459.8746ms)
+✔ withInstallationAccessToken does not retry non-401 failures (4.8225ms)
+✔ withInstallationAccessToken never loops when the retried call also returns HTTP 401 (17.2944ms)
+✖ updateNeonPluginVisibility runs 1 parallel read round trip and 1 batched sql.transaction write round trip (3439.6536ms)
+✔ updateNeonPluginVisibility rolls back visibility and catalog writes and preserves cache when audit insert fails (1410.4637ms)
+✔ updateNeonPluginVisibility skips snapshot read when signing is unconfigured and preserves ownership error precedence (2580.6147ms)
+✖ updateNeonPluginMetadata runs 1 parallel read round trip and 1 batched sql.transaction write round trip (2016.593ms)
+✔ updateNeonPluginMetadata rolls back catalog write and preserves cache when audit insert fails (188.9535ms)
+✖ togglePluginLike executes in exactly 1 atomic SQL round trip for repeated and concurrent toggles (638.9033ms)
+✖ updatePluginMetadata fetches ownership and catalog concurrently and preserves ownership error precedence (255.5534ms)
+✔ buildDiscordLoginHref and buildGoogleLoginHref prefix returnTo with /plugins when basePath is /plugins (12.4681ms)
+✔ OAuth login href builders match GitHub behavior for root and already-prefixed paths without double-prefixing (119.8453ms)
+✔ parseOwnershipRegistry and serializeOwnershipRegistry validate strict schema and reject hijackable corruption (793.8735ms)
+✔ validatePluginNamespaceAndOwnership blocks reserved namespaces, retired ids, official collisions, and cross-owner/cross-repo hijacking (7.0119ms)
+✔ verifyRepositoryPublisher enforces public active repository and least-privilege owner/org/manifest paths (0.8919ms)
+✔ verifyRepositoryPublisher rejects non-GitHub providers even when owner, org membership, or manifest match (6.3043ms)
+✔ listEligibleRepositoryReleases dispatches /releases and /tags in the same event-loop batch (403.228ms)
+✔ getEligibleRepositoryReleaseByTag dispatches release and tag SHA lookup concurrently and swallows tag errors on 404 (21.0114ms)
+✔ verifyRemoteRepositoryPublisher dispatches org public_members and publishers manifest concurrently (18.5448ms)
+✔ handleSubmissionsReleases and handleSubmissionsPreflight overlap verification with release reads and never leak release data on 403 (33.3113ms)
+✔ createOrUpdateSubmissionPr skips redundant GET /contents on new branch, parallelizes labels+merge, and defers DELETE via scheduleAfter (392.1748ms)
+✔ createOrUpdateSubmissionPr retains GET /contents SHA and SLUG_COLLISION checks on existing branches and does not await DELETE without scheduleAfter (87.5943ms)
+✔ handleSubmissionsSubmit forwards scheduleAfter option to defer branch cleanup (982.4684ms)
+✔ bytecode scanner parses constant pool across two-slot Long/Double, detects sensitive APIs and ACC_NATIVE, and formats Markdown (6.8963ms)
+✔ bytecode scanner trims whitespace-padded permissions and ignores blank entries (5.2774ms)
+✔ runSubmissionPreflight validates clean third-party JAR, extracts i18n/cubism/README, and ingests into catalog + ownership (39.4877ms)
+✔ runSubmissionPreflight rejects contamination, undeclared resources, missing entrypoints, agent manifests, missing cubism sidecar, and version regressions (17.6216ms)
+✔ Python AST scanner detects subprocess, socket, eval, ctypes, and filesystem writes (159.2555ms)
+✔ Python AST scanner matches declared permissions and clears undeclaredCapabilities (4.8003ms)
+✔ Python AST scanner trims whitespace-padded permissions and ignores blank entries (369.1465ms)
+✔ Python AST scanner ignores comments and string literals (92.5292ms)
+✔ Python preflight returns non-skipped python-ast audit with undeclared findings (132.1784ms)
+✔ Python AST scanner enforces file count limit (1069.2064ms)
+✔ Python AST scanner analyzes f-string expressions and aliased dynamic builtins (1.287ms)
+✔ Python AST scanner allows getattr, setattr, and delattr without flagging dynamic_loading_or_reflection (1.7248ms)
+✔ scanPythonZip scans vendored .py/.pyw files in default and custom vendorDir and reports scanned vendoredFileCount (223.5671ms)
+✔ scanPythonZip enforces separate vendored file count quota (823.0459ms)
+✔ scanPythonZip flags native extensions (.so, .pyd, .dll, .dylib) as high-risk native_or_unsafe (2.5886ms)
+✔ Python ZIP preflight rejects a non reverse-domain plugin id (36.2789ms)
+✔ Python ZIP direct upload returns a canonical SubmissionManifest that ingests into catalog and ownership (244.9317ms)
+✔ Python ZIP direct upload submit stages a hosted .zip release and commits a python manifest (384.5206ms)
+✔ listEligibleRepositoryReleases accepts Python .zip release assets and completes preflight (10.2874ms)
+✔ Python ZIP preflight preserves archive READMEs across en/zh/ja/ko and reads environment.requiresCubism (5.4723ms)
+✔ extractJarReadmes supports root Python ZIP READMEs and rejects traversal or symlinks (4.0661ms)
+✔ bindReleaseToDescriptor verifies Python turboismApi, requiresCubism, permissions, and dependencies (14.0172ms)
+✔ Python ZIP preflight admits valid python.requiresPython and python.vendorDir when vendor/ exists (7.7389ms)
+✔ Python ZIP preflight rejects unknown python fields, invalid requiresPython, and unsafe or missing vendorDir (60.2309ms)
+✔ official Python starter template manifest with python.requiresPython and vendorDir passes normalization and preflight (3.7141ms)
+✔ Python ZIP preflight rejects descriptor.entry inside vendorDir or non-.py files (3.8438ms)
+✔ Python ZIP preflight rejects precompiled bytecode (.pyc/.pyo) and nested archives (.whl/.egg) (6.2685ms)
+✔ Python ZIP preflight flags dangerous vendored code and native extensions in bytecodeAudit (2.276ms)
+✔ Python manifests with schemaVersion 3, 4, and 5 and canonical fields pass normalization and preflight (10.7882ms)
+✔ normalizeUploadedArchive applies descriptorOverrides to Python plugin.json in fast path and unpacked-folder path (1.76ms)
+✔ Python ZIP caps reject archives exceeding 2048 entries while preserving higher Java JAR entry limits (1295.777ms)
+✔ Python ZIP enforces the 64 KiB plugin.json manifest cap in both preflight and archive-normalizer (2576.2496ms)
+✔ Python ZIP preflight restricts language to case-insensitive py or python (10.8547ms)
+✔ Python ZIP preflight validates python.requiresPython with PEP 440 semantics matching PythonVersionSpec (78.309ms)
+✔ publish-contract.json stays consistent with catalog.mjs, preflight.mjs, and archive-normalizer.mjs (0.5107ms)
+✔ Python archive normalizer returns passthrough-zip for clean root ZIP and repacked-zip for wrapped ZIP or directory (102.0988ms)
+✔ listEligibleRepositoryReleases resolves 30 releases in 2 GitHub API calls preserving order and sourceRevision (127.648ms)
+✔ listEligibleRepositoryReleases ignores /tags result when no releases are eligible (4.5727ms)
+✖ listEligibleRepositoryReleases falls back to bounded parallel tag resolution (concurrency <= 6) when tags are unmatched or invalid (972.189ms)
+✔ listEligibleRepositoryReleases fails with TAG_RESOLUTION_FAILED when a fallback tag cannot resolve (84.7229ms)
+✔ getEligibleRepositoryReleaseByTag handles 404, ineligible releases, non-404 errors, and single-tag resolution (7.5076ms)
+✖ HTTP releases, preflight, and submit endpoints meet GitHub API call budgets and return 404 on missing tag (1467.9991ms)
+✔ createOAuthPkcePair produces RFC 7636 S256 verifier, challenge, and state (2.3875ms)
+✔ sealOAuthFlow and verifyOAuthFlow enforce HMAC integrity, returnTo sanitization, and TTL (4.6563ms)
+✔ sealSession and verifySession require positive integer githubId and reject expired or tampered tokens (1.4593ms)
+✔ sealSession and verifySession preserve Google and Discord identities and reject malformed provider fields (4.517ms)
+✔ isDevMockAuthEnabled only permits mock auth outside production with ALLOW_DEV_MOCK_AUTH=1 (0.3997ms)
+✔ sanitizeReturnTo blocks open redirects and keeps valid /plugins relative targets (1.8255ms)
+✔ resolvePublicOrigin prefers PUBLIC_APP_ORIGIN and permits only trusted proxy hosts in dev (87.2555ms)
+✔ serializeAuthCookie and parseCookieHeader enforce host-only HttpOnly SameSite=Lax cookies (18.1546ms)
+✔ the session cookie spans the apex host while the OAuth flow cookie stays under /plugins (4.1389ms)
+✔ normalizeUploadedArchive clean passthrough .jar skips decompressing unrelated resources and preserves exact bytes (68.7677ms)
+✔ normalizeUploadedArchive clean passthrough Python .zip skips decompressing unrelated resources and preserves exact bytes (39.3456ms)
+✔ direct upload HTTP preflight parses central directory exactly once for clean Java .jar and never inflates unrelated resources (1079.5899ms)
+✔ direct upload HTTP preflight parses central directory once for clean Python .zip and never reads plugin.json twice in preflight (99.0251ms)
+✔ runSubmissionPreflight (GitHub Release path) parses central directory once for Java JAR and Python ZIP and reads plugin.json once (158.4548ms)
+✔ non-passthrough repacked archive parses central directory at most twice (original + repacked) (70.3792ms)
+✔ large passthrough .jar avoids inflating multi-MiB resource blobs during normalization and preflight (919.8893ms)
+✔ standalone scanJarBytecode, scanPythonZip, and extractJarReadmes remain backward compatible with raw Buffers (43.1956ms)
+✔ language-provider defines Python AST audit labels and ZIP normalization labels across all four locales (1.4855ms)
+✔ SubmitWizard renders python-ast audit with no findings, risk badge, notice, and passthrough-zip label across locales (73.4038ms)
+✔ SubmitWizard hides vendored file badge when vendoredFileCount is 0 and shows it when > 0 with undeclared findings (63.2761ms)
+✔ SubmitWizard preserves legacy skipped-python hiding behavior, Java bytecode audit rendering, and unknown normalization mode fallback (9.0902ms)
+✔ readmeLocaleOf maps catalog locales and region tags to documentation locales (1.4196ms)
+✔ buildReadmeCacheKey scopes entries by plugin base path, version, and locale (1.3952ms)
+✔ loadVersionedReadme fetches requested locale first and skips English when found (1.6072ms)
+✔ loadVersionedReadme falls back to English and reuses cached English on subsequent locale switches (0.6773ms)
+✔ loadVersionedReadme aborts in-flight requests cleanly without returning a non-aborted error (0.5391ms)
+✔ loadVersionedReadme returns non-aborted failure when all candidate locales fail (0.3668ms)
+✔ useVersionedReadme hook, PluginDetailView, and LanguageProvider satisfy UI and i18n contracts (99.826ms)
+✔ findInlineRunExpressions flags inline expressions in run blocks and allows env/if/with (10.863ms)
+✔ GitHub Actions workflow run blocks contain zero inline ${{ expressions (327.9449ms)
+✔ deploy-production.yml validates deployment_url as a single https:// URL (1.1764ms)
+✔ deploy-production.yml validates all Vercel secrets before npm ci and deploys with --archive=tgz (2129.6839ms)
+✖ readBoundedArchiveBytes accepts Buffer, Uint8Array, and regular files while enforcing bounds (424.9919ms)
+✔ findStrictZipEocd rejects trailing junk, ZIP64 locator, multi-disk, and ZIP64 sentinels (3.1809ms)
+✔ parseZipCentralDirectory enforces entry count, encryption, ZIP64 entries, and preserves externalAttrs (2.7448ms)
+✔ readZipEntryBytes validates local/central header agreement, ratio limits, methods, and exact uncompressed size (3.0145ms)
+✔ readme.mjs and bytecode-scan.mjs enforce strict EOCD, multi-disk, ZIP64, and local header checks (38.0341ms)
+✔ ParsedArchiveContext parses once, caches path/symlink validation, enforces bounds on reuse, and reads lazily (3.5936ms)
+ℹ tests 475
+ℹ suites 0
+ℹ pass 454
+ℹ fail 20
+ℹ cancelled 0
+ℹ skipped 1
+ℹ todo 0
+ℹ duration_ms 79354.6403
+
+✖ failing tests:
+
+test at tests\catalog-v2\directory.test.mjs:630:1
+✖ loadDirectorySnapshot rejects symlinked generation directories and bypasses cached snapshots (390.2927ms)
+  Error: EPERM: operation not permitted, symlink 'C:\Users\Tan\AppData\Local\Temp\catalog-v2-directory-MK9ytx\00000001' -> 'C:\Users\Tan\AppData\Local\Temp\catalog-v2-directory-wJGUXQ\generations\00000001'
+      at symlinkSync (node:fs:1869:11)
+      at TestContext.<anonymous> (file:///C:/Users/Tan/.paseo/worktrees/1mxuv8w1/cranky-impala/tests/catalog-v2/directory.test.mjs:651:5)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:831:18)
+      at Test.postRun (node:internal/test_runner/test:1330:19)
+      at Test.run (node:internal/test_runner/test:1258:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    errno: -4048,
+    code: 'EPERM',
+    syscall: 'symlink',
+    path: 'C:\\Users\\Tan\\AppData\\Local\\Temp\\catalog-v2-directory-MK9ytx\\00000001',
+    dest: 'C:\\Users\\Tan\\AppData\\Local\\Temp\\catalog-v2-directory-wJGUXQ\\generations\\00000001'
+  }
+
+test at tests\catalog-v2\http.test.mjs:608:1
+✖ generation pointer: missing, torn, escaping, and symlinked pointers fail closed (353.8342ms)
+  Error: EPERM: operation not permitted, symlink 'C:\Users\Tan\AppData\Local\Temp\catalog-v2-http-uyNFwN' -> 'C:\Users\Tan\AppData\Local\Temp\catalog-v2-http-p2Vw4E\generations\00000007'
+      at symlinkSync (node:fs:1869:11)
+      at TestContext.<anonymous> (file:///C:/Users/Tan/.paseo/worktrees/1mxuv8w1/cranky-impala/tests/catalog-v2/http.test.mjs:633:7)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    errno: -4048,
+    code: 'EPERM',
+    syscall: 'symlink',
+    path: 'C:\\Users\\Tan\\AppData\\Local\\Temp\\catalog-v2-http-uyNFwN',
+    dest: 'C:\\Users\\Tan\\AppData\\Local\\Temp\\catalog-v2-http-p2Vw4E\\generations\\00000007'
+  }
+
+test at tests\catalog-v2\ingest-official-release.test.mjs:1132:1
+✖ validate-bundle rejects symlink, missing, oversize, and extra bundle files, and sidecar/descriptor drift (182.6974ms)
+  Error: EPERM: operation not permitted, symlink 'C:\Users\Tan\AppData\Local\Temp\catalog-v2-ingest-vDbkBW\bundle\backup-0.1.0.jar' -> 'C:\Users\Tan\AppData\Local\Temp\catalog-v2-ingest-vDbkBW\links\backup-0.1.0.jar'
+      at symlinkSync (node:fs:1869:11)
+      at TestContext.<anonymous> (file:///C:/Users/Tan/.paseo/worktrees/1mxuv8w1/cranky-impala/tests/catalog-v2/ingest-official-release.test.mjs:1161:9)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    errno: -4048,
+    code: 'EPERM',
+    syscall: 'symlink',
+    path: 'C:\\Users\\Tan\\AppData\\Local\\Temp\\catalog-v2-ingest-vDbkBW\\bundle\\backup-0.1.0.jar',
+    dest: 'C:\\Users\\Tan\\AppData\\Local\\Temp\\catalog-v2-ingest-vDbkBW\\links\\backup-0.1.0.jar'
+  }
+
+test at tests\catalog-v2\ingest-official-release.test.mjs:2189:1
+✖ hydrate rejects a symlinked bundle JAR on the reuse path and hydrates manual non-empty catalogs (134.7963ms)
+  Error: EPERM: operation not permitted, symlink 'C:\Users\Tan\AppData\Local\Temp\catalog-v2-ingest-bWNtM0\elsewhere' -> 'C:\Users\Tan\AppData\Local\Temp\catalog-v2-ingest-bWNtM0\bundle\backup-0.1.0.jar'
+      at symlinkSync (node:fs:1869:11)
+      at TestContext.<anonymous> (file:///C:/Users/Tan/.paseo/worktrees/1mxuv8w1/cranky-impala/tests/catalog-v2/ingest-official-release.test.mjs:2210:5)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    errno: -4048,
+    code: 'EPERM',
+    syscall: 'symlink',
+    path: 'C:\\Users\\Tan\\AppData\\Local\\Temp\\catalog-v2-ingest-bWNtM0\\elsewhere',
+    dest: 'C:\\Users\\Tan\\AppData\\Local\\Temp\\catalog-v2-ingest-bWNtM0\\bundle\\backup-0.1.0.jar'
+  }
+
+test at tests\catalog-v2\jar-inspect.test.mjs:452:1
+✖ symlink and non-regular JAR paths fail inspection (4.8606ms)
+  Error: EPERM: operation not permitted, symlink 'C:\Users\Tan\AppData\Local\Temp\catalog-v2-jar-cmuWmP\real.jar' -> 'C:\Users\Tan\AppData\Local\Temp\catalog-v2-jar-cmuWmP\link.jar'
+      at symlinkSync (node:fs:1869:11)
+      at TestContext.<anonymous> (file:///C:/Users/Tan/.paseo/worktrees/1mxuv8w1/cranky-impala/tests/catalog-v2/jar-inspect.test.mjs:461:5)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:831:18)
+      at Test.postRun (node:internal/test_runner/test:1330:19)
+      at Test.run (node:internal/test_runner/test:1258:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    errno: -4048,
+    code: 'EPERM',
+    syscall: 'symlink',
+    path: 'C:\\Users\\Tan\\AppData\\Local\\Temp\\catalog-v2-jar-cmuWmP\\real.jar',
+    dest: 'C:\\Users\\Tan\\AppData\\Local\\Temp\\catalog-v2-jar-cmuWmP\\link.jar'
+  }
+
+test at tests\catalog-v2\lib-guards.test.mjs:118:1
+✖ fs-guards: readBoundedRegularFile reads valid files and rejects missing, symlink, directory, and oversize files (5.3178ms)
+  Error: EPERM: operation not permitted, symlink 'C:\Users\Tan\AppData\Local\Temp\catalog-v2-lib-guards-4iV1pE\sample.json' -> 'C:\Users\Tan\AppData\Local\Temp\catalog-v2-lib-guards-4iV1pE\link.json'
+      at symlinkSync (node:fs:1869:11)
+      at TestContext.<anonymous> (file:///C:/Users/Tan/.paseo/worktrees/1mxuv8w1/cranky-impala/tests/catalog-v2/lib-guards.test.mjs:124:5)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:831:18)
+      at Test.postRun (node:internal/test_runner/test:1330:19)
+      at Test.run (node:internal/test_runner/test:1258:12)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    errno: -4048,
+    code: 'EPERM',
+    syscall: 'symlink',
+    path: 'C:\\Users\\Tan\\AppData\\Local\\Temp\\catalog-v2-lib-guards-4iV1pE\\sample.json',
+    dest: 'C:\\Users\\Tan\\AppData\\Local\\Temp\\catalog-v2-lib-guards-4iV1pE\\link.json'
+  }
+
+test at tests\catalog-v2\lib-guards.test.mjs:150:1
+✖ fs-guards: writeFileAtomic writes with 0o600, overwrites atomically, and cleans up temp files on failure (361.4154ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  438 !== 384
+  
+      at TestContext.<anonymous> (file:///C:/Users/Tan/.paseo/worktrees/1mxuv8w1/cranky-impala/tests/catalog-v2/lib-guards.test.mjs:156:12)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:831:18)
+      at Test.postRun (node:internal/test_runner/test:1330:19)
+      at Test.run (node:internal/test_runner/test:1258:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 438,
+    expected: 384,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\catalog-v2\neon-snapshot-cache.test.mjs:481:1
+✖ trustedKeysFile rotation, symlink replacement, or deletion immediately invalidates cache and fails closed (808.3288ms)
+  Error: EPERM: operation not permitted, symlink 'C:\Users\Tan\AppData\Local\Temp\neon-cache-keys-H5ae0w\real-keys.json' -> 'C:\Users\Tan\AppData\Local\Temp\neon-cache-keys-H5ae0w\trusted-keys.json'
+      at symlinkSync (node:fs:1869:11)
+      at TestContext.<anonymous> (file:///C:/Users/Tan/.paseo/worktrees/1mxuv8w1/cranky-impala/tests/catalog-v2/neon-snapshot-cache.test.mjs:539:5)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    errno: -4048,
+    code: 'EPERM',
+    syscall: 'symlink',
+    path: 'C:\\Users\\Tan\\AppData\\Local\\Temp\\neon-cache-keys-H5ae0w\\real-keys.json',
+    dest: 'C:\\Users\\Tan\\AppData\\Local\\Temp\\neon-cache-keys-H5ae0w\\trusted-keys.json'
+  }
+
+test at tests\catalog-v2\neon-snapshot-cache.test.mjs:683:1
+✖ write-through cache falls back to invalidation for symlink trustedKeysFile and invalidates sibling cache keys (661.5213ms)
+  Error: EPERM: operation not permitted, symlink 'C:\Users\Tan\AppData\Local\Temp\neon-cache-wt-fallback-QKsKeL\trusted-keys.json' -> 'C:\Users\Tan\AppData\Local\Temp\neon-cache-wt-fallback-QKsKeL\trusted-keys-link.json'
+      at symlinkSync (node:fs:1869:11)
+      at TestContext.<anonymous> (file:///C:/Users/Tan/.paseo/worktrees/1mxuv8w1/cranky-impala/tests/catalog-v2/neon-snapshot-cache.test.mjs:698:5)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:831:18)
+      at Test.postRun (node:internal/test_runner/test:1330:19)
+      at Test.run (node:internal/test_runner/test:1258:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    errno: -4048,
+    code: 'EPERM',
+    syscall: 'symlink',
+    path: 'C:\\Users\\Tan\\AppData\\Local\\Temp\\neon-cache-wt-fallback-QKsKeL\\trusted-keys.json',
+    dest: 'C:\\Users\\Tan\\AppData\\Local\\Temp\\neon-cache-wt-fallback-QKsKeL\\trusted-keys-link.json'
+  }
+
+test at tests\catalog-v2\storage-files.test.mjs:55:1
+✖ readRegularFileStamp stamps regular files and rejects missing paths, directories, and symlinks (17.3254ms)
+  Error: EPERM: operation not permitted, symlink 'C:\Users\Tan\AppData\Local\Temp\catalog-v2-storage-files-Um88hh\sample.txt' -> 'C:\Users\Tan\AppData\Local\Temp\catalog-v2-storage-files-Um88hh\sample-link.txt'
+      at symlinkSync (node:fs:1869:11)
+      at TestContext.<anonymous> (file:///C:/Users/Tan/.paseo/worktrees/1mxuv8w1/cranky-impala/tests/catalog-v2/storage-files.test.mjs:67:5)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:831:18)
+      at Test.postRun (node:internal/test_runner/test:1330:19)
+      at Test.run (node:internal/test_runner/test:1258:12)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    errno: -4048,
+    code: 'EPERM',
+    syscall: 'symlink',
+    path: 'C:\\Users\\Tan\\AppData\\Local\\Temp\\catalog-v2-storage-files-Um88hh\\sample.txt',
+    dest: 'C:\\Users\\Tan\\AppData\\Local\\Temp\\catalog-v2-storage-files-Um88hh\\sample-link.txt'
+  }
+
+test at tests\catalog-v2\storage-files.test.mjs:74:1
+✖ loadBundledOwnershipClaims parses valid files and fails closed on symlinks, oversized files, and invalid data (36.722ms)
+  Error: EPERM: operation not permitted, symlink 'C:\Users\Tan\AppData\Local\Temp\catalog-v2-storage-files-85HnfG\ownership.json' -> 'C:\Users\Tan\AppData\Local\Temp\catalog-v2-storage-files-85HnfG\ownership-link.json'
+      at symlinkSync (node:fs:1869:11)
+      at TestContext.<anonymous> (file:///C:/Users/Tan/.paseo/worktrees/1mxuv8w1/cranky-impala/tests/catalog-v2/storage-files.test.mjs:89:5)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:831:18)
+      at Test.postRun (node:internal/test_runner/test:1330:19)
+      at Test.run (node:internal/test_runner/test:1258:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    errno: -4048,
+    code: 'EPERM',
+    syscall: 'symlink',
+    path: 'C:\\Users\\Tan\\AppData\\Local\\Temp\\catalog-v2-storage-files-85HnfG\\ownership.json',
+    dest: 'C:\\Users\\Tan\\AppData\\Local\\Temp\\catalog-v2-storage-files-85HnfG\\ownership-link.json'
+  }
+
+test at tests\catalog-v2\storage-files.test.mjs:110:1
+✖ computeVerifiedGenerationFingerprint enforces pointer caps, strict generation IDs, and symlink guards (492.6592ms)
+  Error: EPERM: operation not permitted, symlink 'C:\Users\Tan\AppData\Local\Temp\catalog-v2-storage-files-BmvdlT\current' -> 'C:\Users\Tan\AppData\Local\Temp\catalog-v2-storage-files-bBKPos\current'
+      at symlinkSync (node:fs:1869:11)
+      at TestContext.<anonymous> (file:///C:/Users/Tan/.paseo/worktrees/1mxuv8w1/cranky-impala/tests/catalog-v2/storage-files.test.mjs:147:5)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:831:18)
+      at Test.postRun (node:internal/test_runner/test:1330:19)
+      at Test.run (node:internal/test_runner/test:1258:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    errno: -4048,
+    code: 'EPERM',
+    syscall: 'symlink',
+    path: 'C:\\Users\\Tan\\AppData\\Local\\Temp\\catalog-v2-storage-files-BmvdlT\\current',
+    dest: 'C:\\Users\\Tan\\AppData\\Local\\Temp\\catalog-v2-storage-files-bBKPos\\current'
+  }
+
+test at tests\submissions\api-and-github.test.mjs:2296:1
+✖ submission source catalog and ownership caches reuse unchanged files, invalidate on stat change, evict oldest, and fail closed (712.5928ms)
+  Error: EPERM: operation not permitted, symlink 'C:\Users\Tan\AppData\Local\Temp\submissions-source-cache-kf5qq0\real-catalog.json' -> 'C:\Users\Tan\AppData\Local\Temp\submissions-source-cache-kf5qq0\catalog.json'
+      at symlinkSync (node:fs:1869:11)
+      at TestContext.<anonymous> (file:///C:/Users/Tan/.paseo/worktrees/1mxuv8w1/cranky-impala/tests/submissions/api-and-github.test.mjs:2417:5)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    errno: -4048,
+    code: 'EPERM',
+    syscall: 'symlink',
+    path: 'C:\\Users\\Tan\\AppData\\Local\\Temp\\submissions-source-cache-kf5qq0\\real-catalog.json',
+    dest: 'C:\\Users\\Tan\\AppData\\Local\\Temp\\submissions-source-cache-kf5qq0\\catalog.json'
+  }
+
+test at tests\submissions\mutation-batching.test.mjs:336:1
+✖ updateNeonPluginVisibility runs 1 parallel read round trip and 1 batched sql.transaction write round trip (3439.6536ms)
+  AssertionError [ERR_ASSERTION]: Expected ~2 round trips (< 160ms), got 646.1ms
+      at TestContext.<anonymous> (file:///C:/Users/Tan/.paseo/worktrees/1mxuv8w1/cranky-impala/tests/submissions/mutation-batching.test.mjs:397:12)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at tests\submissions\mutation-batching.test.mjs:540:1
+✖ updateNeonPluginMetadata runs 1 parallel read round trip and 1 batched sql.transaction write round trip (2016.593ms)
+  AssertionError [ERR_ASSERTION]: Expected ~2 round trips (< 140ms), got 376.0ms
+      at TestContext.<anonymous> (file:///C:/Users/Tan/.paseo/worktrees/1mxuv8w1/cranky-impala/tests/submissions/mutation-batching.test.mjs:598:12)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at tests\submissions\mutation-batching.test.mjs:666:1
+✖ togglePluginLike executes in exactly 1 atomic SQL round trip for repeated and concurrent toggles (638.9033ms)
+  AssertionError [ERR_ASSERTION]: Expected 1 round trip (< 87.5ms), got 106.9ms
+      at TestContext.<anonymous> (file:///C:/Users/Tan/.paseo/worktrees/1mxuv8w1/cranky-impala/tests/submissions/mutation-batching.test.mjs:696:12)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at tests\submissions\mutation-batching.test.mjs:734:1
+✖ updatePluginMetadata fetches ownership and catalog concurrently and preserves ownership error precedence (255.5534ms)
+  AssertionError [ERR_ASSERTION]: Expected ~2 round trips (< 140ms), got 247.7ms
+      at TestContext.<anonymous> (file:///C:/Users/Tan/.paseo/worktrees/1mxuv8w1/cranky-impala/tests/submissions/mutation-batching.test.mjs:823:10)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at tests\submissions\release-tag-resolution.test.mjs:490:1
+✖ listEligibleRepositoryReleases falls back to bounded parallel tag resolution (concurrency <= 6) when tags are unmatched or invalid (972.189ms)
+  AssertionError [ERR_ASSERTION]: Expected bounded parallel fallback (~240ms) to beat sequential (~1220ms), took 969.9ms
+      at TestContext.<anonymous> (file:///C:/Users/Tan/.paseo/worktrees/1mxuv8w1/cranky-impala/tests/submissions/release-tag-resolution.test.mjs:522:10)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at tests\submissions\release-tag-resolution.test.mjs:653:1
+✖ HTTP releases, preflight, and submit endpoints meet GitHub API call budgets and return 404 on missing tag (1467.9991ms)
+  AssertionError [ERR_ASSERTION]: Expected fast preflight, took 661.6ms
+      at TestContext.<anonymous> (file:///C:/Users/Tan/.paseo/worktrees/1mxuv8w1/cranky-impala/tests/submissions/release-tag-resolution.test.mjs:737:10)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at tests\zip\archive-reader.test.mjs:39:1
+✖ readBoundedArchiveBytes accepts Buffer, Uint8Array, and regular files while enforcing bounds (424.9919ms)
+  Error: EPERM: operation not permitted, symlink 'C:\Users\Tan\AppData\Local\Temp\zip-archive-reader-iEVRXk\sample.jar' -> 'C:\Users\Tan\AppData\Local\Temp\zip-archive-reader-iEVRXk\link.jar'
+      at symlinkSync (node:fs:1869:11)
+      at TestContext.<anonymous> (file:///C:/Users/Tan/.paseo/worktrees/1mxuv8w1/cranky-impala/tests/zip/archive-reader.test.mjs:70:5)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.start (node:internal/test_runner/test:1096:17)
+      at startSubtestAfterBootstrap (node:internal/test_runner/harness:385:17) {
+    errno: -4048,
+    code: 'EPERM',
+    syscall: 'symlink',
+    path: 'C:\\Users\\Tan\\AppData\\Local\\Temp\\zip-archive-reader-iEVRXk\\sample.jar',
+    dest: 'C:\\Users\\Tan\\AppData\\Local\\Temp\\zip-archive-reader-iEVRXk\\link.jar'
+  }
+
+=== [PASS] test:brand (6.33s) ===
+
+> turboism-plugin-directory@0.1.0 test:brand
+> node --test brand/brand.test.mjs brand/qq-explicit.test.mjs brand/retirement.test.mjs
+
+✔ approved palette, shared fonts, and identical site navigation (256.9166ms)
+✔ attachMenu dismisses on Escape with focus restoration, focusout, outside pointerdown, panel link click, and desktop breakpoint (1.0231ms)
+✔ staticHeaderScript compiles cleanly and wires attachMenu and GitHub stars (4.4579ms)
+✔ formatGitHubStars formats exact and compact star counts (0.4226ms)
+✔ loadGitHubStars uses fresh cache, falls back across endpoints, and updates DOM links (469.7635ms)
+✔ en: the QQ icon is a non-navigating button and the panel offers no QQ launch link (5.0684ms)
+✔ zh: the QQ icon is a non-navigating button and the panel offers no QQ launch link (0.5542ms)
+✔ ja: the QQ icon is a non-navigating button and the panel offers no QQ launch link (0.1442ms)
+✔ ko: the QQ icon is a non-navigating button and the panel offers no QQ launch link (0.3941ms)
+✔ React and static SDK controls contain no unsolicited launch message or trigger URI assignment (1.4822ms)
+✔ retired chat is absent and sponsorship uses www (34.7109ms)
+ℹ tests 11
+ℹ suites 0
+ℹ pass 11
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1855.5003
+
+=== [PASS] validate:directory (9.47s) ===
+
+> turboism-plugin-directory@0.1.0 validate:directory
+> node scripts/validate-directory.js
+
+Plugin directory OK: generation 00000069 (catalogVersion 69), 45 entries validated.
+
+=== [PASS] lint (89.93s) ===
+
+> turboism-plugin-directory@0.1.0 lint
+> eslint --cache --cache-location .next/cache/.eslintcache
+
+
+=== [PASS] typecheck (64.00s) ===
+
+> turboism-plugin-directory@0.1.0 typecheck
+> tsc --noEmit
+
+
+=== [PASS] format:check (58.08s) ===
+
+> turboism-plugin-directory@0.1.0 format:check
+> prettier --check .
+
+Checking formatting...
+All matched files use Prettier code style!
+
+release:check finished in 89.99s (FAILED)
+
+real	1m33.562s
+user	0m0.199s
+sys	0m0.304s

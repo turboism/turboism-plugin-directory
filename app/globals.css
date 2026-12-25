@@ -22,6 +22,11 @@
   box-shadow: 0 0 0 2px var(--tb-paper);
 }
 
+/* The search pill renders its own focus state, so the input must not draw a second box. */
+.tb-search-field input:focus {
+  outline: none;
+}
+
 .tb-directory-main > section {
   padding-top: 1.5rem;
 }

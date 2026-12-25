@@ -4,7 +4,14 @@ export type PluginRuntime = "java" | "python";
 export type VerificationState = "verified" | "pending-current-version" | "withdrawn";
 export type CatalogLocale = "en" | "zh-Hans" | "zh-Hant" | "ja" | "ko";
 export type DirectorySortOption =
-  "published-desc" | "downloads-desc" | "likes-desc" | "name-asc" | "name-desc";
+  | "published-desc"
+  | "downloads-desc"
+  | "likes-desc"
+  | "name-asc"
+  | "name-desc"
+  | "published-asc"
+  | "downloads-asc"
+  | "likes-asc";
 
 export const CATALOG_LOCALES: readonly CatalogLocale[];
 export const DIRECTORY_SORT_OPTIONS: readonly DirectorySortOption[];

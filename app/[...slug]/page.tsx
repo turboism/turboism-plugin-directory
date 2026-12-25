@@ -12,7 +12,14 @@ import {
 import { loadFrameworkChannelHeads } from "@/lib/framework-channels.mjs";
 import { loadPluginMetrics } from "@/lib/storage/neon-store.mjs";
 import { resolvePluginPublicRoutePath } from "@/lib/submissions/slug-namespace.mjs";
-import { BASE_PATH, SHORT_SITE_NAME, SITE_NAME, SITE_ORIGIN, buildPluginJsonLd } from "@/lib/seo";
+import {
+  BASE_PATH,
+  SHORT_SITE_NAME,
+  SITE_NAME,
+  SITE_ORIGIN,
+  buildPluginJsonLd,
+  serializeJsonLd,
+} from "@/lib/seo";
 
 type PluginRouteParams = { slug: string[] };
 
@@ -92,7 +99,7 @@ export default async function PluginDetailPage({ params }: { params: Promise<Plu
     segments.length === 1
       ? `${BASE_PATH}/${plugin.slug}`
       : `${BASE_PATH}${resolvePluginPublicRoutePath(plugin, verifiedOwnerLogin ?? segments[0])}`;
-  const pluginJsonLd = JSON.stringify(
+  const pluginJsonLd = serializeJsonLd(
     buildPluginJsonLd({
       name: plugin.name,
       summary: plugin.summary,

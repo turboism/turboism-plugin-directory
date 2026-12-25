@@ -16,9 +16,10 @@ import {
   SITE_ORIGIN,
   TITLE_TEMPLATE,
   buildDirectoryJsonLd,
+  serializeJsonLd,
 } from '@/lib/seo';
 
-const directoryJsonLd = JSON.stringify(buildDirectoryJsonLd());
+const directoryJsonLd = serializeJsonLd(buildDirectoryJsonLd());
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_ORIGIN),

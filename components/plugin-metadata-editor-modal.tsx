@@ -425,6 +425,11 @@ export function PluginMetadataEditorModal({
                 onChange={(event) => updateField("category", event.target.value, "category")}
                 className={`${BASE_INPUT_CLASS} ${fieldErrors.category ? INVALID_INPUT_CLASS : VALID_INPUT_CLASS}`}
               >
+                {(OFFICIAL_CATEGORIES as readonly string[]).includes(values.category) ? null : (
+                  <option value={values.category} disabled>
+                    {values.category || editorCopy.categoryPlaceholder}
+                  </option>
+                )}
                 {OFFICIAL_CATEGORIES.map((cat) => (
                   <option key={cat} value={cat}>
                     {copy.categoryNames[cat] ?? cat}

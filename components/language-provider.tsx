@@ -143,6 +143,7 @@ export type MetadataEditorCopy = {
   authorLabel: string;
   authorPlaceholder: string;
   categoryLabel: string;
+  categoryPlaceholder: string;
   tagsLabel: string;
   tagsPlaceholder: string;
   homepageUrlLabel: string;
@@ -721,6 +722,7 @@ const copy: Record<Language, Copy> = {
         authorLabel: "표시 작성자 / 스튜디오 이름",
         authorPlaceholder: "예: Studio Aria",
         categoryLabel: "플러그인 카테고리",
+        categoryPlaceholder: "카테고리를 선택하세요",
         tagsLabel: "태그 (선택, 쉼표로 구분)",
         tagsPlaceholder: "예: rigging, symmetry, helper (최대 12개)",
         homepageUrlLabel: "프로젝트 / 홈페이지 URL",
@@ -1195,6 +1197,7 @@ const copy: Record<Language, Copy> = {
         authorLabel: "Display author / studio name",
         authorPlaceholder: "e.g. Studio Aria",
         categoryLabel: "Plugin category",
+        categoryPlaceholder: "Select a category",
         tagsLabel: "Tags (optional, comma-separated)",
         tagsPlaceholder: "e.g. rigging, symmetry, helper (up to 12)",
         homepageUrlLabel: "Project / homepage URL",
@@ -1661,6 +1664,7 @@ const copy: Record<Language, Copy> = {
         authorLabel: "展示作者 / 工作室名称",
         authorPlaceholder: "例如：Studio Aria",
         categoryLabel: "插件分类",
+        categoryPlaceholder: "请选择分类",
         tagsLabel: "标签（可选，逗号分隔）",
         tagsPlaceholder: "例如：rigging, symmetry, helper（最多 12 个）",
         homepageUrlLabel: "项目 / 主页 URL",
@@ -2125,6 +2129,7 @@ const copy: Record<Language, Copy> = {
         authorLabel: "表示作成者 / スタジオ名",
         authorPlaceholder: "例: Studio Aria",
         categoryLabel: "プラグインカテゴリ",
+        categoryPlaceholder: "カテゴリを選択してください",
         tagsLabel: "タグ（任意・カンマ区切り）",
         tagsPlaceholder: "例: rigging, symmetry, helper（最大 12 件）",
         homepageUrlLabel: "プロジェクト / ホームページ URL",

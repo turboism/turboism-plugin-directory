@@ -459,3 +459,119 @@ test("scanPythonZip flags native extensions (.so, .pyd, .dll, .dylib) as high-ri
     );
   }
 });
+
+test("Python AST scanner preserves string lexing semantics across quotes, escapes, unterminated lines, and f-strings", () => {
+  // 1. Escaped quotes, consecutive backslashes, and 4+ consecutive triple quotes at string end
+  const escapedAndTriple = [
+    "a = \"escaped \\\"quote\\\" and trailing slash \\\\\" + 'single \\'quote\\''",
+    'b = """triple with \\""" escaped and extra trailing quote""""',
+    'c = """',
+    "eval('inside_multiline_triple_quote')",
+    '"""',
+  ].join("\n");
+
+  const res = scanPythonSource(escapedAndTriple, "strings.py", []);
+  assert.deepEqual(res.findings, [], "eval inside multiline triple-quoted string must be ignored");
+
+  // open(path, mode) permission resolution across single, triple-quoted, and escaped mode strings
+  const readOpen = scanPythonSource("open('/tmp/read_only.txt', 'r')", "open_r.py", [
+    "turboism.file.read",
+  ]);
+  assert.equal(readOpen.findings.length, 1);
+  assert.equal(readOpen.findings[0].declaredPermissionMatched, true);
+
+  const tripleWriteOpen = scanPythonSource(
+    'open("/tmp/write_mode.txt", """w+""")',
+    "open_triple_w.py",
+    ["turboism.file.read"],
+  );
+  assert.equal(tripleWriteOpen.findings.length, 1);
+  assert.equal(
+    tripleWriteOpen.findings[0].declaredPermissionMatched,
+    false,
+    'open(..., """w+""") requires file.write, not just file.read',
+  );
+
+  const escapedWriteOpen = scanPythonSource(
+    "open('/tmp/escaped_write.txt', '\\w')",
+    "open_esc_w.py",
+    ["turboism.file.read"],
+  );
+  assert.equal(escapedWriteOpen.findings.length, 1);
+  assert.equal(
+    escapedWriteOpen.findings[0].declaredPermissionMatched,
+    false,
+    "open(..., '\\w') preserves escaped char 'w' and requires file.write",
+  );
+
+  // 2. Unterminated single-quoted string stops at newline without consuming it
+  const unterminatedNewline = ['s = "unterminated string literal', 'eval("after_newline")'].join(
+    "\n",
+  );
+  const unterminatedRes = scanPythonSource(unterminatedNewline, "unterminated.py", []);
+  assert.ok(
+    unterminatedRes.findings.some(
+      (f) => f.category === "dynamic_loading_or_reflection" && f.symbol === "eval",
+    ),
+    "statement after unterminated string newline must still be parsed",
+  );
+
+  // 3. Unterminated string at EOF and dangling trailing backslash at EOF (normal & f-string)
+  const danglingNormal = 'x = "dangling_backslash_at_eof\\';
+  assert.deepEqual(scanPythonSource(danglingNormal, "dangling.py", []).findings, []);
+
+  const danglingFString = "x = f\"prefix {eval('1')} suffix\\";
+  const danglingFRes = scanPythonSource(danglingFString, "dangling_f.py", []);
+  assert.ok(
+    danglingFRes.findings.some(
+      (f) => f.category === "dynamic_loading_or_reflection" && f.symbol === "eval",
+    ),
+    "f-string ending with dangling backslash at EOF must still scan embedded expressions",
+  );
+
+  // 4. Complex f-string with nested quotes, escaped braces, and embedded calls
+  const complexFString = [
+    'payload = f"""literal {{not_expr}} and \\"quoted\\" {__import__("os").system("id")}"""',
+  ].join("\n");
+  const complexRes = scanPythonSource(complexFString, "complex_f.py", []);
+  assert.ok(
+    complexRes.findings.some(
+      (f) => f.category === "dynamic_loading_or_reflection" && f.symbol === "token __import__",
+    ),
+    "complex f-string must extract and scan nested expressions",
+  );
+});
+
+test("Python AST scanner handles 70,000-identifier f-string without RangeError", () => {
+  const identifiers = Array.from({ length: 70_000 }, (_, idx) => `v${idx}`).join(" + ");
+  const source = `msg = f"{${identifiers} + eval('1')}"\n`;
+  const result = scanPythonSource(source, "large_fstring.py", []);
+  assert.ok(
+    result.findings.some(
+      (f) => f.category === "dynamic_loading_or_reflection" && f.symbol === "eval",
+    ),
+    "large f-string must not overflow call stack and must still detect eval",
+  );
+});
+
+test("Python AST scanner scans 2 MiB triple-quoted and 1 MiB escape-heavy strings within millisecond budget", () => {
+  const twoMiBTriple = `DOC = """${"a".repeat(2 * 1024 * 1024 - 16)}"""\n`;
+  const t0 = performance.now();
+  const tripleRes = scanPythonSource(twoMiBTriple, "two_mib.py", []);
+  const tripleMs = performance.now() - t0;
+  assert.deepEqual(tripleRes.findings, []);
+  assert.ok(
+    tripleMs < 500,
+    `Expected 2 MiB triple-quoted string scan to finish under 500 ms, took ${tripleMs.toFixed(2)} ms`,
+  );
+
+  const oneMiBEscaped = `DATA = "${'a\\"'.repeat(Math.floor((1024 * 1024) / 3))}"\n`;
+  const t1 = performance.now();
+  const escapedRes = scanPythonSource(oneMiBEscaped, "one_mib_escaped.py", []);
+  const escapedMs = performance.now() - t1;
+  assert.deepEqual(escapedRes.findings, []);
+  assert.ok(
+    escapedMs < 1500,
+    `Expected 1 MiB escape-heavy string scan to finish under 1500 ms, took ${escapedMs.toFixed(2)} ms`,
+  );
+});

@@ -687,6 +687,10 @@ test("language-provider.tsx defines Python .zip install instructions and runtime
     path.join(process.cwd(), "components", "directory-browser.tsx"),
     "utf8",
   );
+  const detailSource = fs.readFileSync(
+    path.join(process.cwd(), "components", "plugin-detail-view.tsx"),
+    "utf8",
+  );
 
   // Ensure all 4 locales have downloadZip, runtimeFilterLabel, runtimePython, and installGuideZipStep*
   for (const key of [
@@ -706,9 +710,11 @@ test("language-provider.tsx defines Python .zip install instructions and runtime
     );
   }
 
-  // Ensure directory-browser.tsx renders runtime badges and Python .zip install guide
+  // Ensure directory-browser.tsx renders runtime badges and plugin-detail-view.tsx renders Python .zip install guide
   assert.match(browserSource, /runtimeFilterLabel/);
   assert.match(browserSource, /runtimePython/);
-  assert.match(browserSource, /installGuideZipStepDownload/);
   assert.match(browserSource, /downloadZip/);
+  assert.match(detailSource, /runtimePython/);
+  assert.match(detailSource, /installGuideZipStepDownload/);
+  assert.match(detailSource, /downloadZip/);
 });

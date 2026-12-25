@@ -95,9 +95,26 @@ test("Discord login redirects to the consent screen with PKCE and fails closed w
   assert.ok(rawFlowCookie.includes("Secure"));
 });
 
+function assertClearsFlowCookie(response) {
+  const rawSetCookies =
+    typeof response.headers.getSetCookie === "function"
+      ? response.headers.getSetCookie()
+      : [response.headers.get("set-cookie")].filter(Boolean);
+  const cleared = rawSetCookies.find((value) => value.startsWith(`${OAUTH_FLOW_COOKIE_NAME}=;`));
+  assert.ok(cleared, `Expected Set-Cookie to clear ${OAUTH_FLOW_COOKIE_NAME}`);
+  assert.ok(cleared.includes("Max-Age=0"), "Expected cleared flow cookie to set Max-Age=0");
+}
+
+function assertNoCookieLeakInErrorBody(body) {
+  const serialized = JSON.stringify(body?.error?.details ?? null);
+  assert.equal(serialized.includes(OAUTH_FLOW_COOKIE_NAME), false);
+  assert.equal(serialized.includes("Max-Age=0"), false);
+  assert.equal(serialized.includes("HttpOnly"), false);
+}
+
 test("Discord callback rejects a mismatched state without contacting Discord", async () => {
   const login = await handleAuthDiscordLogin(
-    new Request(`${PUBLIC_ORIGIN}/plugins/api/auth/discord/login`),
+    new Request(`${PUBLIC_ORIGIN}/plugins/api/auth/discord/login?returnTo=/plugins/submit`),
     { env: DISCORD_ENV },
   );
   const flowCookie = extractCookiePairs(login)[OAUTH_FLOW_COOKIE_NAME];
@@ -116,7 +133,146 @@ test("Discord callback rejects a mismatched state without contacting Discord", a
     },
   );
   assert.equal(mismatch.status, 401);
-  assert.equal((await mismatch.json()).error.code, "oauth_state_mismatch");
+  assertClearsFlowCookie(mismatch);
+  const mismatchJson = await mismatch.json();
+  assert.equal(mismatchJson.error.code, "oauth_state_mismatch");
+  assert.equal(mismatchJson.error.details, undefined);
+  assertNoCookieLeakInErrorBody(mismatchJson);
+
+  const browserMismatch = await handleAuthDiscordCallback(
+    new Request(
+      `${PUBLIC_ORIGIN}/plugins/api/auth/discord/callback?code=code_1&state=wrong_state`,
+      {
+        headers: {
+          accept: "text/html,application/xhtml+xml",
+          cookie: `${OAUTH_FLOW_COOKIE_NAME}=${flowCookie}`,
+        },
+      },
+    ),
+    {
+      env: DISCORD_ENV,
+      fetchImpl: async () =>
+        assert.fail("Discord must not be called when the state does not match"),
+    },
+  );
+  assert.equal(browserMismatch.status, 302);
+  assert.equal(browserMismatch.headers.get("cache-control"), "private, no-store");
+  assert.equal(browserMismatch.headers.get("x-content-type-options"), "nosniff");
+  assertClearsFlowCookie(browserMismatch);
+  assert.equal(
+    browserMismatch.headers.get("location"),
+    `${PUBLIC_ORIGIN}/plugins/submit?authError=oauth_state_mismatch&authProvider=discord`,
+  );
+});
+
+test("Discord callback handles access_denied, missing flow, unconfigured, and token exchange errors for browser and non-browser callers", async () => {
+  const login = await handleAuthDiscordLogin(
+    new Request(`${PUBLIC_ORIGIN}/plugins/api/auth/discord/login?returnTo=/plugins/submit`),
+    { env: DISCORD_ENV },
+  );
+  const authorize = new URL(login.headers.get("location"));
+  const state = authorize.searchParams.get("state");
+  const flowCookie = extractCookiePairs(login)[OAUTH_FLOW_COOKIE_NAME];
+
+  const deniedJsonRes = await handleAuthDiscordCallback(
+    new Request(`${PUBLIC_ORIGIN}/plugins/api/auth/discord/callback?error=access_denied`, {
+      headers: { cookie: `${OAUTH_FLOW_COOKIE_NAME}=${flowCookie}` },
+    }),
+    { env: DISCORD_ENV },
+  );
+  assert.equal(deniedJsonRes.status, 400);
+  assertClearsFlowCookie(deniedJsonRes);
+  const deniedJson = await deniedJsonRes.json();
+  assert.equal(deniedJson.error.code, "oauth_access_denied");
+  assert.deepEqual(deniedJson.error.details, { reason: "access_denied" });
+  assertNoCookieLeakInErrorBody(deniedJson);
+
+  const deniedBrowserRes = await handleAuthDiscordCallback(
+    new Request(`${PUBLIC_ORIGIN}/plugins/api/auth/discord/callback?error=access_denied`, {
+      headers: {
+        "sec-fetch-mode": "navigate",
+        cookie: `${OAUTH_FLOW_COOKIE_NAME}=${flowCookie}`,
+      },
+    }),
+    { env: DISCORD_ENV },
+  );
+  assert.equal(deniedBrowserRes.status, 302);
+  assertClearsFlowCookie(deniedBrowserRes);
+  assert.equal(
+    deniedBrowserRes.headers.get("location"),
+    `${PUBLIC_ORIGIN}/plugins/submit?authError=oauth_access_denied&authProvider=discord`,
+  );
+
+  const missingFlowBrowser = await handleAuthDiscordCallback(
+    new Request(`${PUBLIC_ORIGIN}/plugins/api/auth/discord/callback?code=code_1&state=any`, {
+      headers: { accept: "text/html" },
+    }),
+    { env: DISCORD_ENV },
+  );
+  assert.equal(missingFlowBrowser.status, 302);
+  assertClearsFlowCookie(missingFlowBrowser);
+  assert.equal(
+    missingFlowBrowser.headers.get("location"),
+    `${PUBLIC_ORIGIN}/plugins?authError=oauth_flow_invalid&authProvider=discord`,
+  );
+
+  const unconfiguredBrowser = await handleAuthDiscordCallback(
+    new Request(`${PUBLIC_ORIGIN}/plugins/api/auth/discord/callback?code=code_1&state=any`, {
+      headers: { "sec-fetch-mode": "navigate" },
+    }),
+    {
+      env: {
+        NODE_ENV: "production",
+        PUBLIC_APP_ORIGIN: PUBLIC_ORIGIN,
+        AUTH_SESSION_SECRET: TEST_SESSION_SECRET,
+      },
+    },
+  );
+  assert.equal(unconfiguredBrowser.status, 302);
+  assertClearsFlowCookie(unconfiguredBrowser);
+  assert.equal(
+    unconfiguredBrowser.headers.get("location"),
+    `${PUBLIC_ORIGIN}/plugins?authError=oauth_not_configured&authProvider=discord`,
+  );
+
+  const tokenFailApi = await handleAuthDiscordCallback(
+    new Request(
+      `${PUBLIC_ORIGIN}/plugins/api/auth/discord/callback?code=code_fail&state=${encodeURIComponent(state)}`,
+      { headers: { cookie: `${OAUTH_FLOW_COOKIE_NAME}=${flowCookie}` } },
+    ),
+    {
+      env: DISCORD_ENV,
+      fetchImpl: async () => new Response("upstream error", { status: 500 }),
+    },
+  );
+  assert.equal(tokenFailApi.status, 502);
+  assertClearsFlowCookie(tokenFailApi);
+  const tokenFailJson = await tokenFailApi.json();
+  assert.equal(tokenFailJson.error.code, "discord_token_exchange_failed");
+  assert.equal(tokenFailJson.error.details, undefined);
+  assertNoCookieLeakInErrorBody(tokenFailJson);
+
+  const tokenFailBrowser = await handleAuthDiscordCallback(
+    new Request(
+      `${PUBLIC_ORIGIN}/plugins/api/auth/discord/callback?code=code_fail&state=${encodeURIComponent(state)}`,
+      {
+        headers: {
+          accept: "text/html",
+          cookie: `${OAUTH_FLOW_COOKIE_NAME}=${flowCookie}`,
+        },
+      },
+    ),
+    {
+      env: DISCORD_ENV,
+      fetchImpl: async () => new Response("upstream error", { status: 500 }),
+    },
+  );
+  assert.equal(tokenFailBrowser.status, 302);
+  assertClearsFlowCookie(tokenFailBrowser);
+  assert.equal(
+    tokenFailBrowser.headers.get("location"),
+    `${PUBLIC_ORIGIN}/plugins/submit?authError=oauth_exchange_failed&authProvider=discord`,
+  );
 });
 
 test("Discord callback exchanges the code, seals a Discord session, and exposes it through the session API", async () => {

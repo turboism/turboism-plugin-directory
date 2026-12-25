@@ -467,8 +467,70 @@ test("OAuth login, callback, session, logout, state mismatch, CSRF guard, and de
     { env: oauthEnv },
   );
   assert.equal(badStateRes.status, 400);
+  const badStateClearedCookie = badStateRes.headers
+    .getSetCookie()
+    .find((value) => value.startsWith(`${OAUTH_FLOW_COOKIE_NAME}=;`));
+  assert.ok(badStateClearedCookie?.includes("Max-Age=0"));
   const badStateJson = await badStateRes.json();
   assert.equal(badStateJson.error.code, "oauth_state_mismatch");
+  assert.equal(badStateJson.error.details, undefined);
+
+  const browserDeniedRes = await handleAuthGitHubCallback(
+    new Request(`${PUBLIC_ORIGIN}/plugins/api/auth/github/callback?error=access_denied`, {
+      headers: {
+        accept: "text/html,application/xhtml+xml",
+        cookie: `${OAUTH_FLOW_COOKIE_NAME}=${loginCookies[OAUTH_FLOW_COOKIE_NAME]}`,
+      },
+    }),
+    { env: oauthEnv },
+  );
+  assert.equal(browserDeniedRes.status, 302);
+  assert.equal(browserDeniedRes.headers.get("cache-control"), "private, no-store");
+  assert.equal(browserDeniedRes.headers.get("x-content-type-options"), "nosniff");
+  assert.ok(
+    browserDeniedRes.headers
+      .getSetCookie()
+      .some(
+        (value) => value.startsWith(`${OAUTH_FLOW_COOKIE_NAME}=;`) && value.includes("Max-Age=0"),
+      ),
+  );
+  assert.equal(
+    browserDeniedRes.headers.get("location"),
+    `${PUBLIC_ORIGIN}/plugins/submit?authError=oauth_access_denied&authProvider=github`,
+  );
+
+  const browserInvalidFlowRes = await handleAuthGitHubCallback(
+    new Request(`${PUBLIC_ORIGIN}/plugins/api/auth/github/callback?code=code_1&state=any`, {
+      headers: { "sec-fetch-mode": "navigate" },
+    }),
+    { env: oauthEnv },
+  );
+  assert.equal(browserInvalidFlowRes.status, 302);
+  assert.equal(
+    browserInvalidFlowRes.headers.get("location"),
+    `${PUBLIC_ORIGIN}/plugins?authError=oauth_flow_invalid&authProvider=github`,
+  );
+
+  const browserExchangeFailRes = await handleAuthGitHubCallback(
+    new Request(
+      `${PUBLIC_ORIGIN}/plugins/api/auth/github/callback?code=code_bad&state=${encodeURIComponent(state)}`,
+      {
+        headers: {
+          accept: "text/html",
+          cookie: `${OAUTH_FLOW_COOKIE_NAME}=${loginCookies[OAUTH_FLOW_COOKIE_NAME]}`,
+        },
+      },
+    ),
+    {
+      env: oauthEnv,
+      fetchImpl: async () => new Response("upstream error", { status: 500 }),
+    },
+  );
+  assert.equal(browserExchangeFailRes.status, 302);
+  assert.equal(
+    browserExchangeFailRes.headers.get("location"),
+    `${PUBLIC_ORIGIN}/plugins/submit?authError=oauth_exchange_failed&authProvider=github`,
+  );
 
   const callbackRes = await handleAuthGitHubCallback(
     new Request(

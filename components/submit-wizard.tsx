@@ -21,7 +21,7 @@ import {
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { trustBadgeClassName } from "@/components/directory-browser";
+import { trustBadgeClassName } from "@/components/plugin-directory-shared";
 import { useLanguage, type Copy } from "@/components/language-provider";
 import { PublisherSignInGate } from "@/components/publisher-sign-in-gate";
 import { usePublisherAuthSession } from "@/components/use-publisher-auth-session";

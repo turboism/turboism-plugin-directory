@@ -37,6 +37,7 @@ export interface SubmissionOverridesInput {
 
 export interface SubmissionPreflightInput {
   jarPathOrBytes: string | Buffer | Uint8Array;
+  archiveContext?: Record<string, unknown>;
   slug: string;
   assetFileName: string;
   artifactUrl: string;

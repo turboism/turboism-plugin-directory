@@ -23,6 +23,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { trustBadgeClassName } from "@/components/directory-browser";
 import { useLanguage, type Copy } from "@/components/language-provider";
+import { PermissionRiskSummaryStrip, PermissionTieredList } from "@/components/permission-list";
 import { PublisherSignInGate } from "@/components/publisher-sign-in-gate";
 import { usePublisherAuthSession } from "@/components/use-publisher-auth-session";
 import { StatusBanner } from "@/components/ui/status-banner";
@@ -42,6 +43,7 @@ import {
 import { withBasePath } from "@/lib/base-path.mjs";
 import { OFFICIAL_CATEGORIES } from "@/lib/catalog-v2/categories.mjs";
 import { resolveLocalizedPlugin } from "@/lib/directory-view.mjs";
+import { summarizePermissionRisks } from "@/lib/permissions/taxonomy.mjs";
 import { resolvePluginPublicRoutePath } from "@/lib/submissions/slug-namespace.mjs";
 import {
   CHUNK_BYTE_SIZE,
@@ -1450,7 +1452,7 @@ function PreflightErrorAlert({
   );
 }
 
-function Step2PreflightAndSubmit({
+export function Step2PreflightAndSubmit({
   preflightResult,
   activeReadmeLocale,
   onSelectReadmeLocale,
@@ -1503,11 +1505,17 @@ function Step2PreflightAndSubmit({
   const bytecodeAudit = {
     status: rawBytecodeAudit?.status,
     scannedClassCount: rawBytecodeAudit?.scannedClassCount ?? 0,
+    vendoredFileCount: rawBytecodeAudit?.vendoredFileCount,
     riskLevel: rawBytecodeAudit?.riskLevel ?? "none",
     undeclaredCapabilities: rawBytecodeAudit?.undeclaredCapabilities ?? [],
     findings: rawBytecodeAudit?.findings ?? [],
   };
-  const isPythonPackage = bytecodeAudit.status === "skipped-python";
+  const isPythonAst = bytecodeAudit.status === "python-ast";
+  const isSkippedPython = bytecodeAudit.status === "skipped-python";
+  const hasVendoredFiles =
+    isPythonAst &&
+    typeof bytecodeAudit.vendoredFileCount === "number" &&
+    bytecodeAudit.vendoredFileCount > 0;
 
   return (
     <div className="space-y-6">
@@ -1755,13 +1763,23 @@ function Step2PreflightAndSubmit({
 
           <div className="rounded-2xl border border-[var(--tb-border)] bg-white p-6 md:p-8 shadow-sm space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 className="text-lg font-bold text-[var(--tb-ink)]">{copy.submit.l2AuditTitle}</h2>
+              <h2 className="text-lg font-bold text-[var(--tb-ink)]">
+                {isPythonAst ? copy.submit.l2PythonAuditTitle : copy.submit.l2AuditTitle}
+              </h2>
               <div className="flex flex-wrap items-center gap-2">
-                {!isPythonPackage && (
+                {!isSkippedPython && (
                   <>
                     <span className="rounded-full border border-[var(--tb-border)] bg-[var(--tb-paper)] px-3 py-1 font-mono text-xs text-[var(--tb-ink)]">
-                      {copy.submit.scannedClassesLabel}: {bytecodeAudit.scannedClassCount}
+                      {isPythonAst
+                        ? copy.submit.scannedPythonFilesLabel
+                        : copy.submit.scannedClassesLabel}
+                      : {bytecodeAudit.scannedClassCount}
                     </span>
+                    {hasVendoredFiles && (
+                      <span className="rounded-full border border-[var(--tb-border)] bg-[var(--tb-paper)] px-3 py-1 font-mono text-xs text-[var(--tb-ink)]">
+                        {copy.submit.vendoredPythonFilesLabel}: {bytecodeAudit.vendoredFileCount}
+                      </span>
+                    )}
                     <span
                       className={`rounded-full border px-3 py-1 font-mono text-xs font-semibold ${riskBadgeClassName(bytecodeAudit.riskLevel)}`}
                     >
@@ -1774,7 +1792,7 @@ function Step2PreflightAndSubmit({
               </div>
             </div>
 
-            {isPythonPackage && (
+            {(isPythonAst || isSkippedPython) && (
               <p className="rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] px-4 py-3 text-sm text-[var(--tb-ink)]">
                 {copy.submit.pythonAuditNotice}
               </p>
@@ -1789,45 +1807,40 @@ function Step2PreflightAndSubmit({
               </div>
             )}
 
-            <div className={`grid grid-cols-1 gap-5 ${isPythonPackage ? "" : "md:grid-cols-2"}`}>
-              <div className="space-y-2">
-                <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-[var(--tb-muted)]">
-                  {copy.submit.declaredPermissionsTitle}
-                </h3>
+            <div className={`grid grid-cols-1 gap-5 ${isSkippedPython ? "" : "md:grid-cols-2"}`}>
+              <div className="space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-[var(--tb-muted)]">
+                    {copy.submit.declaredPermissionsTitle}
+                  </h3>
+                  {preview.permissions.length > 0 && (
+                    <PermissionRiskSummaryStrip
+                      summary={summarizePermissionRisks(preview.permissions)}
+                      copy={copy}
+                    />
+                  )}
+                </div>
                 {preview.permissions.length === 0 ? (
                   <p className="rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] px-4 py-3 text-xs text-[var(--tb-muted)]">
                     {copy.submit.noPermissionsDeclared}
                   </p>
                 ) : (
-                  <ul className="space-y-2">
-                    {preview.permissions.map((perm) => (
-                      <li
-                        key={perm.id}
-                        className="rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] px-3.5 py-2.5 text-xs space-y-1"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <code className="font-mono font-semibold text-[var(--tb-ink)]">
-                            {perm.id}
-                          </code>
-                          <span className="font-mono text-[11px] text-[var(--tb-violet)]">
-                            {copy.permissionScopeLabels[perm.scope] ?? perm.scope}
-                          </span>
-                        </div>
-                        <p className="text-[var(--tb-muted)]">{perm.reason}</p>
-                      </li>
-                    ))}
-                  </ul>
+                  <PermissionTieredList permissions={preview.permissions} copy={copy} compact />
                 )}
               </div>
 
-              {!isPythonPackage && (
+              {!isSkippedPython && (
                 <div className="space-y-2">
                   <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-[var(--tb-muted)]">
-                    {copy.submit.bytecodeFindingsTitle}
+                    {isPythonAst
+                      ? copy.submit.pythonFindingsTitle
+                      : copy.submit.bytecodeFindingsTitle}
                   </h3>
                   {bytecodeAudit.findings.length === 0 ? (
                     <p className="rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] px-4 py-3 text-xs text-[var(--tb-muted)]">
-                      {copy.submit.noSensitiveCallsDetected}
+                      {isPythonAst
+                        ? copy.submit.noPythonSensitiveCallsDetected
+                        : copy.submit.noSensitiveCallsDetected}
                     </p>
                   ) : (
                     <ul className="space-y-2 max-h-64 overflow-y-auto pr-1">

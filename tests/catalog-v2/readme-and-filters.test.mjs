@@ -11,7 +11,11 @@ import {
   resolveLinkHref,
   selectLocalizedReadme,
 } from "../../lib/readme-renderer.ts";
-import { filterPlugins } from "../../lib/directory-view.mjs";
+import {
+  collectAvailableCubismVersions,
+  filterPlugins,
+  sortPlugins,
+} from "../../lib/directory-view.mjs";
 import { validateCatalogBytes } from "../../lib/catalog-v2/catalog.mjs";
 
 const LIVE_README_JAR = "/tmp/vr/history-panel-0.67.0.jar";
@@ -687,6 +691,10 @@ test("language-provider.tsx defines Python .zip install instructions and runtime
     path.join(process.cwd(), "components", "directory-browser.tsx"),
     "utf8",
   );
+  const detailSource = fs.readFileSync(
+    path.join(process.cwd(), "components", "plugin-detail-view.tsx"),
+    "utf8",
+  );
 
   // Ensure all 4 locales have downloadZip, runtimeFilterLabel, runtimePython, and installGuideZipStep*
   for (const key of [
@@ -706,9 +714,298 @@ test("language-provider.tsx defines Python .zip install instructions and runtime
     );
   }
 
-  // Ensure directory-browser.tsx renders runtime badges and Python .zip install guide
+  // Ensure directory-browser.tsx renders runtime badges and plugin-detail-view.tsx renders Python .zip install guide
   assert.match(browserSource, /runtimeFilterLabel/);
   assert.match(browserSource, /runtimePython/);
-  assert.match(browserSource, /installGuideZipStepDownload/);
   assert.match(browserSource, /downloadZip/);
+  assert.match(detailSource, /runtimePython/);
+  assert.match(detailSource, /installGuideZipStepDownload/);
+  assert.match(detailSource, /downloadZip/);
+});
+
+test("filterPlugins filters by cubismVersion and turboismApi across active releases and requiresCubism=false", () => {
+  const samplePlugins = [
+    {
+      id: "plugin.independent",
+      slug: "independent",
+      name: "Editor Independent",
+      summary: "Works without Cubism",
+      trust: "official",
+      author: "Turboism",
+      license: "MIT",
+      category: "workflow",
+      tags: ["history"],
+      latestVersion: "0.2.0",
+      turboismApi: "[0.67.0,1.0.0)",
+      requiresCubism: false,
+      cubismVersions: [],
+      localizations: {},
+      releases: [
+        {
+          version: "0.2.0",
+          status: "active",
+          turboismApi: "[0.67.0,1.0.0)",
+          requiresCubism: false,
+          cubismVersions: [],
+        },
+      ],
+    },
+    {
+      id: "plugin.multirelease",
+      slug: "multirelease",
+      name: "Multi Release",
+      summary: "Has historical active release",
+      trust: "official",
+      author: "Turboism",
+      license: "MIT",
+      category: "integration",
+      tags: ["mcp"],
+      latestVersion: "0.3.0",
+      turboismApi: "[0.70.0,)",
+      requiresCubism: true,
+      cubismVersions: ["5.3.04"],
+      localizations: {},
+      releases: [
+        {
+          version: "0.3.0",
+          status: "active",
+          turboismApi: "[0.70.0,)",
+          requiresCubism: true,
+          cubismVersions: ["5.3.04"],
+        },
+        {
+          version: "0.2.0",
+          status: "active",
+          turboismApi: "[0.67.0,0.70.0)",
+          requiresCubism: true,
+          cubismVersions: ["5.0.00", "5.1.00"],
+        },
+        {
+          version: "0.1.0",
+          status: "yanked",
+          turboismApi: "0.66.0",
+          requiresCubism: true,
+          cubismVersions: ["4.2.00"],
+        },
+      ],
+    },
+    {
+      id: "plugin.exact",
+      slug: "exact-api",
+      name: "Exact API",
+      summary: "Targets exact Turboism API",
+      trust: "reviewed-third-party",
+      author: "Alice",
+      license: "MIT",
+      category: "modeling",
+      tags: ["mesh"],
+      latestVersion: "1.0.0",
+      turboismApi: "0.68.1",
+      requiresCubism: true,
+      cubismVersions: ["5.2.00"],
+      localizations: {},
+    },
+  ];
+
+  // requiresCubism=false matches any cubismVersion; historical active release matches 5.0.00
+  assert.deepEqual(
+    filterPlugins(samplePlugins, "", null, null, "en", null, null, null, null, {
+      cubismVersion: "5.0.00",
+    }).map((p) => p.id),
+    ["plugin.independent", "plugin.multirelease"],
+  );
+
+  // Yanked release 4.2.00 must NOT match
+  assert.deepEqual(
+    filterPlugins(samplePlugins, "", null, null, "en", null, null, null, null, {
+      cubismVersion: "4.2.00",
+    }).map((p) => p.id),
+    ["plugin.independent"],
+  );
+
+  // Half-open turboismApi range [0.67.0, 0.70.0) excludes 0.70.0 while [0.70.0,) includes 0.70.0
+  assert.deepEqual(
+    filterPlugins(samplePlugins, "", null, null, "en", null, null, null, null, {
+      turboismApi: "0.70.0",
+    }).map((p) => p.id),
+    ["plugin.independent", "plugin.multirelease"],
+  );
+
+  // Upper bound 1.0.0 is excluded from [0.67.0,1.0.0) but included in unbounded [0.70.0,)
+  assert.deepEqual(
+    filterPlugins(samplePlugins, "", null, null, "en", null, null, null, null, {
+      turboismApi: "1.0.0",
+    }).map((p) => p.id),
+    ["plugin.multirelease"],
+  );
+
+  // Exact turboismApi version 0.68.1 matches exact + [0.67.0,1.0.0) + [0.67.0,0.70.0)
+  assert.deepEqual(
+    filterPlugins(samplePlugins, "", null, null, "en", null, null, null, null, {
+      turboismApi: "0.68.1",
+    }).map((p) => p.id),
+    ["plugin.independent", "plugin.multirelease", "plugin.exact"],
+  );
+
+  // Combined cubismVersion + turboismApi requires the SAME active release to satisfy both
+  assert.deepEqual(
+    filterPlugins(samplePlugins, "", null, null, "en", null, null, null, null, {
+      cubismVersion: "5.0.00",
+      turboismApi: "0.70.0",
+    }).map((p) => p.id),
+    ["plugin.independent"],
+  );
+  assert.deepEqual(
+    filterPlugins(samplePlugins, "", null, null, "en", null, null, null, null, {
+      cubismVersion: "5.0.00",
+      turboismApi: "0.67.4",
+    }).map((p) => p.id),
+    ["plugin.independent", "plugin.multirelease"],
+  );
+
+  // Invalid turboismApi fails closed
+  assert.deepEqual(
+    filterPlugins(samplePlugins, "", null, null, "en", null, null, null, null, {
+      turboismApi: "0.01.0",
+    }),
+    [],
+  );
+});
+
+test("collectAvailableCubismVersions deduplicates active versions in descending numeric order", () => {
+  const entries = [
+    {
+      releases: [
+        { status: "active", cubismVersions: ["5.0.00", "5.3.04"] },
+        { status: "yanked", cubismVersions: ["4.2.00"] },
+      ],
+    },
+    {
+      compatibility: [{ cubismVersions: ["5.3.10", "5.1.02", "5.3.04"] }],
+    },
+    {
+      cubismVersions: ["5.0.00", "5.2.00", "invalid-version"],
+    },
+  ];
+  assert.deepEqual(collectAvailableCubismVersions(entries), [
+    "5.3.10",
+    "5.3.04",
+    "5.2.00",
+    "5.1.02",
+    "5.0.00",
+  ]);
+});
+
+test("sortPlugins supports all 5 sort modes, missing metric fallbacks, localized names, and deterministic tie-breakers", () => {
+  const entries = [
+    {
+      id: "plugin.b",
+      name: "Beta Tool",
+      summary: "B",
+      publishedAt: "2026-08-10T00:00:00Z",
+      localizations: { "zh-Hans": { name: "丙工具", summary: "B" } },
+    },
+    {
+      id: "plugin.a",
+      name: "Alpha Tool",
+      summary: "A",
+      publishedAt: "2026-08-10T00:00:00Z",
+      localizations: { "zh-Hans": { name: "甲工具", summary: "A" } },
+    },
+    {
+      id: "plugin.c",
+      name: "Gamma Tool",
+      summary: "C",
+      publishedAt: "2026-08-12T00:00:00Z",
+      localizations: { "zh-Hans": { name: "乙工具", summary: "C" } },
+    },
+  ];
+  const metricsById = {
+    "plugin.a": { downloads: 120, likes: 5 },
+    "plugin.b": { downloads: 120, likes: 30 },
+    // plugin.c intentionally missing -> falls back to 0
+  };
+
+  const snapshotBefore = entries.map((e) => e.id);
+
+  // published-desc (and unknown fallback) sorts by publishedAt desc, then id asc
+  assert.deepEqual(
+    sortPlugins(entries, "published-desc", { metricsById }).map((e) => e.id),
+    ["plugin.c", "plugin.a", "plugin.b"],
+  );
+  assert.deepEqual(
+    sortPlugins(entries, "invalid-sort", { metricsById }).map((e) => e.id),
+    ["plugin.c", "plugin.a", "plugin.b"],
+  );
+
+  // downloads-desc ties on 120 -> tie-break by publishedAt desc then id asc; missing plugin.c = 0
+  assert.deepEqual(
+    sortPlugins(entries, "downloads-desc", { metricsById }).map((e) => e.id),
+    ["plugin.a", "plugin.b", "plugin.c"],
+  );
+
+  // likes-desc: b(30) > a(5) > c(0)
+  assert.deepEqual(
+    sortPlugins(entries, "likes-desc", { metricsById }).map((e) => e.id),
+    ["plugin.b", "plugin.a", "plugin.c"],
+  );
+
+  // name-asc and name-desc in English
+  assert.deepEqual(
+    sortPlugins(entries, "name-asc", { locale: "en" }).map((e) => e.id),
+    ["plugin.a", "plugin.b", "plugin.c"],
+  );
+  assert.deepEqual(
+    sortPlugins(entries, "name-desc", { locale: "en" }).map((e) => e.id),
+    ["plugin.c", "plugin.b", "plugin.a"],
+  );
+
+  // name-asc in zh-Hans uses localized names ("丙" U+4E19 < "乙" U+4E59 < "甲" U+7532)
+  assert.deepEqual(
+    sortPlugins(entries, "name-asc", { locale: "zh-Hans" }).map((e) => e.id),
+    ["plugin.b", "plugin.c", "plugin.a"],
+  );
+
+  // Input array must not be mutated
+  assert.deepEqual(
+    entries.map((e) => e.id),
+    snapshotBefore,
+  );
+});
+
+test("language-provider.tsx defines sort and host compatibility filter labels across en, ko, zh, and ja", async () => {
+  const fs = await import("node:fs");
+  const path = await import("node:path");
+  const langSource = fs.readFileSync(
+    path.join(process.cwd(), "components", "language-provider.tsx"),
+    "utf8",
+  );
+  const browserSource = fs.readFileSync(
+    path.join(process.cwd(), "components", "directory-browser.tsx"),
+    "utf8",
+  );
+
+  for (const key of [
+    "sortByLabel:",
+    "sortPublishedDesc:",
+    "sortDownloadsDesc:",
+    "sortLikesDesc:",
+    "sortNameAsc:",
+    "sortNameDesc:",
+    "cubismVersionFilterLabel:",
+    "allCubismVersions:",
+    "turboismApiFilterLabel:",
+    "turboismApiFilterPlaceholder:",
+    "turboismApiUseStableLabel:",
+  ]) {
+    const matches = langSource.match(new RegExp(key.replace(":", "\\s*:"), "g")) ?? [];
+    assert.ok(
+      matches.length >= 4,
+      `Expected ${key} in all 4 locales (en, ko, zh, ja), found ${matches.length}`,
+    );
+  }
+
+  assert.match(browserSource, /sortByLabel/);
+  assert.match(browserSource, /cubismVersionFilterLabel/);
+  assert.match(browserSource, /turboismApiFilterLabel/);
 });

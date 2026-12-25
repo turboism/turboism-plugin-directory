@@ -3,7 +3,10 @@ import { generateKeyPairSync } from "node:crypto";
 import test from "node:test";
 import { makeZip } from "../catalog-v2/fixtures.mjs";
 import { SESSION_COOKIE_NAME, sealSession } from "../../lib/auth/session.mjs";
-import { normalizeUploadedArchive } from "../../lib/submissions/archive-normalizer.mjs";
+import {
+  normalizeUploadedArchive,
+  normalizeUploadedDirectoryEntries,
+} from "../../lib/submissions/archive-normalizer.mjs";
 import {
   handleSubmissionsPreflight,
   handleSubmissionsSubmit,
@@ -15,11 +18,21 @@ import {
   OWNERSHIP_SCHEMA_VERSION,
   parseOwnershipRegistry,
 } from "../../lib/submissions/ownership.mjs";
-import { runSubmissionPreflight } from "../../lib/submissions/preflight.mjs";
+import {
+  runSubmissionPreflight,
+  validatePep440RequiresPython,
+} from "../../lib/submissions/preflight.mjs";
+import publishContract from "../../lib/submissions/publish-contract.json" with { type: "json" };
 import { listEligibleRepositoryReleases } from "../../lib/submissions/github-client.mjs";
 import { extractJarReadmes } from "../../lib/catalog-v2/readme.mjs";
 import { ingestSubmissionManifest } from "../../scripts/catalog-v2/ingest-submission.mjs";
-import { bindReleaseToDescriptor, validateCatalogBytes } from "../../lib/catalog-v2/catalog.mjs";
+import {
+  MAX_ARTIFACT_SIZE,
+  MAX_DESCRIPTOR_BYTES,
+  MAX_JAR_ENTRIES,
+  bindReleaseToDescriptor,
+  validateCatalogBytes,
+} from "../../lib/catalog-v2/catalog.mjs";
 import { parseZipCentralDirectory, readZipEntryBytes } from "../../lib/zip/archive-reader.mjs";
 
 const PUBLIC_ORIGIN = "https://turboism.dev";
@@ -808,7 +821,94 @@ test("official Python starter template manifest with python.requiresPython and v
   });
   assert.equal(preflight.ok, true, JSON.stringify(preflight.errors));
   assert.equal(preflight.manifest.release.runtime, "python");
+  assert.equal(preflight.manifest.bytecodeAudit.scannedClassCount, 2);
   assert.equal(preflight.manifest.bytecodeAudit.vendoredFileCount, 1);
+  assert.equal(preflight.manifest.bytecodeAudit.riskLevel, "low");
+});
+
+test("Python ZIP preflight rejects descriptor.entry inside vendorDir or non-.py files", () => {
+  // Entry inside default vendor/ directory
+  const defaultVendorEntryZip = makePythonZipWithEntries({ entry: "vendor/main.py" }, [
+    { name: "py-vendor/vendor/main.py", data: "def enable():\n    pass\n" },
+  ]);
+  const defaultVendorResult = runPreflightForPythonZip(defaultVendorEntryZip);
+  assert.equal(defaultVendorResult.ok, false);
+  assert.ok(
+    defaultVendorResult.errors.some(
+      (e) => e.path === "descriptor.entry" && /vendorDir/i.test(e.message),
+    ),
+    `Expected descriptor.entry vendorDir error, got ${JSON.stringify(defaultVendorResult.errors)}`,
+  );
+
+  // Entry inside custom python.vendorDir
+  const customVendorEntryZip = makePythonZipWithEntries(
+    {
+      entry: "third_party/libs/boot.py:Plugin",
+      python: { requiresPython: ">=3.10", vendorDir: "third_party/libs" },
+    },
+    [{ name: "py-vendor/third_party/libs/boot.py", data: "class Plugin:\n    pass\n" }],
+  );
+  const customVendorResult = runPreflightForPythonZip(customVendorEntryZip);
+  assert.equal(customVendorResult.ok, false);
+  assert.ok(
+    customVendorResult.errors.some(
+      (e) => e.path === "descriptor.entry" && /third_party\/libs/.test(e.message),
+    ),
+    `Expected custom vendorDir entry error, got ${JSON.stringify(customVendorResult.errors)}`,
+  );
+
+  // Entry pointing to .pyc or .pyw file
+  for (const [entryName, filePath] of [
+    ["main.pyc", "py-vendor/main.pyc"],
+    ["main.pyw", "py-vendor/main.pyw"],
+  ]) {
+    const nonPyEntryZip = makePythonZipWithEntries({ entry: entryName }, [
+      { name: filePath, data: "print('hi')\n" },
+    ]);
+    const nonPyResult = runPreflightForPythonZip(nonPyEntryZip);
+    assert.equal(nonPyResult.ok, false, `Expected failure for entry=${entryName}`);
+    assert.ok(
+      nonPyResult.errors.some((e) => e.path === "descriptor.entry" && /\.py/.test(e.message)),
+      `Expected .py entry error for ${entryName}, got ${JSON.stringify(nonPyResult.errors)}`,
+    );
+  }
+});
+
+test("Python ZIP preflight rejects precompiled bytecode (.pyc/.pyo) and nested archives (.whl/.egg)", () => {
+  const disallowedFiles = [
+    "py-vendor/__pycache__/main.cpython-311.pyc",
+    "py-vendor/vendor/helper.pyo",
+    "py-vendor/vendor/dep-1.0.0-py3-none-any.whl",
+    "py-vendor/vendor/dep-1.0.0.egg",
+  ];
+  for (const filePath of disallowedFiles) {
+    const zipBytes = makePythonZipWithEntries({}, [{ name: filePath, data: "binary-payload" }]);
+    const result = runPreflightForPythonZip(zipBytes);
+    assert.equal(result.ok, false, `Expected preflight rejection for ${filePath}`);
+    assert.ok(
+      result.errors.some((e) => e.path === `zip.entry.${filePath}` && e.message.includes(filePath)),
+      `Expected specific entry error for ${filePath}, got ${JSON.stringify(result.errors)}`,
+    );
+  }
+});
+
+test("Python ZIP preflight flags dangerous vendored code and native extensions in bytecodeAudit", () => {
+  const dangerousVendorZip = makePythonZipWithEntries(
+    { python: { requiresPython: ">=3.10", vendorDir: "vendor" } },
+    [
+      { name: "py-vendor/vendor/evil.py", data: "import os\nos.system('whoami')\n" },
+      { name: "py-vendor/vendor/_native.so", data: Buffer.from([0x7f, 0x45, 0x4c, 0x46]) },
+    ],
+  );
+  const result = runPreflightForPythonZip(dangerousVendorZip);
+  assert.equal(result.ok, true, JSON.stringify(result.errors));
+  const audit = result.manifest.bytecodeAudit;
+  assert.equal(audit.status, "python-ast");
+  assert.equal(audit.scannedClassCount, 2);
+  assert.equal(audit.vendoredFileCount, 1);
+  assert.deepEqual(audit.nativeExtensionFiles, ["py-vendor/vendor/_native.so"]);
+  assert.equal(audit.riskLevel, "high");
+  assert.deepEqual(audit.undeclaredCapabilities, ["native_or_unsafe", "process_execution"]);
 });
 
 test("Python manifests with schemaVersion 3, 4, and 5 and canonical fields pass normalization and preflight", () => {
@@ -1024,4 +1124,255 @@ test("Python ZIP caps reject archives exceeding 2048 entries while preserving hi
   const normalizedJava = normalizeUploadedArchive({ bytes: javaJar, fileName: "many-java.jar" });
   assert.equal(normalizedJava.ok, true, normalizedJava.message);
   assert.notEqual(normalizedJava.runtime, "python");
+});
+
+test("Python ZIP enforces the 64 KiB plugin.json manifest cap in both preflight and archive-normalizer", () => {
+  const maxBytes = publishContract.artifacts.python.maxDescriptorBytes;
+  assert.equal(maxBytes, 64 * 1024);
+
+  const buildManifestOfExactSize = (targetBytes) => {
+    const manifest = {
+      schemaVersion: 3,
+      id: "com.example.manifest-size",
+      name: "Manifest Size Test",
+      version: "1.0.0",
+      description: "Checks 64 KiB manifest boundary.",
+      authors: ["Tester"],
+      license: "MIT",
+      language: "python",
+      entry: "main.py",
+      turboismApi: "[0.70.17,)",
+      environment: { requiresCubism: false },
+      permissions: [],
+      resources: [],
+    };
+    for (let i = 0; ; i += 1) {
+      manifest.resources.push(`res/${i.toString(36)}_${((i * 2654435761) >>> 0).toString(16)}.bin`);
+      if (Buffer.byteLength(JSON.stringify(manifest), "utf8") > targetBytes - 64) {
+        manifest.resources.pop();
+        break;
+      }
+    }
+    const baseJson = JSON.stringify(manifest);
+    const pad = targetBytes - Buffer.byteLength(baseJson, "utf8");
+    assert.ok(pad >= 0 && pad < 128, `Unexpected padding length: ${pad}`);
+    return `${baseJson}${" ".repeat(pad)}`;
+  };
+
+  const exact64KiB = buildManifestOfExactSize(maxBytes);
+  assert.equal(Buffer.byteLength(exact64KiB, "utf8"), maxBytes);
+
+  const exactZip = makeZip([
+    { name: "plugin.json", data: exact64KiB },
+    { name: "main.py", data: "def on_enable(ctx):\n    pass\n" },
+  ]);
+  const normalizedExact = normalizeUploadedArchive({ bytes: exactZip, fileName: "exact-64k.zip" });
+  assert.equal(normalizedExact.ok, true, normalizedExact.message);
+  const preflightExact = runPreflightForPythonZip(exactZip, "manifest-size-exact");
+  assert.equal(preflightExact.ok, true, JSON.stringify(preflightExact.errors));
+
+  const over64KiB = buildManifestOfExactSize(maxBytes + 1);
+  assert.equal(Buffer.byteLength(over64KiB, "utf8"), maxBytes + 1);
+  const overZip = makeZip([
+    { name: "plugin.json", data: over64KiB },
+    { name: "main.py", data: "def on_enable(ctx):\n    pass\n" },
+  ]);
+  const normalizedOver = normalizeUploadedArchive({ bytes: overZip, fileName: "over-64k.zip" });
+  assert.equal(normalizedOver.ok, false);
+  assert.equal(normalizedOver.code, "package_too_large");
+  assert.match(normalizedOver.message, /65536/);
+
+  const preflightOver = runPreflightForPythonZip(overZip, "manifest-size-over");
+  assert.equal(preflightOver.ok, false);
+  assert.ok(
+    preflightOver.errors.some((e) => e.path === "zip.descriptor"),
+    `Expected zip.descriptor error for >64 KiB plugin.json, got ${JSON.stringify(preflightOver.errors)}`,
+  );
+});
+
+test("Python ZIP preflight restricts language to case-insensitive py or python", () => {
+  for (const validLanguage of ["py", "python", "PY", "Python"]) {
+    const zip = makePythonZipWithEntries({ language: validLanguage });
+    const result = runPreflightForPythonZip(zip, `lang-ok-${validLanguage.toLowerCase()}`);
+    assert.equal(result.ok, true, `language=${validLanguage}: ${JSON.stringify(result.errors)}`);
+  }
+
+  for (const invalidLanguage of ["js", "ruby", "python3", "lua"]) {
+    const zip = makePythonZipWithEntries({ language: invalidLanguage });
+    const result = runPreflightForPythonZip(zip, `lang-bad-${invalidLanguage}`);
+    assert.equal(result.ok, false, `Expected failure for language=${invalidLanguage}`);
+    assert.ok(
+      result.errors.some((e) => e.path === "descriptor.language"),
+      `Expected descriptor.language error for ${invalidLanguage}, got ${JSON.stringify(result.errors)}`,
+    );
+  }
+});
+
+test("Python ZIP preflight validates python.requiresPython with PEP 440 semantics matching PythonVersionSpec", () => {
+  const validSpecs = [
+    ">=3.10,<3.14",
+    "~=3.11",
+    "~=3.11.2",
+    "==3.12.*",
+    "!=3.10.*",
+    "===3.12.1",
+    ">=3.10.0rc1,!=3.11.0a1",
+    "==1!3.12.0+local.1",
+    ">=v3.10",
+  ];
+  for (const spec of validSpecs) {
+    assert.deepEqual(validatePep440RequiresPython(spec), { ok: true }, `valid spec: ${spec}`);
+    const zip = makePythonZipWithEntries({ python: { requiresPython: spec } });
+    const result = runPreflightForPythonZip(zip, "pep440-valid");
+    assert.equal(result.ok, true, `requiresPython="${spec}": ${JSON.stringify(result.errors)}`);
+  }
+
+  const invalidSpecs = [
+    "invalid",
+    ">=3.10.*",
+    "<=3.12.*",
+    "~=3.10.*",
+    "~=3",
+    ">=3.10,",
+    ",>=3.10",
+    ">=3.10,,<3.14",
+    ">=3.11+local",
+    "~=3.11+local",
+    "==3.11.*+local",
+    "3.10",
+    ">=999999999999999",
+  ];
+  for (const spec of invalidSpecs) {
+    const direct = validatePep440RequiresPython(spec);
+    assert.equal(direct.ok, false, `Expected invalid PEP 440 spec: ${spec}`);
+    const zip = makePythonZipWithEntries({ python: { requiresPython: spec } });
+    const result = runPreflightForPythonZip(zip, "pep440-invalid");
+    assert.equal(result.ok, false, `Expected preflight failure for requiresPython="${spec}"`);
+    assert.ok(
+      result.errors.some((e) => e.path === "descriptor.python.requiresPython"),
+      `Expected descriptor.python.requiresPython error for "${spec}", got ${JSON.stringify(result.errors)}`,
+    );
+  }
+});
+
+test("publish-contract.json stays consistent with catalog.mjs, preflight.mjs, and archive-normalizer.mjs", () => {
+  assert.equal(publishContract.format, "turboism.plugin.publish-contract");
+  assert.equal(publishContract.desktopCatalogVerifierRecommendedMaxBytes, 16 * 1024 * 1024);
+  assert.equal(publishContract.rawChunkedUploadMaxBytes, 128 * 1024 * 1024);
+
+  const java = publishContract.artifacts.java;
+  assert.equal(java.extension, ".jar");
+  assert.equal(java.mediaType, "application/java-archive");
+  assert.equal(java.descriptorPath, "META-INF/turboism/plugin.json");
+  assert.equal(java.maxCompressedBytes, MAX_ARTIFACT_SIZE);
+  assert.equal(java.maxUncompressedBytes, MAX_ARTIFACT_SIZE * 4);
+  assert.equal(java.maxEntries, MAX_JAR_ENTRIES);
+  assert.equal(java.maxDescriptorBytes, MAX_DESCRIPTOR_BYTES);
+  assert.deepEqual(java.admittedSchemaVersions, [3, 4, 5]);
+
+  const python = publishContract.artifacts.python;
+  assert.equal(python.extension, ".zip");
+  assert.equal(python.mediaType, "application/zip");
+  assert.equal(python.descriptorPath, "plugin.json");
+  assert.equal(python.maxCompressedBytes, 32 * 1024 * 1024);
+  assert.equal(python.maxUncompressedBytes, 128 * 1024 * 1024);
+  assert.equal(python.maxEntries, 2048);
+  assert.equal(python.maxDescriptorBytes, 64 * 1024);
+  assert.deepEqual(python.admittedSchemaVersions, [2, 3, 4, 5]);
+  assert.deepEqual(python.allowedLanguages, ["py", "python"]);
+});
+
+test("Python archive normalizer returns passthrough-zip for clean root ZIP and repacked-zip for wrapped ZIP or directory", async () => {
+  const descriptor = {
+    schemaVersion: 2,
+    id: "com.example.norm-modes",
+    name: "Python Norm Modes",
+    version: "1.0.0",
+    description: "Tests passthrough-zip and repacked-zip normalization modes.",
+    language: "py",
+    entry: "main.py",
+    turboismApi: "[0.70.0,1.0.0)",
+    authors: [{ name: "Example Samples" }],
+    permissions: [],
+  };
+
+  // 1. Clean root plugin.json .zip -> passthrough-zip
+  const rootZip = makeZip([
+    { name: "plugin.json", data: JSON.stringify(descriptor) },
+    { name: "main.py", data: "def enable():\n    pass\n" },
+    { name: "vendor/dep.py", data: "X = 1\n" },
+  ]);
+  const passthroughRes = normalizeUploadedArchive({
+    bytes: rootZip,
+    fileName: "norm-modes.zip",
+  });
+  assert.equal(passthroughRes.ok, true, passthroughRes.message);
+  assert.equal(passthroughRes.runtime, "python");
+  assert.equal(passthroughRes.normalizationMode, "passthrough-zip");
+
+  // Direct-upload HTTP preflight preserves passthrough-zip and vendoredFileCount in preview.
+  const passthroughHttp = await postPreflight(
+    makeDirectUploadForm({
+      bytes: rootZip,
+      fileName: "norm-modes.zip",
+      payload: {},
+    }),
+  );
+  assert.equal(passthroughHttp.status, 200);
+  const passthroughBody = await passthroughHttp.json();
+  assert.equal(passthroughBody.ok, true, JSON.stringify(passthroughBody));
+  assert.equal(passthroughBody.preview.packageNormalization.mode, "passthrough-zip");
+  assert.equal(passthroughBody.preview.bytecodeAudit.status, "python-ast");
+  assert.equal(passthroughBody.preview.bytecodeAudit.scannedClassCount, 2);
+  assert.equal(passthroughBody.preview.bytecodeAudit.vendoredFileCount, 1);
+
+  // 2. Root plugin.json .zip with descriptor overrides (mutated) -> repacked-zip
+  const mutatedRes = normalizeUploadedArchive({
+    bytes: rootZip,
+    fileName: "norm-modes.zip",
+    descriptorOverrides: { category: "workflow", tags: ["python"] },
+  });
+  assert.equal(mutatedRes.ok, true, mutatedRes.message);
+  assert.equal(mutatedRes.runtime, "python");
+  assert.equal(mutatedRes.normalizationMode, "repacked-zip");
+
+  // 3. Wrapped Python .zip (outer directory) -> repacked-zip
+  const wrappedZip = makePythonPluginZip({ id: "com.example.wrapped-norm" });
+  const wrappedRes = normalizeUploadedArchive({
+    bytes: wrappedZip,
+    fileName: "wrapped-norm.zip",
+  });
+  assert.equal(wrappedRes.ok, true, wrappedRes.message);
+  assert.equal(wrappedRes.runtime, "python");
+  assert.equal(wrappedRes.normalizationMode, "repacked-zip");
+
+  const wrappedHttp = await postPreflight(
+    makeDirectUploadForm({
+      bytes: wrappedZip,
+      fileName: "wrapped-norm.zip",
+      payload: {},
+    }),
+  );
+  assert.equal(wrappedHttp.status, 200);
+  const wrappedBody = await wrappedHttp.json();
+  assert.equal(wrappedBody.ok, true, JSON.stringify(wrappedBody));
+  assert.equal(wrappedBody.preview.packageNormalization.mode, "repacked-zip");
+
+  // 4. Local Python directory upload -> repacked-zip
+  const dirRes = normalizeUploadedDirectoryEntries({
+    folderName: "my-python-plugin",
+    entries: [
+      {
+        path: "my-python-plugin/plugin.json",
+        bytes: Buffer.from(JSON.stringify(descriptor), "utf8"),
+      },
+      {
+        path: "my-python-plugin/main.py",
+        bytes: Buffer.from("def enable():\n    pass\n", "utf8"),
+      },
+    ],
+  });
+  assert.equal(dirRes.ok, true, dirRes.message);
+  assert.equal(dirRes.runtime, "python");
+  assert.equal(dirRes.normalizationMode, "repacked-zip");
 });

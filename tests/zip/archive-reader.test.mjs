@@ -18,10 +18,15 @@ import {
   ZIP_EOCD_SIZE,
   ZIP_ERROR_CODES,
   ZipArchiveError,
+  createParsedArchiveContext,
   findStrictZipEocd,
+  getZipReaderMetricsForTest,
+  isParsedArchiveContext,
   parseZipCentralDirectory,
   readBoundedArchiveBytes,
   readZipEntryBytes,
+  resetZipReaderMetricsForTest,
+  resolveParsedArchiveContext,
 } from "../../lib/zip/archive-reader.mjs";
 import { extractJarReadmes } from "../../lib/catalog-v2/readme.mjs";
 import { scanJarBytecode } from "../../lib/submissions/bytecode-scan.mjs";
@@ -319,4 +324,65 @@ test("readme.mjs and bytecode-scan.mjs enforce strict EOCD, multi-disk, ZIP64, a
   const badLocalName = Buffer.from(readmeJar);
   badLocalName.write("META-INF/turboism/readme/EVIL__.md", 30, "utf8");
   assert.throws(() => extractJarReadmes(badLocalName), /names differ/);
+});
+
+test("ParsedArchiveContext parses once, caches path/symlink validation, enforces bounds on reuse, and reads lazily", () => {
+  const zip = makeZip([
+    { name: "plugin.json", data: '{"id":"com.example.ctx"}', method: 8 },
+    { name: "assets/large.bin", data: "unused-payload".repeat(200), method: 8 },
+    { name: "README.md", data: "# Context Test\n", method: 8 },
+  ]);
+
+  resetZipReaderMetricsForTest();
+  const ctx = createParsedArchiveContext(zip, { maxBytes: 1024 * 1024, maxEntries: 100 });
+  assert.equal(isParsedArchiveContext(ctx), true);
+  assert.equal(isParsedArchiveContext(zip), false);
+  assert.equal(ctx.entries.length, 3);
+  assert.equal(ctx.getEntry("plugin.json")?.name, "plugin.json");
+  assert.equal(ctx.getEntry("missing.txt"), undefined);
+  assert.equal(ctx.safePathsValidated, false);
+  assert.equal(ctx.symlinksValidated, false);
+
+  // Reuse without re-parsing central directory
+  const reused = resolveParsedArchiveContext(ctx, { maxBytes: 1024 * 1024, maxEntries: 10 });
+  assert.equal(reused, ctx);
+  assert.equal(getZipReaderMetricsForTest().parseCentralDirectoryCalls, 1);
+  assert.equal(getZipReaderMetricsForTest().readEntryCalls, 0);
+
+  // Bounds checks still apply on reused context
+  assert.throws(
+    () => resolveParsedArchiveContext(ctx, { maxBytes: 10 }),
+    (err) => err instanceof ZipArchiveError && err.code === ZIP_ERROR_CODES.FILE_TOO_LARGE,
+  );
+  assert.throws(
+    () => resolveParsedArchiveContext(ctx, { minBytes: zip.byteLength + 1 }),
+    (err) => err instanceof ZipArchiveError && err.code === ZIP_ERROR_CODES.FILE_TOO_SMALL,
+  );
+  assert.throws(
+    () => resolveParsedArchiveContext(ctx, { maxEntries: 2 }),
+    (err) => err instanceof ZipArchiveError && err.code === ZIP_ERROR_CODES.TOO_MANY_ENTRIES,
+  );
+
+  // Lazy read touches only the requested entry
+  const readmeBytes = ctx.readEntryBytes("README.md", { maxBytes: 1024 });
+  assert.equal(readmeBytes.toString("utf8"), "# Context Test\n");
+  assert.deepEqual(getZipReaderMetricsForTest().readEntryNames, ["README.md"]);
+
+  // ensureSafePathsAndNoSymlinks caches validation
+  ctx.ensureSafePathsAndNoSymlinks();
+  assert.equal(ctx.safePathsValidated, true);
+  assert.equal(ctx.symlinksValidated, true);
+  assert.equal(extractJarReadmes(ctx).en.content, "# Context Test\n");
+  assert.equal(getZipReaderMetricsForTest().parseCentralDirectoryCalls, 1);
+
+  // Unsafe path and symlink rejection
+  const traversalZip = makeZip([{ name: "../escape.txt", data: "x", method: 0 }]);
+  const traversalCtx = createParsedArchiveContext(traversalZip);
+  assert.throws(() => traversalCtx.ensureSafePathsAndNoSymlinks(), /Unsafe archive entry path/);
+
+  const symlinkZip = Buffer.from(makeZip([{ name: "link.txt", data: "target", method: 0 }]));
+  const symlinkEocd = findStrictZipEocd(symlinkZip);
+  symlinkZip.writeUInt32LE((0o120777 << 16) >>> 0, symlinkEocd.cdOffset + 38);
+  const symlinkCtx = createParsedArchiveContext(symlinkZip);
+  assert.throws(() => symlinkCtx.ensureSafePathsAndNoSymlinks(), /Symbolic link entry/);
 });

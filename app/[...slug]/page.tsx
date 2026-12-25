@@ -1,7 +1,7 @@
 import { cache } from "react";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
-import { PluginDetailView } from "@/components/directory-browser";
+import { PluginDetailView } from "@/components/plugin-detail-view";
 import {
   getDirectoryPlugins,
   getLivePluginDetail,
@@ -12,7 +12,14 @@ import {
 import { loadFrameworkChannelHeads } from "@/lib/framework-channels.mjs";
 import { loadPluginMetrics } from "@/lib/storage/neon-store.mjs";
 import { resolvePluginPublicRoutePath } from "@/lib/submissions/slug-namespace.mjs";
-import { BASE_PATH, SHORT_SITE_NAME, SITE_NAME, SITE_ORIGIN, buildPluginJsonLd } from "@/lib/seo";
+import {
+  BASE_PATH,
+  SHORT_SITE_NAME,
+  SITE_NAME,
+  SITE_ORIGIN,
+  buildPluginJsonLd,
+  serializeJsonLd,
+} from "@/lib/seo";
 
 type PluginRouteParams = { slug: string[] };
 
@@ -73,14 +80,18 @@ export async function generateMetadata({
 }
 
 export default async function PluginDetailPage({ params }: { params: Promise<PluginRouteParams> }) {
+  const frameworkChannelsPromise = loadFrameworkChannelHeads();
   const { slug } = await params;
   const segments = Array.isArray(slug) ? slug : [];
   const detail = await resolveDetail(segments);
-  if (!detail) notFound();
+  if (!detail) {
+    void frameworkChannelsPromise.catch(() => {});
+    notFound();
+  }
 
   const { plugin, readmeBasePath, dependencyPlugins, verifiedOwnerLogin } = detail;
   const [frameworkChannels, initialMetric] = await Promise.all([
-    loadFrameworkChannelHeads(),
+    frameworkChannelsPromise,
     loadPluginMetrics(plugin.id).catch(() => ({ downloads: 0, likes: 0 })),
   ]);
   const readmes = getPluginReadmes(plugin.id, plugin.recommendedVersion);
@@ -88,7 +99,7 @@ export default async function PluginDetailPage({ params }: { params: Promise<Plu
     segments.length === 1
       ? `${BASE_PATH}/${plugin.slug}`
       : `${BASE_PATH}${resolvePluginPublicRoutePath(plugin, verifiedOwnerLogin ?? segments[0])}`;
-  const pluginJsonLd = JSON.stringify(
+  const pluginJsonLd = serializeJsonLd(
     buildPluginJsonLd({
       name: plugin.name,
       summary: plugin.summary,

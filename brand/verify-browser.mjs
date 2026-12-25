@@ -22,6 +22,59 @@ const browser = await chromium.launch({
   executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || undefined,
 });
 const report = [];
+async function verifySkipLinkAndScrollPadding(page, label) {
+  const scrollPaddingTop = await page.evaluate(() =>
+    parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop),
+  );
+  assert.ok(
+    Number.isFinite(scrollPaddingTop) && scrollPaddingTop >= 96,
+    `${label}: html scroll-padding-top should be >= 96px, got ${scrollPaddingTop}`,
+  );
+  await page.keyboard.press("Tab");
+  const skipState = await page.evaluate(() => {
+    const active = document.activeElement;
+    if (!(active instanceof HTMLAnchorElement)) return null;
+    const rect = active.getBoundingClientRect();
+    const style = getComputedStyle(active);
+    return {
+      isSkipLink: active.matches("header.tb-header > a.tb-skip-link"),
+      href: active.getAttribute("href"),
+      text: active.textContent?.trim() ?? "",
+      zIndex: Number(style.zIndex),
+      rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
+    };
+  });
+  assert.ok(skipState?.isSkipLink, `${label}: first Tab should focus .tb-skip-link`);
+  assert.equal(skipState.href, "#main-content", `${label}: skip link should target #main-content`);
+  assert.ok(skipState.text.length > 0, `${label}: skip link text should be non-empty`);
+  assert.ok(skipState.zIndex >= 70, `${label}: skip link z-index should be >= 70`);
+  assert.ok(
+    skipState.rect.x >= 0 &&
+      skipState.rect.y >= 0 &&
+      skipState.rect.width > 20 &&
+      skipState.rect.height > 20,
+    `${label}: focused skip link should be visible in viewport`,
+  );
+  await page.keyboard.press("Enter");
+  const targetState = await page.evaluate(() => ({
+    id: document.activeElement?.id ?? null,
+    tag: document.activeElement?.tagName ?? null,
+  }));
+  assert.equal(
+    targetState.id,
+    "main-content",
+    `${label}: activating skip link should move focus to #main-content`,
+  );
+  await page.keyboard.press("Tab");
+  const nextInHeader = await page.evaluate(() =>
+    Boolean(document.activeElement?.closest("header.tb-header")),
+  );
+  assert.equal(
+    nextInHeader,
+    false,
+    `${label}: Tab after skip link should move into main content rather than header`,
+  );
+}
 async function verifyMenuDismissal(page, label) {
   const header = page.locator("header.tb-header");
   const menu = header.locator("details.tb-menu");
@@ -75,6 +128,7 @@ try {
       reducedMotion: "reduce",
     });
     await page.goto(origin + route, { waitUntil: "domcontentloaded" });
+    await verifySkipLinkAndScrollPadding(page, `${site}@${width}`);
     for (const locale of ["en", "zh", "ja"]) {
       const header = page.locator("header.tb-header");
       assert.equal(await header.count(), 1);
@@ -91,6 +145,11 @@ try {
       if (width < 1200 && (await header.locator(".tb-menu").getAttribute("open")) !== null)
         await header.locator("summary").click();
       await page.evaluate(() => document.fonts.ready);
+      assert.equal(
+        await header.locator(":scope > a.tb-skip-link").textContent(),
+        navigation.labels[locale].skipToMain,
+        `${site}/${locale}/${width}: skip link label should match locale`,
+      );
       const row = header.locator(".tb-header-row");
       assert.deepEqual(
         await row

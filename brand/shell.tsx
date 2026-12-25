@@ -93,10 +93,12 @@ export function BrandHeader({
   active,
   locale = "en",
   languageControl,
+  skipHref = "#main-content",
 }: {
   active?: BrandSite;
   locale?: BrandLocale;
   languageControl?: ReactNode;
+  skipHref?: string | null;
 }) {
   const text = navigation.labels[locale];
   const menu = useRef<HTMLDetailsElement>(null);
@@ -117,6 +119,11 @@ export function BrandHeader({
   );
   return (
     <header className="tb-header" data-turboism-brand={navigation.version}>
+      {skipHref && (
+        <a className="tb-skip-link" href={skipHref}>
+          {text.skipToMain}
+        </a>
+      )}
       <div className="tb-header-row">
         <a className="tb-logo" href="https://turboism.dev/" aria-label="Turboism">
           Turboism.

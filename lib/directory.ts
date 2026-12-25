@@ -11,7 +11,9 @@ import {
 } from "./catalog-v2/storage-files.mjs";
 import {
   CATALOG_LOCALES,
+  DIRECTORY_SORT_OPTIONS,
   collectAvailableCategories,
+  collectAvailableCubismVersions,
   collectAvailableTags,
   collectCategoryCounts,
   collectTagCounts,
@@ -24,13 +26,17 @@ import {
   projectCatalogToDirectory,
   resolveLocalizedPlugin,
   selectRecommendedRelease,
+  sortPlugins,
   type CatalogLocale,
   type CategoryCountEntry,
   type DirectorySnapshot,
+  type DirectorySortOption,
+  type FilterPluginsOptions,
   type LocalizedPluginText,
   type PluginChannel,
   type PluginDependencyEntry,
   type PluginEntry,
+  type PluginHostCompatibility,
   type PluginLocalizations,
   type PluginPermissionEntry,
   type PluginReleaseEntry,
@@ -38,13 +44,16 @@ import {
   type PluginTrust,
   type RawCatalogV2,
   type ReleaseComparisonResult,
+  type SortPluginsOptions,
   type TagCountEntry,
   type VerificationState,
 } from "./directory-view.mjs";
 import {
+  getNeonOwnershipCacheVersion,
   isNeonStoreConfigured,
   loadNeonOwnershipClaims,
   loadNeonSignedCatalog,
+  resolveNeonConnectionString,
 } from "./storage/neon-store.mjs";
 import {
   fetchRemoteOwnershipRegistry,
@@ -59,7 +68,9 @@ import {
 
 export {
   CATALOG_LOCALES,
+  DIRECTORY_SORT_OPTIONS,
   collectAvailableCategories,
+  collectAvailableCubismVersions,
   collectAvailableTags,
   collectCategoryCounts,
   collectTagCounts,
@@ -72,13 +83,17 @@ export {
   projectCatalogToDirectory,
   resolveLocalizedPlugin,
   selectRecommendedRelease,
+  sortPlugins,
   type CatalogLocale,
   type CategoryCountEntry,
   type DirectorySnapshot,
+  type DirectorySortOption,
+  type FilterPluginsOptions,
   type LocalizedPluginText,
   type PluginChannel,
   type PluginDependencyEntry,
   type PluginEntry,
+  type PluginHostCompatibility,
   type PluginLocalizations,
   type PluginPermissionEntry,
   type PluginReleaseEntry,
@@ -86,6 +101,7 @@ export {
   type PluginTrust,
   type RawCatalogV2,
   type ReleaseComparisonResult,
+  type SortPluginsOptions,
   type TagCountEntry,
   type VerificationState,
 };
@@ -101,6 +117,7 @@ export interface DirectoryStorageOptions {
 export const PLUGIN_VISIBILITY_CACHE_TAG = "plugin-visibility";
 
 const MAX_SNAPSHOT_CACHE_ENTRIES = 8;
+const MAX_NEON_OWNERSHIP_CACHE_ENTRIES = 8;
 const LIVE_OWNERSHIP_CACHE_TTL_MS = 30_000;
 
 interface CachedSnapshotEntry {
@@ -113,9 +130,22 @@ interface CachedLiveOwnershipEntry {
   expiresAtMs: number;
 }
 
+interface CachedNeonOwnershipEntry extends CachedLiveOwnershipEntry {
+  version: number;
+}
+
+interface InflightNeonOwnershipEntry {
+  promise: Promise<Record<string, OwnershipClaim> | null>;
+  epoch: number;
+  version: number;
+}
+
 const snapshotCache = new Map<string, CachedSnapshotEntry>();
 const liveSnapshotCache = new Map<string, DirectorySnapshot>();
 let liveOwnershipCache: CachedLiveOwnershipEntry | null = null;
+const neonOwnershipCache = new Map<string, CachedNeonOwnershipEntry>();
+const neonOwnershipInflight = new Map<string, InflightNeonOwnershipEntry>();
+let neonOwnershipInvalidationEpoch = 0;
 const localVisibilityOverrides = new Map<string, boolean>();
 
 function resolveStoragePaths(storage?: DirectoryStorageOptions): {
@@ -145,9 +175,28 @@ function mergeVisibilityOverrides(
   return merged;
 }
 
+function clearNeonOwnershipCache(): void {
+  neonOwnershipCache.clear();
+  neonOwnershipInflight.clear();
+  neonOwnershipInvalidationEpoch += 1;
+}
+
+function setNeonOwnershipCacheEntry(connectionKey: string, entry: CachedNeonOwnershipEntry): void {
+  if (neonOwnershipCache.has(connectionKey)) {
+    neonOwnershipCache.delete(connectionKey);
+  } else if (neonOwnershipCache.size >= MAX_NEON_OWNERSHIP_CACHE_ENTRIES) {
+    const oldestKey = neonOwnershipCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      neonOwnershipCache.delete(oldestKey);
+    }
+  }
+  neonOwnershipCache.set(connectionKey, entry);
+}
+
 /** Clears the cached remote ownership registry so the next read fetches fresh state. */
 export function invalidateLiveOwnershipCache(): void {
   liveOwnershipCache = null;
+  clearNeonOwnershipCache();
 }
 
 /** Records an immediate in-process visibility change and drops stale remote ownership cache. */
@@ -155,12 +204,14 @@ export function applyLocalVisibilityOverride(pluginId: string, hidden: boolean):
   if (typeof pluginId !== "string" || pluginId.trim().length === 0) return;
   localVisibilityOverrides.set(pluginId.trim(), hidden);
   liveOwnershipCache = null;
+  clearNeonOwnershipCache();
 }
 
 /** Clears all in-process visibility overrides and cached remote ownership data. */
 export function resetLiveOwnershipStateForTest(): void {
   localVisibilityOverrides.clear();
   liveOwnershipCache = null;
+  clearNeonOwnershipCache();
 }
 
 /** Clears the cached live directory snapshot so subsequent reads observe fresh catalog metadata. */
@@ -184,19 +235,66 @@ export async function loadLiveOwnershipClaims(
   const env = storage?.env ?? process.env;
 
   if (isNeonStoreConfigured(env)) {
+    const connectionKey = resolveNeonConnectionString(env);
+    const currentVersion = getNeonOwnershipCacheVersion(connectionKey);
+    const now = Date.now();
+    const cachedNeon = neonOwnershipCache.get(connectionKey);
+    if (
+      cachedNeon !== undefined &&
+      now < cachedNeon.expiresAtMs &&
+      cachedNeon.version === currentVersion
+    ) {
+      return mergeVisibilityOverrides(cachedNeon.claims);
+    }
+
     try {
-      const neonClaims = await loadNeonOwnershipClaims({
-        env,
-        dir,
-        trustedKeysFile,
-        ownershipFile,
-      });
+      const startEpoch = neonOwnershipInvalidationEpoch;
+      const existingInflight = neonOwnershipInflight.get(connectionKey);
+      let neonClaims: Record<string, OwnershipClaim> | null;
+      if (
+        existingInflight !== undefined &&
+        existingInflight.epoch === startEpoch &&
+        existingInflight.version === currentVersion
+      ) {
+        neonClaims = await existingInflight.promise;
+      } else {
+        const fetchPromise = loadNeonOwnershipClaims({
+          env,
+          dir,
+          trustedKeysFile,
+          ownershipFile,
+        });
+        const inflightEntry: InflightNeonOwnershipEntry = {
+          promise: fetchPromise,
+          epoch: startEpoch,
+          version: currentVersion,
+        };
+        neonOwnershipInflight.set(connectionKey, inflightEntry);
+        try {
+          neonClaims = await fetchPromise;
+        } finally {
+          if (neonOwnershipInflight.get(connectionKey) === inflightEntry) {
+            neonOwnershipInflight.delete(connectionKey);
+          }
+        }
+      }
+
       if (neonClaims !== null) {
         for (const [pluginId, expectedHidden] of localVisibilityOverrides.entries()) {
           const remoteHidden = Boolean(neonClaims[pluginId]?.hidden);
           if (remoteHidden === expectedHidden) {
             localVisibilityOverrides.delete(pluginId);
           }
+        }
+        if (
+          neonOwnershipInvalidationEpoch === startEpoch &&
+          getNeonOwnershipCacheVersion(connectionKey) === currentVersion
+        ) {
+          setNeonOwnershipCacheEntry(connectionKey, {
+            claims: neonClaims,
+            expiresAtMs: Date.now() + LIVE_OWNERSHIP_CACHE_TTL_MS,
+            version: currentVersion,
+          });
         }
         return mergeVisibilityOverrides(neonClaims);
       }
@@ -310,7 +408,10 @@ export type DirectoryListingEntry = Pick<
   | "tags"
   | "latestVersion"
   | "channel"
+  | "publishedAt"
   | "downloadUrl"
+  | "turboismApi"
+  | "requiresCubism"
   | "cubismVersions"
   | "recommendedVersion"
   | "recommendedChannel"
@@ -319,7 +420,26 @@ export type DirectoryListingEntry = Pick<
   | "runtime"
 > & {
   routePath?: string;
+  compatibility?: PluginHostCompatibility[];
 };
+
+function collectListingCompatibility(plugin: PluginEntry): PluginHostCompatibility[] {
+  const seen = new Set<string>();
+  const compatibility: PluginHostCompatibility[] = [];
+  for (const release of plugin.releases ?? []) {
+    if (release.status !== "active") continue;
+    const cubismVersions = release.requiresCubism ? [...release.cubismVersions] : [];
+    const key = `${release.turboismApi}\0${release.requiresCubism ? "1" : "0"}\0${cubismVersions.join(",")}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    compatibility.push({
+      turboismApi: release.turboismApi,
+      requiresCubism: release.requiresCubism,
+      cubismVersions,
+    });
+  }
+  return compatibility;
+}
 
 function mapDirectoryListingEntry(
   plugin: PluginEntry,
@@ -340,8 +460,12 @@ function mapDirectoryListingEntry(
     tags: plugin.tags,
     latestVersion: plugin.latestVersion,
     channel: plugin.channel,
+    publishedAt: plugin.publishedAt,
     downloadUrl: plugin.downloadUrl,
+    turboismApi: plugin.turboismApi,
+    requiresCubism: plugin.requiresCubism,
     cubismVersions: plugin.cubismVersions,
+    compatibility: collectListingCompatibility(plugin),
     recommendedVersion: plugin.recommendedVersion,
     recommendedChannel: plugin.recommendedChannel,
     recommendedDownloadUrl: plugin.recommendedDownloadUrl,
@@ -469,26 +593,6 @@ function buildPluginDetailWithClaims(
   };
 }
 
-/**
- * Reads one plugin together with the generation that owns its README files and optional
- * verified GitHub submitter provenance (`ownerLogin`) from `catalog/v2/ownership.json`.
- */
-export function getPluginDetail(
-  slug: string,
-  storage?: DirectoryStorageOptions,
-):
-  | {
-      plugin: PluginEntry;
-      readmeBasePath: string;
-      dependencyPlugins: Record<string, DependencyPluginTarget>;
-      verifiedOwnerLogin: string | null;
-    }
-  | undefined {
-  const { ownershipFile } = resolveStoragePaths(storage);
-  const claims = mergeVisibilityOverrides(loadBundledOwnershipClaims(ownershipFile));
-  return buildPluginDetailWithClaims(slug, claims, storage);
-}
-
 /** Reads one plugin detail view using live ownership visibility state. */
 export async function getLivePluginDetail(slug: string, storage?: DirectoryStorageOptions) {
   const [claims, snapshot] = await Promise.all([
@@ -550,16 +654,6 @@ function resolvePluginDetailByOwnerAndSlugWithClaims(
     }
   }
   return undefined;
-}
-
-export function getPluginDetailByOwnerAndSlug(
-  owner: string,
-  localSlug: string,
-  storage?: DirectoryStorageOptions,
-) {
-  const { ownershipFile } = resolveStoragePaths(storage);
-  const claims = mergeVisibilityOverrides(loadBundledOwnershipClaims(ownershipFile));
-  return resolvePluginDetailByOwnerAndSlugWithClaims(owner, localSlug, claims, storage);
 }
 
 /** Resolves a third-party owner/slug detail view using live ownership visibility state. */

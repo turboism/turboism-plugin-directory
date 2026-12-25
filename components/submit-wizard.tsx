@@ -32,6 +32,9 @@ import {
 import { trustBadgeClassName } from "@/components/plugin-directory-shared";
 import { useLanguage, type Copy } from "@/components/language-provider";
 import { PermissionRiskSummaryStrip, PermissionTieredList } from "@/components/permission-list";
+import { getPublisherSharedCopy, type PublisherSharedCopy } from "@/lib/i18n/publisher-shared";
+import { getSubmissionErrors } from "@/lib/i18n/submission-errors";
+import { getSubmitWizardCopy, type SubmitWizardCopy } from "@/lib/i18n/submit-wizard";
 import { PublisherSignInGate } from "@/components/publisher-sign-in-gate";
 import { usePublisherAuthSession } from "@/components/use-publisher-auth-session";
 import { StatusBanner } from "@/components/ui/status-banner";
@@ -177,6 +180,13 @@ function readManifestReleaseSummary(release: Record<string, unknown>): ManifestR
   };
 }
 
+function createChunkUploadId(): string {
+  const randomHex = Array.from(crypto.getRandomValues(new Uint8Array(12)))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+  return `up_${Date.now().toString(36)}_${randomHex}`;
+}
+
 function riskBadgeClassName(riskLevel: string): string {
   if (riskLevel === "high") return "border-rose-300 bg-rose-50 text-rose-800";
   if (riskLevel === "medium") return "border-amber-300 bg-amber-50 text-amber-900";
@@ -191,6 +201,9 @@ function riskBadgeClassName(riskLevel: string): string {
  */
 export function SubmitWizard() {
   const { copy, language, catalogLocale } = useLanguage();
+  const submitCopy = getSubmitWizardCopy(language);
+  const sharedCopy = getPublisherSharedCopy(language);
+  const submissionErrors = getSubmissionErrors(language);
   const searchParams = useSearchParams();
   const repoQueryParam = searchParams.get("repo")?.trim() ?? "";
   const slugQueryParam = searchParams.get("slug")?.trim() ?? "";
@@ -347,18 +360,22 @@ export function SubmitWizard() {
       if (!response.ok) {
         const errPayload = (await response.json().catch(() => ({}))) as SubmissionApiErrorPayload;
         setReposError(
-          resolveSubmissionErrorMessage(copy, errPayload.error?.code, errPayload.error?.message),
+          resolveSubmissionErrorMessage(
+            submissionErrors,
+            errPayload.error?.code,
+            errPayload.error?.message,
+          ),
         );
         return;
       }
       const data = (await response.json()) as { repositories?: PublicRepositorySummary[] };
       setRepos(Array.isArray(data.repositories) ? data.repositories : []);
     } catch {
-      setReposError(copy.submissionErrors.unknown);
+      setReposError(submissionErrors.unknown);
     } finally {
       setReposLoading(false);
     }
-  }, [copy]);
+  }, [submissionErrors]);
 
   const loadReleasesForRepo = useCallback(
     async (targetRepo: string) => {
@@ -386,7 +403,11 @@ export function SubmitWizard() {
           const code = errPayload.error?.code;
           setReleasesError({
             code,
-            message: resolveSubmissionErrorMessage(copy, code, errPayload.error?.message),
+            message: resolveSubmissionErrorMessage(
+              submissionErrors,
+              code,
+              errPayload.error?.message,
+            ),
           });
           return;
         }
@@ -406,12 +427,12 @@ export function SubmitWizard() {
           setSelectedAssetName("");
         }
       } catch {
-        setReleasesError({ message: copy.submissionErrors.unknown });
+        setReleasesError({ message: submissionErrors.unknown });
       } finally {
         setReleasesLoading(false);
       }
     },
-    [copy],
+    [submissionErrors],
   );
 
   useEffect(() => {
@@ -582,7 +603,7 @@ export function SubmitWizard() {
       let archiveBytes: Uint8Array;
 
       if (uploadTarget.kind === "directory") {
-        setUploadProgressText(copy.submit.packingDirectoryProgress);
+        setUploadProgressText(submitCopy.packingDirectoryProgress);
         const packed = await packDirectoryEntriesToZipBytes(uploadTarget.entries);
         archiveFileName = `${uploadTarget.folderName || "plugin"}.zip`;
         archiveBytes = packed.zipBytes;
@@ -622,12 +643,9 @@ export function SubmitWizard() {
       // Multi-request chunked path (> 3 MiB): slice into <= 3 MiB binary requests to /api/submissions/upload-chunk
       const slices = sliceBytesIntoChunks(archiveBytes, CHUNK_BYTE_SIZE);
       const totalSha256 = await sha256HexBrowser(archiveBytes);
-      const randomHex = Array.from(crypto.getRandomValues(new Uint8Array(12)))
-        .map((b) => b.toString(16).padStart(2, "0"))
-        .join("");
-      const uploadId = `up_${Date.now().toString(36)}_${randomHex}`;
+      const uploadId = createChunkUploadId();
       setUploadProgressText(
-        copy.submit.uploadingChunksProgress
+        submitCopy.uploadingChunksProgress
           .replace("{current}", "0")
           .replace("{total}", String(slices.length)),
       );
@@ -671,7 +689,7 @@ export function SubmitWizard() {
         },
         onChunkComplete: (completed, total) => {
           setUploadProgressText(
-            copy.submit.uploadingChunksProgress
+            submitCopy.uploadingChunksProgress
               .replace("{current}", String(completed))
               .replace("{total}", String(total)),
           );
@@ -685,7 +703,7 @@ export function SubmitWizard() {
         receipts,
       };
       setStagedChunkedUpload(descriptor);
-      setUploadProgressText(copy.submit.verifyingChunksProgress);
+      setUploadProgressText(submitCopy.verifyingChunksProgress);
 
       return {
         method: "POST",
@@ -734,7 +752,7 @@ export function SubmitWizard() {
       if (!response.ok || !("ok" in payload) || !payload.ok) {
         const errObj = "error" in payload ? payload.error : undefined;
         setPreflightError({
-          message: resolveSubmissionErrorMessage(copy, errObj?.code, errObj?.message),
+          message: resolveSubmissionErrorMessage(submissionErrors, errObj?.code, errObj?.message),
           issues: Array.isArray(errObj?.details?.issues) ? errObj.details.issues : [],
         });
         return;
@@ -754,16 +772,20 @@ export function SubmitWizard() {
       const errWithCode = error as Error & { apiCode?: string };
       if (errWithCode?.message === "PACKAGE_TOO_LARGE") {
         setPreflightError({
-          message: resolveSubmissionErrorMessage(copy, "package_too_large"),
+          message: resolveSubmissionErrorMessage(submissionErrors, "package_too_large"),
           issues: [],
         });
       } else if (errWithCode?.apiCode) {
         setPreflightError({
-          message: resolveSubmissionErrorMessage(copy, errWithCode.apiCode, errWithCode.message),
+          message: resolveSubmissionErrorMessage(
+            submissionErrors,
+            errWithCode.apiCode,
+            errWithCode.message,
+          ),
           issues: [],
         });
       } else {
-        setPreflightError({ message: copy.submissionErrors.unknown, issues: [] });
+        setPreflightError({ message: submissionErrors.unknown, issues: [] });
       }
     } finally {
       setPreflightLoading(false);
@@ -784,7 +806,9 @@ export function SubmitWizard() {
 
       if (!response.ok || !("ok" in payload) || !payload.ok) {
         const errObj = "error" in payload ? payload.error : undefined;
-        setSubmitError(resolveSubmissionErrorMessage(copy, errObj?.code, errObj?.message));
+        setSubmitError(
+          resolveSubmissionErrorMessage(submissionErrors, errObj?.code, errObj?.message),
+        );
         return;
       }
 
@@ -793,10 +817,10 @@ export function SubmitWizard() {
       const errWithCode = error as Error & { apiCode?: string };
       if (errWithCode?.apiCode) {
         setSubmitError(
-          resolveSubmissionErrorMessage(copy, errWithCode.apiCode, errWithCode.message),
+          resolveSubmissionErrorMessage(submissionErrors, errWithCode.apiCode, errWithCode.message),
         );
       } else {
-        setSubmitError(copy.submissionErrors.unknown);
+        setSubmitError(submissionErrors.unknown);
       }
     } finally {
       setSubmittingPr(false);
@@ -830,10 +854,10 @@ export function SubmitWizard() {
           {copy.backToDirectory}
         </Link>
         <h1 className="text-3xl md:text-4xl font-bold tracking-tight text-[var(--tb-ink)] mb-2">
-          {copy.submit.pageTitle}
+          {submitCopy.pageTitle}
         </h1>
         <p className="text-base text-[var(--tb-muted)] max-w-3xl leading-relaxed">
-          {copy.submit.pageSubtitle}
+          {submitCopy.pageSubtitle}
         </p>
       </div>
 
@@ -842,16 +866,16 @@ export function SubmitWizard() {
           loading={sessionLoading}
           session={session}
           returnPath={returnPath}
-          title={copy.submit.loginRequiredTitle}
-          body={copy.submit.loginRequiredIntro}
+          title={submitCopy.loginRequiredTitle}
+          body={submitCopy.loginRequiredIntro}
         >
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             <div className="rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] p-5">
               <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-[var(--tb-violet)] mb-3">
-                {copy.submit.eligibilityTitle}
+                {submitCopy.eligibilityTitle}
               </h3>
               <ul className="space-y-2 text-sm text-[var(--tb-ink)] list-disc pl-5">
-                {copy.submit.eligibilityItems.map((item) => (
+                {submitCopy.eligibilityItems.map((item) => (
                   <li key={item} className="leading-relaxed">
                     {item}
                   </li>
@@ -861,17 +885,17 @@ export function SubmitWizard() {
 
             <div className="rounded-xl border border-[var(--tb-border)] bg-[var(--tb-soft)]/70 p-5">
               <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-[var(--tb-violet)] mb-3">
-                {copy.submit.minimalPermissionsTitle}
+                {submitCopy.minimalPermissionsTitle}
               </h3>
               <p className="text-sm text-[var(--tb-ink)] leading-relaxed">
-                {copy.submit.minimalPermissionsBody}
+                {submitCopy.minimalPermissionsBody}
               </p>
             </div>
           </div>
         </PublisherSignInGate>
       ) : (
         <div className="space-y-6">
-          <nav aria-label={copy.submit.pageTitle}>
+          <nav aria-label={submitCopy.pageTitle}>
             <ol className="flex flex-wrap items-center gap-3">
               <li
                 aria-current={step === 1 ? "step" : undefined}
@@ -881,7 +905,7 @@ export function SubmitWizard() {
                     : "border-[var(--tb-border)] bg-white text-[var(--tb-muted)]"
                 }`}
               >
-                {copy.submit.step1Label}
+                {submitCopy.step1Label}
               </li>
               <li aria-hidden="true" className="flex items-center">
                 <ArrowRight size={14} className="text-[var(--tb-muted)]" aria-hidden="true" />
@@ -894,7 +918,7 @@ export function SubmitWizard() {
                     : "border-[var(--tb-border)] bg-white text-[var(--tb-muted)]"
                 }`}
               >
-                {copy.submit.step2Label}
+                {submitCopy.step2Label}
               </li>
             </ol>
           </nav>
@@ -911,7 +935,7 @@ export function SubmitWizard() {
                   id="submit-mode-label"
                   className="block text-xs font-mono font-bold uppercase tracking-wider text-[var(--tb-muted)]"
                 >
-                  {copy.submit.modeSwitchLabel}
+                  {submitCopy.modeSwitchLabel}
                 </span>
                 <div
                   className="grid grid-cols-1 md:grid-cols-2 gap-3"
@@ -940,11 +964,11 @@ export function SubmitWizard() {
                     <div className="flex items-center gap-2">
                       <Upload size={16} className="text-[var(--tb-violet)]" aria-hidden="true" />
                       <span className="text-sm font-bold text-[var(--tb-ink)]">
-                        {copy.submit.modeDirectUploadTitle}
+                        {submitCopy.modeDirectUploadTitle}
                       </span>
                     </div>
                     <p className="text-xs text-[var(--tb-muted)] leading-relaxed">
-                      {copy.submit.modeDirectUploadSubtitle}
+                      {submitCopy.modeDirectUploadSubtitle}
                     </p>
                   </button>
 
@@ -958,7 +982,7 @@ export function SubmitWizard() {
                     tabIndex={mode === "github" && isGitHubAccount ? 0 : -1}
                     aria-disabled={!isGitHubAccount}
                     disabled={!isGitHubAccount}
-                    title={isGitHubAccount ? undefined : copy.submit.modeGitHubRequiresAuth}
+                    title={isGitHubAccount ? undefined : submitCopy.modeGitHubRequiresAuth}
                     onKeyDown={handleModeTabKeyDown}
                     onClick={() => {
                       setMode("github");
@@ -981,15 +1005,15 @@ export function SubmitWizard() {
                         }
                       />
                       <span className="text-sm font-bold text-[var(--tb-ink)]">
-                        {copy.submit.modeGitHubReleaseTitle}
+                        {submitCopy.modeGitHubReleaseTitle}
                       </span>
                     </div>
                     <p className="text-xs text-[var(--tb-muted)] leading-relaxed">
-                      {copy.submit.modeGitHubReleaseSubtitle}
+                      {submitCopy.modeGitHubReleaseSubtitle}
                     </p>
                     {!isGitHubAccount && (
                       <span className="text-[11px] font-medium text-[var(--tb-muted)]">
-                        {copy.submit.modeGitHubRequiresAuth}
+                        {submitCopy.modeGitHubRequiresAuth}
                       </span>
                     )}
                   </button>
@@ -1040,10 +1064,10 @@ export function SubmitWizard() {
                         <FileArchive size={22} />
                       </div>
                       <h3 className="text-base font-bold text-[var(--tb-ink)] mb-1.5">
-                        {copy.submit.directDropzoneTitle}
+                        {submitCopy.directDropzoneTitle}
                       </h3>
                       <p className="mx-auto max-w-2xl text-xs text-[var(--tb-muted)] leading-relaxed mb-5">
-                        {copy.submit.directDropzoneHint}
+                        {submitCopy.directDropzoneHint}
                       </p>
 
                       <div className="flex flex-wrap items-center justify-center gap-3">
@@ -1053,7 +1077,7 @@ export function SubmitWizard() {
                           className="inline-flex items-center gap-2 rounded-full bg-[var(--tb-violet)] px-5 py-2.5 text-xs font-medium text-white shadow-sm hover:bg-[var(--tb-deep)] transition-colors cursor-pointer"
                         >
                           <FileArchive size={15} />
-                          {copy.submit.selectArchiveButton}
+                          {submitCopy.selectArchiveButton}
                         </button>
                         <button
                           type="button"
@@ -1061,7 +1085,7 @@ export function SubmitWizard() {
                           className="inline-flex items-center gap-2 rounded-full border border-[var(--tb-border)] bg-white px-5 py-2.5 text-xs font-medium text-[var(--tb-ink)] hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)] transition-colors cursor-pointer"
                         >
                           <FolderOpen size={15} />
-                          {copy.submit.selectFolderButton}
+                          {submitCopy.selectFolderButton}
                         </button>
                       </div>
                     </div>
@@ -1070,7 +1094,7 @@ export function SubmitWizard() {
                       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-300 bg-emerald-50/70 px-4 py-3">
                         <div className="flex items-center gap-2.5 text-sm text-emerald-950">
                           <CheckCircle2 size={17} className="text-emerald-600 shrink-0" />
-                          <span className="font-medium">{copy.submit.selectedPackageLabel}:</span>
+                          <span className="font-medium">{submitCopy.selectedPackageLabel}:</span>
                           <code className="font-mono text-xs font-semibold">
                             {uploadTarget.displayName}
                           </code>
@@ -1088,13 +1112,15 @@ export function SubmitWizard() {
                           className="inline-flex items-center gap-1 text-xs font-medium text-emerald-900 hover:underline cursor-pointer"
                         >
                           <X size={13} />
-                          {copy.submit.clearSelectedPackage}
+                          {submitCopy.clearSelectedPackage}
                         </button>
                       </div>
                     )}
 
                     <OptionalOverridesPanel
-                      copy={copy}
+                      categoryNames={copy.categoryNames}
+                      submitCopy={submitCopy}
+                      sharedCopy={sharedCopy}
                       showClassificationFields={true}
                       categoryOverride={categoryOverride}
                       onCategoryChange={setCategoryOverride}
@@ -1113,7 +1139,7 @@ export function SubmitWizard() {
                     {preflightError && (
                       <PreflightErrorAlert
                         id="submit-preflight-error"
-                        copy={copy}
+                        submitCopy={submitCopy}
                         preflightError={preflightError}
                       />
                     )}
@@ -1130,8 +1156,8 @@ export function SubmitWizard() {
                           <FileCheck2 size={16} />
                         )}
                         {preflightLoading
-                          ? (uploadProgressText ?? copy.submit.runningPreflight)
-                          : copy.submit.runPreflightButton}
+                          ? (uploadProgressText ?? submitCopy.runningPreflight)
+                          : submitCopy.runPreflightButton}
                       </button>
                     </div>
                   </form>
@@ -1147,7 +1173,7 @@ export function SubmitWizard() {
                   <div className="space-y-4 pt-2 border-t border-[var(--tb-border)]">
                     <div className="flex items-center justify-between gap-2">
                       <h2 className="text-lg font-bold text-[var(--tb-ink)]">
-                        {copy.submit.selectRepositoryLabel}
+                        {submitCopy.selectRepositoryLabel}
                       </h2>
                       <button
                         type="button"
@@ -1156,7 +1182,7 @@ export function SubmitWizard() {
                         className="inline-flex items-center gap-1.5 rounded-full border border-[var(--tb-border)] px-3 py-1 text-xs font-medium text-[var(--tb-muted)] hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)] disabled:opacity-50 cursor-pointer"
                       >
                         <RefreshCw size={12} className={reposLoading ? "animate-spin" : ""} />
-                        {copy.dashboard.refreshButton}
+                        {sharedCopy.refreshButton}
                       </button>
                     </div>
 
@@ -1173,7 +1199,7 @@ export function SubmitWizard() {
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                       <label className="block space-y-1.5">
                         <span className="text-xs font-mono font-semibold uppercase tracking-wider text-[var(--tb-muted)]">
-                          {copy.submit.repoDropdownLabel}
+                          {submitCopy.repoDropdownLabel}
                         </span>
                         <select
                           aria-required="true"
@@ -1191,8 +1217,8 @@ export function SubmitWizard() {
                         >
                           <option value="">
                             {reposLoading
-                              ? copy.submit.loadingRepos
-                              : copy.submit.repoDropdownPlaceholder}
+                              ? submitCopy.loadingRepos
+                              : submitCopy.repoDropdownPlaceholder}
                           </option>
                           {repos.map((repo) => (
                             <option key={repo.id} value={repo.fullName}>
@@ -1207,7 +1233,7 @@ export function SubmitWizard() {
                           htmlFor="manual-repo-input"
                           className="block text-xs font-mono font-semibold uppercase tracking-wider text-[var(--tb-muted)]"
                         >
-                          {copy.submit.manualRepoLabel}
+                          {submitCopy.manualRepoLabel}
                         </label>
                         <div className="flex gap-2">
                           <input
@@ -1218,7 +1244,7 @@ export function SubmitWizard() {
                             aria-describedby={releasesError ? "submit-releases-error" : undefined}
                             value={repoInput}
                             onChange={(event) => setRepoInput(event.target.value)}
-                            placeholder={copy.submit.manualRepoPlaceholder}
+                            placeholder={submitCopy.manualRepoPlaceholder}
                             className="tb-focus-ring flex-1 min-w-0 rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] px-3.5 py-2.5 text-sm font-mono text-[var(--tb-ink)] focus:border-[var(--tb-violet)]"
                           />
                           <button
@@ -1228,7 +1254,7 @@ export function SubmitWizard() {
                             className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--tb-violet)] px-4 py-2.5 text-sm font-medium text-white hover:bg-[var(--tb-deep)] disabled:opacity-50 cursor-pointer shrink-0"
                           >
                             {releasesLoading && <Loader2 size={14} className="animate-spin" />}
-                            {copy.submit.loadReleasesButton}
+                            {submitCopy.loadReleasesButton}
                           </button>
                         </div>
                       </div>
@@ -1238,7 +1264,7 @@ export function SubmitWizard() {
                   {releasesLoading && (
                     <StatusBanner tone="loading">
                       <Loader2 size={16} className="animate-spin text-[var(--tb-violet)]" />
-                      {copy.submit.loadingReleases}
+                      {submitCopy.loadingReleases}
                     </StatusBanner>
                   )}
 
@@ -1250,9 +1276,9 @@ export function SubmitWizard() {
                       </div>
                       {releasesError.code === "publisher_verification_failed" && (
                         <div className="ml-6 rounded-lg border border-rose-200 bg-white p-3 text-xs text-[var(--tb-ink)] space-y-1">
-                          <p className="font-semibold">{copy.submit.publisherFailHelpTitle}</p>
+                          <p className="font-semibold">{submitCopy.publisherFailHelpTitle}</p>
                           <p className="text-[var(--tb-muted)] leading-relaxed">
-                            {copy.submit.publisherFailHelpBody}
+                            {submitCopy.publisherFailHelpBody}
                           </p>
                         </div>
                       )}
@@ -1267,8 +1293,8 @@ export function SubmitWizard() {
                       <div className="flex flex-wrap items-center gap-2.5">
                         <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-300 bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-800">
                           <CheckCircle2 size={14} />
-                          {copy.submit.verifiedOwnerBadge}:{" "}
-                          {copy.submit.verificationReasonLabels[releasesData.verificationReason] ??
+                          {submitCopy.verifiedOwnerBadge}:{" "}
+                          {submitCopy.verificationReasonLabels[releasesData.verificationReason] ??
                             releasesData.verificationReason}
                         </span>
                         <a
@@ -1284,20 +1310,20 @@ export function SubmitWizard() {
 
                       {releasesData.catalogedPlugin && (
                         <StatusBanner tone="info">
-                          {copy.submit.existingPluginNotice
+                          {submitCopy.existingPluginNotice
                             .replace("{pluginId}", releasesData.catalogedPlugin.pluginId)
                             .replace("{slug}", releasesData.catalogedPlugin.slug)}
                         </StatusBanner>
                       )}
 
                       {releasesData.releases.length === 0 ? (
-                        <StatusBanner tone="warning">{copy.submit.noEligibleReleases}</StatusBanner>
+                        <StatusBanner tone="warning">{submitCopy.noEligibleReleases}</StatusBanner>
                       ) : (
                         <>
                           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                             <label className="block space-y-1.5">
                               <span className="text-xs font-mono font-semibold uppercase tracking-wider text-[var(--tb-muted)]">
-                                {copy.submit.selectReleaseLabel}
+                                {submitCopy.selectReleaseLabel}
                               </span>
                               <select
                                 aria-required="true"
@@ -1319,7 +1345,7 @@ export function SubmitWizard() {
 
                             <label className="block space-y-1.5">
                               <span className="text-xs font-mono font-semibold uppercase tracking-wider text-[var(--tb-muted)]">
-                                {copy.submit.selectAssetLabel}
+                                {submitCopy.selectAssetLabel}
                               </span>
                               <select
                                 aria-required="true"
@@ -1341,7 +1367,9 @@ export function SubmitWizard() {
                           </div>
 
                           <OptionalOverridesPanel
-                            copy={copy}
+                            categoryNames={copy.categoryNames}
+                            submitCopy={submitCopy}
+                            sharedCopy={sharedCopy}
                             showClassificationFields={false}
                             categoryOverride={categoryOverride}
                             onCategoryChange={setCategoryOverride}
@@ -1360,7 +1388,7 @@ export function SubmitWizard() {
                           {preflightError && (
                             <PreflightErrorAlert
                               id="submit-preflight-error"
-                              copy={copy}
+                              submitCopy={submitCopy}
                               preflightError={preflightError}
                             />
                           )}
@@ -1377,8 +1405,8 @@ export function SubmitWizard() {
                                 <FileCheck2 size={16} />
                               )}
                               {preflightLoading
-                                ? copy.submit.runningPreflight
-                                : copy.submit.runPreflightButton}
+                                ? submitCopy.runningPreflight
+                                : submitCopy.runPreflightButton}
                             </button>
                           </div>
                         </>
@@ -1415,7 +1443,9 @@ export function SubmitWizard() {
 }
 
 function OptionalOverridesPanel({
-  copy,
+  categoryNames,
+  submitCopy,
+  sharedCopy,
   showClassificationFields,
   categoryOverride,
   onCategoryChange,
@@ -1430,7 +1460,9 @@ function OptionalOverridesPanel({
   summaryOverrides,
   onSummaryOverridesChange,
 }: {
-  copy: Copy;
+  categoryNames: Copy["categoryNames"];
+  submitCopy: SubmitWizardCopy;
+  sharedCopy: PublisherSharedCopy;
   showClassificationFields: boolean;
   categoryOverride: string;
   onCategoryChange: (val: string) => void;
@@ -1450,20 +1482,20 @@ function OptionalOverridesPanel({
   return (
     <div className="rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] p-5 space-y-4">
       <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-[var(--tb-muted)]">
-        {copy.submit.optionalFieldsTitle}
+        {submitCopy.optionalFieldsTitle}
       </h3>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <label className="block space-y-1.5">
           <span className="text-xs font-medium text-[var(--tb-ink)]">
-            {copy.submit.authorOverrideLabel}
+            {sharedCopy.authorOverrideLabel}
           </span>
           <input
             type="text"
             maxLength={120}
             value={authorOverride}
             onChange={(event) => onAuthorChange(event.target.value)}
-            placeholder={copy.submit.authorOverridePlaceholder}
+            placeholder={sharedCopy.authorOverridePlaceholder}
             className="tb-focus-ring w-full rounded-xl border border-[var(--tb-border)] bg-white px-3 py-2 text-sm text-[var(--tb-ink)] focus:border-[var(--tb-violet)]"
           />
         </label>
@@ -1472,17 +1504,17 @@ function OptionalOverridesPanel({
           <>
             <label className="block space-y-1.5">
               <span className="text-xs font-medium text-[var(--tb-ink)]">
-                {copy.submit.categorySelectLabel}
+                {sharedCopy.categorySelectLabel}
               </span>
               <select
                 value={categoryOverride}
                 onChange={(event) => onCategoryChange(event.target.value)}
                 className="tb-focus-ring w-full rounded-xl border border-[var(--tb-border)] bg-white px-3 py-2 text-sm text-[var(--tb-ink)] focus:border-[var(--tb-violet)]"
               >
-                <option value="">{copy.submit.categoryFromManifestOption}</option>
+                <option value="">{submitCopy.categoryFromManifestOption}</option>
                 {OFFICIAL_CATEGORIES.map((cat) => (
                   <option key={cat} value={cat}>
-                    {copy.categoryNames[cat] ?? cat} ({cat})
+                    {categoryNames[cat] ?? cat} ({cat})
                   </option>
                 ))}
               </select>
@@ -1490,13 +1522,13 @@ function OptionalOverridesPanel({
 
             <label className="block space-y-1.5">
               <span className="text-xs font-medium text-[var(--tb-ink)]">
-                {copy.submit.tagsInputLabel}
+                {sharedCopy.tagsInputLabel}
               </span>
               <input
                 type="text"
                 value={tagsInput}
                 onChange={(event) => onTagsInputChange(event.target.value)}
-                placeholder={copy.submit.tagsInputPlaceholder}
+                placeholder={sharedCopy.tagsInputPlaceholder}
                 className="tb-focus-ring w-full rounded-xl border border-[var(--tb-border)] bg-white px-3 py-2 text-sm font-mono text-[var(--tb-ink)] focus:border-[var(--tb-violet)]"
               />
             </label>
@@ -1505,20 +1537,20 @@ function OptionalOverridesPanel({
 
         <label className="block space-y-1.5">
           <span className="text-xs font-medium text-[var(--tb-ink)]">
-            {copy.submit.homepageUrlLabel}
+            {sharedCopy.homepageUrlLabel}
           </span>
           <input
             type="url"
             value={homepageUrl}
             onChange={(event) => onHomepageUrlChange(event.target.value)}
-            placeholder={copy.submit.homepageUrlPlaceholder}
+            placeholder={sharedCopy.homepageUrlPlaceholder}
             className="tb-focus-ring w-full rounded-xl border border-[var(--tb-border)] bg-white px-3 py-2 text-sm font-mono text-[var(--tb-ink)] focus:border-[var(--tb-violet)]"
           />
         </label>
 
         <label className="block space-y-1.5">
           <span className="text-xs font-medium text-[var(--tb-ink)]">
-            {copy.submit.supportUrlLabel}
+            {sharedCopy.supportUrlLabel}
           </span>
           <input
             type="url"
@@ -1532,13 +1564,13 @@ function OptionalOverridesPanel({
 
       <fieldset className="border-0 p-0 m-0">
         <legend className="block text-xs font-medium text-[var(--tb-ink)] mb-2.5">
-          {copy.submit.summaryOverridesLabel}
+          {sharedCopy.summaryOverridesLabel}
         </legend>
         <div className="space-y-2.5">
           {PUBLISHER_SUMMARY_LOCALES.map((loc) => (
             <label key={loc} className="flex items-center gap-3">
               <span className="w-16 shrink-0 text-xs font-medium text-[var(--tb-ink)]">
-                {copy.submit.summaryLocaleLabels[loc]}
+                {sharedCopy.summaryLocaleLabels[loc]}
               </span>
               <input
                 type="text"
@@ -1550,7 +1582,7 @@ function OptionalOverridesPanel({
                     [loc]: event.target.value,
                   }))
                 }
-                placeholder={copy.submit.summaryLocalePlaceholders[loc]}
+                placeholder={sharedCopy.summaryLocalePlaceholders[loc]}
                 className="tb-focus-ring flex-1 rounded-xl border border-[var(--tb-border)] bg-white px-3 py-2 text-sm text-[var(--tb-ink)] focus:border-[var(--tb-violet)]"
               />
             </label>
@@ -1563,11 +1595,11 @@ function OptionalOverridesPanel({
 
 function PreflightErrorAlert({
   id,
-  copy,
+  submitCopy,
   preflightError,
 }: {
   id?: string;
-  copy: Copy;
+  submitCopy: SubmitWizardCopy;
   preflightError: { message: string; issues: PreflightIssue[] };
 }) {
   return (
@@ -1575,7 +1607,7 @@ function PreflightErrorAlert({
       <div className="flex items-start gap-2 text-sm font-semibold text-rose-900">
         <ShieldAlert size={18} className="text-rose-600 shrink-0 mt-0.5" />
         <span>
-          {copy.submit.preflightIssuesTitle}: {preflightError.message}
+          {submitCopy.preflightIssuesTitle}: {preflightError.message}
         </span>
       </div>
       {preflightError.issues.length > 0 && (
@@ -1622,7 +1654,9 @@ export function Step2PreflightAndSubmit({
   step2HeadingRef?: RefObject<HTMLHeadingElement | null>;
   submitSuccessHeadingRef?: RefObject<HTMLHeadingElement | null>;
 }) {
-  const { copy } = useLanguage();
+  const { copy, language } = useLanguage();
+  const submitCopy = getSubmitWizardCopy(language);
+  const sharedCopy = getPublisherSharedCopy(language);
   const { manifest, preview, isFirstClaim } = preflightResult;
   const isDirectUpload = manifest.submitter.verificationReason === "direct_package_upload";
   const releaseSummary = useMemo(
@@ -1669,7 +1703,7 @@ export function Step2PreflightAndSubmit({
           className="inline-flex items-center gap-1.5 text-sm font-medium text-[var(--tb-muted)] hover:text-[var(--tb-violet)] cursor-pointer"
         >
           <ArrowLeft size={15} />
-          {copy.submit.backToStep1}
+          {submitCopy.backToStep1}
         </button>
       )}
 
@@ -1687,12 +1721,12 @@ export function Step2PreflightAndSubmit({
                 tabIndex={-1}
                 className="tb-focus-ring text-xl font-bold text-[var(--tb-ink)]"
               >
-                {copy.submit.submitSuccessTitle}
+                {submitCopy.submitSuccessTitle}
               </h2>
               {!submitResult.simulated && (
                 <p className="text-sm text-[var(--tb-muted)] mt-1">
                   #{submitResult.pr.prNumber} ·{" "}
-                  {copy.submit.submitActionLabels[submitResult.pr.action] ?? submitResult.pr.action}{" "}
+                  {submitCopy.submitActionLabels[submitResult.pr.action] ?? submitResult.pr.action}{" "}
                   · <code className="font-mono text-xs">{submitResult.pr.filePath}</code>
                 </p>
               )}
@@ -1708,34 +1742,34 @@ export function Step2PreflightAndSubmit({
                 className="inline-flex items-center gap-2 rounded-full bg-[var(--tb-violet)] px-5 py-2.5 text-sm font-medium text-white hover:bg-[var(--tb-deep)] transition-colors"
               >
                 <GitPullRequest size={16} />
-                {copy.submit.submitSuccessPrLink}
+                {submitCopy.submitSuccessPrLink}
                 <ArrowUpRight size={15} />
               </a>
               <Link
                 href="/dashboard"
                 className="inline-flex items-center gap-2 rounded-full border border-[var(--tb-border)] bg-white px-5 py-2.5 text-sm font-medium text-[var(--tb-ink)] hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)] transition-colors"
               >
-                {copy.submit.goToDashboard}
+                {submitCopy.goToDashboard}
               </Link>
               <button
                 type="button"
                 onClick={onReset}
                 className="text-sm text-[var(--tb-muted)] hover:text-[var(--tb-ink)] underline ml-2 cursor-pointer"
               >
-                {copy.submit.submitAnother}
+                {submitCopy.submitAnother}
               </button>
             </div>
           ) : (
             <div className="space-y-4">
               <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 space-y-1">
-                <p className="font-semibold">{copy.submit.simulatedPrBannerTitle}</p>
-                <p className="text-amber-900">{copy.submit.simulatedPrBannerBody}</p>
+                <p className="font-semibold">{submitCopy.simulatedPrBannerTitle}</p>
+                <p className="text-amber-900">{submitCopy.simulatedPrBannerBody}</p>
               </div>
 
               <dl className="grid grid-cols-1 md:grid-cols-2 gap-4 rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] p-4 text-xs">
                 <div className="md:col-span-2">
                   <dt className="font-mono uppercase text-[var(--tb-muted)] mb-1">
-                    {copy.submit.prTitleLabel}
+                    {submitCopy.prTitleLabel}
                   </dt>
                   <dd className="font-semibold text-sm text-[var(--tb-ink)]">
                     {submitResult.mockSimulatedPr.title}
@@ -1743,7 +1777,7 @@ export function Step2PreflightAndSubmit({
                 </div>
                 <div>
                   <dt className="font-mono uppercase text-[var(--tb-muted)] mb-1">
-                    {copy.submit.prBranchLabel}
+                    {submitCopy.prBranchLabel}
                   </dt>
                   <dd className="font-mono text-[var(--tb-ink)]">
                     {submitResult.mockSimulatedPr.branchName}
@@ -1751,7 +1785,7 @@ export function Step2PreflightAndSubmit({
                 </div>
                 <div>
                   <dt className="font-mono uppercase text-[var(--tb-muted)] mb-1">
-                    {copy.submit.prFileLabel}
+                    {submitCopy.prFileLabel}
                   </dt>
                   <dd className="font-mono text-[var(--tb-ink)]">
                     {submitResult.mockSimulatedPr.filePath}
@@ -1759,7 +1793,7 @@ export function Step2PreflightAndSubmit({
                 </div>
                 <div className="md:col-span-2">
                   <dt className="font-mono uppercase text-[var(--tb-muted)] mb-1">
-                    {copy.submit.prBodyLabel}
+                    {submitCopy.prBodyLabel}
                   </dt>
                   <dd>
                     <pre className="whitespace-pre-wrap rounded-lg border border-[var(--tb-border)] bg-white p-3 font-mono text-xs text-[var(--tb-ink)] max-h-80 overflow-y-auto">
@@ -1774,14 +1808,14 @@ export function Step2PreflightAndSubmit({
                   href="/dashboard"
                   className="inline-flex items-center gap-2 rounded-full bg-[var(--tb-violet)] px-5 py-2.5 text-sm font-medium text-white hover:bg-[var(--tb-deep)] transition-colors"
                 >
-                  {copy.submit.goToDashboard}
+                  {submitCopy.goToDashboard}
                 </Link>
                 <button
                   type="button"
                   onClick={onReset}
                   className="text-sm text-[var(--tb-muted)] hover:text-[var(--tb-ink)] underline cursor-pointer"
                 >
-                  {copy.submit.submitAnother}
+                  {submitCopy.submitAnother}
                 </button>
               </div>
             </div>
@@ -1797,17 +1831,17 @@ export function Step2PreflightAndSubmit({
                 className="tb-focus-ring text-lg font-bold text-[var(--tb-ink)] flex items-center gap-2"
               >
                 <ShieldCheck size={20} className="text-emerald-600" aria-hidden="true" />
-                {copy.submit.l1ContractTitle}
+                {submitCopy.l1ContractTitle}
               </h2>
               <div className="flex flex-wrap items-center gap-2">
                 {packageNormalization && (
                   <span className="rounded-full border border-emerald-300 bg-emerald-50 px-3 py-1 font-mono text-xs font-medium text-emerald-800">
-                    {copy.submit.normalizationModeLabels[packageNormalization.mode] ??
+                    {submitCopy.normalizationModeLabels[packageNormalization.mode] ??
                       packageNormalization.mode}
                   </span>
                 )}
                 <span className="rounded-full border border-[var(--tb-border)] bg-[var(--tb-soft)] px-3 py-1 font-mono text-xs font-semibold text-[var(--tb-violet)]">
-                  {isFirstClaim ? copy.submit.firstClaimBadge : copy.submit.updateReleaseBadge}
+                  {isFirstClaim ? submitCopy.firstClaimBadge : submitCopy.updateReleaseBadge}
                 </span>
               </div>
             </div>
@@ -1815,7 +1849,7 @@ export function Step2PreflightAndSubmit({
             <dl className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
               <div className="rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] p-3.5">
                 <dt className="text-xs font-mono uppercase text-[var(--tb-muted)] mb-1">
-                  {copy.submit.pluginIdLabel}
+                  {sharedCopy.pluginIdLabel}
                 </dt>
                 <dd className="font-mono text-xs font-semibold text-[var(--tb-ink)]">
                   {preview.card.id}
@@ -1824,7 +1858,7 @@ export function Step2PreflightAndSubmit({
 
               <div className="rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] p-3.5">
                 <dt className="text-xs font-mono uppercase text-[var(--tb-muted)] mb-1">
-                  {copy.submit.slugLabel}
+                  {submitCopy.slugLabel}
                 </dt>
                 <dd className="font-mono text-xs font-semibold text-[var(--tb-ink)]">
                   /plugins
@@ -1837,7 +1871,7 @@ export function Step2PreflightAndSubmit({
 
               <div className="rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] p-3.5">
                 <dt className="text-xs font-mono uppercase text-[var(--tb-muted)] mb-1">
-                  {copy.submit.publicAuthorLabel}
+                  {submitCopy.publicAuthorLabel}
                 </dt>
                 <dd className="text-xs font-semibold text-[var(--tb-ink)] flex flex-wrap items-center gap-2">
                   <span>{preview.card.author}</span>
@@ -1849,7 +1883,7 @@ export function Step2PreflightAndSubmit({
 
               <div className="rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] p-3.5">
                 <dt className="text-xs font-mono uppercase text-[var(--tb-muted)] mb-1">
-                  {copy.submit.versionLabel}
+                  {submitCopy.versionLabel}
                 </dt>
                 <dd className="font-mono text-xs text-[var(--tb-ink)]">
                   v{releaseSummary.version} ({releaseSummary.channel})
@@ -1858,7 +1892,7 @@ export function Step2PreflightAndSubmit({
 
               <div className="rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] p-3.5">
                 <dt className="text-xs font-mono uppercase text-[var(--tb-muted)] mb-1">
-                  {copy.submit.projectUrlLabel}
+                  {submitCopy.projectUrlLabel}
                 </dt>
                 <dd className="font-mono text-xs text-[var(--tb-violet)] break-all">
                   <a
@@ -1902,7 +1936,7 @@ export function Step2PreflightAndSubmit({
 
               <div className="md:col-span-2 rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] p-3.5">
                 <dt className="text-xs font-mono uppercase text-[var(--tb-muted)] mb-1">
-                  {copy.submit.artifactSizeLabel} ({releaseSummary.artifact.fileName})
+                  {submitCopy.artifactSizeLabel} ({releaseSummary.artifact.fileName})
                 </dt>
                 <dd className="font-mono text-xs text-[var(--tb-ink)] break-all">
                   {formatByteSize(releaseSummary.artifact.size)} · SHA-256:{" "}
@@ -1915,27 +1949,27 @@ export function Step2PreflightAndSubmit({
           <div className="rounded-2xl border border-[var(--tb-border)] bg-white p-6 md:p-8 shadow-sm space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h2 className="text-lg font-bold text-[var(--tb-ink)]">
-                {isPythonAst ? copy.submit.l2PythonAuditTitle : copy.submit.l2AuditTitle}
+                {isPythonAst ? submitCopy.l2PythonAuditTitle : submitCopy.l2AuditTitle}
               </h2>
               <div className="flex flex-wrap items-center gap-2">
                 {!isSkippedPython && (
                   <>
                     <span className="rounded-full border border-[var(--tb-border)] bg-[var(--tb-paper)] px-3 py-1 font-mono text-xs text-[var(--tb-ink)]">
                       {isPythonAst
-                        ? copy.submit.scannedPythonFilesLabel
-                        : copy.submit.scannedClassesLabel}
+                        ? submitCopy.scannedPythonFilesLabel
+                        : submitCopy.scannedClassesLabel}
                       : {bytecodeAudit.scannedClassCount}
                     </span>
                     {hasVendoredFiles && (
                       <span className="rounded-full border border-[var(--tb-border)] bg-[var(--tb-paper)] px-3 py-1 font-mono text-xs text-[var(--tb-ink)]">
-                        {copy.submit.vendoredPythonFilesLabel}: {bytecodeAudit.vendoredFileCount}
+                        {submitCopy.vendoredPythonFilesLabel}: {bytecodeAudit.vendoredFileCount}
                       </span>
                     )}
                     <span
                       className={`rounded-full border px-3 py-1 font-mono text-xs font-semibold ${riskBadgeClassName(bytecodeAudit.riskLevel)}`}
                     >
-                      {copy.submit.riskLevelLabel}:{" "}
-                      {copy.submit.riskLevelLabels[bytecodeAudit.riskLevel] ??
+                      {submitCopy.riskLevelLabel}:{" "}
+                      {submitCopy.riskLevelLabels[bytecodeAudit.riskLevel] ??
                         bytecodeAudit.riskLevel}
                     </span>
                   </>
@@ -1945,13 +1979,13 @@ export function Step2PreflightAndSubmit({
 
             {(isPythonAst || isSkippedPython) && (
               <p className="rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] px-4 py-3 text-sm text-[var(--tb-ink)]">
-                {copy.submit.pythonAuditNotice}
+                {submitCopy.pythonAuditNotice}
               </p>
             )}
 
             {bytecodeAudit.undeclaredCapabilities.length > 0 && (
               <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950">
-                <span className="font-semibold">{copy.submit.undeclaredCapabilitiesWarning} </span>
+                <span className="font-semibold">{submitCopy.undeclaredCapabilitiesWarning} </span>
                 <span className="font-mono text-xs">
                   {bytecodeAudit.undeclaredCapabilities.join(", ")}
                 </span>
@@ -1962,7 +1996,7 @@ export function Step2PreflightAndSubmit({
               <div className="space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-[var(--tb-muted)]">
-                    {copy.submit.declaredPermissionsTitle}
+                    {submitCopy.declaredPermissionsTitle}
                   </h3>
                   {preview.permissions.length > 0 && (
                     <PermissionRiskSummaryStrip
@@ -1973,7 +2007,7 @@ export function Step2PreflightAndSubmit({
                 </div>
                 {preview.permissions.length === 0 ? (
                   <p className="rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] px-4 py-3 text-xs text-[var(--tb-muted)]">
-                    {copy.submit.noPermissionsDeclared}
+                    {submitCopy.noPermissionsDeclared}
                   </p>
                 ) : (
                   <PermissionTieredList permissions={preview.permissions} copy={copy} compact />
@@ -1984,14 +2018,14 @@ export function Step2PreflightAndSubmit({
                 <div className="space-y-2">
                   <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-[var(--tb-muted)]">
                     {isPythonAst
-                      ? copy.submit.pythonFindingsTitle
-                      : copy.submit.bytecodeFindingsTitle}
+                      ? submitCopy.pythonFindingsTitle
+                      : submitCopy.bytecodeFindingsTitle}
                   </h3>
                   {bytecodeAudit.findings.length === 0 ? (
                     <p className="rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] px-4 py-3 text-xs text-[var(--tb-muted)]">
                       {isPythonAst
-                        ? copy.submit.noPythonSensitiveCallsDetected
-                        : copy.submit.noSensitiveCallsDetected}
+                        ? submitCopy.noPythonSensitiveCallsDetected
+                        : submitCopy.noSensitiveCallsDetected}
                     </p>
                   ) : (
                     <ul className="space-y-2 max-h-64 overflow-y-auto pr-1">
@@ -2012,8 +2046,8 @@ export function Step2PreflightAndSubmit({
                               }`}
                             >
                               {finding.declaredPermissionMatched
-                                ? copy.submit.matchedPermissionLabel
-                                : copy.submit.unmatchedCapabilityLabel}
+                                ? submitCopy.matchedPermissionLabel
+                                : submitCopy.unmatchedCapabilityLabel}
                             </span>
                           </div>
                           <p className="font-mono text-[11px] text-[var(--tb-muted)] break-all">
@@ -2030,13 +2064,13 @@ export function Step2PreflightAndSubmit({
 
           <div className="rounded-2xl border border-[var(--tb-border)] bg-white p-6 md:p-8 shadow-sm space-y-5">
             <h2 className="text-lg font-bold text-[var(--tb-ink)]">
-              {copy.submit.previewSectionTitle}
+              {submitCopy.previewSectionTitle}
             </h2>
 
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
               <div className="space-y-2">
                 <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-[var(--tb-muted)]">
-                  {copy.submit.cardPreviewLabel}
+                  {submitCopy.cardPreviewLabel}
                 </h3>
                 <article className="flex flex-col p-5 rounded-2xl border border-[var(--tb-border)] bg-[var(--tb-paper)]">
                   <div className="flex flex-wrap items-center gap-2 mb-3">
@@ -2082,7 +2116,7 @@ export function Step2PreflightAndSubmit({
                     id="submit-readme-preview-heading"
                     className="text-xs font-mono font-bold uppercase tracking-wider text-[var(--tb-muted)]"
                   >
-                    {copy.submit.readmePreviewLabel}
+                    {submitCopy.readmePreviewLabel}
                   </h3>
                   {readmeLocales.length > 0 && (
                     <div
@@ -2116,7 +2150,7 @@ export function Step2PreflightAndSubmit({
                   />
                 ) : (
                   <p className="rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] p-5 text-sm text-[var(--tb-muted)]">
-                    {copy.submit.noReadmeAvailable}
+                    {submitCopy.noReadmeAvailable}
                   </p>
                 )}
               </div>
@@ -2125,7 +2159,7 @@ export function Step2PreflightAndSubmit({
 
           <div className="rounded-2xl border border-[var(--tb-border)] bg-white p-6 md:p-8 shadow-sm space-y-5">
             <h2 className="text-base font-bold text-[var(--tb-ink)]">
-              {copy.submit.acknowledgementTitle}
+              {submitCopy.acknowledgementTitle}
             </h2>
 
             <label className="flex items-start gap-3 rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] p-4 cursor-pointer">
@@ -2140,8 +2174,8 @@ export function Step2PreflightAndSubmit({
               />
               <span className="text-sm text-[var(--tb-ink)] leading-relaxed">
                 {isDirectUpload
-                  ? copy.submit.acknowledgementDirectUploadText
-                  : copy.submit.acknowledgementText}
+                  ? submitCopy.acknowledgementDirectUploadText
+                  : submitCopy.acknowledgementText}
               </span>
             </label>
 
@@ -2163,7 +2197,7 @@ export function Step2PreflightAndSubmit({
                 ) : (
                   <GitPullRequest size={16} />
                 )}
-                {submittingPr ? copy.submit.submittingPr : copy.submit.submitPrButton}
+                {submittingPr ? submitCopy.submittingPr : submitCopy.submitPrButton}
               </button>
             </div>
           </div>

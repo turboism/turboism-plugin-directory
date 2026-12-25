@@ -11,6 +11,22 @@ import { resolvePluginPublicRoutePath } from "../lib/submissions/slug-namespace.
 
 const require = createRequire(import.meta.url);
 
+function loadTsModule(relativePath) {
+  const source = readFileSync(new URL(relativePath, import.meta.url), "utf8");
+  const transpiled = ts.transpileModule(source, {
+    compilerOptions: {
+      module: ts.ModuleKind.CommonJS,
+      jsx: ts.JsxEmit.ReactJSX,
+      target: ts.ScriptTarget.ES2020,
+      esModuleInterop: true,
+    },
+  }).outputText;
+
+  const moduleObj = { exports: {} };
+  new Function("require", "module", "exports", transpiled)(require, moduleObj, moduleObj.exports);
+  return moduleObj.exports;
+}
+
 function loadLanguageCopy() {
   const source = readFileSync(
     new URL("../components/language-provider.tsx", import.meta.url),
@@ -54,7 +70,7 @@ function loadLanguageCopy() {
   return moduleObj.exports.__TEST_COPY__;
 }
 
-function loadStep2PreflightAndSubmit(getActiveCopy) {
+function loadStep2PreflightAndSubmit(getActiveCopy, getActiveLocale, i18nModules) {
   const source = readFileSync(new URL("../components/submit-wizard.tsx", import.meta.url), "utf8");
   const transpiled = ts.transpileModule(source, {
     compilerOptions: {
@@ -93,8 +109,21 @@ function loadStep2PreflightAndSubmit(getActiveCopy) {
     }
     if (id === "@/components/language-provider") {
       return {
-        useLanguage: () => ({ copy: getActiveCopy(), language: "en", setLanguage: () => {} }),
+        useLanguage: () => ({
+          copy: getActiveCopy(),
+          language: getActiveLocale(),
+          setLanguage: () => {},
+        }),
       };
+    }
+    if (id === "@/lib/i18n/submit-wizard") {
+      return i18nModules.submitWizard;
+    }
+    if (id === "@/lib/i18n/publisher-shared") {
+      return i18nModules.publisherShared;
+    }
+    if (id === "@/lib/i18n/submission-errors") {
+      return i18nModules.submissionErrors;
     }
     if (id === "@/components/permission-list") {
       return {
@@ -233,12 +262,30 @@ function makePreflightResult({ bytecodeAudit, packageNormalization, permissions 
   };
 }
 
-const COPY = loadLanguageCopy();
-let activeCopy = COPY.en;
-const Step2PreflightAndSubmit = loadStep2PreflightAndSubmit(() => activeCopy);
+const i18nModules = {
+  submitWizard: loadTsModule("../lib/i18n/submit-wizard.ts"),
+  publisherShared: loadTsModule("../lib/i18n/publisher-shared.ts"),
+  submissionErrors: loadTsModule("../lib/i18n/submission-errors.ts"),
+};
+const BASE_COPY = loadLanguageCopy();
+const COPY = Object.fromEntries(
+  ["ko", "en", "zh", "ja"].map((locale) => [
+    locale,
+    {
+      ...BASE_COPY[locale],
+      submit: i18nModules.submitWizard.getSubmitWizardCopy(locale),
+    },
+  ]),
+);
+let activeLocale = "en";
+const Step2PreflightAndSubmit = loadStep2PreflightAndSubmit(
+  () => BASE_COPY[activeLocale],
+  () => activeLocale,
+  i18nModules,
+);
 
 function renderStep2(locale, preflightResult) {
-  activeCopy = COPY[locale];
+  activeLocale = locale;
   return renderToStaticMarkup(
     React.createElement(Step2PreflightAndSubmit, {
       preflightResult,

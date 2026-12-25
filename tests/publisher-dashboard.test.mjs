@@ -16,12 +16,12 @@ test("PublisherDashboard gates Hide behind an accessible Base UI Dialog with foc
   // Dialog uses shared Base UI primitives with finalFocus restoration, title, description,
   // plugin name + pluginId display, Cancel, and Confirm buttons.
   assert.match(dashboard, /finalFocus=\{hideTriggerRef\}/);
-  assert.match(dashboard, /copy\.dashboard\.hideConfirmTitle/);
-  assert.match(dashboard, /copy\.dashboard\.hideConfirmDescription/);
+  assert.match(dashboard, /dashboardCopy\.hideConfirmTitle/);
+  assert.match(dashboard, /dashboardCopy\.hideConfirmDescription/);
   assert.match(dashboard, /confirmHidePlugin\.name/);
   assert.match(dashboard, /confirmHidePlugin\.pluginId/);
-  assert.match(dashboard, /copy\.dashboard\.hideConfirmCancelButton/);
-  assert.match(dashboard, /copy\.dashboard\.hideConfirmConfirmButton/);
+  assert.match(dashboard, /dashboardCopy\.hideConfirmCancelButton/);
+  assert.match(dashboard, /dashboardCopy\.hideConfirmConfirmButton/);
   assert.match(dashboard, /void handleToggleVisibility\(confirmHidePlugin, true\)/);
 });
 
@@ -34,7 +34,7 @@ test("PublisherDashboard provides an inline Undo button after hiding and clears 
   );
   assert.match(dashboard, /visibilityNotice\.undoPlugin/);
   assert.match(dashboard, /void handleToggleVisibility\(visibilityNotice\.undoPlugin!, false\)/);
-  assert.match(dashboard, /copy\.dashboard\.visibilityUndoButton/);
+  assert.match(dashboard, /dashboardCopy\.visibilityUndoButton/);
 
   // Clears visibilityNotice (including stale undoPlugin) on reload, toggle start, and dismiss.
   const clearMatches = dashboard.match(/setVisibilityNotice\(null\)/g) ?? [];
@@ -60,8 +60,8 @@ test("PublisherDashboard suppresses empty panels on initial load failure and ren
   );
 });
 
-test("language-provider.tsx defines all new hide confirmation and undo copy keys across all four locales", () => {
-  const provider = read("components/language-provider.tsx");
+test("lib/i18n/publisher-dashboard.ts defines all new hide confirmation and undo copy keys across all four locales", () => {
+  const dashboardI18n = read("lib/i18n/publisher-dashboard.ts");
   for (const key of [
     "visibilityUndoButton",
     "hideConfirmTitle",
@@ -69,7 +69,7 @@ test("language-provider.tsx defines all new hide confirmation and undo copy keys
     "hideConfirmCancelButton",
     "hideConfirmConfirmButton",
   ]) {
-    const matches = provider.match(new RegExp(`\\b${key}:`, "g")) ?? [];
+    const matches = dashboardI18n.match(new RegExp(`\\b${key}:`, "g")) ?? [];
     assert.equal(
       matches.length,
       5,

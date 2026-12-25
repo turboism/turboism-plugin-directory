@@ -256,7 +256,7 @@ test("submit-wizard.tsx implements semantic stepper, focus management, tablist k
   const submitWizard = read("components/submit-wizard.tsx");
 
   // Semantic stepper landmark, ordered list, aria-current="step", and hidden divider icon
-  assert.match(submitWizard, /<nav aria-label=\{copy\.submit\.pageTitle\}>/);
+  assert.match(submitWizard, /<nav aria-label=\{submitCopy\.pageTitle\}>/);
   assert.match(submitWizard, /<ol className="flex flex-wrap items-center gap-3">/);
   assert.match(submitWizard, /aria-current=\{step === 1 \? "step" : undefined\}/);
   assert.match(submitWizard, /aria-current=\{step === 2 \? "step" : undefined\}/);
@@ -302,7 +302,7 @@ test("submit-wizard.tsx implements semantic stepper, focus management, tablist k
   // Localized summary overrides grouped in fieldset + legend
   assert.match(
     submitWizard,
-    /<fieldset\b[\s\S]*?<legend\b[^>]*>[\s\S]*?copy\.submit\.summaryOverridesLabel[\s\S]*?<\/legend>/,
+    /<fieldset\b[\s\S]*?<legend\b[^>]*>[\s\S]*?sharedCopy\.summaryOverridesLabel[\s\S]*?<\/legend>/,
   );
 
   // Required selectors and acknowledgement checkbox expose aria-required, aria-invalid, and conditional aria-describedby

@@ -58,7 +58,7 @@ test("directory-browser.tsx and plugin-detail-view.tsx adopt LiveRegion, StatusB
   assert.match(detailView, /from "@\/components\/ui\/status-banner"/);
 
   const iconButtonMatches = browser.match(/<IconButton\b/g) ?? [];
-  assert.equal(iconButtonMatches.length, 7, "Expected 7 filter chip IconButtons");
+  assert.equal(iconButtonMatches.length, 9, "Expected 9 filter chip IconButtons");
 
   assert.doesNotMatch(browser, /focus-visible:outline-none focus-visible:underline/);
   assert.doesNotMatch(detailView, /focus-visible:outline-none focus-visible:underline/);
@@ -103,12 +103,12 @@ test("directory-browser.tsx, plugin-detail-view.tsx, and plugin-directory-shared
   assert.match(browser, /role="group"\s+aria-labelledby="active-filters-label"/);
   assert.match(browser, /id="active-filters-label"/);
 
-  // All 7 filter chip remove buttons use localized copy.removeFilterLabel instead of hardcoded English
+  // All 9 filter chip remove buttons use localized copy.removeFilterLabel instead of hardcoded English
   assert.doesNotMatch(browser, /aria-label=\{`Remove /);
   assert.doesNotMatch(browser, /aria-label="Remove (category|tag) filter"/);
   const removeFilterMatches =
-    browser.match(/copy\.removeFilterLabel\.replace\("\{filter\}"/g) ?? [];
-  assert.equal(removeFilterMatches.length, 7, "Expected 7 localized filter chip remove labels");
+    browser.match(/copy\.removeFilterLabel\.replace\(\s*"\{filter\}"/g) ?? [];
+  assert.equal(removeFilterMatches.length, 9, "Expected 9 localized filter chip remove labels");
 
   // Download counters omit aria-label on generic spans and use sr-only localized copy
   assert.doesNotMatch(combinedViews, /aria-label=\{`Downloads:/);

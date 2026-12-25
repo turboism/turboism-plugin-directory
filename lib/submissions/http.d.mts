@@ -7,6 +7,7 @@ export interface SubmissionRouteOptions {
   ownership?: OwnershipRegistry;
   catalogPath?: string;
   ownershipPath?: string;
+  scheduleAfter?: ((task: () => Promise<void>) => void) | null;
 }
 
 export type VerifySameOriginResult = { ok: true; origin: string } | { ok: false; error: string };

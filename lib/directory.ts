@@ -42,9 +42,11 @@ import {
   type VerificationState,
 } from "./directory-view.mjs";
 import {
+  getNeonOwnershipCacheVersion,
   isNeonStoreConfigured,
   loadNeonOwnershipClaims,
   loadNeonSignedCatalog,
+  resolveNeonConnectionString,
 } from "./storage/neon-store.mjs";
 import {
   fetchRemoteOwnershipRegistry,
@@ -101,6 +103,7 @@ export interface DirectoryStorageOptions {
 export const PLUGIN_VISIBILITY_CACHE_TAG = "plugin-visibility";
 
 const MAX_SNAPSHOT_CACHE_ENTRIES = 8;
+const MAX_NEON_OWNERSHIP_CACHE_ENTRIES = 8;
 const LIVE_OWNERSHIP_CACHE_TTL_MS = 30_000;
 
 interface CachedSnapshotEntry {
@@ -113,9 +116,22 @@ interface CachedLiveOwnershipEntry {
   expiresAtMs: number;
 }
 
+interface CachedNeonOwnershipEntry extends CachedLiveOwnershipEntry {
+  version: number;
+}
+
+interface InflightNeonOwnershipEntry {
+  promise: Promise<Record<string, OwnershipClaim> | null>;
+  epoch: number;
+  version: number;
+}
+
 const snapshotCache = new Map<string, CachedSnapshotEntry>();
 const liveSnapshotCache = new Map<string, DirectorySnapshot>();
 let liveOwnershipCache: CachedLiveOwnershipEntry | null = null;
+const neonOwnershipCache = new Map<string, CachedNeonOwnershipEntry>();
+const neonOwnershipInflight = new Map<string, InflightNeonOwnershipEntry>();
+let neonOwnershipInvalidationEpoch = 0;
 const localVisibilityOverrides = new Map<string, boolean>();
 
 function resolveStoragePaths(storage?: DirectoryStorageOptions): {
@@ -145,17 +161,43 @@ function mergeVisibilityOverrides(
   return merged;
 }
 
+function clearNeonOwnershipCache(): void {
+  neonOwnershipCache.clear();
+  neonOwnershipInflight.clear();
+  neonOwnershipInvalidationEpoch += 1;
+}
+
+function setNeonOwnershipCacheEntry(connectionKey: string, entry: CachedNeonOwnershipEntry): void {
+  if (neonOwnershipCache.has(connectionKey)) {
+    neonOwnershipCache.delete(connectionKey);
+  } else if (neonOwnershipCache.size >= MAX_NEON_OWNERSHIP_CACHE_ENTRIES) {
+    const oldestKey = neonOwnershipCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      neonOwnershipCache.delete(oldestKey);
+    }
+  }
+  neonOwnershipCache.set(connectionKey, entry);
+}
+
+/** Clears the cached remote ownership registry so the next read fetches fresh state. */
+export function invalidateLiveOwnershipCache(): void {
+  liveOwnershipCache = null;
+  clearNeonOwnershipCache();
+}
+
 /** Records an immediate in-process visibility change and drops stale remote ownership cache. */
 export function applyLocalVisibilityOverride(pluginId: string, hidden: boolean): void {
   if (typeof pluginId !== "string" || pluginId.trim().length === 0) return;
   localVisibilityOverrides.set(pluginId.trim(), hidden);
   liveOwnershipCache = null;
+  clearNeonOwnershipCache();
 }
 
 /** Clears all in-process visibility overrides and cached remote ownership data. */
 export function resetLiveOwnershipStateForTest(): void {
   localVisibilityOverrides.clear();
   liveOwnershipCache = null;
+  clearNeonOwnershipCache();
 }
 
 /** Clears the cached live directory snapshot so subsequent reads observe fresh catalog metadata. */
@@ -179,19 +221,66 @@ export async function loadLiveOwnershipClaims(
   const env = storage?.env ?? process.env;
 
   if (isNeonStoreConfigured(env)) {
+    const connectionKey = resolveNeonConnectionString(env);
+    const currentVersion = getNeonOwnershipCacheVersion(connectionKey);
+    const now = Date.now();
+    const cachedNeon = neonOwnershipCache.get(connectionKey);
+    if (
+      cachedNeon !== undefined &&
+      now < cachedNeon.expiresAtMs &&
+      cachedNeon.version === currentVersion
+    ) {
+      return mergeVisibilityOverrides(cachedNeon.claims);
+    }
+
     try {
-      const neonClaims = await loadNeonOwnershipClaims({
-        env,
-        dir,
-        trustedKeysFile,
-        ownershipFile,
-      });
+      const startEpoch = neonOwnershipInvalidationEpoch;
+      const existingInflight = neonOwnershipInflight.get(connectionKey);
+      let neonClaims: Record<string, OwnershipClaim> | null;
+      if (
+        existingInflight !== undefined &&
+        existingInflight.epoch === startEpoch &&
+        existingInflight.version === currentVersion
+      ) {
+        neonClaims = await existingInflight.promise;
+      } else {
+        const fetchPromise = loadNeonOwnershipClaims({
+          env,
+          dir,
+          trustedKeysFile,
+          ownershipFile,
+        });
+        const inflightEntry: InflightNeonOwnershipEntry = {
+          promise: fetchPromise,
+          epoch: startEpoch,
+          version: currentVersion,
+        };
+        neonOwnershipInflight.set(connectionKey, inflightEntry);
+        try {
+          neonClaims = await fetchPromise;
+        } finally {
+          if (neonOwnershipInflight.get(connectionKey) === inflightEntry) {
+            neonOwnershipInflight.delete(connectionKey);
+          }
+        }
+      }
+
       if (neonClaims !== null) {
         for (const [pluginId, expectedHidden] of localVisibilityOverrides.entries()) {
           const remoteHidden = Boolean(neonClaims[pluginId]?.hidden);
           if (remoteHidden === expectedHidden) {
             localVisibilityOverrides.delete(pluginId);
           }
+        }
+        if (
+          neonOwnershipInvalidationEpoch === startEpoch &&
+          getNeonOwnershipCacheVersion(connectionKey) === currentVersion
+        ) {
+          setNeonOwnershipCacheEntry(connectionKey, {
+            claims: neonClaims,
+            expiresAtMs: Date.now() + LIVE_OWNERSHIP_CACHE_TTL_MS,
+            version: currentVersion,
+          });
         }
         return mergeVisibilityOverrides(neonClaims);
       }

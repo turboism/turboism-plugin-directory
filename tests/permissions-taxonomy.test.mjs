@@ -78,11 +78,8 @@ test("all 55 canonical SDK permission IDs and live catalog IDs are classified in
   );
   assert.equal(CANONICAL_PERMISSION_IDS.length, 55);
 
-  const languageProviderSource = readFileSync(
-    path.join(REPO_ROOT, "components/language-provider.tsx"),
-    "utf8",
-  );
-  const localeTitlesByLocale = extractLocalePermissionTitles(languageProviderSource);
+  const titlesSource = readFileSync(path.join(REPO_ROOT, "lib/permissions/titles.mjs"), "utf8");
+  const localeTitlesByLocale = extractLocalePermissionTitles(titlesSource);
   const contractReport = verifyPermissionContract({
     snapshotIds,
     taxonomyIds: CANONICAL_PERMISSION_IDS,

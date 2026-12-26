@@ -5,8 +5,8 @@
  * Default (offline CI) mode:
  *   node scripts/sync-permissions.mjs
  *   Verifies that `lib/permissions/permission-ids.txt`, `PERMISSION_TAXONOMY` in
- *   `lib/permissions/taxonomy.mjs`, and all four locale `permissionTitles` maps
- *   (ko, en, zh, ja) in `components/language-provider.tsx` are 100% aligned.
+ *   `lib/permissions/taxonomy.mjs`, and all four locale maps in
+ *   `lib/permissions/titles.mjs` (ko, en, zh, ja) are 100% aligned.
  *
  * Upstream comparison / sync mode:
  *   node scripts/sync-permissions.mjs --upstream /path/to/Turboism
@@ -79,7 +79,7 @@ export function renderSnapshotText(ids) {
 }
 
 /**
- * Extracts per-locale `permissionTitles` maps from `components/language-provider.tsx`.
+ * Extracts per-locale permission title maps from `lib/permissions/titles.mjs`.
  *
  * @param {string} sourceText
  * @returns {Record<string, Map<string, string>>}
@@ -87,19 +87,19 @@ export function renderSnapshotText(ids) {
 export function extractLocalePermissionTitles(sourceText) {
   const result = {};
   for (const locale of REQUIRED_LOCALES) {
-    const localeHeaderRe = new RegExp(`^  ${locale}:\\s*\\{`, "m");
+    const localeHeaderRe = new RegExp(`^  ${locale}:\\s*(?:Object\\.freeze\\()?\\{`, "m");
     const localeMatch = localeHeaderRe.exec(sourceText);
     if (!localeMatch) {
-      throw new Error(`language-provider.tsx: could not locate locale block "${locale}"`);
+      throw new Error(`lib/permissions/titles.mjs: could not locate locale block "${locale}"`);
     }
-    const afterLocale = sourceText.slice(localeMatch.index);
-    const titlesMatch = /permissionTitles:\s*\{([\s\S]*?)\n    \},/.exec(afterLocale);
-    if (!titlesMatch) {
+    const afterHeader = sourceText.slice(localeMatch.index + localeMatch[0].length);
+    const endMatch = /\n  \}\)?,/.exec(afterHeader);
+    if (!endMatch) {
       throw new Error(
-        `language-provider.tsx: could not locate permissionTitles block for locale "${locale}"`,
+        `lib/permissions/titles.mjs: could not locate closing delimiter for locale "${locale}"`,
       );
     }
-    const body = titlesMatch[1];
+    const body = afterHeader.slice(0, endMatch.index);
     const entries = new Map();
     const entryRe = /"([^"]+)":\s*"([^"]*)"/g;
     let match;
@@ -107,7 +107,7 @@ export function extractLocalePermissionTitles(sourceText) {
       const [, id, title] = match;
       if (entries.has(id)) {
         throw new Error(
-          `language-provider.tsx: duplicate permissionTitles entry "${id}" in locale "${locale}"`,
+          `lib/permissions/titles.mjs: duplicate permission title entry "${id}" in locale "${locale}"`,
         );
       }
       entries.set(id, title.trim());
@@ -187,18 +187,18 @@ export function verifyPermissionContract({
     const localeDiff = diffIdSets(snapshotIds, localeIds);
     if (localeDiff.missing.length > 0) {
       errors.push(
-        `components/language-provider.tsx [${locale}].permissionTitles is missing ${localeDiff.missing.length} canonical permission(s): ${localeDiff.missing.join(", ")}`,
+        `lib/permissions/titles.mjs [${locale}] is missing ${localeDiff.missing.length} canonical permission(s): ${localeDiff.missing.join(", ")}`,
       );
     }
     if (localeDiff.extra.length > 0) {
       errors.push(
-        `components/language-provider.tsx [${locale}].permissionTitles has ${localeDiff.extra.length} extra non-canonical permission(s): ${localeDiff.extra.join(", ")}`,
+        `lib/permissions/titles.mjs [${locale}] has ${localeDiff.extra.length} extra non-canonical permission(s): ${localeDiff.extra.join(", ")}`,
       );
     }
     const emptyTitles = snapshotIds.filter((id) => titleMap.has(id) && titleMap.get(id) === "");
     if (emptyTitles.length > 0) {
       errors.push(
-        `components/language-provider.tsx [${locale}].permissionTitles has empty title(s) for: ${emptyTitles.join(", ")}`,
+        `lib/permissions/titles.mjs [${locale}] has empty title(s) for: ${emptyTitles.join(", ")}`,
       );
     }
   }
@@ -244,7 +244,7 @@ function parseCliArgs(argv) {
     upstreamRef: null,
     upstreamRepo: null,
     snapshotPath: null,
-    languageProviderPath: null,
+    titlesPath: null,
   };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -260,8 +260,8 @@ function parseCliArgs(argv) {
       opts.upstreamRepo = argv[++i];
     } else if (arg === "--snapshot" && argv[i + 1]) {
       opts.snapshotPath = argv[++i];
-    } else if (arg === "--language-provider" && argv[i + 1]) {
-      opts.languageProviderPath = argv[++i];
+    } else if (arg === "--titles" && argv[i + 1]) {
+      opts.titlesPath = argv[++i];
     } else if (arg === "--help" || arg === "-h") {
       console.log(
         [
@@ -274,7 +274,7 @@ function parseCliArgs(argv) {
           "  --upstream-ref <git-ref>      Git ref in upstream Turboism repo",
           "  --upstream-repo <path>        Upstream Turboism repo directory (default: ../Turboism)",
           "  --snapshot <path>             Override local permission-ids.txt snapshot path",
-          "  --language-provider <path>    Override components/language-provider.tsx path",
+          "  --titles <path>               Override lib/permissions/titles.mjs path",
         ].join("\n"),
       );
       process.exit(0);
@@ -292,8 +292,8 @@ function main() {
   const snapshotPath = path.resolve(
     opts.snapshotPath || path.join(repoRoot, "lib/permissions/permission-ids.txt"),
   );
-  const languageProviderPath = path.resolve(
-    opts.languageProviderPath || path.join(repoRoot, "components/language-provider.tsx"),
+  const titlesPath = path.resolve(
+    opts.titlesPath || path.join(repoRoot, "lib/permissions/titles.mjs"),
   );
 
   let upstreamIds = null;
@@ -311,9 +311,7 @@ function main() {
   }
 
   const snapshotIds = parsePermissionIdsText(readFileSync(snapshotPath, "utf8"), snapshotPath);
-  const localeTitlesByLocale = extractLocalePermissionTitles(
-    readFileSync(languageProviderPath, "utf8"),
-  );
+  const localeTitlesByLocale = extractLocalePermissionTitles(readFileSync(titlesPath, "utf8"));
 
   const report = verifyPermissionContract({
     snapshotIds,

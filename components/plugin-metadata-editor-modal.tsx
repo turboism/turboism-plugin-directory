@@ -1,7 +1,7 @@
 "use client";
 
 import { Loader2, X } from "lucide-react";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLanguage } from "@/components/language-provider";
 import { getDashboardCopy, type MetadataEditorCopy } from "@/lib/i18n/publisher-dashboard";
 import { getSubmissionErrors } from "@/lib/i18n/submission-errors";
@@ -52,6 +52,29 @@ type MetadataFieldKey =
   | "summary.zh"
   | "summary.ja"
   | "summary.ko";
+
+const METADATA_FIELD_ORDER: readonly MetadataFieldKey[] = [
+  "author",
+  "category",
+  "tags",
+  "homepageUrl",
+  "supportUrl",
+  "summary.en",
+  "summary.zh",
+  "summary.ja",
+  "summary.ko",
+];
+
+function findFirstErrorField(
+  fieldErrors: Partial<Record<MetadataFieldKey, string>>,
+): MetadataFieldKey | null {
+  for (const key of METADATA_FIELD_ORDER) {
+    if (fieldErrors[key]) {
+      return key;
+    }
+  }
+  return null;
+}
 
 type ErrorState = {
   pluginId: string;
@@ -177,6 +200,22 @@ export function PluginMetadataEditorModal({
   const [saving, setSaving] = useState(false);
   const [discardConfirmPluginId, setDiscardConfirmPluginId] = useState<string | null>(null);
   const [errorState, setErrorState] = useState<ErrorState | null>(null);
+  const [errorFocusRequest, setErrorFocusRequest] = useState<{
+    seq: number;
+    pluginId: string;
+    firstErrorField: MetadataFieldKey | null;
+  } | null>(null);
+
+  const fieldRefs = useRef<
+    Partial<Record<MetadataFieldKey, HTMLInputElement | HTMLSelectElement | null>>
+  >({});
+  const errorBannerRef = useRef<HTMLDivElement | null>(null);
+  const keepEditingButtonRef = useRef<HTMLButtonElement | null>(null);
+  const cancelButtonRef = useRef<HTMLButtonElement | null>(null);
+  const prevShowDiscardConfirmRef = useRef(false);
+  const restoreCancelFocusRef = useRef(false);
+
+  const activePluginId = plugin?.pluginId ?? null;
 
   const values = plugin && draft?.pluginId === plugin.pluginId ? draft.values : initialValues;
   const media =
@@ -203,7 +242,37 @@ export function PluginMetadataEditorModal({
     setMediaDraft(null);
     setDiscardConfirmPluginId(null);
     setErrorState(null);
+    setErrorFocusRequest(null);
   }, []);
+
+  useEffect(() => {
+    if (!errorFocusRequest || !activePluginId || errorFocusRequest.pluginId !== activePluginId) {
+      return;
+    }
+    const target =
+      (errorFocusRequest.firstErrorField
+        ? fieldRefs.current[errorFocusRequest.firstErrorField]
+        : null) ?? errorBannerRef.current;
+    target?.focus();
+  }, [activePluginId, errorFocusRequest]);
+
+  useEffect(() => {
+    const wasShowing = prevShowDiscardConfirmRef.current;
+    prevShowDiscardConfirmRef.current = showDiscardConfirm;
+
+    if (!activePluginId) {
+      restoreCancelFocusRef.current = false;
+      return;
+    }
+
+    if (!wasShowing && showDiscardConfirm) {
+      restoreCancelFocusRef.current = false;
+      keepEditingButtonRef.current?.focus();
+    } else if (wasShowing && !showDiscardConfirm && restoreCancelFocusRef.current) {
+      restoreCancelFocusRef.current = false;
+      cancelButtonRef.current?.focus();
+    }
+  }, [activePluginId, showDiscardConfirm]);
 
   const closeAndReset = useCallback(() => {
     resetLocalState();
@@ -306,6 +375,11 @@ export function PluginMetadataEditorModal({
             formMessages: mapped.formMessages,
             fieldErrors: mapped.fieldErrors,
           });
+          setErrorFocusRequest((prev) => ({
+            seq: (prev?.seq ?? 0) + 1,
+            pluginId: plugin.pluginId,
+            firstErrorField: findFirstErrorField(mapped.fieldErrors),
+          }));
           return;
         }
       }
@@ -368,6 +442,11 @@ export function PluginMetadataEditorModal({
             formMessages: mapped.formMessages,
             fieldErrors: mapped.fieldErrors,
           });
+          setErrorFocusRequest((prev) => ({
+            seq: (prev?.seq ?? 0) + 1,
+            pluginId: plugin.pluginId,
+            firstErrorField: findFirstErrorField(mapped.fieldErrors),
+          }));
           return;
         }
 
@@ -381,6 +460,11 @@ export function PluginMetadataEditorModal({
           formMessages: [],
           fieldErrors: {},
         });
+        setErrorFocusRequest((prev) => ({
+          seq: (prev?.seq ?? 0) + 1,
+          pluginId: plugin.pluginId,
+          firstErrorField: null,
+        }));
       } finally {
         setSaving(false);
       }
@@ -435,7 +519,12 @@ export function PluginMetadataEditorModal({
 
         <form noValidate onSubmit={(event) => void handleSubmit(event)} className="space-y-4">
           {activeError && (activeError.bannerMessage || activeError.formMessages.length > 0) && (
-            <StatusBanner tone="error" className="p-3.5 space-y-1.5 text-xs">
+            <StatusBanner
+              ref={errorBannerRef}
+              tabIndex={-1}
+              tone="error"
+              className="tb-focus-ring p-3.5 space-y-1.5 text-xs"
+            >
               {activeError.bannerMessage && (
                 <p className="font-semibold text-rose-900">{activeError.bannerMessage}</p>
               )}
@@ -456,6 +545,9 @@ export function PluginMetadataEditorModal({
                 <RequiredMarker label={editorCopy.requiredIndicator} />
               </span>
               <input
+                ref={(el) => {
+                  fieldRefs.current.author = el;
+                }}
                 type="text"
                 required
                 aria-required="true"
@@ -480,6 +572,9 @@ export function PluginMetadataEditorModal({
                 <RequiredMarker label={editorCopy.requiredIndicator} />
               </span>
               <select
+                ref={(el) => {
+                  fieldRefs.current.category = el;
+                }}
                 required
                 aria-required="true"
                 aria-invalid={Boolean(fieldErrors.category)}
@@ -511,6 +606,9 @@ export function PluginMetadataEditorModal({
                 {editorCopy.tagsLabel}
               </span>
               <input
+                ref={(el) => {
+                  fieldRefs.current.tags = el;
+                }}
                 type="text"
                 aria-invalid={Boolean(fieldErrors.tags)}
                 aria-describedby={fieldErrors.tags ? "metadata-error-tags" : undefined}
@@ -532,6 +630,9 @@ export function PluginMetadataEditorModal({
                 <RequiredMarker label={editorCopy.requiredIndicator} />
               </span>
               <input
+                ref={(el) => {
+                  fieldRefs.current.homepageUrl = el;
+                }}
                 type="url"
                 required
                 aria-required="true"
@@ -557,6 +658,9 @@ export function PluginMetadataEditorModal({
                 <RequiredMarker label={editorCopy.requiredIndicator} />
               </span>
               <input
+                ref={(el) => {
+                  fieldRefs.current.supportUrl = el;
+                }}
                 type="url"
                 required
                 aria-required="true"
@@ -575,10 +679,10 @@ export function PluginMetadataEditorModal({
             </label>
           </div>
 
-          <div className="space-y-2.5">
-            <span className="block text-xs font-medium text-[var(--tb-ink)]">
+          <fieldset className="border-0 p-0 m-0">
+            <legend className="block text-xs font-medium text-[var(--tb-ink)] mb-2.5">
               {editorCopy.summariesLabel}
-            </span>
+            </legend>
             <div className="space-y-2.5">
               {METADATA_SUMMARY_LOCALES.map((loc) => {
                 const summaryErrorKey = `summary.${loc}` as const;
@@ -593,6 +697,9 @@ export function PluginMetadataEditorModal({
                         {isRequired && <RequiredMarker label={editorCopy.requiredIndicator} />}
                       </span>
                       <input
+                        ref={(el) => {
+                          fieldRefs.current[summaryErrorKey] = el;
+                        }}
                         type="text"
                         required={isRequired}
                         aria-required={isRequired || undefined}
@@ -618,7 +725,7 @@ export function PluginMetadataEditorModal({
                 );
               })}
             </div>
-          </div>
+          </fieldset>
 
           <PluginMediaManager
             value={media}
@@ -639,8 +746,12 @@ export function PluginMetadataEditorModal({
                 </p>
                 <div className="flex shrink-0 items-center justify-end gap-2">
                   <button
+                    ref={keepEditingButtonRef}
                     type="button"
-                    onClick={() => setDiscardConfirmPluginId(null)}
+                    onClick={() => {
+                      restoreCancelFocusRef.current = true;
+                      setDiscardConfirmPluginId(null);
+                    }}
                     className="tb-focus-ring inline-flex items-center justify-center rounded-full border border-[var(--tb-border)] bg-white px-3.5 py-1.5 text-xs font-medium text-[var(--tb-ink)] hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)] transition-colors cursor-pointer"
                   >
                     {editorCopy.discardConfirmKeepEditingButton}
@@ -657,6 +768,7 @@ export function PluginMetadataEditorModal({
             ) : (
               <>
                 <button
+                  ref={cancelButtonRef}
                   type="button"
                   disabled={saving}
                   onClick={requestClose}
@@ -666,8 +778,10 @@ export function PluginMetadataEditorModal({
                 </button>
                 <button
                   type="submit"
-                  disabled={saving || !isDirty}
-                  className="tb-focus-ring inline-flex items-center justify-center gap-1.5 rounded-full bg-[var(--tb-violet)] px-5 py-2 text-xs font-medium text-white hover:bg-[var(--tb-deep)] transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                  disabled={!isDirty && !saving}
+                  aria-disabled={saving || undefined}
+                  aria-busy={saving || undefined}
+                  className="tb-focus-ring inline-flex items-center justify-center gap-1.5 rounded-full bg-[var(--tb-violet)] px-5 py-2 text-xs font-medium text-white hover:bg-[var(--tb-deep)] transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:cursor-not-allowed"
                 >
                   {saving && <Loader2 size={13} className="animate-spin" aria-hidden="true" />}
                   {saving

@@ -38,6 +38,8 @@ import { getSubmitWizardCopy, type SubmitWizardCopy } from "@/lib/i18n/submit-wi
 import { PublisherSignInGate } from "@/components/publisher-sign-in-gate";
 import { usePublisherAuthSession } from "@/components/use-publisher-auth-session";
 import { StatusBanner } from "@/components/ui/status-banner";
+import { PluginMediaManager } from "@/components/plugin-media-manager";
+import { createEmptyMediaManifest, type PluginMediaManifest } from "@/lib/media/media-manifest.mjs";
 import {
   PUBLISHER_SUMMARY_LOCALES,
   type EligibleRepositoryRelease,
@@ -267,7 +269,11 @@ export function SubmitWizard() {
     ja: "",
     ko: "",
   });
+  const [mediaManifest, setMediaManifest] = useState<PluginMediaManifest>(
+    createEmptyMediaManifest(),
+  );
   const [changelogInput, setChangelogInput] = useState("");
+  const [changelogPrefilledFromRelease, setChangelogPrefilledFromRelease] = useState(false);
 
   const [step, setStep] = useState<1 | 2>(1);
   const [preflightLoading, setPreflightLoading] = useState(false);
@@ -424,11 +430,14 @@ export function SubmitWizard() {
         if (firstRelease) {
           setSelectedTag(firstRelease.tagName);
           setSelectedAssetName(firstRelease.assets[0]?.name ?? "");
-          setChangelogInput(typeof firstRelease.body === "string" ? firstRelease.body : "");
+          const releaseBody = typeof firstRelease.body === "string" ? firstRelease.body : "";
+          setChangelogInput(releaseBody);
+          setChangelogPrefilledFromRelease(releaseBody.trim().length > 0);
         } else {
           setSelectedTag("");
           setSelectedAssetName("");
           setChangelogInput("");
+          setChangelogPrefilledFromRelease(false);
         }
       } catch {
         setReleasesError({ message: submissionErrors.unknown });
@@ -469,7 +478,9 @@ export function SubmitWizard() {
     setSelectedTag(nextTag);
     const matched = releasesData?.releases.find((item) => item.tagName === nextTag);
     setSelectedAssetName(matched?.assets[0]?.name ?? "");
-    setChangelogInput(typeof matched?.body === "string" ? matched.body : "");
+    const releaseBody = typeof matched?.body === "string" ? matched.body : "";
+    setChangelogInput(releaseBody);
+    setChangelogPrefilledFromRelease(releaseBody.trim().length > 0);
     setPreflightError(null);
   };
 
@@ -571,6 +582,7 @@ export function SubmitWizard() {
       .split(/[,，\s]+/)
       .map((s) => s.trim().toLowerCase())
       .filter(Boolean);
+    const hasMedia = Boolean(mediaManifest.cover) || mediaManifest.screenshots.length > 0;
     const trimmedChangelog = changelogInput.trim();
     return {
       slug: slugOverride.trim() || undefined,
@@ -581,6 +593,17 @@ export function SubmitWizard() {
       supportUrl: supportUrl.trim() || undefined,
       summaryOverrides:
         Object.keys(cleanSummaryOverrides).length > 0 ? cleanSummaryOverrides : undefined,
+      media: hasMedia
+        ? {
+            cover: mediaManifest.cover
+              ? { mediaId: mediaManifest.cover.mediaId, altText: mediaManifest.cover.altText }
+              : null,
+            screenshots: mediaManifest.screenshots.map((shot) => ({
+              mediaId: shot.mediaId,
+              altText: shot.altText,
+            })),
+          }
+        : undefined,
       changelogs: trimmedChangelog.length > 0 ? { en: trimmedChangelog } : undefined,
     };
   };
@@ -932,7 +955,6 @@ export function SubmitWizard() {
     setSubmitResult(null);
     setSubmitError(null);
     setAcknowledged(false);
-    setChangelogInput("");
   };
 
   const returnPath = repoQueryParam
@@ -1234,9 +1256,14 @@ export function SubmitWizard() {
                       onSupportUrlChange={setSupportUrl}
                       summaryOverrides={summaryOverrides}
                       onSummaryOverridesChange={setSummaryOverrides}
+                      mediaManifest={mediaManifest}
+                      onMediaManifestChange={setMediaManifest}
                       changelogInput={changelogInput}
-                      onChangelogChange={setChangelogInput}
-                      changelogBaseUrl={homepageUrl.trim() || undefined}
+                      onChangelogChange={(val) => {
+                        setChangelogInput(val);
+                        setChangelogPrefilledFromRelease(false);
+                      }}
+                      changelogPrefilledFromRelease={false}
                     />
 
                     {preflightError && (
@@ -1490,10 +1517,14 @@ export function SubmitWizard() {
                             onSupportUrlChange={setSupportUrl}
                             summaryOverrides={summaryOverrides}
                             onSummaryOverridesChange={setSummaryOverrides}
+                            mediaManifest={mediaManifest}
+                            onMediaManifestChange={setMediaManifest}
                             changelogInput={changelogInput}
-                            onChangelogChange={setChangelogInput}
-                            changelogPrefilled={Boolean(selectedRelease?.body?.trim())}
-                            changelogBaseUrl={releasesData.repository.url}
+                            onChangelogChange={(val) => {
+                              setChangelogInput(val);
+                              setChangelogPrefilledFromRelease(false);
+                            }}
+                            changelogPrefilledFromRelease={changelogPrefilledFromRelease}
                           />
 
                           {preflightError && (
@@ -1556,6 +1587,63 @@ export function SubmitWizard() {
   );
 }
 
+function renderSimpleMarkdownPreview(markdown: string) {
+  const lines = markdown.replace(/\r\n/g, "\n").split("\n");
+  const blocks: React.ReactNode[] = [];
+  let listItems: string[] = [];
+
+  const flushList = (keyBase: number) => {
+    if (listItems.length === 0) return;
+    blocks.push(
+      <ul key={`ul-${keyBase}`} className="list-disc pl-5 my-1.5 space-y-0.5 text-sm">
+        {listItems.map((item, idx) => (
+          <li key={idx}>{item}</li>
+        ))}
+      </ul>,
+    );
+    listItems = [];
+  };
+
+  lines.forEach((rawLine, idx) => {
+    const trimmed = rawLine.trim();
+    if (!trimmed) {
+      flushList(idx);
+      return;
+    }
+    const bulletMatch = trimmed.match(/^[-*+]\s+(.+)$/);
+    if (bulletMatch) {
+      listItems.push(bulletMatch[1]);
+      return;
+    }
+    flushList(idx);
+    const headingMatch = trimmed.match(/^(#{1,4})\s+(.+)$/);
+    if (headingMatch) {
+      const level = headingMatch[1].length;
+      const text = headingMatch[2];
+      blocks.push(
+        <p
+          key={`h-${idx}`}
+          className={
+            level <= 2
+              ? "text-base font-bold text-[var(--tb-ink)] mt-3 mb-1"
+              : "text-sm font-semibold text-[var(--tb-ink)] mt-2.5 mb-1"
+          }
+        >
+          {text}
+        </p>,
+      );
+      return;
+    }
+    blocks.push(
+      <p key={`p-${idx}`} className="text-sm text-[var(--tb-ink)] my-1.5 leading-relaxed">
+        {trimmed}
+      </p>,
+    );
+  });
+  flushList(lines.length);
+  return blocks;
+}
+
 export function OptionalOverridesPanel({
   categoryNames,
   submitCopy,
@@ -1577,10 +1665,11 @@ export function OptionalOverridesPanel({
   onSupportUrlChange,
   summaryOverrides,
   onSummaryOverridesChange,
+  mediaManifest,
+  onMediaManifestChange,
   changelogInput = "",
   onChangelogChange,
-  changelogPrefilled = false,
-  changelogBaseUrl,
+  changelogPrefilledFromRelease = false,
 }: {
   categoryNames: Copy["categoryNames"];
   submitCopy: SubmitWizardCopy;
@@ -1604,13 +1693,24 @@ export function OptionalOverridesPanel({
   onSummaryOverridesChange: React.Dispatch<
     React.SetStateAction<Record<PublisherSummaryLocale, string>>
   >;
+  mediaManifest: PluginMediaManifest;
+  onMediaManifestChange: (next: PluginMediaManifest) => void;
   changelogInput?: string;
   onChangelogChange?: (val: string) => void;
-  changelogPrefilled?: boolean;
-  changelogBaseUrl?: string;
+  changelogPrefilledFromRelease?: boolean;
 }) {
   const [changelogTab, setChangelogTab] = useState<"edit" | "preview">("edit");
-
+  const changelogBytes = useMemo(
+    () => new TextEncoder().encode(changelogInput).byteLength,
+    [changelogInput],
+  );
+  const changelogPreviewNodes = useMemo(
+    () =>
+      changelogTab === "preview" && changelogInput.trim().length > 0
+        ? renderSimpleMarkdownPreview(changelogInput)
+        : null,
+    [changelogTab, changelogInput],
+  );
   const slugDescribedBy = ["submit-slug-override-hint", slugError ? "submit-preflight-error" : null]
     .filter(Boolean)
     .join(" ");
@@ -1757,242 +1857,94 @@ export function OptionalOverridesPanel({
         </div>
       </fieldset>
 
+      <PluginMediaManager value={mediaManifest} onChange={onMediaManifestChange} />
       {onChangelogChange && (
         <div className="space-y-2 pt-2 border-t border-[var(--tb-border)]">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <label
-                htmlFor="submit-changelog-input"
-                className="text-xs font-medium text-[var(--tb-ink)]"
-              >
-                {submitCopy.changelogLabel}
-              </label>
-              {changelogPrefilled && (
-                <span className="rounded-full border border-emerald-300 bg-emerald-50 px-2 py-0.5 font-mono text-[10px] font-medium text-emerald-800">
-                  {submitCopy.changelogPrefilledFromRelease}
-                </span>
-              )}
-            </div>
-            <div
-              className="flex items-center gap-1"
-              role="group"
-              aria-label={submitCopy.changelogLabel}
+            <label
+              htmlFor="submit-changelog-input"
+              className="text-xs font-medium text-[var(--tb-ink)]"
             >
-              <button
-                type="button"
-                aria-pressed={changelogTab === "edit"}
-                onClick={() => setChangelogTab("edit")}
-                className={`tb-focus-ring rounded-md border px-2.5 py-1 text-xs font-medium cursor-pointer ${
-                  changelogTab === "edit"
-                    ? "border-[var(--tb-violet)] bg-[var(--tb-soft)] text-[var(--tb-violet)] font-semibold"
-                    : "border-[var(--tb-border)] bg-white text-[var(--tb-muted)]"
+              {submitCopy.changelogFieldLabel}
+            </label>
+            <div className="flex items-center gap-2">
+              <span
+                className={`font-mono text-[11px] ${
+                  changelogBytes > 64 * 1024
+                    ? "text-rose-700 font-semibold"
+                    : "text-[var(--tb-muted)]"
                 }`}
               >
-                {submitCopy.changelogEditTab}
-              </button>
-              <button
-                type="button"
-                aria-pressed={changelogTab === "preview"}
-                onClick={() => setChangelogTab("preview")}
-                className={`tb-focus-ring rounded-md border px-2.5 py-1 text-xs font-medium cursor-pointer ${
-                  changelogTab === "preview"
-                    ? "border-[var(--tb-violet)] bg-[var(--tb-soft)] text-[var(--tb-violet)] font-semibold"
-                    : "border-[var(--tb-border)] bg-white text-[var(--tb-muted)]"
-                }`}
-              >
-                {submitCopy.changelogPreviewTab}
-              </button>
+                {formatByteSize(changelogBytes)} / 64 KiB
+              </span>
+              <div className="inline-flex rounded-lg border border-[var(--tb-border)] bg-white p-0.5">
+                <button
+                  type="button"
+                  aria-pressed={changelogTab === "edit"}
+                  onClick={() => setChangelogTab("edit")}
+                  className={`tb-focus-ring rounded-md px-2.5 py-0.5 text-[11px] font-medium cursor-pointer ${
+                    changelogTab === "edit"
+                      ? "bg-[var(--tb-soft)] text-[var(--tb-violet)] font-semibold"
+                      : "text-[var(--tb-muted)] hover:text-[var(--tb-ink)]"
+                  }`}
+                >
+                  {submitCopy.changelogEditTab}
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={changelogTab === "preview"}
+                  onClick={() => setChangelogTab("preview")}
+                  className={`tb-focus-ring rounded-md px-2.5 py-0.5 text-[11px] font-medium cursor-pointer ${
+                    changelogTab === "preview"
+                      ? "bg-[var(--tb-soft)] text-[var(--tb-violet)] font-semibold"
+                      : "text-[var(--tb-muted)] hover:text-[var(--tb-ink)]"
+                  }`}
+                >
+                  {submitCopy.changelogPreviewTab}
+                </button>
+              </div>
             </div>
           </div>
+
+          <p
+            id="submit-changelog-hint"
+            className="text-[11px] text-[var(--tb-muted)] leading-relaxed"
+          >
+            {submitCopy.changelogFieldHint}
+          </p>
+
+          {changelogPrefilledFromRelease && (
+            <p className="text-[11px] font-medium text-[var(--tb-violet)]">
+              {submitCopy.changelogPrefilledNotice}
+            </p>
+          )}
 
           {changelogTab === "edit" ? (
             <textarea
               id="submit-changelog-input"
-              rows={6}
+              rows={5}
               value={changelogInput}
               onChange={(event) => onChangelogChange(event.target.value)}
               placeholder={submitCopy.changelogPlaceholder}
               aria-describedby="submit-changelog-hint"
-              className="tb-focus-ring w-full rounded-xl border border-[var(--tb-border)] bg-white px-3 py-2.5 text-sm font-mono text-[var(--tb-ink)] focus:border-[var(--tb-violet)] resize-y"
+              aria-invalid={changelogBytes > 64 * 1024}
+              className={`tb-focus-ring w-full rounded-xl border bg-white px-3 py-2 text-sm font-mono text-[var(--tb-ink)] ${
+                changelogBytes > 64 * 1024
+                  ? "border-rose-400 focus:border-rose-500"
+                  : "border-[var(--tb-border)] focus:border-[var(--tb-violet)]"
+              }`}
             />
-          ) : changelogInput.trim() ? (
-            <SafeChangelogPreview markdown={changelogInput} baseUrl={changelogBaseUrl} />
+          ) : changelogPreviewNodes ? (
+            <div className="rounded-xl border border-[var(--tb-border)] bg-white p-4 text-[var(--tb-ink)] max-h-64 overflow-y-auto">
+              {changelogPreviewNodes}
+            </div>
           ) : (
             <p className="rounded-xl border border-[var(--tb-border)] bg-white p-4 text-xs text-[var(--tb-muted)]">
               {submitCopy.changelogEmptyPreview}
             </p>
           )}
-
-          <p
-            id="submit-changelog-hint"
-            className="text-[11px] leading-relaxed text-[var(--tb-muted)]"
-          >
-            {submitCopy.changelogHint}
-          </p>
         </div>
       )}
-    </div>
-  );
-}
-
-function resolveSafePreviewHref(rawHref: string, baseUrl?: string): string | null {
-  const trimmed = rawHref.trim();
-  if (!trimmed) return null;
-  try {
-    const parsed = baseUrl ? new URL(trimmed, baseUrl) : new URL(trimmed);
-    return parsed.protocol === "https:" ? parsed.href : null;
-  } catch {
-    return null;
-  }
-}
-
-function renderInlineChangelogTokens(text: string, baseUrl?: string): React.ReactNode[] {
-  const nodes: React.ReactNode[] = [];
-  const tokenRe = /`([^`]+)`|\[([^\]]+)\]\(([^)]+)\)|\*\*([^*]+)\*\*|\*([^*]+)\*/g;
-  let lastIndex = 0;
-  let keyIdx = 0;
-  for (const match of text.matchAll(tokenRe)) {
-    const matchStart = match.index ?? 0;
-    if (matchStart > lastIndex) {
-      nodes.push(text.slice(lastIndex, matchStart));
-    }
-    if (match[1] !== undefined) {
-      nodes.push(
-        <code
-          key={`c-${keyIdx++}`}
-          className="rounded bg-[var(--tb-soft)] px-1 py-0.5 font-mono text-xs text-[var(--tb-ink)]"
-        >
-          {match[1]}
-        </code>,
-      );
-    } else if (match[2] !== undefined && match[3] !== undefined) {
-      const safeHref = resolveSafePreviewHref(match[3], baseUrl);
-      if (safeHref) {
-        nodes.push(
-          <a
-            key={`a-${keyIdx++}`}
-            href={safeHref}
-            target="_blank"
-            rel="noreferrer"
-            className="text-[var(--tb-violet)] underline hover:text-[var(--tb-deep)]"
-          >
-            {match[2]}
-          </a>,
-        );
-      } else {
-        nodes.push(match[2]);
-      }
-    } else if (match[4] !== undefined) {
-      nodes.push(<strong key={`b-${keyIdx++}`}>{match[4]}</strong>);
-    } else if (match[5] !== undefined) {
-      nodes.push(<em key={`i-${keyIdx++}`}>{match[5]}</em>);
-    }
-    lastIndex = matchStart + match[0].length;
-  }
-  if (lastIndex < text.length) {
-    nodes.push(text.slice(lastIndex));
-  }
-  return nodes;
-}
-
-function SafeChangelogPreview({ markdown, baseUrl }: { markdown: string; baseUrl?: string }) {
-  const blocks = useMemo(() => {
-    const lines = markdown.replace(/\r\n?/g, "\n").split("\n");
-    const rendered: React.ReactNode[] = [];
-    let i = 0;
-    let blockKey = 0;
-    while (i < lines.length) {
-      const line = lines[i];
-      if (!line.trim()) {
-        i += 1;
-        continue;
-      }
-      if (line.trimStart().startsWith("```")) {
-        const codeLines: string[] = [];
-        i += 1;
-        while (i < lines.length && !lines[i].trimStart().startsWith("```")) {
-          codeLines.push(lines[i]);
-          i += 1;
-        }
-        if (i < lines.length) i += 1;
-        rendered.push(
-          <pre
-            key={`pre-${blockKey++}`}
-            className="my-2 overflow-x-auto rounded-lg bg-slate-900 p-3 font-mono text-xs text-slate-100"
-          >
-            <code>{codeLines.join("\n")}</code>
-          </pre>,
-        );
-        continue;
-      }
-      const headingMatch = /^(#{1,6})\s+(.+)$/.exec(line.trim());
-      if (headingMatch) {
-        const level = headingMatch[1].length;
-        const content = renderInlineChangelogTokens(headingMatch[2], baseUrl);
-        const className =
-          level <= 2
-            ? "text-base font-bold mt-3 mb-1.5 text-[var(--tb-ink)]"
-            : "text-sm font-semibold mt-2.5 mb-1 text-[var(--tb-ink)]";
-        rendered.push(
-          <p key={`h-${blockKey++}`} className={className}>
-            {content}
-          </p>,
-        );
-        i += 1;
-        continue;
-      }
-      if (/^\s*[-*+]\s+/.test(line)) {
-        const items: React.ReactNode[] = [];
-        while (i < lines.length && /^\s*[-*+]\s+/.test(lines[i])) {
-          const itemText = lines[i].replace(/^\s*[-*+]\s+/, "");
-          items.push(<li key={`li-${i}`}>{renderInlineChangelogTokens(itemText, baseUrl)}</li>);
-          i += 1;
-        }
-        rendered.push(
-          <ul key={`ul-${blockKey++}`} className="my-2 list-disc pl-5 space-y-1 text-sm">
-            {items}
-          </ul>,
-        );
-        continue;
-      }
-      if (/^\s*\d+\.\s+/.test(line)) {
-        const items: React.ReactNode[] = [];
-        while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
-          const itemText = lines[i].replace(/^\s*\d+\.\s+/, "");
-          items.push(<li key={`oli-${i}`}>{renderInlineChangelogTokens(itemText, baseUrl)}</li>);
-          i += 1;
-        }
-        rendered.push(
-          <ol key={`ol-${blockKey++}`} className="my-2 list-decimal pl-5 space-y-1 text-sm">
-            {items}
-          </ol>,
-        );
-        continue;
-      }
-      const paraLines: string[] = [];
-      while (
-        i < lines.length &&
-        lines[i].trim() &&
-        !lines[i].trimStart().startsWith("```") &&
-        !/^(#{1,6})\s+/.test(lines[i].trim()) &&
-        !/^\s*[-*+]\s+/.test(lines[i]) &&
-        !/^\s*\d+\.\s+/.test(lines[i])
-      ) {
-        paraLines.push(lines[i]);
-        i += 1;
-      }
-      rendered.push(
-        <p key={`p-${blockKey++}`} className="my-2 text-sm leading-relaxed">
-          {renderInlineChangelogTokens(paraLines.join(" "), baseUrl)}
-        </p>,
-      );
-    }
-    return rendered;
-  }, [markdown, baseUrl]);
-
-  return (
-    <div className="rounded-xl border border-[var(--tb-border)] bg-white p-4 text-[var(--tb-ink)] max-h-64 overflow-y-auto">
-      {blocks}
     </div>
   );
 }
@@ -2088,25 +2040,27 @@ export function Step2PreflightAndSubmit({
 
   const readmeLocales = Object.keys(preview.readmesHtml);
   const activeHtml = preview.readmesHtml[activeReadmeLocale] ?? "";
-  const changelogsHtmlMap = preview.changelogsHtml ?? {};
-  const changelogLocales = Object.keys(changelogsHtmlMap);
+  const changelogsHtml = preview.changelogsHtml ?? {};
+  const changelogLocales = Object.keys(changelogsHtml);
+  const defaultChangelogLocale = changelogLocales.includes(language)
+    ? language
+    : changelogLocales.includes("en")
+      ? "en"
+      : (changelogLocales[0] ?? "en");
   const [selectedChangelogLocale, setSelectedChangelogLocale] = useState<string>("");
   const activeChangelogLocale =
-    selectedChangelogLocale && changelogsHtmlMap[selectedChangelogLocale]
+    selectedChangelogLocale && changelogsHtml[selectedChangelogLocale]
       ? selectedChangelogLocale
-      : changelogsHtmlMap[language]
-        ? language
-        : changelogsHtmlMap.en
-          ? "en"
-          : (changelogLocales[0] ?? "");
-  const activeChangelogHtml = activeChangelogLocale
-    ? (changelogsHtmlMap[activeChangelogLocale] ?? "")
-    : "";
+      : defaultChangelogLocale;
+  const activeChangelogHtml = changelogsHtml[activeChangelogLocale] ?? "";
   const { bytecodeAudit: rawBytecodeAudit, packageNormalization } = preview;
   const bytecodeAudit = {
     status: rawBytecodeAudit?.status,
     scannedClassCount: rawBytecodeAudit?.scannedClassCount ?? 0,
     vendoredFileCount: rawBytecodeAudit?.vendoredFileCount,
+    nativeExtensionFiles: Array.isArray(rawBytecodeAudit?.nativeExtensionFiles)
+      ? rawBytecodeAudit.nativeExtensionFiles
+      : [],
     riskLevel: rawBytecodeAudit?.riskLevel ?? "none",
     undeclaredCapabilities: rawBytecodeAudit?.undeclaredCapabilities ?? [],
     findings: rawBytecodeAudit?.findings ?? [],
@@ -2117,6 +2071,15 @@ export function Step2PreflightAndSubmit({
     isPythonAst &&
     typeof bytecodeAudit.vendoredFileCount === "number" &&
     bytecodeAudit.vendoredFileCount > 0;
+  const hasNativeExtensionFiles = bytecodeAudit.nativeExtensionFiles.length > 0;
+  const manualReviewReasons =
+    submitResult && !submitResult.simulated && Array.isArray(submitResult.pr.manualReviewReasons)
+      ? submitResult.pr.manualReviewReasons
+      : [];
+  const isManualReviewPending =
+    Boolean(submitResult && !submitResult.simulated) &&
+    submitResult?.simulated === false &&
+    (submitResult.pr.autoMerged === false || manualReviewReasons.length > 0);
 
   return (
     <div className="space-y-6">
@@ -2132,119 +2095,177 @@ export function Step2PreflightAndSubmit({
       )}
 
       {submitResult ? (
-        <StatusBanner
-          tone="success"
-          layout="custom"
-          className="rounded-2xl border border-emerald-300 bg-white p-6 md:p-8 shadow-sm space-y-6"
-        >
-          <div className="flex items-start gap-3">
-            <CheckCircle2 size={24} className="text-emerald-600 shrink-0 mt-0.5" />
-            <div>
-              <h2
-                ref={submitSuccessHeadingRef}
-                tabIndex={-1}
-                className="tb-focus-ring text-xl font-bold text-[var(--tb-ink)]"
-              >
-                {submitCopy.submitSuccessTitle}
-              </h2>
-              {!submitResult.simulated && (
-                <p className="text-sm text-[var(--tb-muted)] mt-1">
-                  #{submitResult.pr.prNumber} ·{" "}
-                  {submitCopy.submitActionLabels[submitResult.pr.action] ?? submitResult.pr.action}{" "}
-                  · <code className="font-mono text-xs">{submitResult.pr.filePath}</code>
-                </p>
+        (() => {
+          const bannerContent = (
+            <>
+              <div className="flex items-start gap-3">
+                {isManualReviewPending ? (
+                  <ShieldAlert
+                    size={24}
+                    className="text-amber-600 shrink-0 mt-0.5"
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <CheckCircle2
+                    size={24}
+                    className="text-emerald-600 shrink-0 mt-0.5"
+                    aria-hidden="true"
+                  />
+                )}
+                <div>
+                  <h2
+                    ref={submitSuccessHeadingRef}
+                    tabIndex={-1}
+                    className="tb-focus-ring text-xl font-bold text-[var(--tb-ink)]"
+                  >
+                    {isManualReviewPending
+                      ? submitCopy.submitManualReviewTitle
+                      : submitCopy.submitSuccessTitle}
+                  </h2>
+                  {isManualReviewPending && (
+                    <p className="text-sm text-[var(--tb-ink)] mt-1">
+                      {submitCopy.submitManualReviewBody}
+                    </p>
+                  )}
+                  {!submitResult.simulated && (
+                    <p className="text-sm text-[var(--tb-muted)] mt-1">
+                      #{submitResult.pr.prNumber} ·{" "}
+                      {submitCopy.submitActionLabels[submitResult.pr.action] ??
+                        submitResult.pr.action}{" "}
+                      · <code className="font-mono text-xs">{submitResult.pr.filePath}</code>
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              {isManualReviewPending && manualReviewReasons.length > 0 && (
+                <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 space-y-2">
+                  <p className="font-semibold">{submitCopy.manualReviewReasonsTitle}</p>
+                  <ul className="list-disc pl-5 space-y-1 text-xs">
+                    {manualReviewReasons.map((reason, index) => (
+                      <li key={`${reason.code}-${index}`}>
+                        <span className="font-medium">
+                          {submitCopy.manualReviewReasonLabels[reason.code] ?? reason.message}
+                        </span>
+                        {Array.isArray(reason.details) && reason.details.length > 0 && (
+                          <span className="font-mono ml-1.5 text-amber-900">
+                            ({reason.details.join(", ")})
+                          </span>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
               )}
-            </div>
-          </div>
 
-          {!submitResult.simulated ? (
-            <div className="flex flex-wrap items-center gap-3">
-              <a
-                href={submitResult.pr.prUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-2 rounded-full bg-[var(--tb-violet)] px-5 py-2.5 text-sm font-medium text-white hover:bg-[var(--tb-deep)] transition-colors"
-              >
-                <GitPullRequest size={16} />
-                {submitCopy.submitSuccessPrLink}
-                <ArrowUpRight size={15} />
-              </a>
-              <Link
-                href="/dashboard"
-                className="inline-flex items-center gap-2 rounded-full border border-[var(--tb-border)] bg-white px-5 py-2.5 text-sm font-medium text-[var(--tb-ink)] hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)] transition-colors"
-              >
-                {submitCopy.goToDashboard}
-              </Link>
-              <button
-                type="button"
-                onClick={onReset}
-                className="text-sm text-[var(--tb-muted)] hover:text-[var(--tb-ink)] underline ml-2 cursor-pointer"
-              >
-                {submitCopy.submitAnother}
-              </button>
-            </div>
+              {!submitResult.simulated ? (
+                <div className="flex flex-wrap items-center gap-3">
+                  <a
+                    href={submitResult.pr.prUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-2 rounded-full bg-[var(--tb-violet)] px-5 py-2.5 text-sm font-medium text-white hover:bg-[var(--tb-deep)] transition-colors"
+                  >
+                    <GitPullRequest size={16} />
+                    {submitCopy.submitSuccessPrLink}
+                    <ArrowUpRight size={15} />
+                  </a>
+                  <Link
+                    href="/dashboard"
+                    className="inline-flex items-center gap-2 rounded-full border border-[var(--tb-border)] bg-white px-5 py-2.5 text-sm font-medium text-[var(--tb-ink)] hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)] transition-colors"
+                  >
+                    {submitCopy.goToDashboard}
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={onReset}
+                    className="text-sm text-[var(--tb-muted)] hover:text-[var(--tb-ink)] underline ml-2 cursor-pointer"
+                  >
+                    {submitCopy.submitAnother}
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 space-y-1">
+                    <p className="font-semibold">{submitCopy.simulatedPrBannerTitle}</p>
+                    <p className="text-amber-900">{submitCopy.simulatedPrBannerBody}</p>
+                  </div>
+
+                  <dl className="grid grid-cols-1 md:grid-cols-2 gap-4 rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] p-4 text-xs">
+                    <div className="md:col-span-2">
+                      <dt className="font-mono uppercase text-[var(--tb-muted)] mb-1">
+                        {submitCopy.prTitleLabel}
+                      </dt>
+                      <dd className="font-semibold text-sm text-[var(--tb-ink)]">
+                        {submitResult.mockSimulatedPr.title}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="font-mono uppercase text-[var(--tb-muted)] mb-1">
+                        {submitCopy.prBranchLabel}
+                      </dt>
+                      <dd className="font-mono text-[var(--tb-ink)]">
+                        {submitResult.mockSimulatedPr.branchName}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="font-mono uppercase text-[var(--tb-muted)] mb-1">
+                        {submitCopy.prFileLabel}
+                      </dt>
+                      <dd className="font-mono text-[var(--tb-ink)]">
+                        {submitResult.mockSimulatedPr.filePath}
+                      </dd>
+                    </div>
+                    <div className="md:col-span-2">
+                      <dt className="font-mono uppercase text-[var(--tb-muted)] mb-1">
+                        {submitCopy.prBodyLabel}
+                      </dt>
+                      <dd>
+                        <pre className="whitespace-pre-wrap rounded-lg border border-[var(--tb-border)] bg-white p-3 font-mono text-xs text-[var(--tb-ink)] max-h-80 overflow-y-auto">
+                          {submitResult.mockSimulatedPr.body}
+                        </pre>
+                      </dd>
+                    </div>
+                  </dl>
+
+                  <div className="flex flex-wrap items-center gap-3">
+                    <Link
+                      href="/dashboard"
+                      className="inline-flex items-center gap-2 rounded-full bg-[var(--tb-violet)] px-5 py-2.5 text-sm font-medium text-white hover:bg-[var(--tb-deep)] transition-colors"
+                    >
+                      {submitCopy.goToDashboard}
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={onReset}
+                      className="text-sm text-[var(--tb-muted)] hover:text-[var(--tb-ink)] underline cursor-pointer"
+                    >
+                      {submitCopy.submitAnother}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </>
+          );
+
+          return isManualReviewPending ? (
+            <StatusBanner
+              tone="warning"
+              layout="custom"
+              className="rounded-2xl border border-amber-300 bg-white p-6 md:p-8 shadow-sm space-y-6"
+            >
+              {bannerContent}
+            </StatusBanner>
           ) : (
-            <div className="space-y-4">
-              <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 space-y-1">
-                <p className="font-semibold">{submitCopy.simulatedPrBannerTitle}</p>
-                <p className="text-amber-900">{submitCopy.simulatedPrBannerBody}</p>
-              </div>
-
-              <dl className="grid grid-cols-1 md:grid-cols-2 gap-4 rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] p-4 text-xs">
-                <div className="md:col-span-2">
-                  <dt className="font-mono uppercase text-[var(--tb-muted)] mb-1">
-                    {submitCopy.prTitleLabel}
-                  </dt>
-                  <dd className="font-semibold text-sm text-[var(--tb-ink)]">
-                    {submitResult.mockSimulatedPr.title}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="font-mono uppercase text-[var(--tb-muted)] mb-1">
-                    {submitCopy.prBranchLabel}
-                  </dt>
-                  <dd className="font-mono text-[var(--tb-ink)]">
-                    {submitResult.mockSimulatedPr.branchName}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="font-mono uppercase text-[var(--tb-muted)] mb-1">
-                    {submitCopy.prFileLabel}
-                  </dt>
-                  <dd className="font-mono text-[var(--tb-ink)]">
-                    {submitResult.mockSimulatedPr.filePath}
-                  </dd>
-                </div>
-                <div className="md:col-span-2">
-                  <dt className="font-mono uppercase text-[var(--tb-muted)] mb-1">
-                    {submitCopy.prBodyLabel}
-                  </dt>
-                  <dd>
-                    <pre className="whitespace-pre-wrap rounded-lg border border-[var(--tb-border)] bg-white p-3 font-mono text-xs text-[var(--tb-ink)] max-h-80 overflow-y-auto">
-                      {submitResult.mockSimulatedPr.body}
-                    </pre>
-                  </dd>
-                </div>
-              </dl>
-
-              <div className="flex flex-wrap items-center gap-3">
-                <Link
-                  href="/dashboard"
-                  className="inline-flex items-center gap-2 rounded-full bg-[var(--tb-violet)] px-5 py-2.5 text-sm font-medium text-white hover:bg-[var(--tb-deep)] transition-colors"
-                >
-                  {submitCopy.goToDashboard}
-                </Link>
-                <button
-                  type="button"
-                  onClick={onReset}
-                  className="text-sm text-[var(--tb-muted)] hover:text-[var(--tb-ink)] underline cursor-pointer"
-                >
-                  {submitCopy.submitAnother}
-                </button>
-              </div>
-            </div>
-          )}
-        </StatusBanner>
+            <StatusBanner
+              tone="success"
+              layout="custom"
+              className="rounded-2xl border border-emerald-300 bg-white p-6 md:p-8 shadow-sm space-y-6"
+            >
+              {bannerContent}
+            </StatusBanner>
+          );
+        })()
       ) : (
         <>
           <div className="rounded-2xl border border-[var(--tb-border)] bg-white p-6 md:p-8 shadow-sm space-y-5">
@@ -2389,6 +2410,12 @@ export function Step2PreflightAndSubmit({
                         {submitCopy.vendoredPythonFilesLabel}: {bytecodeAudit.vendoredFileCount}
                       </span>
                     )}
+                    {hasNativeExtensionFiles && (
+                      <span className="rounded-full border border-rose-300 bg-rose-50 px-3 py-1 font-mono text-xs font-semibold text-rose-800">
+                        {submitCopy.nativeExtensionFilesLabel}:{" "}
+                        {bytecodeAudit.nativeExtensionFiles.length}
+                      </span>
+                    )}
                     <span
                       className={`rounded-full border px-3 py-1 font-mono text-xs font-semibold ${riskBadgeClassName(bytecodeAudit.riskLevel)}`}
                     >
@@ -2413,6 +2440,31 @@ export function Step2PreflightAndSubmit({
                 <span className="font-mono text-xs">
                   {bytecodeAudit.undeclaredCapabilities.join(", ")}
                 </span>
+              </div>
+            )}
+
+            {hasNativeExtensionFiles && (
+              <div className="rounded-xl border border-rose-300 bg-rose-50 px-4 py-3 text-sm text-rose-950 space-y-2">
+                <div className="flex items-start gap-2">
+                  <ShieldAlert
+                    size={16}
+                    className="text-rose-700 shrink-0 mt-0.5"
+                    aria-hidden="true"
+                  />
+                  <div className="space-y-1">
+                    <p className="font-semibold">{submitCopy.nativeExtensionFilesWarningTitle}</p>
+                    <p className="text-xs text-rose-900">
+                      {submitCopy.nativeExtensionFilesReviewHint}
+                    </p>
+                  </div>
+                </div>
+                <ul className="list-disc pl-6 space-y-1 font-mono text-xs text-rose-900">
+                  {bytecodeAudit.nativeExtensionFiles.map((filePath) => (
+                    <li key={filePath} className="break-all">
+                      {filePath}
+                    </li>
+                  ))}
+                </ul>
               </div>
             )}
 
@@ -2577,54 +2629,53 @@ export function Step2PreflightAndSubmit({
                     {submitCopy.noReadmeAvailable}
                   </p>
                 )}
-              </div>
-            </div>
 
-            {changelogLocales.length > 0 && (
-              <div className="pt-5 border-t border-[var(--tb-border)] space-y-2">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3
-                    id="submit-changelog-preview-heading"
-                    className="text-xs font-mono font-bold uppercase tracking-wider text-[var(--tb-muted)]"
-                  >
-                    {submitCopy.changelogPreviewLabel}
-                  </h3>
-                  {changelogLocales.length > 1 && (
-                    <div
-                      role="group"
-                      aria-labelledby="submit-changelog-preview-heading"
-                      className="flex items-center gap-1"
+                <div className="pt-3 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3
+                      id="submit-changelog-preview-heading"
+                      className="text-xs font-mono font-bold uppercase tracking-wider text-[var(--tb-muted)]"
                     >
-                      {changelogLocales.map((loc) => (
-                        <button
-                          key={loc}
-                          type="button"
-                          aria-pressed={activeChangelogLocale === loc}
-                          onClick={() => setSelectedChangelogLocale(loc)}
-                          className={`tb-focus-ring rounded-md border px-2.5 py-1 font-mono text-xs uppercase cursor-pointer ${
-                            activeChangelogLocale === loc
-                              ? "border-[var(--tb-violet)] bg-[var(--tb-soft)] text-[var(--tb-violet)] font-semibold"
-                              : "border-[var(--tb-border)] bg-white text-[var(--tb-muted)]"
-                          }`}
-                        >
-                          {loc}
-                        </button>
-                      ))}
-                    </div>
+                      {submitCopy.changelogPreviewLabel}
+                    </h3>
+                    {changelogLocales.length > 1 && (
+                      <div
+                        role="group"
+                        aria-labelledby="submit-changelog-preview-heading"
+                        className="flex items-center gap-1"
+                      >
+                        {changelogLocales.map((loc) => (
+                          <button
+                            key={loc}
+                            type="button"
+                            aria-pressed={activeChangelogLocale === loc}
+                            onClick={() => setSelectedChangelogLocale(loc)}
+                            className={`tb-focus-ring rounded-md border px-2.5 py-1 font-mono text-xs uppercase cursor-pointer ${
+                              activeChangelogLocale === loc
+                                ? "border-[var(--tb-violet)] bg-[var(--tb-soft)] text-[var(--tb-violet)] font-semibold"
+                                : "border-[var(--tb-border)] bg-white text-[var(--tb-muted)]"
+                            }`}
+                          >
+                            {loc}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {activeChangelogHtml ? (
+                    <div
+                      className="prose prose-sm max-w-none rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] p-5 text-[var(--tb-ink)] max-h-64 overflow-y-auto [&>h2]:text-lg [&>h2]:font-bold [&>h2]:mt-3 [&>h2]:mb-1.5 [&>h3]:text-base [&>h3]:font-semibold [&>h3]:mt-3 [&>h3]:mb-1 [&>p]:my-2 [&>ul]:list-disc [&>ul]:pl-5 [&_code]:font-mono [&_code]:text-xs"
+                      dangerouslySetInnerHTML={{ __html: activeChangelogHtml }}
+                    />
+                  ) : (
+                    <p className="rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] p-4 text-xs text-[var(--tb-muted)]">
+                      {submitCopy.noChangelogAvailable}
+                    </p>
                   )}
                 </div>
-                {activeChangelogHtml ? (
-                  <div
-                    className="prose prose-sm max-w-none rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] p-5 text-[var(--tb-ink)] max-h-80 overflow-y-auto [&>h2]:text-xl [&>h2]:font-bold [&>h2]:mt-4 [&>h2]:mb-2 [&>h3]:text-lg [&>h3]:font-semibold [&>h3]:mt-4 [&>h3]:mb-1.5 [&>p]:my-2 [&>ul]:list-disc [&>ul]:pl-5 [&_code]:font-mono [&_code]:text-xs [&_pre]:bg-slate-900 [&_pre]:text-slate-100 [&_pre]:p-3 [&_pre]:rounded-lg [&_pre]:overflow-x-auto"
-                    dangerouslySetInnerHTML={{ __html: activeChangelogHtml }}
-                  />
-                ) : (
-                  <p className="rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] p-5 text-sm text-[var(--tb-muted)]">
-                    {submitCopy.noChangelogAvailable}
-                  </p>
-                )}
               </div>
-            )}
+            </div>
           </div>
 
           <div className="rounded-2xl border border-[var(--tb-border)] bg-white p-6 md:p-8 shadow-sm space-y-5">

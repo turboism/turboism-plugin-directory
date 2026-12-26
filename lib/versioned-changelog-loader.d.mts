@@ -23,7 +23,6 @@ export type LoadVersionedChangelogResult =
   | {
       ok: true;
       aborted: false;
-      notFound: false;
       changelogs: Record<string, string>;
       resolvedLocale: ChangelogLocale;
       englishContent: string | null;

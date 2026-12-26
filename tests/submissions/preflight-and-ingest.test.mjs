@@ -534,3 +534,90 @@ test("runSubmissionPreflight rejects contamination, undeclared resources, missin
     false,
   );
 });
+
+test("preflight accepts newly added canonical SDK permissions and rejects unknown permission IDs", () => {
+  const baseArgs = {
+    slug: "mesh-helper",
+    assetFileName: "mesh-helper-1.0.0.jar",
+    artifactUrl: `${REPO_URL}/releases/download/v1.0.0/mesh-helper-1.0.0.jar`,
+    releaseUrl: `${REPO_URL}/releases/tag/v1.0.0`,
+    publishedAt: PUBLISHED_AT,
+    sourceRevision: SOURCE_REV,
+    submitter: { githubId: 4242, login: "acme-bot" },
+    repository: { id: 8888, url: REPO_URL, releaseTag: "v1.0.0" },
+    catalog: makeBaseCatalog(),
+    ownership: makeBaseOwnership(),
+  };
+
+  const validNewPerms = runSubmissionPreflight({
+    ...baseArgs,
+    jarPathOrBytes: makeZip(
+      buildPluginJarEntries({
+        descriptorOverrides: {
+          permissions: [
+            {
+              id: "turboism.cubism.project.intercept",
+              scope: "application",
+              reason: "Intercept project open/save lifecycle.",
+            },
+            {
+              id: "turboism.ui.dialog.automate",
+              scope: "application",
+              reason: "Automate confirmation dialog during batch export.",
+            },
+            {
+              id: "turboism.performance.sample.observe",
+              scope: "application",
+              reason: "Observe editor performance samples.",
+            },
+            {
+              id: "turboism.network.fetch",
+              scope: "user",
+              reason: "Fetch remote mesh presets.",
+            },
+          ],
+        },
+      }),
+    ),
+  });
+  assert.equal(validNewPerms.ok, true, JSON.stringify(validNewPerms.errors));
+
+  const unknownPerm = runSubmissionPreflight({
+    ...baseArgs,
+    jarPathOrBytes: makeZip(
+      buildPluginJarEntries({
+        descriptorOverrides: {
+          permissions: [
+            {
+              id: "turboism.cubism.model.raed",
+              scope: "application",
+              reason: "Misspelled permission ID.",
+            },
+            {
+              id: "turboism.cubism.unknown.read",
+              scope: "application",
+              reason: "Unregistered permission ID.",
+            },
+          ],
+        },
+      }),
+    ),
+  });
+  assert.equal(unknownPerm.ok, false);
+  assert.ok(
+    unknownPerm.errors.some(
+      (issue) =>
+        issue.path === "descriptor.permissions[0].id" &&
+        issue.message.includes("turboism.cubism.model.raed"),
+    ),
+    JSON.stringify(unknownPerm.errors),
+  );
+  assert.ok(
+    unknownPerm.errors.some(
+      (issue) =>
+        issue.path === "descriptor.permissions[1].id" &&
+        issue.message.includes("turboism.cubism.unknown.read"),
+    ),
+    JSON.stringify(unknownPerm.errors),
+  );
+});

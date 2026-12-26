@@ -1,0 +1,295 @@
+/* eslint-disable @next/next/no-img-element */
+"use client";
+
+import { ChevronLeft, ChevronRight, Expand, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useLanguage } from "@/components/language-provider";
+import type { PluginMediaItem, PluginMediaManifest } from "@/lib/directory";
+import { getPluginMediaCopy } from "@/lib/i18n/plugin-media";
+
+export interface PluginMediaGalleryProps {
+  media?: PluginMediaManifest | null;
+  pluginName: string;
+}
+
+export function PluginMediaGallery({ media, pluginName }: PluginMediaGalleryProps) {
+  const { language } = useLanguage();
+  const mediaCopy = getPluginMediaCopy(language);
+
+  const items = useMemo<PluginMediaItem[]>(() => {
+    if (!media) return [];
+    const seen = new Set<string>();
+    const list: PluginMediaItem[] = [];
+    if (media.cover && !seen.has(media.cover.mediaId)) {
+      seen.add(media.cover.mediaId);
+      list.push(media.cover);
+    }
+    for (const shot of media.screenshots ?? []) {
+      if (!seen.has(shot.mediaId)) {
+        seen.add(shot.mediaId);
+        list.push(shot);
+      }
+    }
+    return list;
+  }, [media]);
+
+  const [activeIndex, setActiveIndex] = useState(0);
+  const [lightboxOpen, setLightboxOpen] = useState(false);
+  const touchStartXRef = useRef<number | null>(null);
+  const openTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const closeButtonRef = useRef<HTMLButtonElement | null>(null);
+
+  const safeIndex = items.length > 0 ? Math.min(activeIndex, items.length - 1) : 0;
+  const activeItem = items[safeIndex] ?? null;
+
+  const goPrev = useCallback(() => {
+    if (items.length <= 1) return;
+    setActiveIndex((prev) => (prev - 1 + items.length) % items.length);
+  }, [items.length]);
+
+  const goNext = useCallback(() => {
+    if (items.length <= 1) return;
+    setActiveIndex((prev) => (prev + 1) % items.length);
+  }, [items.length]);
+
+  const closeLightbox = useCallback(() => {
+    setLightboxOpen(false);
+    window.requestAnimationFrame(() => {
+      openTriggerRef.current?.focus();
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!lightboxOpen) return;
+    closeButtonRef.current?.focus();
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        closeLightbox();
+      } else if (event.key === "ArrowLeft") {
+        event.preventDefault();
+        goPrev();
+      } else if (event.key === "ArrowRight") {
+        event.preventDefault();
+        goNext();
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [closeLightbox, goNext, goPrev, lightboxOpen]);
+
+  const handleRegionKeyDown = (event: React.KeyboardEvent<HTMLElement>) => {
+    if (lightboxOpen) return;
+    if (event.key === "ArrowLeft") {
+      event.preventDefault();
+      goPrev();
+    } else if (event.key === "ArrowRight") {
+      event.preventDefault();
+      goNext();
+    }
+  };
+
+  const handleTouchStart = (event: React.TouchEvent) => {
+    touchStartXRef.current = event.touches[0]?.clientX ?? null;
+  };
+
+  const handleTouchEnd = (event: React.TouchEvent) => {
+    const startX = touchStartXRef.current;
+    touchStartXRef.current = null;
+    if (startX === null || items.length <= 1) return;
+    const endX = event.changedTouches[0]?.clientX;
+    if (typeof endX !== "number") return;
+    const delta = endX - startX;
+    if (Math.abs(delta) < 40) return;
+    if (delta > 0) goPrev();
+    else goNext();
+  };
+
+  if (!activeItem) {
+    return null;
+  }
+
+  const counterText = mediaCopy.imageCounterLabel
+    .replace("{index}", String(safeIndex + 1))
+    .replace("{total}", String(items.length));
+
+  return (
+    <section
+      aria-label={mediaCopy.galleryRegionLabel}
+      onKeyDown={handleRegionKeyDown}
+      className="mb-8 rounded-2xl border border-[var(--tb-border)] bg-white overflow-hidden"
+    >
+      <div
+        className="relative aspect-video w-full bg-[var(--tb-paper)] overflow-hidden"
+        onTouchStart={handleTouchStart}
+        onTouchEnd={handleTouchEnd}
+      >
+        <button
+          ref={openTriggerRef}
+          type="button"
+          onClick={() => setLightboxOpen(true)}
+          aria-label={mediaCopy.openLightboxLabel}
+          className="tb-focus-ring group relative block h-full w-full cursor-zoom-in"
+        >
+          <img
+            src={activeItem.url}
+            alt={activeItem.altText || pluginName}
+            width={activeItem.width}
+            height={activeItem.height}
+            decoding="async"
+            className="h-full w-full object-contain bg-[var(--tb-paper)]"
+          />
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute right-3 top-3 inline-flex items-center gap-1 rounded-full bg-slate-900/75 px-2.5 py-1 text-[11px] font-medium text-white opacity-90 transition-opacity group-hover:opacity-100"
+          >
+            <Expand size={12} />
+            {items.length > 1 && <span className="font-mono">{counterText}</span>}
+          </span>
+        </button>
+
+        {items.length > 1 && (
+          <>
+            <button
+              type="button"
+              onClick={goPrev}
+              aria-label={mediaCopy.previousImageLabel}
+              className="tb-focus-ring absolute left-3 top-1/2 -translate-y-1/2 inline-flex h-9 w-9 items-center justify-center rounded-full border border-white/30 bg-slate-900/70 text-white hover:bg-slate-900/90 transition-colors cursor-pointer"
+            >
+              <ChevronLeft size={18} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              onClick={goNext}
+              aria-label={mediaCopy.nextImageLabel}
+              className="tb-focus-ring absolute right-3 top-1/2 -translate-y-1/2 inline-flex h-9 w-9 items-center justify-center rounded-full border border-white/30 bg-slate-900/70 text-white hover:bg-slate-900/90 transition-colors cursor-pointer"
+            >
+              <ChevronRight size={18} aria-hidden="true" />
+            </button>
+          </>
+        )}
+      </div>
+
+      {activeItem.altText && (
+        <p className="border-t border-[var(--tb-border)] bg-[var(--tb-paper)]/70 px-4 py-2.5 text-xs text-[var(--tb-muted)]">
+          {activeItem.altText}
+        </p>
+      )}
+
+      {items.length > 1 && (
+        <div
+          className="flex gap-2 overflow-x-auto border-t border-[var(--tb-border)] bg-white p-3"
+          role="group"
+          aria-label={mediaCopy.galleryHeading}
+        >
+          {items.map((item, idx) => {
+            const isActive = idx === safeIndex;
+            const thumbLabel = mediaCopy.thumbnailSelectLabel
+              .replace("{index}", String(idx + 1))
+              .replace("{total}", String(items.length));
+            return (
+              <button
+                key={item.mediaId}
+                type="button"
+                aria-label={item.altText ? `${thumbLabel}: ${item.altText}` : thumbLabel}
+                aria-pressed={isActive}
+                onClick={() => setActiveIndex(idx)}
+                className={`tb-focus-ring relative h-14 w-24 shrink-0 overflow-hidden rounded-lg border-2 transition-all cursor-pointer ${
+                  isActive
+                    ? "border-[var(--tb-violet)] ring-2 ring-[var(--tb-violet)]/25"
+                    : "border-[var(--tb-border)] opacity-75 hover:opacity-100 hover:border-[var(--tb-violet)]/60"
+                }`}
+              >
+                <img
+                  src={item.url}
+                  alt=""
+                  width={item.width}
+                  height={item.height}
+                  loading="lazy"
+                  decoding="async"
+                  className="h-full w-full object-cover"
+                />
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {lightboxOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={mediaCopy.lightboxTitle}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/88 p-4 sm:p-8"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) {
+              closeLightbox();
+            }
+          }}
+          onTouchStart={handleTouchStart}
+          onTouchEnd={handleTouchEnd}
+        >
+          <div className="relative flex max-h-[90vh] w-full max-w-5xl flex-col items-center">
+            <div className="mb-3 flex w-full items-center justify-between text-white">
+              <span className="font-mono text-xs text-white/80">{counterText}</span>
+              <button
+                ref={closeButtonRef}
+                type="button"
+                onClick={closeLightbox}
+                aria-label={mediaCopy.closeLightboxLabel}
+                className="tb-focus-ring inline-flex h-9 w-9 items-center justify-center rounded-full border border-white/25 bg-white/10 text-white hover:bg-white/20 transition-colors cursor-pointer"
+              >
+                <X size={18} aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="relative flex max-h-[78vh] w-full items-center justify-center">
+              {items.length > 1 && (
+                <button
+                  type="button"
+                  onClick={goPrev}
+                  aria-label={mediaCopy.previousImageLabel}
+                  className="tb-focus-ring absolute left-2 z-10 inline-flex h-10 w-10 items-center justify-center rounded-full border border-white/25 bg-slate-900/80 text-white hover:bg-slate-900 transition-colors cursor-pointer"
+                >
+                  <ChevronLeft size={20} aria-hidden="true" />
+                </button>
+              )}
+
+              <img
+                src={activeItem.url}
+                alt={activeItem.altText || pluginName}
+                width={activeItem.width}
+                height={activeItem.height}
+                className="max-h-[76vh] max-w-full rounded-xl object-contain shadow-2xl"
+              />
+
+              {items.length > 1 && (
+                <button
+                  type="button"
+                  onClick={goNext}
+                  aria-label={mediaCopy.nextImageLabel}
+                  className="tb-focus-ring absolute right-2 z-10 inline-flex h-10 w-10 items-center justify-center rounded-full border border-white/25 bg-slate-900/80 text-white hover:bg-slate-900 transition-colors cursor-pointer"
+                >
+                  <ChevronRight size={20} aria-hidden="true" />
+                </button>
+              )}
+            </div>
+
+            {activeItem.altText && (
+              <p className="mt-3 max-w-2xl text-center text-sm text-white/90">
+                {activeItem.altText}
+              </p>
+            )}
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}

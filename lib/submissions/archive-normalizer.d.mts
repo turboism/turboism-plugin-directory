@@ -33,6 +33,7 @@ export type ArchiveNormalizationResult =
       normalizationMode: ArchiveNormalizationMode;
       runtime?: "java" | "python";
       extractedReadmes: Partial<Record<"en" | "zh" | "ja" | "ko", string>>;
+      extractedChangelogs?: Partial<Record<"en" | "zh" | "ja" | "ko", string>>;
       descriptor: Record<string, unknown> | null;
     }
   | {
@@ -40,12 +41,6 @@ export type ArchiveNormalizationResult =
       code: string;
       message: string;
     };
-
-export function extractZipEntriesToMap(
-  bytes: Buffer,
-):
-  | { ok: true; files: Map<string, Buffer>; hasRawJunk: boolean }
-  | { ok: false; code: string; message: string };
 
 export function buildDeterministicJarBytes(
   entriesInput: Map<string, Buffer> | Array<{ name: string; data: Buffer | Uint8Array | string }>,

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -8,7 +8,6 @@ import {
   MAX_CHANGELOG_BYTES,
   extractJarChangelogs,
   loadPluginChangelogs,
-  loadSubmissionChangelogs,
   writeGenerationChangelogs,
 } from "../../lib/catalog-v2/changelog.mjs";
 import { buildDeterministicJarBytes } from "../../lib/submissions/archive-normalizer.mjs";
@@ -26,9 +25,9 @@ test("extractJarChangelogs extracts localized changelogs from Java JAR META-INF/
   const jar = makeArchive([
     ["META-INF/turboism/plugin.json", JSON.stringify({ id: "com.example.demo", version: "1.2.0" })],
     ["META-INF/turboism/changelog/CHANGELOG.md", "## v1.2.0\n- Added dark mode"],
-    ["META-INF/turboism/changelog/CHANGELOG.ko.md", "## v1.2.0\n- 다크 모드 추가"],
+    ["META-INF/turboism/changelog/CHANGELOG_ko.md", "## v1.2.0\n- 다크 모드 추가"],
     ["META-INF/turboism/changelog/CHANGELOG_zh.md", "## v1.2.0\n- 新增深色模式"],
-    ["META-INF/turboism/changelog/CHANGELOG-ja.md", "## v1.2.0\n- ダークモード追加"],
+    ["META-INF/turboism/changelog/CHANGELOG_ja.md", "## v1.2.0\n- ダークモード追加"],
   ]);
 
   const result = extractJarChangelogs(jar);
@@ -48,7 +47,7 @@ test("extractJarChangelogs extracts root and single-folder wrapped CHANGELOG*.md
   const rootZip = makeArchive([
     ["plugin.json", JSON.stringify({ id: "com.example.py", version: "0.3.0" })],
     ["CHANGELOG.md", "## 0.3.0\n- Faster startup"],
-    ["CHANGELOG.ko.md", "## 0.3.0\n- 빠른 시작"],
+    ["CHANGELOG_ko.md", "## 0.3.0\n- 빠른 시작"],
   ]);
   const rootResult = extractJarChangelogs(rootZip);
   assert.deepEqual(Object.keys(rootResult).sort(), ["en", "ko"]);
@@ -77,38 +76,21 @@ test("extractJarChangelogs enforces the 64 KiB cap per changelog file", () => {
   );
 });
 
-test("writeGenerationChangelogs, loadSubmissionChangelogs, and loadPluginChangelogs round-trip with submission merge", () => {
+test("writeGenerationChangelogs and loadPluginChangelogs round-trip with submission merge and traversal guards", () => {
   const tmpDir = mkdtempSync(path.join(tmpdir(), "turboism-changelog-test-"));
   try {
     const publicDir = path.join(tmpDir, "public");
-    const submissionsDir = path.join(tmpDir, "submissions");
-    const slugDir = path.join(submissionsDir, "demo-plugin");
-    mkdirSync(slugDir, { recursive: true });
-
-    // Submission manifest attaches en + ko changelogs
-    writeFileSync(
-      path.join(slugDir, "1.2.0.json"),
-      JSON.stringify({
-        schemaVersion: 1,
-        plugin: { id: "com.example.demo", slug: "demo-plugin" },
-        release: { version: "1.2.0" },
-        changelogs: {
-          en: "## v1.2.0 (from submission)\n- Updated notes",
-          ko: "## v1.2.0 (제출 노트)\n- 업데이트",
-        },
-      }),
-      "utf8",
-    );
-
-    const loadedSubmission = loadSubmissionChangelogs(submissionsDir);
-    assert.ok(loadedSubmission["com.example.demo@1.2.0"]);
-    assert.match(loadedSubmission["com.example.demo@1.2.0"].en, /from submission/);
-    assert.match(loadedSubmission["com.example.demo@1.2.0"].ko, /제출 노트/);
+    const extraChangelogsByKey = {
+      "com.example.demo@1.2.0": {
+        en: "## v1.2.0 (from submission)\n- Updated notes",
+        ko: "## v1.2.0 (제출 노트)\n- 업데이트",
+      },
+    };
 
     // Archive has en (will be overridden by submission) and ja (preserved)
     const archiveJar = makeArchive([
       ["META-INF/turboism/changelog/CHANGELOG.md", "## v1.2.0 (from archive)\n- Initial"],
-      ["META-INF/turboism/changelog/CHANGELOG.ja.md", "## v1.2.0\n- アーカイブ変更履歴"],
+      ["META-INF/turboism/changelog/CHANGELOG_ja.md", "## v1.2.0\n- アーカイブ変更履歴"],
     ]);
     const jarPath = path.join(tmpDir, "demo-1.2.0.jar");
     writeFileSync(jarPath, archiveJar);
@@ -117,7 +99,7 @@ test("writeGenerationChangelogs, loadSubmissionChangelogs, and loadPluginChangel
     const manifest = writeGenerationChangelogs(
       genDir,
       { "com.example.demo@1.2.0": jarPath },
-      { submissionChangelogs: loadedSubmission },
+      extraChangelogsByKey,
     );
 
     assert.equal(manifest.generationId, "00000001");

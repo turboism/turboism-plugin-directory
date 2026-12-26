@@ -35,6 +35,7 @@ export interface SubmissionOverridesInput {
   homepageUrl?: string;
   supportUrl?: string;
   summaryOverrides?: Partial<Record<"en" | "zh" | "zh-Hans" | "zh-Hant" | "ja" | "ko", string>>;
+  changelogs?: string | Partial<Record<"en" | "zh" | "ja" | "ko", string>>;
 }
 
 export interface SubmissionPreflightInput {
@@ -52,7 +53,7 @@ export interface SubmissionPreflightInput {
   catalog: { plugins: Array<Record<string, unknown>> };
   ownership: OwnershipRegistry;
   repoReadmes?: Partial<Record<"en" | "zh" | "ja" | "ko", string>>;
-  changelogs?: Partial<Record<"en" | "zh" | "ja" | "ko", string>> | string;
+  repoChangelogs?: Partial<Record<"en" | "zh" | "ja" | "ko", string>>;
   submittedAt?: string;
   overrides?: SubmissionOverridesInput;
 }
@@ -82,6 +83,7 @@ export interface SubmissionManifest {
     homepageUrl?: string;
     supportUrl?: string;
     summaryOverrides?: Record<string, string>;
+    changelogs?: Partial<Record<"en" | "zh" | "ja" | "ko", string>>;
   };
   plugin: Record<string, unknown>;
   release: Record<string, unknown>;
@@ -105,6 +107,7 @@ export type NormalizeOverridesResult =
         homepageUrl?: string;
         supportUrl?: string;
         summaryOverrides?: Record<string, string>;
+        changelogs?: Partial<Record<"en" | "zh" | "ja" | "ko", string>>;
       };
     }
   | { ok: false; errors: PreflightIssue[] };

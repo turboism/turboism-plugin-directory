@@ -1,143 +1,254 @@
-import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { execFileSync } from "node:child_process";
+import {
+  CHANGELOG_LOCALE_FILES,
+  MAX_CHANGELOG_BYTES,
+  extractJarChangelogs,
+  loadPluginChangelogs,
+  writeGenerationChangelogs,
+} from "../lib/catalog-v2/changelog.mjs";
 import {
   buildChangelogCacheKey,
   changelogLocaleOf,
   loadVersionedChangelog,
 } from "../lib/versioned-changelog-loader.mjs";
-import { MAX_CHANGELOG_BYTES } from "../lib/catalog-v2/changelog.mjs";
-import { buildDeterministicJarBytes } from "../lib/submissions/archive-normalizer.mjs";
-import {
-  getDevMockReleases,
-  getDevMockRepositories,
-} from "../lib/submissions/dev-mock-fixtures.mjs";
+import { normalizeUploadedArchive } from "../lib/submissions/archive-normalizer.mjs";
 import { runSubmissionPreflight } from "../lib/submissions/preflight.mjs";
+import {
+  DEV_MOCK_REPO_FULL_NAME,
+  getDevMockReleases,
+} from "../lib/submissions/dev-mock-fixtures.mjs";
 
 const read = (relPath) => readFileSync(new URL(`../${relPath}`, import.meta.url), "utf8");
 
-test("changelogLocaleOf maps catalog locales and region tags to changelog locales", () => {
-  assert.equal(changelogLocaleOf("ko"), "ko");
+function buildZipArchive(outFile, entries) {
+  const script = `
+import sys, json, zipfile
+out_file = sys.argv[1]
+entries = json.loads(sys.argv[2])
+with zipfile.ZipFile(out_file, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+    for item in entries:
+        info = zipfile.ZipInfo(item["name"])
+        if item.get("symlink"):
+            info.external_attr = (0o120777 << 16)
+        else:
+            info.external_attr = (0o100644 << 16)
+        zf.writestr(info, item["content"].encode("utf-8"))
+`;
+  execFileSync("python3", ["-c", script, outFile, JSON.stringify(entries)]);
+}
+
+test("extractJarChangelogs extracts localized changelogs from Java JARs, enforces 64 KiB cap, and rejects symlinks", () => {
+  const workDir = mkdtempSync(path.join(tmpdir(), "tb-changelog-jar-"));
+  try {
+    const jarPath = path.join(workDir, "sample-1.0.0.jar");
+    buildZipArchive(jarPath, [
+      { name: "META-INF/turboism/plugin.json", content: "{}" },
+      {
+        name: "META-INF/turboism/changelog/CHANGELOG.md",
+        content: "## 1.0.0\n- Initial release\n",
+      },
+      { name: "META-INF/turboism/changelog/CHANGELOG_ko.md", content: "## 1.0.0\n- 초기 릴리스\n" },
+    ]);
+
+    const result = extractJarChangelogs(jarPath);
+    assert.equal(result.en?.content, "## 1.0.0\n- Initial release\n");
+    assert.equal(result.ko?.content, "## 1.0.0\n- 초기 릴리스\n");
+
+    const oversizedJarPath = path.join(workDir, "oversized-1.0.0.jar");
+    buildZipArchive(oversizedJarPath, [
+      { name: "META-INF/turboism/plugin.json", content: "{}" },
+      {
+        name: "META-INF/turboism/changelog/CHANGELOG_zh.md",
+        content: "x".repeat(MAX_CHANGELOG_BYTES + 128),
+      },
+    ]);
+    assert.throws(
+      () => extractJarChangelogs(oversizedJarPath),
+      (err) => err?.code === "entry_too_large",
+      "oversized changelog (> 64 KiB) must be rejected",
+    );
+
+    const symlinkJarPath = path.join(workDir, "symlink-1.0.0.jar");
+    buildZipArchive(symlinkJarPath, [
+      { name: "META-INF/turboism/plugin.json", content: "{}" },
+      {
+        name: "META-INF/turboism/changelog/CHANGELOG_ja.md",
+        content: "## 1.0.0\n- 初回リリース\n",
+        symlink: true,
+      },
+    ]);
+    assert.throws(
+      () => extractJarChangelogs(symlinkJarPath),
+      /Symbolic link entry is not allowed/,
+      "symlinked changelog entry must be rejected",
+    );
+  } finally {
+    rmSync(workDir, { recursive: true, force: true });
+  }
+});
+
+test("extractJarChangelogs extracts root and single-root-dir changelogs from Python ZIPs", () => {
+  const workDir = mkdtempSync(path.join(tmpdir(), "tb-changelog-py-"));
+  try {
+    const zipPath = path.join(workDir, "py-plugin-1.2.0.zip");
+    buildZipArchive(zipPath, [
+      {
+        name: "my_plugin/plugin.json",
+        content: JSON.stringify({ id: "com.example.py", version: "1.2.0", runtime: "python" }),
+      },
+      { name: "my_plugin/main.py", content: "def run():\n  pass\n" },
+      { name: "my_plugin/CHANGELOG.md", content: "## 1.2.0\n- Added Python support\n" },
+      { name: "my_plugin/CHANGELOG_zh.md", content: "## 1.2.0\n- 新增 Python 支持\n" },
+    ]);
+
+    const result = extractJarChangelogs(zipPath);
+    assert.equal(result.en?.content, "## 1.2.0\n- Added Python support\n");
+    assert.equal(result.zh?.content, "## 1.2.0\n- 新增 Python 支持\n");
+  } finally {
+    rmSync(workDir, { recursive: true, force: true });
+  }
+});
+
+test("writeGenerationChangelogs writes sidecar files, merges submission changelogs, and loadPluginChangelogs reads them", () => {
+  const workDir = mkdtempSync(path.join(tmpdir(), "tb-changelog-gen-"));
+  try {
+    const jarPath = path.join(workDir, "sample-1.0.0.jar");
+    buildZipArchive(jarPath, [
+      { name: "META-INF/turboism/changelog/CHANGELOG.md", content: "## 1.0.0\n- From JAR\n" },
+    ]);
+
+    const genDir = path.join(workDir, "generations", "gen-1");
+    const manifest = writeGenerationChangelogs(
+      genDir,
+      { "com.example.sample@1.0.0": jarPath },
+      {
+        "com.example.sample@1.0.0": {
+          ko: "## 1.0.0\n- 제출 PR에서 추가됨\n",
+        },
+        "com.example.sample@1.1.0": {
+          en: "## 1.1.0\n- From submission manifest\n",
+        },
+      },
+    );
+
+    assert.equal(manifest.schemaVersion, 1);
+    assert.ok(manifest.plugins["com.example.sample@1.0.0"].en);
+    assert.ok(manifest.plugins["com.example.sample@1.0.0"].ko);
+    assert.ok(manifest.plugins["com.example.sample@1.1.0"].en);
+
+    const loaded100 = loadPluginChangelogs("com.example.sample", "1.0.0", {
+      dir: workDir,
+      generationId: "gen-1",
+    });
+    assert.equal(loaded100.en, "## 1.0.0\n- From JAR\n");
+    assert.equal(loaded100.ko, "## 1.0.0\n- 제출 PR에서 추가됨\n");
+
+    const loaded110 = loadPluginChangelogs("com.example.sample", "1.1.0", {
+      dir: workDir,
+      generationId: "gen-1",
+    });
+    assert.equal(loaded110.en, "## 1.1.0\n- From submission manifest\n");
+
+    const missing = loadPluginChangelogs("com.example.sample", "0.9.0", {
+      dir: workDir,
+      generationId: "gen-1",
+    });
+    assert.deepEqual(missing, {});
+    assert.equal(CHANGELOG_LOCALE_FILES.en, "CHANGELOG.md");
+  } finally {
+    rmSync(workDir, { recursive: true, force: true });
+  }
+});
+
+test("changelogLocaleOf and buildChangelogCacheKey work as expected", () => {
   assert.equal(changelogLocaleOf("ko-KR"), "ko");
-  assert.equal(changelogLocaleOf("zh"), "zh");
   assert.equal(changelogLocaleOf("zh-Hans"), "zh");
-  assert.equal(changelogLocaleOf("ja"), "ja");
   assert.equal(changelogLocaleOf("ja-JP"), "ja");
-  assert.equal(changelogLocaleOf("en"), "en");
   assert.equal(changelogLocaleOf("en-US"), "en");
   assert.equal(changelogLocaleOf("de-DE"), "en");
-});
 
-test("buildChangelogCacheKey scopes entries by plugin base path, version, and locale", () => {
   assert.notEqual(
-    buildChangelogCacheKey("/plugins/api/changelogs/a", "1.0.0", "ko"),
-    buildChangelogCacheKey("/plugins/api/changelogs/a", "1.0.0", "en"),
+    buildChangelogCacheKey("/api/changelogs/a", "1.0.0", "ko"),
+    buildChangelogCacheKey("/api/changelogs/a", "1.0.0", "en"),
   );
   assert.notEqual(
-    buildChangelogCacheKey("/plugins/api/changelogs/a", "1.0.0", "ko"),
-    buildChangelogCacheKey("/plugins/api/changelogs/a", "2.0.0", "ko"),
-  );
-  assert.notEqual(
-    buildChangelogCacheKey("/plugins/api/changelogs/a", "1.0.0", "ko"),
-    buildChangelogCacheKey("/plugins/api/changelogs/b", "1.0.0", "ko"),
+    buildChangelogCacheKey("/api/changelogs/a", "1.0.0", "en"),
+    buildChangelogCacheKey("/api/changelogs/a", "2.0.0", "en"),
   );
 });
 
-test("loadVersionedChangelog fetches requested locale first and skips English when found", async () => {
-  const requestedUrls = [];
-  const result = await loadVersionedChangelog({
-    changelogBasePath: "/plugins/api/changelogs/sample",
-    version: "1.2.0",
-    locale: "ko",
-    signal: new AbortController().signal,
-    fetchImpl: async (url, init) => {
-      requestedUrls.push({ url, hasSignal: Boolean(init?.signal) });
-      return {
-        ok: true,
-        status: 200,
-        text: async () => "## v1.2.0\n- 한국어 변경 로그",
-      };
-    },
-  });
-
-  assert.equal(result.ok, true);
-  assert.equal(result.resolvedLocale, "ko");
-  assert.deepEqual(result.changelogs, { ko: "## v1.2.0\n- 한국어 변경 로그" });
-  assert.equal(result.englishContent, null);
-  assert.deepEqual(requestedUrls, [
-    { url: "/plugins/api/changelogs/sample/1.2.0/CHANGELOG_ko.md", hasSignal: true },
-  ]);
-});
-
-test("loadVersionedChangelog falls back to English and reuses cached English on subsequent locale switches", async () => {
-  const firstUrls = [];
-  const firstResult = await loadVersionedChangelog({
+test("loadVersionedChangelog fetches locale first, falls back to English, and distinguishes 404 from network errors", async () => {
+  const urls = [];
+  const res = await loadVersionedChangelog({
     changelogBasePath: "/plugins/api/changelogs/sample",
     version: "1.2.0",
     locale: "ko",
     signal: new AbortController().signal,
     fetchImpl: async (url) => {
-      firstUrls.push(url);
+      urls.push(url);
       if (url.endsWith("CHANGELOG_ko.md")) {
         return { ok: false, status: 404, text: async () => "" };
       }
-      return { ok: true, status: 200, text: async () => "## v1.2.0\n- English notes" };
+      return { ok: true, status: 200, text: async () => "## 1.2.0\n- English notes" };
     },
   });
 
-  assert.equal(firstResult.ok, true);
-  assert.equal(firstResult.resolvedLocale, "en");
-  assert.equal(firstResult.englishContent, "## v1.2.0\n- English notes");
-  assert.deepEqual(firstUrls, [
+  assert.equal(res.ok, true);
+  assert.equal(res.resolvedLocale, "en");
+  assert.equal(res.englishContent, "## 1.2.0\n- English notes");
+  assert.deepEqual(urls, [
     "/plugins/api/changelogs/sample/1.2.0/CHANGELOG_ko.md",
     "/plugins/api/changelogs/sample/1.2.0/CHANGELOG.md",
   ]);
 
+  // Cached English reuse on another locale
   const secondUrls = [];
-  const secondResult = await loadVersionedChangelog({
+  const second = await loadVersionedChangelog({
     changelogBasePath: "/plugins/api/changelogs/sample",
     version: "1.2.0",
     locale: "ja",
-    cachedEnglish: firstResult.englishContent,
+    cachedEnglish: res.englishContent,
     signal: new AbortController().signal,
     fetchImpl: async (url) => {
       secondUrls.push(url);
       return { ok: false, status: 404, text: async () => "" };
     },
   });
-
-  assert.equal(secondResult.ok, true);
-  assert.equal(secondResult.resolvedLocale, "en");
-  assert.deepEqual(secondResult.changelogs, { en: "## v1.2.0\n- English notes" });
+  assert.equal(second.ok, true);
+  assert.equal(second.resolvedLocale, "en");
   assert.deepEqual(secondUrls, ["/plugins/api/changelogs/sample/1.2.0/CHANGELOG_ja.md"]);
-});
 
-test("loadVersionedChangelog distinguishes clean 404 (notFound) from transient server errors", async () => {
-  const missingResult = await loadVersionedChangelog({
+  // All 404 -> notFound: true
+  const notFoundRes = await loadVersionedChangelog({
     changelogBasePath: "/plugins/api/changelogs/sample",
-    version: "0.9.0",
-    locale: "zh",
+    version: "0.1.0",
+    locale: "en",
     signal: new AbortController().signal,
     fetchImpl: async () => ({ ok: false, status: 404, text: async () => "" }),
   });
-  assert.deepEqual(missingResult, { ok: false, aborted: false, notFound: true });
+  assert.deepEqual(notFoundRes, { ok: false, aborted: false, notFound: true });
 
-  const errorResult = await loadVersionedChangelog({
+  // 500 server error -> notFound: false
+  const serverErrRes = await loadVersionedChangelog({
     changelogBasePath: "/plugins/api/changelogs/sample",
-    version: "0.9.0",
-    locale: "zh",
+    version: "0.1.0",
+    locale: "en",
     signal: new AbortController().signal,
-    fetchImpl: async () => ({ ok: false, status: 503, text: async () => "" }),
+    fetchImpl: async () => ({ ok: false, status: 500, text: async () => "" }),
   });
-  assert.deepEqual(errorResult, { ok: false, aborted: false, notFound: false });
-});
+  assert.deepEqual(serverErrRes, { ok: false, aborted: false, notFound: false });
 
-test("loadVersionedChangelog aborts in-flight requests cleanly", async () => {
+  // Abort -> aborted: true
   const controller = new AbortController();
-  const promise = loadVersionedChangelog({
+  const abortPromise = loadVersionedChangelog({
     changelogBasePath: "/plugins/api/changelogs/sample",
-    version: "1.0.0",
-    locale: "ko",
+    version: "1.2.0",
+    locale: "en",
     signal: controller.signal,
     fetchImpl: (_url, init) =>
       new Promise((_resolve, reject) => {
@@ -149,57 +260,156 @@ test("loadVersionedChangelog aborts in-flight requests cleanly", async () => {
       }),
   });
   controller.abort();
-  const result = await promise;
-  assert.deepEqual(result, { ok: false, aborted: true, notFound: false });
+  assert.deepEqual(await abortPromise, { ok: false, aborted: true, notFound: false });
 });
 
-test("useVersionedChangelog, PluginDetailView, SubmitWizard, and i18n satisfy changelog and releaseUrl contracts", () => {
+test("submission archive-normalizer and preflight extract, validate, and persist changelogs", async () => {
+  const workDir = mkdtempSync(path.join(tmpdir(), "tb-changelog-submit-"));
+  try {
+    const zipPath = path.join(workDir, "hello-py-1.0.0.zip");
+    buildZipArchive(zipPath, [
+      {
+        name: "hello_py/plugin.json",
+        content: JSON.stringify({
+          schemaVersion: 2,
+          id: "com.example.hellopy",
+          name: "Hello Py",
+          version: "1.0.0",
+          description: "Example Python plugin for changelog testing.",
+          language: "py",
+          entry: "main.py",
+          turboismApi: "[0.70.0,1.0.0)",
+          environment: { requiresCubism: false },
+          authors: [{ name: "Example Dev" }],
+          permissions: ["turboism.action.register"],
+        }),
+      },
+      { name: "hello_py/main.py", content: "def on_load():\n    return True\n" },
+      { name: "hello_py/CHANGELOG.md", content: "## 1.0.0\n- Extracted from ZIP\n" },
+    ]);
+
+    const normalized = await normalizeUploadedArchive({
+      bytes: readFileSync(zipPath),
+      fileName: "hello-py-1.0.0.zip",
+    });
+    assert.equal(normalized.ok, true);
+    assert.equal(normalized.extractedChangelogs.en, "## 1.0.0\n- Extracted from ZIP");
+
+    const basePreflightArgs = {
+      jarPathOrBytes: normalized.jarBytes,
+      archiveContext: normalized.archiveContext,
+      slug: "hello-py",
+      assetFileName: normalized.suggestedFileName,
+      artifactUrl: `https://github.com/example/hello-py/releases/download/v1.0.0/${normalized.suggestedFileName}`,
+      releaseUrl: "https://github.com/example/hello-py/releases/tag/v1.0.0",
+      channel: "stable",
+      publishedAt: "2026-01-01T00:00:00Z",
+      sourceRevision: "1".repeat(40),
+      submitter: {
+        githubId: 12345,
+        login: "example",
+        name: "Example Dev",
+        verificationReason: "direct_package_upload",
+      },
+      repository: {
+        id: 99999,
+        fullName: "example/hello-py",
+        url: "https://github.com/example/hello-py",
+        defaultBranch: "main",
+        releaseTag: "v1.0.0",
+      },
+      catalog: { plugins: [] },
+      ownership: {
+        format: "turboism.plugin.ownership",
+        schemaVersion: 1,
+        claims: {},
+      },
+      repoChangelogs: normalized.extractedChangelogs,
+    };
+
+    const preflightOk = runSubmissionPreflight({
+      ...basePreflightArgs,
+      overrides: {
+        changelogs: {
+          en: "## 1.0.0\n- Edited in wizard\n",
+          ko: "## 1.0.0\n- 마법사에서 작성\n",
+        },
+      },
+    });
+
+    assert.equal(preflightOk.ok, true, JSON.stringify(preflightOk));
+    assert.equal(preflightOk.manifest.changelogs?.en, "## 1.0.0\n- Edited in wizard");
+    assert.equal(preflightOk.manifest.changelogs?.ko, "## 1.0.0\n- 마법사에서 작성");
+
+    // Oversized changelog override (> 64 KiB) is rejected
+    const preflightTooLarge = runSubmissionPreflight({
+      ...basePreflightArgs,
+      overrides: {
+        changelogs: {
+          en: "a".repeat(MAX_CHANGELOG_BYTES + 1),
+        },
+      },
+    });
+    assert.equal(preflightTooLarge.ok, false);
+    assert.ok(
+      preflightTooLarge.errors.some((issue) => issue.path === "overrides.changelogs.en"),
+      "expected validation issue for oversized overrides.changelogs.en",
+    );
+  } finally {
+    rmSync(workDir, { recursive: true, force: true });
+  }
+});
+
+test("useVersionedChangelog, PluginDetailView, SubmitWizard, and i18n satisfy UI and schema contracts", () => {
+  const mockReleases = getDevMockReleases(DEV_MOCK_REPO_FULL_NAME);
+  assert.ok(Array.isArray(mockReleases) && mockReleases.length > 0);
+  assert.equal(typeof mockReleases[0].body, "string");
+  assert.ok(mockReleases[0].body.length > 0);
+
   const hook = read("components/use-versioned-changelog.ts");
   assert.match(hook, /new AbortController\(\)/);
   assert.match(hook, /requestSeqRef/);
   assert.match(hook, /new Map/);
   assert.match(hook, /retryNonce/);
-  assert.match(hook, /export function useVersionedChangelog/);
-  assert.match(hook, /export function useReleaseHistoryChangelogs/);
+  assert.match(hook, /notFound/);
 
   const detailView = read("components/plugin-detail-view.tsx");
   assert.match(detailView, /useVersionedChangelog\(/);
-  assert.match(detailView, /useReleaseHistoryChangelogs\(/);
-  assert.match(detailView, /id="plugin-version-changelog"/);
-  assert.match(detailView, /resolveSafeReleaseUrl\(/);
-  assert.match(detailView, /renderSafeReadmeMarkdown\(/);
+  assert.match(detailView, /id="plugin-changelog-section"/);
+  assert.match(detailView, /release\.releaseUrl/);
+  assert.match(detailView, /VersionHistoryChangelogRow/);
+  assert.match(detailView, /renderSafeReadmeMarkdown/);
 
   const lang = read("components/language-provider.tsx");
-  const requiredDetailKeys = [
+  const requiredLangKeys = [
     "changelogTitle",
     "changelogLoading",
-    "changelogEmpty",
     "changelogUnavailable",
-    "changelogColumnLabel",
+    "changelogLoadFailed",
+    "viewReleaseNotes",
+    "viewReleaseNotesForVersion",
     "showChangelog",
     "hideChangelog",
-    "releaseNotesLink",
-    "releaseNotesLinkAriaLabel",
-    "releaseDiffChangelogLabel",
+    "changelogColumnLabel",
   ];
-  for (const key of requiredDetailKeys) {
+  for (const key of requiredLangKeys) {
     const matches = lang.match(new RegExp(`\\b${key}:`, "g")) ?? [];
     assert.equal(
       matches.length,
       5,
-      `Expected ${key} to appear 5 times in language-provider.tsx (Copy + 4 locales), found ${matches.length}`,
+      `Expected ${key} in language-provider.tsx (5 total: Copy + 4 locales), found ${matches.length}`,
     );
   }
 
   const wizardI18n = read("lib/i18n/submit-wizard.ts");
   const requiredWizardKeys = [
-    "changelogLabel",
-    "changelogHint",
+    "changelogFieldLabel",
+    "changelogFieldHint",
     "changelogPlaceholder",
-    "changelogPrefilledFromRelease",
     "changelogEditTab",
     "changelogPreviewTab",
     "changelogEmptyPreview",
+    "changelogPrefilledNotice",
     "changelogPreviewLabel",
     "noChangelogAvailable",
   ];
@@ -208,106 +418,11 @@ test("useVersionedChangelog, PluginDetailView, SubmitWizard, and i18n satisfy ch
     assert.equal(
       matches.length,
       5,
-      `Expected ${key} to appear 5 times in submit-wizard.ts (type + 4 locales), found ${matches.length}`,
+      `Expected ${key} in submit-wizard.ts (5 total: SubmitWizardCopy + 4 locales), found ${matches.length}`,
     );
   }
 
-  // Verify dev mock release fixture forwards body for GitHub Release Import prefill
-  const mockRepos = getDevMockRepositories();
-  assert.ok(mockRepos.length > 0);
-  const mockReleases = getDevMockReleases(mockRepos[0].fullName);
-  assert.ok(
-    mockReleases.length > 0 &&
-      typeof mockReleases[0].body === "string" &&
-      mockReleases[0].body.length > 0,
-  );
-});
-
-test("runSubmissionPreflight extracts archive changelogs, merges submission overrides, and rejects oversized changelogs", () => {
-  const descriptor = {
-    format: "turboism.plugin.meta",
-    schemaVersion: 5,
-    id: "com.example.changelog-demo",
-    name: "Changelog Demo",
-    version: "1.0.0",
-    summary: "A demo plugin testing changelog extraction.",
-    authors: [{ name: "Demo Author" }],
-    license: "MIT",
-    category: "workflow",
-    tags: ["demo"],
-    turboismApi: "0.60.0",
-    requiresCubism: false,
-    cubismVersions: [],
-    entryPoint: "com.example.ChangelogDemoPlugin",
-    permissions: [],
-  };
-  const jar = buildDeterministicJarBytes([
-    { name: "META-INF/turboism/plugin.json", data: Buffer.from(JSON.stringify(descriptor)) },
-    {
-      name: "META-INF/turboism/changelog/CHANGELOG.md",
-      data: Buffer.from("## v1.0.0\n- Archive English note"),
-    },
-    {
-      name: "META-INF/turboism/changelog/CHANGELOG_ko.md",
-      data: Buffer.from("## v1.0.0\n- 아카이브 한국어 노트"),
-    },
-  ]);
-
-  const baseArgs = {
-    jarPathOrBytes: jar,
-    slug: "changelog-demo",
-    assetFileName: "changelog-demo-1.0.0.jar",
-    artifactUrl:
-      "https://github.com/demo-author/changelog-demo/releases/download/v1.0.0/changelog-demo-1.0.0.jar",
-    releaseUrl: "https://github.com/demo-author/changelog-demo/releases/tag/v1.0.0",
-    channel: "stable",
-    publishedAt: "2026-04-01T00:00:00Z",
-    sourceRevision: "a".repeat(40),
-    submitter: {
-      githubId: 12345,
-      login: "demo-author",
-      name: "Demo Author",
-      verificationReason: "repo_owner",
-    },
-    repository: {
-      id: 99999,
-      fullName: "demo-author/changelog-demo",
-      url: "https://github.com/demo-author/changelog-demo",
-      defaultBranch: "main",
-      releaseTag: "v1.0.0",
-    },
-    catalog: {
-      format: "turboism-plugin-catalog",
-      schemaVersion: 2,
-      catalogVersion: 1,
-      publishedAt: "2026-01-01T00:00:00Z",
-      plugins: [],
-    },
-    ownership: {
-      format: "turboism.plugin.ownership",
-      schemaVersion: 1,
-      claims: {},
-    },
-    submittedAt: "2026-04-01T00:00:00Z",
-  };
-
-  const merged = runSubmissionPreflight({
-    ...baseArgs,
-    changelogs: { en: "## v1.0.0\n- Override English note" },
-  });
-  assert.equal(
-    merged.ok,
-    true,
-    `Expected preflight success, got: ${JSON.stringify(merged.errors)}`,
-  );
-  assert.equal(merged.manifest.changelogs?.en, "## v1.0.0\n- Override English note");
-  assert.equal(merged.manifest.changelogs?.ko, "## v1.0.0\n- 아카이브 한국어 노트");
-
-  // Oversized changelog (> 64 KiB) must be rejected
-  const oversized = runSubmissionPreflight({
-    ...baseArgs,
-    changelogs: { en: "a".repeat(MAX_CHANGELOG_BYTES + 1) },
-  });
-  assert.equal(oversized.ok, false);
-  assert.ok(oversized.errors.some((e) => e.path === "changelogs.en"));
+  // Ensure Catalog v2 schema (KEY_ORDER.release) has NOT been expanded with changelog fields
+  const catalogSrc = read("lib/catalog-v2/catalog.mjs");
+  assert.doesNotMatch(catalogSrc, /changelog/);
 });

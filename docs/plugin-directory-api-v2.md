@@ -1,6 +1,6 @@
 # Turboism Plugin Directory API v2
 
-Status: **Frozen production contract; provider implementation is production-ready, activation remains provisioning-gated**
+Status: **Active production contract backed by the signed v2 catalog**
 Canonical origin: `https://plugin.turboism.dev`
 Machine-readable contract: [`openapi/plugin-directory-v2.openapi.json`](openapi/plugin-directory-v2.openapi.json)
 
@@ -24,10 +24,10 @@ A client MUST NOT install a JAR using only data returned by the dynamic discover
 ### Goals
 
 - Publish official and reviewed third-party Turboism plugins.
-- Publish immutable `.jar` artifact identities.
-- Require plugin metadata schema v3 for every catalog release.
-- Bind each release's category and ordered tags to its JAR descriptor.
-- Support English, Simplified Chinese, and Japanese display metadata.
+- Publish immutable `.jar` and `.zip` artifact identities.
+- Require plugin metadata schema v3–v5 for Java `.jar` releases and schema v2–v5 for Python `.zip` releases.
+- Bind each release's category and ordered tags to its artifact descriptor.
+- Support English (`en`), Simplified Chinese (`zh-Hans`), Traditional Chinese (`zh-Hant`), Japanese (`ja`), and Korean (`ko`) display metadata.
 - Support deterministic category/tag search, filtering, sorting, and pagination.
 - Support ETag revalidation and offline verified caches.
 - Bind installation metadata to an Ed25519-signed catalog.
@@ -129,7 +129,7 @@ The private key MUST NOT enter either repository, client resources, Gradle confi
 A plugin contains stable listing identity and publisher information:
 
 - `id`, `slug`, default English `name` and `summary`;
-- optional `zh-Hans` and `ja` localized name/summary;
+- optional `zh-Hans`, `zh-Hant`, `ja`, and `ko` localized name/summary;
 - `trust`: `official` or `reviewed-third-party`;
 - `author`, `license`, `repository`, `support`;
 - one or more retained releases.
@@ -153,9 +153,10 @@ Required release fields include:
 - `turboismApi` using Turboism's exact, bounded half-open `[a,b)`, or unbounded half-open `[a,)` grammar;
 - `requiresCubism`, `cubismVersions`, and `platforms`;
 - normalized dependencies and permissions;
+- optional `hotReload`, `runtime` (`java` or `python`), and `requiresPython` (optional PEP 440 Python version specifier for Python releases, e.g. `">=3.10,<3.14"`);
 - `releaseUrl`, optional `sourceRevision`, and `artifact`.
 
-The category and tag sequence MUST exactly equal the parsed schema-v3 descriptor's `category` and `tags`; tag order is significant for binding even though query membership is set-like.
+The category and tag sequence MUST exactly equal the admitted descriptor's `category` and `tags` (Java schema v3–v5, Python schema v2–v5); tag order is significant for binding even though query membership is set-like.
 
 For `trust=official`, category MUST be one of the reviewed runtime registry values at publication time:
 
@@ -250,7 +251,7 @@ Permissions normalize omitted descriptor scope to `application`; catalog reasons
 | `turboismApi`   |         one | unset          | strict version                                       |
 | `cubismVersion` |         one | unset          | exact Editor release                                 |
 | `platform`      |    repeated | all            | currently windows-x64                                |
-| `locale`        |         one | en             | en / zh-Hans / ja                                    |
+| `locale`        |         one | en             | en / zh-Hans / zh-Hant / ja / ko                     |
 | `sort`          |         one | published-desc | published-desc / updated-desc / name-asc / name-desc |
 | `page`          |         one | 1              | integer >= 1                                         |
 | `pageSize`      |         one | 20             | 1–100                                                |
@@ -293,7 +294,7 @@ Publication fails before deployment when:
 
 - schema or semantic validation fails;
 - IDs, slugs, or release versions duplicate;
-- any release descriptor is not schema v3;
+- any Java release descriptor is not schema v3–v5 or any Python release descriptor is not schema v2–v5;
 - category/tags or other bound descriptor metadata differ;
 - an official category is outside the reviewed registry;
 - an artifact is unavailable anonymously, redirects outside the approved host set, or downgrades HTTPS;
@@ -318,7 +319,7 @@ Automated checks must prove:
 
 1. OpenAPI parses and every local `$ref` resolves;
 2. empty and populated catalogs validate;
-3. every release is schema-v3 descriptor-bound;
+3. every release is descriptor-bound to an admitted schema (Java schema v3–v5, Python schema v2–v5);
 4. category/tag token bounds, uniqueness, order, official-registry policy, and exact descriptor equality;
 5. duplicate IDs/slugs/releases and unknown fields reject;
 6. every query boundary, category/tag OR semantics, and cross-field AND semantics;
@@ -339,4 +340,4 @@ node scripts/catalog-v2/ingest-official-release.mjs verify-production \
 
 This gate requires exact identity-encoded catalog/signature bytes, production-key verification, redirect-safe HTTPS downloads confined to the approved GitHub Release host set, and anonymous size/SHA-256 verification for every cataloged JAR. A legitimately empty verified catalog reports zero measured JARs; that is not non-empty JAR evidence and MUST NOT be represented as such.
 
-Provider fixtures do not constitute production endpoint or JAR evidence. The current catalog remains intentionally empty until a reviewed official release is provisioned; no catalog entry or anonymous JAR evidence may be fabricated.
+Provider fixtures do not constitute production endpoint or artifact evidence. Production serves the live signed v2 catalog (`catalog/v2/catalog.json` and `catalog/v2/catalog.json.sig`); no catalog entry or anonymous artifact evidence may be fabricated.

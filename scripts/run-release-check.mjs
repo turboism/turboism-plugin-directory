@@ -6,6 +6,7 @@ const RELEASE_CHECK_TASKS = [
   { label: "test", args: ["test"] },
   { label: "test:brand", args: ["run", "test:brand"] },
   { label: "validate:directory", args: ["run", "validate:directory"] },
+  { label: "check:permissions", args: ["run", "check:permissions"] },
   { label: "lint", args: ["run", "lint"] },
   { label: "typecheck", args: ["run", "typecheck"] },
   { label: "format:check", args: ["run", "format:check"] },

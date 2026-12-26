@@ -1,6 +1,6 @@
-export declare const MAX_CHANGELOG_BYTES: number;
+export const MAX_CHANGELOG_BYTES: number;
 
-export declare const CHANGELOG_LOCALE_FILES: Record<"en" | "zh" | "ja" | "ko", string>;
+export const CHANGELOG_LOCALE_FILES: Readonly<Record<"en" | "zh" | "ja" | "ko", string>>;
 
 export interface ExtractedChangelogEntry {
   locale: string;
@@ -11,21 +11,17 @@ export interface ExtractedChangelogEntry {
   size: number;
 }
 
-export declare function extractJarChangelogs(
-  jarPathOrBytes: string | Buffer | Uint8Array,
+export function extractJarChangelogs(
+  jarPathOrBytes: string | Buffer | Uint8Array | Record<string, unknown>,
 ): Record<string, ExtractedChangelogEntry>;
 
-export declare function loadSubmissionChangelogs(
-  submissionsDir: string,
-): Record<string, Record<string, string>>;
-
-export declare function writeGenerationChangelogs(
+export function writeGenerationChangelogs(
   genDir: string,
   manifest: Record<string, string>,
-  options?: { submissionChangelogs?: Record<string, Record<string, string>> },
+  extraChangelogsByKey?: Record<string, Record<string, string>>,
 ): {
-  format: string;
-  schemaVersion: number;
+  format: "turboism.plugin.changelogs";
+  schemaVersion: 1;
   generationId: string;
   plugins: Record<
     string,
@@ -33,7 +29,7 @@ export declare function writeGenerationChangelogs(
   >;
 };
 
-export declare function loadPluginChangelogs(
+export function loadPluginChangelogs(
   pluginId: string,
   version: string,
   options?: { dir?: string; generationId?: string | null },

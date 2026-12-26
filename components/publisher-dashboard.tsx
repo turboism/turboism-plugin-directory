@@ -221,6 +221,7 @@ export function PublisherDashboard() {
                   category: payload.metadata.category,
                   tags: payload.metadata.tags,
                   localizations: payload.metadata.localizations,
+                  ...(payload.media ? { media: payload.media } : {}),
                 }
               : entry,
           ),

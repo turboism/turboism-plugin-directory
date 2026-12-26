@@ -126,6 +126,11 @@ function loadPluginDetailView(getActiveCopy, getActiveLang) {
         ReleaseDiffPermissionList: () => null,
       };
     }
+    if (id === "@/components/plugin-media-gallery") {
+      return {
+        PluginMediaGallery: () => null,
+      };
+    }
     if (id === "@/lib/permissions/taxonomy.mjs") {
       return {
         classifyReleaseDiffPermissions,
@@ -155,20 +160,6 @@ function loadPluginDetailView(getActiveCopy, getActiveLang) {
           React.createElement("div", { className }, children),
       };
     }
-    if (id === "@/components/use-versioned-changelog") {
-      return {
-        useVersionedChangelog: () => ({
-          status: "empty",
-          changelogs: {},
-          retry: () => {},
-        }),
-        useReleaseHistoryChangelogs: () => ({
-          loadVersion: () => {},
-          retryVersion: () => {},
-          getEntry: () => ({ status: "empty", changelogs: {} }),
-        }),
-      };
-    }
     if (id === "@/components/use-versioned-readme") {
       return {
         useVersionedReadme: () => ({
@@ -176,6 +167,16 @@ function loadPluginDetailView(getActiveCopy, getActiveLang) {
           loading: false,
           error: null,
           fallback: false,
+          retry: () => {},
+        }),
+      };
+    }
+    if (id === "@/components/use-versioned-changelog") {
+      return {
+        useVersionedChangelog: () => ({
+          changelogs: {},
+          status: "idle",
+          notFound: false,
           retry: () => {},
         }),
       };

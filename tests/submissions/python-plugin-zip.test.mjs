@@ -25,6 +25,7 @@ import {
 import publishContract from "../../lib/submissions/publish-contract.json" with { type: "json" };
 import { listEligibleRepositoryReleases } from "../../lib/submissions/github-client.mjs";
 import { extractJarReadmes } from "../../lib/catalog-v2/readme.mjs";
+import { validateAndNormalizePythonManifest } from "../../lib/catalog-v2/python-manifest.mjs";
 import { ingestSubmissionManifest } from "../../scripts/catalog-v2/ingest-submission.mjs";
 import {
   MAX_ARTIFACT_SIZE,
@@ -1878,6 +1879,16 @@ test("Python ZIP preflight validates python.requiresPython with PEP 440 semantic
 test("publish-contract.json stays consistent with catalog.mjs, preflight.mjs, and archive-normalizer.mjs", () => {
   assert.equal(publishContract.format, "turboism.plugin.publish-contract");
   assert.equal(publishContract.desktopCatalogVerifierRecommendedMaxBytes, 16 * 1024 * 1024);
+  assert.deepEqual(publishContract.desktopCatalogVerifierMaxBytesByChannel, {
+    stable: {
+      maxArtifactBytes: 16 * 1024 * 1024,
+      runtimeVersion: "<= 0.70.16",
+    },
+    beta: {
+      maxArtifactBytes: 32 * 1024 * 1024,
+      runtimeVersion: ">= 0.70.19-beta.1",
+    },
+  });
   assert.equal(publishContract.rawChunkedUploadMaxBytes, 128 * 1024 * 1024);
 
   const java = publishContract.artifacts.java;
@@ -1996,4 +2007,77 @@ test("Python archive normalizer returns passthrough-zip for clean root ZIP and r
   assert.equal(dirRes.ok, true, dirRes.message);
   assert.equal(dirRes.runtime, "python");
   assert.equal(dirRes.normalizationMode, "repacked-zip");
+});
+
+test("Python manifest validation accepts newly added canonical permissions and rejects unknown permission IDs in v2 and v3-5", () => {
+  // 1. schemaVersion 2 string shorthand + object format with newly added canonical permissions -> accepted
+  const v2Valid = validateAndNormalizePythonManifest(
+    {
+      schemaVersion: 2,
+      id: "com.example.py-perms-v2",
+      name: "Py Perms V2",
+      version: "1.0.0",
+      description: "Tests canonical permissions in v2.",
+      language: "py",
+      entry: "main.py",
+      permissions: [
+        "turboism.cubism.project.intercept",
+        "turboism.ui.dialog.automate",
+        { id: "turboism.performance.sample.observe", scope: "application" },
+      ],
+    },
+    { categories: ["workflow"], permissionScopes: ["application", "user", "project"] },
+  );
+  assert.equal(v2Valid.issues.length, 0, JSON.stringify(v2Valid.issues));
+  assert.equal(v2Valid.normalized.permissions.length, 3);
+
+  // 2. schemaVersion 2 string shorthand with unknown permission -> rejected at descriptor.permissions[i]
+  const v2Invalid = validateAndNormalizePythonManifest(
+    {
+      schemaVersion: 2,
+      id: "com.example.py-perms-v2-bad",
+      name: "Py Perms V2 Bad",
+      version: "1.0.0",
+      description: "Tests unknown permission in v2 shorthand.",
+      language: "py",
+      entry: "main.py",
+      permissions: ["turboism.cubism.unknown.read"],
+    },
+    { categories: ["workflow"], permissionScopes: ["application", "user", "project"] },
+  );
+  assert.ok(
+    v2Invalid.issues.some(
+      (issue) =>
+        issue.path === "descriptor.permissions[0]" &&
+        issue.message.includes("turboism.cubism.unknown.read"),
+    ),
+    JSON.stringify(v2Invalid.issues),
+  );
+
+  // 3. schemaVersion 5 object format with unknown permission -> rejected at descriptor.permissions[i].id
+  const v5Invalid = validateAndNormalizePythonManifest(
+    {
+      format: "turboism.plugin.meta",
+      schemaVersion: 5,
+      id: "com.example.py-perms-v5-bad",
+      name: "Py Perms V5 Bad",
+      version: "1.0.0",
+      description: "Tests unknown permission in v5 object format.",
+      language: "python",
+      entry: "main.py",
+      permissions: [
+        { id: "turboism.action.invocation.intercept", scope: "application", reason: "Valid." },
+        { id: "turboism.cubism.model.raed", scope: "application", reason: "Typo." },
+      ],
+    },
+    { categories: ["workflow"], permissionScopes: ["application", "user", "project"] },
+  );
+  assert.ok(
+    v5Invalid.issues.some(
+      (issue) =>
+        issue.path === "descriptor.permissions[1].id" &&
+        issue.message.includes("turboism.cubism.model.raed"),
+    ),
+    JSON.stringify(v5Invalid.issues),
+  );
 });

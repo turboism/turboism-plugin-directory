@@ -79,7 +79,9 @@ export const PERMISSION_RISK_TIERS: Readonly<{
 }>;
 export const PERMISSION_RISK_TIER_ORDER: readonly PermissionRiskTier[];
 export const PERMISSION_TAXONOMY: Readonly<Record<string, PermissionTaxonomyEntry>>;
+export const CANONICAL_PERMISSION_IDS: readonly string[];
 
+export function isKnownPermissionId(permissionId: unknown): boolean;
 export function classifyPermission(permissionId: unknown): PermissionClassification;
 export function permissionIdentityKey(permission: { id?: string; scope?: string }): string;
 export function groupPermissionsByRiskTier<T extends { id: string }>(

@@ -580,6 +580,7 @@ function buildPluginDetailWithClaims(
 ):
   | {
       plugin: PluginEntry;
+      generationId: string;
       readmeBasePath: string;
       dependencyPlugins: Record<string, DependencyPluginTarget>;
       verifiedOwnerLogin: string | null;
@@ -610,6 +611,7 @@ function buildPluginDetailWithClaims(
 
   return {
     plugin,
+    generationId: snapshot.generationId,
     readmeBasePath: `${deploymentBasePath()}/api/v2/generations/${snapshot.generationId}/readmes/${plugin.id}`,
     dependencyPlugins,
     verifiedOwnerLogin,
@@ -724,13 +726,25 @@ export async function getLivePluginDetailByOwnerAndSlug(
   };
 }
 
+export interface PluginReadmeOptions extends DirectoryStorageOptions {
+  generationId?: string | null;
+}
+
 export function getPluginReadmes(
   pluginId: string,
   version: string,
-  storage?: DirectoryStorageOptions,
+  storageOrGenerationId?: PluginReadmeOptions | string | null,
 ): Record<string, string> {
+  const storage =
+    typeof storageOrGenerationId === "string" || storageOrGenerationId == null
+      ? undefined
+      : storageOrGenerationId;
+  const generationId =
+    typeof storageOrGenerationId === "string"
+      ? storageOrGenerationId
+      : (storageOrGenerationId?.generationId ?? undefined);
   const { dir } = resolveStoragePaths(storage);
-  return loadPluginReadmesFromStorage(pluginId, version, { dir });
+  return loadPluginReadmesFromStorage(pluginId, version, { dir, generationId });
 }
 
 function buildLegacyPluginsResponse(

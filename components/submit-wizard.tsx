@@ -1859,6 +1859,9 @@ export function Step2PreflightAndSubmit({
     status: rawBytecodeAudit?.status,
     scannedClassCount: rawBytecodeAudit?.scannedClassCount ?? 0,
     vendoredFileCount: rawBytecodeAudit?.vendoredFileCount,
+    nativeExtensionFiles: Array.isArray(rawBytecodeAudit?.nativeExtensionFiles)
+      ? rawBytecodeAudit.nativeExtensionFiles
+      : [],
     riskLevel: rawBytecodeAudit?.riskLevel ?? "none",
     undeclaredCapabilities: rawBytecodeAudit?.undeclaredCapabilities ?? [],
     findings: rawBytecodeAudit?.findings ?? [],
@@ -1869,6 +1872,15 @@ export function Step2PreflightAndSubmit({
     isPythonAst &&
     typeof bytecodeAudit.vendoredFileCount === "number" &&
     bytecodeAudit.vendoredFileCount > 0;
+  const hasNativeExtensionFiles = bytecodeAudit.nativeExtensionFiles.length > 0;
+  const manualReviewReasons =
+    submitResult && !submitResult.simulated && Array.isArray(submitResult.pr.manualReviewReasons)
+      ? submitResult.pr.manualReviewReasons
+      : [];
+  const isManualReviewPending =
+    Boolean(submitResult && !submitResult.simulated) &&
+    submitResult?.simulated === false &&
+    (submitResult.pr.autoMerged === false || manualReviewReasons.length > 0);
 
   return (
     <div className="space-y-6">
@@ -1884,119 +1896,177 @@ export function Step2PreflightAndSubmit({
       )}
 
       {submitResult ? (
-        <StatusBanner
-          tone="success"
-          layout="custom"
-          className="rounded-2xl border border-emerald-300 bg-white p-6 md:p-8 shadow-sm space-y-6"
-        >
-          <div className="flex items-start gap-3">
-            <CheckCircle2 size={24} className="text-emerald-600 shrink-0 mt-0.5" />
-            <div>
-              <h2
-                ref={submitSuccessHeadingRef}
-                tabIndex={-1}
-                className="tb-focus-ring text-xl font-bold text-[var(--tb-ink)]"
-              >
-                {submitCopy.submitSuccessTitle}
-              </h2>
-              {!submitResult.simulated && (
-                <p className="text-sm text-[var(--tb-muted)] mt-1">
-                  #{submitResult.pr.prNumber} ·{" "}
-                  {submitCopy.submitActionLabels[submitResult.pr.action] ?? submitResult.pr.action}{" "}
-                  · <code className="font-mono text-xs">{submitResult.pr.filePath}</code>
-                </p>
+        (() => {
+          const bannerContent = (
+            <>
+              <div className="flex items-start gap-3">
+                {isManualReviewPending ? (
+                  <ShieldAlert
+                    size={24}
+                    className="text-amber-600 shrink-0 mt-0.5"
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <CheckCircle2
+                    size={24}
+                    className="text-emerald-600 shrink-0 mt-0.5"
+                    aria-hidden="true"
+                  />
+                )}
+                <div>
+                  <h2
+                    ref={submitSuccessHeadingRef}
+                    tabIndex={-1}
+                    className="tb-focus-ring text-xl font-bold text-[var(--tb-ink)]"
+                  >
+                    {isManualReviewPending
+                      ? submitCopy.submitManualReviewTitle
+                      : submitCopy.submitSuccessTitle}
+                  </h2>
+                  {isManualReviewPending && (
+                    <p className="text-sm text-[var(--tb-ink)] mt-1">
+                      {submitCopy.submitManualReviewBody}
+                    </p>
+                  )}
+                  {!submitResult.simulated && (
+                    <p className="text-sm text-[var(--tb-muted)] mt-1">
+                      #{submitResult.pr.prNumber} ·{" "}
+                      {submitCopy.submitActionLabels[submitResult.pr.action] ??
+                        submitResult.pr.action}{" "}
+                      · <code className="font-mono text-xs">{submitResult.pr.filePath}</code>
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              {isManualReviewPending && manualReviewReasons.length > 0 && (
+                <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 space-y-2">
+                  <p className="font-semibold">{submitCopy.manualReviewReasonsTitle}</p>
+                  <ul className="list-disc pl-5 space-y-1 text-xs">
+                    {manualReviewReasons.map((reason, index) => (
+                      <li key={`${reason.code}-${index}`}>
+                        <span className="font-medium">
+                          {submitCopy.manualReviewReasonLabels[reason.code] ?? reason.message}
+                        </span>
+                        {Array.isArray(reason.details) && reason.details.length > 0 && (
+                          <span className="font-mono ml-1.5 text-amber-900">
+                            ({reason.details.join(", ")})
+                          </span>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
               )}
-            </div>
-          </div>
 
-          {!submitResult.simulated ? (
-            <div className="flex flex-wrap items-center gap-3">
-              <a
-                href={submitResult.pr.prUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-2 rounded-full bg-[var(--tb-violet)] px-5 py-2.5 text-sm font-medium text-white hover:bg-[var(--tb-deep)] transition-colors"
-              >
-                <GitPullRequest size={16} />
-                {submitCopy.submitSuccessPrLink}
-                <ArrowUpRight size={15} />
-              </a>
-              <Link
-                href="/dashboard"
-                className="inline-flex items-center gap-2 rounded-full border border-[var(--tb-border)] bg-white px-5 py-2.5 text-sm font-medium text-[var(--tb-ink)] hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)] transition-colors"
-              >
-                {submitCopy.goToDashboard}
-              </Link>
-              <button
-                type="button"
-                onClick={onReset}
-                className="text-sm text-[var(--tb-muted)] hover:text-[var(--tb-ink)] underline ml-2 cursor-pointer"
-              >
-                {submitCopy.submitAnother}
-              </button>
-            </div>
+              {!submitResult.simulated ? (
+                <div className="flex flex-wrap items-center gap-3">
+                  <a
+                    href={submitResult.pr.prUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-2 rounded-full bg-[var(--tb-violet)] px-5 py-2.5 text-sm font-medium text-white hover:bg-[var(--tb-deep)] transition-colors"
+                  >
+                    <GitPullRequest size={16} />
+                    {submitCopy.submitSuccessPrLink}
+                    <ArrowUpRight size={15} />
+                  </a>
+                  <Link
+                    href="/dashboard"
+                    className="inline-flex items-center gap-2 rounded-full border border-[var(--tb-border)] bg-white px-5 py-2.5 text-sm font-medium text-[var(--tb-ink)] hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)] transition-colors"
+                  >
+                    {submitCopy.goToDashboard}
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={onReset}
+                    className="text-sm text-[var(--tb-muted)] hover:text-[var(--tb-ink)] underline ml-2 cursor-pointer"
+                  >
+                    {submitCopy.submitAnother}
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 space-y-1">
+                    <p className="font-semibold">{submitCopy.simulatedPrBannerTitle}</p>
+                    <p className="text-amber-900">{submitCopy.simulatedPrBannerBody}</p>
+                  </div>
+
+                  <dl className="grid grid-cols-1 md:grid-cols-2 gap-4 rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] p-4 text-xs">
+                    <div className="md:col-span-2">
+                      <dt className="font-mono uppercase text-[var(--tb-muted)] mb-1">
+                        {submitCopy.prTitleLabel}
+                      </dt>
+                      <dd className="font-semibold text-sm text-[var(--tb-ink)]">
+                        {submitResult.mockSimulatedPr.title}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="font-mono uppercase text-[var(--tb-muted)] mb-1">
+                        {submitCopy.prBranchLabel}
+                      </dt>
+                      <dd className="font-mono text-[var(--tb-ink)]">
+                        {submitResult.mockSimulatedPr.branchName}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="font-mono uppercase text-[var(--tb-muted)] mb-1">
+                        {submitCopy.prFileLabel}
+                      </dt>
+                      <dd className="font-mono text-[var(--tb-ink)]">
+                        {submitResult.mockSimulatedPr.filePath}
+                      </dd>
+                    </div>
+                    <div className="md:col-span-2">
+                      <dt className="font-mono uppercase text-[var(--tb-muted)] mb-1">
+                        {submitCopy.prBodyLabel}
+                      </dt>
+                      <dd>
+                        <pre className="whitespace-pre-wrap rounded-lg border border-[var(--tb-border)] bg-white p-3 font-mono text-xs text-[var(--tb-ink)] max-h-80 overflow-y-auto">
+                          {submitResult.mockSimulatedPr.body}
+                        </pre>
+                      </dd>
+                    </div>
+                  </dl>
+
+                  <div className="flex flex-wrap items-center gap-3">
+                    <Link
+                      href="/dashboard"
+                      className="inline-flex items-center gap-2 rounded-full bg-[var(--tb-violet)] px-5 py-2.5 text-sm font-medium text-white hover:bg-[var(--tb-deep)] transition-colors"
+                    >
+                      {submitCopy.goToDashboard}
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={onReset}
+                      className="text-sm text-[var(--tb-muted)] hover:text-[var(--tb-ink)] underline cursor-pointer"
+                    >
+                      {submitCopy.submitAnother}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </>
+          );
+
+          return isManualReviewPending ? (
+            <StatusBanner
+              tone="warning"
+              layout="custom"
+              className="rounded-2xl border border-amber-300 bg-white p-6 md:p-8 shadow-sm space-y-6"
+            >
+              {bannerContent}
+            </StatusBanner>
           ) : (
-            <div className="space-y-4">
-              <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 space-y-1">
-                <p className="font-semibold">{submitCopy.simulatedPrBannerTitle}</p>
-                <p className="text-amber-900">{submitCopy.simulatedPrBannerBody}</p>
-              </div>
-
-              <dl className="grid grid-cols-1 md:grid-cols-2 gap-4 rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] p-4 text-xs">
-                <div className="md:col-span-2">
-                  <dt className="font-mono uppercase text-[var(--tb-muted)] mb-1">
-                    {submitCopy.prTitleLabel}
-                  </dt>
-                  <dd className="font-semibold text-sm text-[var(--tb-ink)]">
-                    {submitResult.mockSimulatedPr.title}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="font-mono uppercase text-[var(--tb-muted)] mb-1">
-                    {submitCopy.prBranchLabel}
-                  </dt>
-                  <dd className="font-mono text-[var(--tb-ink)]">
-                    {submitResult.mockSimulatedPr.branchName}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="font-mono uppercase text-[var(--tb-muted)] mb-1">
-                    {submitCopy.prFileLabel}
-                  </dt>
-                  <dd className="font-mono text-[var(--tb-ink)]">
-                    {submitResult.mockSimulatedPr.filePath}
-                  </dd>
-                </div>
-                <div className="md:col-span-2">
-                  <dt className="font-mono uppercase text-[var(--tb-muted)] mb-1">
-                    {submitCopy.prBodyLabel}
-                  </dt>
-                  <dd>
-                    <pre className="whitespace-pre-wrap rounded-lg border border-[var(--tb-border)] bg-white p-3 font-mono text-xs text-[var(--tb-ink)] max-h-80 overflow-y-auto">
-                      {submitResult.mockSimulatedPr.body}
-                    </pre>
-                  </dd>
-                </div>
-              </dl>
-
-              <div className="flex flex-wrap items-center gap-3">
-                <Link
-                  href="/dashboard"
-                  className="inline-flex items-center gap-2 rounded-full bg-[var(--tb-violet)] px-5 py-2.5 text-sm font-medium text-white hover:bg-[var(--tb-deep)] transition-colors"
-                >
-                  {submitCopy.goToDashboard}
-                </Link>
-                <button
-                  type="button"
-                  onClick={onReset}
-                  className="text-sm text-[var(--tb-muted)] hover:text-[var(--tb-ink)] underline cursor-pointer"
-                >
-                  {submitCopy.submitAnother}
-                </button>
-              </div>
-            </div>
-          )}
-        </StatusBanner>
+            <StatusBanner
+              tone="success"
+              layout="custom"
+              className="rounded-2xl border border-emerald-300 bg-white p-6 md:p-8 shadow-sm space-y-6"
+            >
+              {bannerContent}
+            </StatusBanner>
+          );
+        })()
       ) : (
         <>
           <div className="rounded-2xl border border-[var(--tb-border)] bg-white p-6 md:p-8 shadow-sm space-y-5">
@@ -2141,6 +2211,12 @@ export function Step2PreflightAndSubmit({
                         {submitCopy.vendoredPythonFilesLabel}: {bytecodeAudit.vendoredFileCount}
                       </span>
                     )}
+                    {hasNativeExtensionFiles && (
+                      <span className="rounded-full border border-rose-300 bg-rose-50 px-3 py-1 font-mono text-xs font-semibold text-rose-800">
+                        {submitCopy.nativeExtensionFilesLabel}:{" "}
+                        {bytecodeAudit.nativeExtensionFiles.length}
+                      </span>
+                    )}
                     <span
                       className={`rounded-full border px-3 py-1 font-mono text-xs font-semibold ${riskBadgeClassName(bytecodeAudit.riskLevel)}`}
                     >
@@ -2165,6 +2241,31 @@ export function Step2PreflightAndSubmit({
                 <span className="font-mono text-xs">
                   {bytecodeAudit.undeclaredCapabilities.join(", ")}
                 </span>
+              </div>
+            )}
+
+            {hasNativeExtensionFiles && (
+              <div className="rounded-xl border border-rose-300 bg-rose-50 px-4 py-3 text-sm text-rose-950 space-y-2">
+                <div className="flex items-start gap-2">
+                  <ShieldAlert
+                    size={16}
+                    className="text-rose-700 shrink-0 mt-0.5"
+                    aria-hidden="true"
+                  />
+                  <div className="space-y-1">
+                    <p className="font-semibold">{submitCopy.nativeExtensionFilesWarningTitle}</p>
+                    <p className="text-xs text-rose-900">
+                      {submitCopy.nativeExtensionFilesReviewHint}
+                    </p>
+                  </div>
+                </div>
+                <ul className="list-disc pl-6 space-y-1 font-mono text-xs text-rose-900">
+                  {bytecodeAudit.nativeExtensionFiles.map((filePath) => (
+                    <li key={filePath} className="break-all">
+                      {filePath}
+                    </li>
+                  ))}
+                </ul>
               </div>
             )}
 

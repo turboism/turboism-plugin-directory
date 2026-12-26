@@ -290,7 +290,7 @@ const Step2PreflightAndSubmit = loadStep2PreflightAndSubmit(
   i18nModules,
 );
 
-function renderStep2(locale, preflightResult) {
+function renderStep2(locale, preflightResult, submitResult = null) {
   activeLocale = locale;
   return renderToStaticMarkup(
     React.createElement(Step2PreflightAndSubmit, {
@@ -301,7 +301,7 @@ function renderStep2(locale, preflightResult) {
       onToggleAcknowledged: () => {},
       submittingPr: false,
       submitError: null,
-      submitResult: null,
+      submitResult,
       onBack: () => {},
       onSubmit: () => {},
       onReset: () => {},
@@ -509,4 +509,112 @@ test("SubmitWizard preserves legacy skipped-python hiding behavior, Java bytecod
   assert.ok(javaHtml.includes(COPY.en.submit.bytecodeFindingsTitle));
   assert.ok(javaHtml.includes("com/example/Client.class → java/net/HttpURLConnection"));
   assert.ok(javaHtml.includes(COPY.en.submit.matchedPermissionLabel));
+});
+
+test("SubmitWizard renders nativeExtensionFiles warning card and manual review hint across all locales", () => {
+  const preflightWithNative = makePreflightResult({
+    bytecodeAudit: {
+      status: "python-ast",
+      scannedClassCount: 2,
+      nativeExtensionFiles: ["vendor/accel.so", "libs/native_bridge.pyd"],
+      riskLevel: "high",
+      undeclaredCapabilities: ["native_or_unsafe"],
+      findings: [
+        {
+          category: "native_or_unsafe",
+          className: "vendor/accel.so",
+          symbol: "native extension (.so)",
+          declaredPermissionMatched: false,
+        },
+      ],
+    },
+    packageNormalization: {
+      mode: "passthrough-zip",
+      assetFileName: "demo-1.0.0.zip",
+      size: 4096,
+    },
+  });
+
+  for (const locale of ["ko", "en", "zh", "ja"]) {
+    const html = renderStep2(locale, preflightWithNative);
+    const submitCopy = COPY[locale].submit;
+    assert.ok(html.includes(`${submitCopy.nativeExtensionFilesLabel}: 2`));
+    assert.ok(html.includes(submitCopy.nativeExtensionFilesWarningTitle));
+    assert.ok(html.includes(submitCopy.nativeExtensionFilesReviewHint));
+    assert.ok(html.includes("vendor/accel.so"));
+    assert.ok(html.includes("libs/native_bridge.pyd"));
+  }
+});
+
+test("SubmitWizard distinguishes auto-merged vs manual-security-review-pending submit result banners", () => {
+  const preflight = makePreflightResult({
+    bytecodeAudit: {
+      status: "python-ast",
+      scannedClassCount: 1,
+      riskLevel: "high",
+      undeclaredCapabilities: ["process_execution"],
+      findings: [],
+    },
+  });
+
+  const autoMergedResult = {
+    ok: true,
+    simulated: false,
+    pr: {
+      ok: true,
+      action: "merged",
+      autoMerged: true,
+      manualReviewReasons: [],
+      prNumber: 101,
+      prUrl: "https://github.com/turboism/turboism-plugin-directory/pull/101",
+      branchName: "submission/demo-py-v1.0.0",
+      filePath: "catalog/v2/submissions/demo-py/1.0.0.json",
+      labelsApplied: true,
+    },
+    manifest: preflight.manifest,
+  };
+
+  const manualReviewResult = {
+    ok: true,
+    simulated: false,
+    pr: {
+      ok: true,
+      action: "created",
+      autoMerged: false,
+      manualReviewReasons: [
+        {
+          code: "high_risk_level",
+          message: "Static security audit reported high risk level.",
+        },
+        {
+          code: "native_extension_binaries",
+          message: "Package contains native extension binaries: vendor/accel.so.",
+          details: ["vendor/accel.so"],
+        },
+      ],
+      prNumber: 102,
+      prUrl: "https://github.com/turboism/turboism-plugin-directory/pull/102",
+      branchName: "submission/demo-py-v1.0.0",
+      filePath: "catalog/v2/submissions/demo-py/1.0.0.json",
+      labelsApplied: true,
+    },
+    manifest: preflight.manifest,
+  };
+
+  for (const locale of ["ko", "en", "zh", "ja"]) {
+    const submitCopy = COPY[locale].submit;
+
+    const mergedHtml = renderStep2(locale, preflight, autoMergedResult);
+    assert.ok(mergedHtml.includes(submitCopy.submitSuccessTitle));
+    assert.ok(!mergedHtml.includes(submitCopy.submitManualReviewTitle));
+
+    const reviewHtml = renderStep2(locale, preflight, manualReviewResult);
+    assert.ok(reviewHtml.includes(submitCopy.submitManualReviewTitle));
+    assert.ok(reviewHtml.includes(submitCopy.submitManualReviewBody));
+    assert.ok(reviewHtml.includes(submitCopy.manualReviewReasonsTitle));
+    assert.ok(reviewHtml.includes(submitCopy.manualReviewReasonLabels.high_risk_level));
+    assert.ok(reviewHtml.includes(submitCopy.manualReviewReasonLabels.native_extension_binaries));
+    assert.ok(reviewHtml.includes("vendor/accel.so"));
+    assert.ok(!reviewHtml.includes(submitCopy.submitSuccessTitle));
+  }
 });

@@ -64,6 +64,7 @@ export function resetNeonSnapshotCacheForTest(): void;
 export function getNeonOwnershipCacheVersion(connectionKey?: string): number;
 export function resetNeonMetricsCacheForTest(): void;
 export function resetMemoryMetricsForTest(): void;
+export function prefetchPluginMetrics(options?: NeonStoreOptions): void;
 export function loadPluginMetrics(
   pluginId: string,
   options?: NeonStoreOptions,

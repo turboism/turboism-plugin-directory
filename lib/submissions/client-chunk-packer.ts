@@ -6,6 +6,14 @@ export const CHUNK_UPLOAD_THRESHOLD_BYTES = 3 * 1024 * 1024; // 3 MiB
 export const CHUNK_BYTE_SIZE = 3 * 1024 * 1024; // 3 MiB per chunk
 export const MAX_TOTAL_UPLOAD_BYTES = 128 * 1024 * 1024; // 128 MiB raw archive cap (normalized artifact remains capped at 32 MiB)
 export const CHUNK_UPLOAD_CONCURRENCY = 4; // Matches server reassembly concurrency in chunk-staging.mjs
+export const CHUNK_RECEIPT_TTL_MS = 30 * 60 * 1000; // Matches server CHUNK_RECEIPT_TTL_SECONDS (30 min)
+export const CHUNK_RECEIPT_EXPIRY_BUFFER_MS = 2 * 60 * 1000; // Invalidate 2 min before server expiry
+export const DEFAULT_CHUNK_MAX_RETRIES = 3;
+export const DEFAULT_CHUNK_RETRY_BASE_DELAY_MS = 400;
+export const DEFAULT_CHUNK_RETRY_MAX_DELAY_MS = 4000;
+export const CHUNK_SESSION_STORAGE_KEY = "turboism:submit:chunk-sessions:v1";
+export const SUBMIT_OVERRIDES_DRAFT_STORAGE_KEY = "turboism:submit:overrides-draft:v1";
+const MAX_STORED_CHUNK_SESSIONS = 8;
 
 const ZIP_LOCAL_SIG = 0x04034b50;
 const ZIP_CENTRAL_SIG = 0x02014b50;
@@ -87,13 +95,25 @@ export function filterAndCleanDirectoryEntryPath(rawPath: string): string | null
  */
 export async function packDirectoryEntriesToZipBytes(
   entries: ReadonlyArray<{ file: File; relativePath: string }>,
+  options?: { signal?: AbortSignal },
 ): Promise<{ zipBytes: Uint8Array; includedCount: number }> {
+  const signal = options?.signal;
+  const throwIfAborted = () => {
+    if (signal?.aborted) {
+      throw signal.reason instanceof Error
+        ? signal.reason
+        : new DOMException("Directory packing aborted", "AbortError");
+    }
+  };
+  throwIfAborted();
+
   const encoder = new TextEncoder();
   const prepared: Array<{ path: string; pathBytes: Uint8Array; data: Uint8Array; crc: number }> =
     [];
 
   let runningBytes = 0;
   for (const item of entries) {
+    throwIfAborted();
     const cleanPath = filterAndCleanDirectoryEntryPath(item.relativePath || item.file.name);
     if (!cleanPath) continue;
     runningBytes += item.file.size;
@@ -101,6 +121,7 @@ export async function packDirectoryEntriesToZipBytes(
       throw new Error("PACKAGE_TOO_LARGE");
     }
     const ab = await item.file.arrayBuffer();
+    throwIfAborted();
     const data = new Uint8Array(ab);
     const pathBytes = encoder.encode(cleanPath);
     prepared.push({
@@ -230,23 +251,112 @@ export interface UploadChunkTaskContext {
   signal: AbortSignal;
 }
 
+export interface ChunkRetryInfo {
+  chunkIndex: number;
+  attempt: number;
+  maxRetries: number;
+  delayMs: number;
+  error: unknown;
+}
+
 export interface UploadChunksConcurrentlyOptions<TResult = string> {
   slices: ReadonlyArray<Uint8Array>;
   uploadChunk: (context: UploadChunkTaskContext) => Promise<TResult>;
   concurrency?: number;
-  onChunkComplete?: (completedCount: number, totalChunks: number, chunkIndex: number) => void;
+  initialReceipts?: Readonly<Record<number, TResult>> | ReadonlyArray<TResult | undefined>;
+  maxRetries?: number;
+  baseRetryDelayMs?: number;
+  maxRetryDelayMs?: number;
+  onChunkComplete?: (
+    completedCount: number,
+    totalChunks: number,
+    chunkIndex: number,
+    receipt: TResult,
+  ) => void;
+  onChunkRetry?: (info: ChunkRetryInfo) => void;
   signal?: AbortSignal;
 }
 
 /**
+ * Returns true when an error represents an explicit AbortController cancellation.
+ */
+export function isAbortError(error: unknown): boolean {
+  if (error instanceof DOMException && error.name === "AbortError") {
+    return true;
+  }
+  if (error instanceof Error && error.name === "AbortError") {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Determines whether a chunk upload failure is transient and eligible for automatic retry:
+ * - Network failures (`TypeError` from `fetch` or errors marked `isNetworkError: true`)
+ * - HTTP 429 (Too Many Requests)
+ * - HTTP 5xx (Server / Gateway errors)
+ * Aborts and 4xx client/validation errors are never retried.
+ */
+export function isRetryableChunkUploadError(error: unknown): boolean {
+  if (isAbortError(error)) {
+    return false;
+  }
+  if (error instanceof TypeError) {
+    return true;
+  }
+  if (typeof error === "object" && error !== null) {
+    const candidate = error as { status?: unknown; isNetworkError?: unknown };
+    if (candidate.isNetworkError === true) {
+      return true;
+    }
+    if (typeof candidate.status === "number") {
+      return candidate.status === 429 || (candidate.status >= 500 && candidate.status <= 599);
+    }
+  }
+  return false;
+}
+
+function sleepWithAbort(delayMs: number, signal: AbortSignal): Promise<void> {
+  if (delayMs <= 0) {
+    return Promise.resolve();
+  }
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      reject(
+        signal.reason instanceof Error
+          ? signal.reason
+          : new DOMException("Chunk upload aborted", "AbortError"),
+      );
+      return;
+    }
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(
+        signal.reason instanceof Error
+          ? signal.reason
+          : new DOMException("Chunk upload aborted", "AbortError"),
+      );
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", onAbort);
+      resolve();
+    }, delayMs);
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+/**
  * Dispatches chunk uploads through a bounded worker pool (default 4 concurrent workers),
- * preserves strict `0..totalChunks-1` receipt ordering regardless of completion order,
- * reports monotonic completion counts, and aborts all in-flight requests on the first error.
+ * skips chunks already present in `initialReceipts`, retries transient per-chunk failures
+ * with exponential backoff without interrupting healthy sibling workers, preserves strict
+ * `0..totalChunks-1` receipt ordering regardless of completion order, reports monotonic
+ * completion counts with incremental receipts, and aborts in-flight requests on external
+ * cancellation or non-retryable / retry-exhausted failure.
  */
 export async function uploadChunksConcurrently<TResult = string>(
   options: UploadChunksConcurrentlyOptions<TResult>,
 ): Promise<TResult[]> {
-  const { slices, uploadChunk, onChunkComplete } = options;
+  const { slices, uploadChunk, onChunkComplete, onChunkRetry } = options;
   if (slices.length === 0) return [];
 
   const rawConcurrency = options.concurrency ?? CHUNK_UPLOAD_CONCURRENCY;
@@ -254,7 +364,24 @@ export async function uploadChunksConcurrently<TResult = string>(
     Number.isFinite(rawConcurrency) && rawConcurrency >= 1
       ? Math.floor(rawConcurrency)
       : CHUNK_UPLOAD_CONCURRENCY;
-  const workerCount = Math.min(slices.length, normalizedConcurrency);
+
+  const rawMaxRetries = options.maxRetries ?? DEFAULT_CHUNK_MAX_RETRIES;
+  const maxRetries =
+    Number.isFinite(rawMaxRetries) && rawMaxRetries >= 0
+      ? Math.floor(rawMaxRetries)
+      : DEFAULT_CHUNK_MAX_RETRIES;
+  const baseRetryDelayMs =
+    typeof options.baseRetryDelayMs === "number" &&
+    Number.isFinite(options.baseRetryDelayMs) &&
+    options.baseRetryDelayMs >= 0
+      ? options.baseRetryDelayMs
+      : DEFAULT_CHUNK_RETRY_BASE_DELAY_MS;
+  const maxRetryDelayMs =
+    typeof options.maxRetryDelayMs === "number" &&
+    Number.isFinite(options.maxRetryDelayMs) &&
+    options.maxRetryDelayMs >= 0
+      ? options.maxRetryDelayMs
+      : DEFAULT_CHUNK_RETRY_MAX_DELAY_MS;
 
   const controller = new AbortController();
   const externalSignal = options.signal;
@@ -273,37 +400,92 @@ export async function uploadChunksConcurrently<TResult = string>(
   }
 
   const receipts = new Array<TResult>(slices.length);
-  let nextIndex = 0;
+  const completedMask = new Array<boolean>(slices.length).fill(false);
   let completedCount = 0;
+
+  if (options.initialReceipts) {
+    for (let i = 0; i < slices.length; i += 1) {
+      const existing = Array.isArray(options.initialReceipts)
+        ? options.initialReceipts[i]
+        : (options.initialReceipts as Readonly<Record<number, TResult>>)[i];
+      if (existing !== undefined) {
+        receipts[i] = existing;
+        completedMask[i] = true;
+        completedCount += 1;
+      }
+    }
+  }
+
+  const pendingIndices: number[] = [];
+  for (let i = 0; i < slices.length; i += 1) {
+    if (!completedMask[i]) {
+      pendingIndices.push(i);
+    }
+  }
+
+  if (pendingIndices.length === 0) {
+    externalSignal?.removeEventListener("abort", onExternalAbort);
+    return receipts;
+  }
+
+  const workerCount = Math.min(pendingIndices.length, normalizedConcurrency);
+  let nextQueuePos = 0;
   let hasFailed = false;
   let firstError: unknown = null;
 
   const runWorker = async (): Promise<void> => {
     while (!hasFailed && !controller.signal.aborted) {
-      const chunkIndex = nextIndex;
-      if (chunkIndex >= slices.length) return;
-      nextIndex += 1;
+      const queuePos = nextQueuePos;
+      if (queuePos >= pendingIndices.length) return;
+      nextQueuePos += 1;
+      const chunkIndex = pendingIndices[queuePos];
 
-      try {
-        const receipt = await uploadChunk({
-          slice: slices[chunkIndex],
-          chunkIndex,
-          totalChunks: slices.length,
-          signal: controller.signal,
-        });
+      for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
         if (hasFailed || controller.signal.aborted) {
           return;
         }
-        receipts[chunkIndex] = receipt;
-        completedCount += 1;
-        onChunkComplete?.(completedCount, slices.length, chunkIndex);
-      } catch (err) {
-        if (!hasFailed) {
-          hasFailed = true;
-          firstError = err;
-          controller.abort(err);
+        try {
+          const receipt = await uploadChunk({
+            slice: slices[chunkIndex],
+            chunkIndex,
+            totalChunks: slices.length,
+            signal: controller.signal,
+          });
+          if (hasFailed || controller.signal.aborted) {
+            return;
+          }
+          receipts[chunkIndex] = receipt;
+          completedMask[chunkIndex] = true;
+          completedCount += 1;
+          onChunkComplete?.(completedCount, slices.length, chunkIndex, receipt);
+          break;
+        } catch (err) {
+          if (controller.signal.aborted || externalSignal?.aborted) {
+            return;
+          }
+          if (attempt < maxRetries && isRetryableChunkUploadError(err)) {
+            const delayMs = Math.min(maxRetryDelayMs, baseRetryDelayMs * 2 ** attempt);
+            onChunkRetry?.({
+              chunkIndex,
+              attempt: attempt + 1,
+              maxRetries,
+              delayMs,
+              error: err,
+            });
+            try {
+              await sleepWithAbort(delayMs, controller.signal);
+            } catch {
+              return;
+            }
+            continue;
+          }
+          if (!hasFailed) {
+            hasFailed = true;
+            firstError = err;
+            controller.abort(err);
+          }
+          return;
         }
-        return;
       }
     }
   };
@@ -314,6 +496,11 @@ export async function uploadChunksConcurrently<TResult = string>(
     externalSignal?.removeEventListener("abort", onExternalAbort);
   }
 
+  if (externalSignal?.aborted) {
+    throw externalSignal.reason instanceof Error
+      ? externalSignal.reason
+      : new DOMException("Chunk upload aborted", "AbortError");
+  }
   if (hasFailed) {
     throw firstError;
   }
@@ -324,4 +511,418 @@ export async function uploadChunksConcurrently<TResult = string>(
   }
 
   return receipts;
+}
+
+/**
+ * Generates a unique uploadId compatible with server chunk-staging validation (`/^[A-Za-z0-9_-]{8,64}$/`).
+ */
+export function createChunkUploadId(): string {
+  const randomHex = Array.from(crypto.getRandomValues(new Uint8Array(12)))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+  return `up_${Date.now().toString(36)}_${randomHex}`;
+}
+
+export interface ChunkSessionFingerprint {
+  githubId: number;
+  totalSha256: string;
+  totalSize: number;
+  totalChunks: number;
+}
+
+export interface CachedChunkSession extends ChunkSessionFingerprint {
+  version: 1;
+  uploadId: string;
+  receipts: Record<number, string>;
+  expiresAtMs: number;
+  updatedAtMs: number;
+}
+
+const memoryChunkSessions = new Map<string, CachedChunkSession>();
+
+/** Clears the in-memory chunk session cache (useful for isolated unit tests). */
+export function clearMemoryChunkSessionsForTest(): void {
+  memoryChunkSessions.clear();
+}
+
+export function buildChunkSessionKey(fp: ChunkSessionFingerprint): string {
+  return `${fp.githubId}:${fp.totalSha256}:${fp.totalSize}:${fp.totalChunks}`;
+}
+
+/**
+ * Extracts the `exp` timestamp (in ms) from an HMAC-sealed chunk receipt payload (`chunk1.<b64url>.<sig>`)
+ * without performing server-side signature verification. Returns null if malformed.
+ */
+export function readReceiptExpiryMs(receipt: string): number | null {
+  if (typeof receipt !== "string") return null;
+  const parts = receipt.split(".");
+  if (parts.length !== 3 || parts[0] !== "chunk1") return null;
+  try {
+    const base64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const padded = base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), "=");
+    const jsonStr =
+      typeof atob === "function" ? atob(padded) : Buffer.from(padded, "base64").toString("utf8");
+    const parsed = JSON.parse(jsonStr) as { exp?: unknown };
+    if (typeof parsed.exp === "number" && Number.isFinite(parsed.exp) && parsed.exp > 0) {
+      return parsed.exp * 1000;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function getDefaultSessionStorage(): Storage | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return window.sessionStorage;
+  } catch {
+    return null;
+  }
+}
+
+function readStoredChunkSessionMap(storage: Storage | null): Record<string, CachedChunkSession> {
+  if (!storage) return {};
+  try {
+    const raw = storage.getItem(CHUNK_SESSION_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+      return {};
+    }
+    return parsed as Record<string, CachedChunkSession>;
+  } catch {
+    return {};
+  }
+}
+
+function writeStoredChunkSessionMap(
+  storage: Storage | null,
+  map: Record<string, CachedChunkSession>,
+): void {
+  if (!storage) return;
+  try {
+    const entries = Object.entries(map);
+    if (entries.length === 0) {
+      storage.removeItem(CHUNK_SESSION_STORAGE_KEY);
+      return;
+    }
+    if (entries.length > MAX_STORED_CHUNK_SESSIONS) {
+      entries.sort((a, b) => (b[1]?.updatedAtMs ?? 0) - (a[1]?.updatedAtMs ?? 0));
+      entries.length = MAX_STORED_CHUNK_SESSIONS;
+    }
+    storage.setItem(CHUNK_SESSION_STORAGE_KEY, JSON.stringify(Object.fromEntries(entries)));
+  } catch {
+    // Ignore storage quota / privacy-mode errors; memory cache remains active.
+  }
+}
+
+export function isChunkSessionUsable(
+  session: CachedChunkSession | null | undefined,
+  options?: { nowMs?: number; expiryBufferMs?: number },
+): session is CachedChunkSession {
+  if (!session || session.version !== 1) return false;
+  if (typeof session.uploadId !== "string" || session.uploadId.length < 8) return false;
+  if (
+    typeof session.githubId !== "number" ||
+    !Number.isFinite(session.githubId) ||
+    typeof session.totalChunks !== "number" ||
+    session.totalChunks < 1 ||
+    typeof session.totalSize !== "number" ||
+    session.totalSize < 1 ||
+    typeof session.totalSha256 !== "string" ||
+    session.totalSha256.length !== 64
+  ) {
+    return false;
+  }
+  if (typeof session.expiresAtMs !== "number" || !Number.isFinite(session.expiresAtMs)) {
+    return false;
+  }
+  if (typeof session.receipts !== "object" || session.receipts === null) {
+    return false;
+  }
+  const nowMs = options?.nowMs ?? Date.now();
+  const expiryBufferMs = options?.expiryBufferMs ?? CHUNK_RECEIPT_EXPIRY_BUFFER_MS;
+  return session.expiresAtMs - expiryBufferMs > nowMs;
+}
+
+/**
+ * Loads an unexpired chunk upload session for the exact `(githubId, totalSha256, totalSize, totalChunks)`
+ * fingerprint from memory or `sessionStorage`. Automatically evicts expired or near-expiry entries.
+ */
+export function loadChunkSession(
+  fingerprint: ChunkSessionFingerprint,
+  options?: { storage?: Storage | null; nowMs?: number; expiryBufferMs?: number },
+): CachedChunkSession | null {
+  const key = buildChunkSessionKey(fingerprint);
+  const storage =
+    options && "storage" in options ? (options.storage ?? null) : getDefaultSessionStorage();
+
+  const fromMemory = memoryChunkSessions.get(key);
+  if (fromMemory) {
+    if (isChunkSessionUsable(fromMemory, options)) {
+      return {
+        ...fromMemory,
+        receipts: { ...fromMemory.receipts },
+      };
+    }
+    clearChunkSession(fingerprint, { storage });
+    return null;
+  }
+
+  const storedMap = readStoredChunkSessionMap(storage);
+  const fromStorage = storedMap[key];
+  if (!fromStorage) return null;
+
+  if (
+    fromStorage.githubId !== fingerprint.githubId ||
+    fromStorage.totalSha256 !== fingerprint.totalSha256 ||
+    fromStorage.totalSize !== fingerprint.totalSize ||
+    fromStorage.totalChunks !== fingerprint.totalChunks ||
+    !isChunkSessionUsable(fromStorage, options)
+  ) {
+    clearChunkSession(fingerprint, { storage });
+    return null;
+  }
+
+  const sanitizedReceipts: Record<number, string> = {};
+  for (const [idxStr, val] of Object.entries(fromStorage.receipts)) {
+    const idx = Number(idxStr);
+    if (
+      Number.isSafeInteger(idx) &&
+      idx >= 0 &&
+      idx < fingerprint.totalChunks &&
+      typeof val === "string" &&
+      val.length > 0
+    ) {
+      sanitizedReceipts[idx] = val;
+    }
+  }
+
+  const hydrated: CachedChunkSession = {
+    ...fromStorage,
+    receipts: sanitizedReceipts,
+  };
+  memoryChunkSessions.set(key, hydrated);
+  return {
+    ...hydrated,
+    receipts: { ...hydrated.receipts },
+  };
+}
+
+/**
+ * Incrementally records a completed chunk receipt in both memory and `sessionStorage`
+ * while keeping the earliest receipt expiration timestamp for the session.
+ */
+export function saveChunkSessionReceipt(
+  fingerprint: ChunkSessionFingerprint,
+  update: { uploadId: string; chunkIndex: number; receipt: string },
+  options?: { storage?: Storage | null; nowMs?: number },
+): CachedChunkSession {
+  const key = buildChunkSessionKey(fingerprint);
+  const nowMs = options?.nowMs ?? Date.now();
+  const storage =
+    options && "storage" in options ? (options.storage ?? null) : getDefaultSessionStorage();
+
+  const existing = memoryChunkSessions.get(key) ?? readStoredChunkSessionMap(storage)[key];
+  const receiptExpMs = readReceiptExpiryMs(update.receipt) ?? nowMs + CHUNK_RECEIPT_TTL_MS;
+
+  const sameUpload = existing && existing.uploadId === update.uploadId;
+  const nextReceipts: Record<number, string> = sameUpload ? { ...existing.receipts } : {};
+  nextReceipts[update.chunkIndex] = update.receipt;
+
+  const nextExpiresAtMs =
+    sameUpload && typeof existing.expiresAtMs === "number"
+      ? Math.min(existing.expiresAtMs, receiptExpMs)
+      : receiptExpMs;
+
+  const nextSession: CachedChunkSession = {
+    version: 1,
+    githubId: fingerprint.githubId,
+    totalSha256: fingerprint.totalSha256,
+    totalSize: fingerprint.totalSize,
+    totalChunks: fingerprint.totalChunks,
+    uploadId: update.uploadId,
+    receipts: nextReceipts,
+    expiresAtMs: nextExpiresAtMs,
+    updatedAtMs: nowMs,
+  };
+
+  memoryChunkSessions.set(key, nextSession);
+  const storedMap = readStoredChunkSessionMap(storage);
+  storedMap[key] = nextSession;
+  writeStoredChunkSessionMap(storage, storedMap);
+
+  return {
+    ...nextSession,
+    receipts: { ...nextSession.receipts },
+  };
+}
+
+/**
+ * Removes a cached chunk session from both memory and `sessionStorage`.
+ */
+export function clearChunkSession(
+  fingerprint: ChunkSessionFingerprint,
+  options?: { storage?: Storage | null },
+): void {
+  const key = buildChunkSessionKey(fingerprint);
+  memoryChunkSessions.delete(key);
+  const storage =
+    options && "storage" in options ? (options.storage ?? null) : getDefaultSessionStorage();
+  if (!storage) return;
+  const storedMap = readStoredChunkSessionMap(storage);
+  if (key in storedMap) {
+    delete storedMap[key];
+    writeStoredChunkSessionMap(storage, storedMap);
+  }
+}
+
+export type SubmitOverridesSummaryDraft = Record<"zh" | "en" | "ja" | "ko", string>;
+
+export interface SubmitOverridesDraft {
+  slugOverride: string;
+  categoryOverride: string;
+  tagsInput: string;
+  authorOverride: string;
+  homepageUrl: string;
+  supportUrl: string;
+  summaryOverrides: SubmitOverridesSummaryDraft;
+}
+
+export const EMPTY_SUBMIT_OVERRIDES_DRAFT: SubmitOverridesDraft = {
+  slugOverride: "",
+  categoryOverride: "",
+  tagsInput: "",
+  authorOverride: "",
+  homepageUrl: "",
+  supportUrl: "",
+  summaryOverrides: {
+    en: "",
+    zh: "",
+    ja: "",
+    ko: "",
+  },
+};
+
+function getDefaultLocalStorage(): Storage | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+function asTrimmedDraftString(value: unknown, maxLength: number): string {
+  if (typeof value !== "string") return "";
+  return value.length > maxLength ? value.slice(0, maxLength) : value;
+}
+
+export function hasSubmitOverridesDraftContent(draft: SubmitOverridesDraft): boolean {
+  return (
+    draft.slugOverride.trim().length > 0 ||
+    draft.categoryOverride.trim().length > 0 ||
+    draft.tagsInput.trim().length > 0 ||
+    draft.authorOverride.trim().length > 0 ||
+    draft.homepageUrl.trim().length > 0 ||
+    draft.supportUrl.trim().length > 0 ||
+    draft.summaryOverrides.en.trim().length > 0 ||
+    draft.summaryOverrides.zh.trim().length > 0 ||
+    draft.summaryOverrides.ja.trim().length > 0 ||
+    draft.summaryOverrides.ko.trim().length > 0
+  );
+}
+
+/**
+ * Loads persisted text-only `OptionalOverridesPanel` draft fields from `localStorage`.
+ * Never reads or stores authentication credentials, tokens, or binary package payloads.
+ */
+export function loadSubmitOverridesDraft(options?: {
+  storage?: Storage | null;
+}): SubmitOverridesDraft | null {
+  const storage =
+    options && "storage" in options ? (options.storage ?? null) : getDefaultLocalStorage();
+  if (!storage) return null;
+  try {
+    const raw = storage.getItem(SUBMIT_OVERRIDES_DRAFT_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Record<string, unknown> | null;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return null;
+    }
+    const rawSummaries =
+      typeof parsed.summaryOverrides === "object" &&
+      parsed.summaryOverrides !== null &&
+      !Array.isArray(parsed.summaryOverrides)
+        ? (parsed.summaryOverrides as Record<string, unknown>)
+        : {};
+    const draft: SubmitOverridesDraft = {
+      slugOverride: asTrimmedDraftString(parsed.slugOverride, 64),
+      categoryOverride: asTrimmedDraftString(parsed.categoryOverride, 64),
+      tagsInput: asTrimmedDraftString(parsed.tagsInput, 512),
+      authorOverride: asTrimmedDraftString(parsed.authorOverride, 120),
+      homepageUrl: asTrimmedDraftString(parsed.homepageUrl, 512),
+      supportUrl: asTrimmedDraftString(parsed.supportUrl, 512),
+      summaryOverrides: {
+        en: asTrimmedDraftString(rawSummaries.en, 500),
+        zh: asTrimmedDraftString(rawSummaries.zh, 500),
+        ja: asTrimmedDraftString(rawSummaries.ja, 500),
+        ko: asTrimmedDraftString(rawSummaries.ko, 500),
+      },
+    };
+    return hasSubmitOverridesDraftContent(draft) ? draft : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Persists text-only `OptionalOverridesPanel` draft fields to `localStorage`,
+ * or removes the key when all fields are empty.
+ */
+export function saveSubmitOverridesDraft(
+  draft: SubmitOverridesDraft,
+  options?: { storage?: Storage | null },
+): void {
+  const storage =
+    options && "storage" in options ? (options.storage ?? null) : getDefaultLocalStorage();
+  if (!storage) return;
+  try {
+    if (!hasSubmitOverridesDraftContent(draft)) {
+      storage.removeItem(SUBMIT_OVERRIDES_DRAFT_STORAGE_KEY);
+      return;
+    }
+    const sanitized: SubmitOverridesDraft = {
+      slugOverride: asTrimmedDraftString(draft.slugOverride, 64),
+      categoryOverride: asTrimmedDraftString(draft.categoryOverride, 64),
+      tagsInput: asTrimmedDraftString(draft.tagsInput, 512),
+      authorOverride: asTrimmedDraftString(draft.authorOverride, 120),
+      homepageUrl: asTrimmedDraftString(draft.homepageUrl, 512),
+      supportUrl: asTrimmedDraftString(draft.supportUrl, 512),
+      summaryOverrides: {
+        en: asTrimmedDraftString(draft.summaryOverrides.en, 500),
+        zh: asTrimmedDraftString(draft.summaryOverrides.zh, 500),
+        ja: asTrimmedDraftString(draft.summaryOverrides.ja, 500),
+        ko: asTrimmedDraftString(draft.summaryOverrides.ko, 500),
+      },
+    };
+    storage.setItem(SUBMIT_OVERRIDES_DRAFT_STORAGE_KEY, JSON.stringify(sanitized));
+  } catch {
+    // Ignore quota / privacy-mode errors.
+  }
+}
+
+/**
+ * Clears the persisted `OptionalOverridesPanel` draft from `localStorage`.
+ */
+export function clearSubmitOverridesDraft(options?: { storage?: Storage | null }): void {
+  const storage =
+    options && "storage" in options ? (options.storage ?? null) : getDefaultLocalStorage();
+  if (!storage) return;
+  try {
+    storage.removeItem(SUBMIT_OVERRIDES_DRAFT_STORAGE_KEY);
+  } catch {
+    // Ignore storage errors.
+  }
 }

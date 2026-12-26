@@ -10,9 +10,22 @@ import {
 } from "../../lib/submissions/archive-normalizer.mjs";
 import { sealChunkReceipt, verifyChunkReceipt } from "../../lib/submissions/chunk-staging.mjs";
 import {
+  CHUNK_SESSION_STORAGE_KEY,
   CHUNK_UPLOAD_CONCURRENCY,
+  EMPTY_SUBMIT_OVERRIDES_DRAFT,
+  SUBMIT_OVERRIDES_DRAFT_STORAGE_KEY,
+  clearChunkSession,
+  clearMemoryChunkSessionsForTest,
+  clearSubmitOverridesDraft,
   filterAndCleanDirectoryEntryPath,
+  isAbortError,
+  isRetryableChunkUploadError,
+  loadChunkSession,
+  loadSubmitOverridesDraft,
   packDirectoryEntriesToZipBytes,
+  readReceiptExpiryMs,
+  saveChunkSessionReceipt,
+  saveSubmitOverridesDraft,
   sha256HexBrowser,
   sliceBytesIntoChunks,
   toArrayBufferView,
@@ -799,4 +812,324 @@ test("non-chunked multipart upload exceeding 33 MiB names the limit and chunk up
   assert.match(json.error?.message ?? "", /33 MiB/);
   assert.match(json.error?.message ?? "", /34603008/);
   assert.match(json.error?.message ?? "", /POST \/api\/submissions\/upload-chunk/);
+});
+
+function createMemoryStorage() {
+  const store = new Map();
+  return {
+    get length() {
+      return store.size;
+    },
+    key(i) {
+      return [...store.keys()][i] ?? null;
+    },
+    getItem(k) {
+      return store.has(k) ? store.get(k) : null;
+    },
+    setItem(k, v) {
+      store.set(String(k), String(v));
+    },
+    removeItem(k) {
+      store.delete(String(k));
+    },
+    clear() {
+      store.clear();
+    },
+  };
+}
+
+test("uploadChunksConcurrently: retries transient 502/429/network errors per-chunk without aborting healthy sibling workers", async () => {
+  const payload = randomBytes(8 * 1024);
+  const slices = sliceBytesIntoChunks(new Uint8Array(payload), 1024);
+  assert.equal(slices.length, 8);
+
+  const attemptsByChunk = new Map();
+  const retryEvents = [];
+  let siblingAborted = false;
+
+  const receipts = await uploadChunksConcurrently({
+    slices,
+    concurrency: 4,
+    maxRetries: 3,
+    baseRetryDelayMs: 5,
+    maxRetryDelayMs: 20,
+    uploadChunk: async ({ chunkIndex, signal }) => {
+      const attempt = (attemptsByChunk.get(chunkIndex) ?? 0) + 1;
+      attemptsByChunk.set(chunkIndex, attempt);
+
+      signal.addEventListener("abort", () => {
+        siblingAborted = true;
+      });
+
+      if (chunkIndex === 1 && attempt <= 2) {
+        const err = new Error("Bad Gateway");
+        err.status = 502;
+        throw err;
+      }
+      if (chunkIndex === 3 && attempt === 1) {
+        const err = new Error("Too Many Requests");
+        err.status = 429;
+        throw err;
+      }
+      if (chunkIndex === 5 && attempt === 1) {
+        throw new TypeError("Failed to fetch");
+      }
+
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      return `rcpt-${chunkIndex}-try${attempt}`;
+    },
+    onChunkRetry: (info) => {
+      retryEvents.push({ chunkIndex: info.chunkIndex, attempt: info.attempt });
+    },
+  });
+
+  assert.equal(siblingAborted, false, "Transient retries must not abort healthy sibling workers");
+  assert.equal(receipts.length, 8);
+  assert.equal(receipts[1], "rcpt-1-try3");
+  assert.equal(receipts[3], "rcpt-3-try2");
+  assert.equal(receipts[5], "rcpt-5-try2");
+  assert.equal(receipts[0], "rcpt-0-try1");
+  assert.equal(retryEvents.length, 4);
+  assert.equal(isRetryableChunkUploadError(Object.assign(new Error("502"), { status: 502 })), true);
+  assert.equal(isRetryableChunkUploadError(Object.assign(new Error("429"), { status: 429 })), true);
+  assert.equal(isRetryableChunkUploadError(new TypeError("Network down")), true);
+  assert.equal(
+    isRetryableChunkUploadError(Object.assign(new Error("422"), { status: 422 })),
+    false,
+  );
+  assert.equal(isRetryableChunkUploadError(new DOMException("Aborted", "AbortError")), false);
+});
+
+test("uploadChunksConcurrently: external AbortSignal aborts in-flight uploads and preserves completed receipts for resumption", async () => {
+  const payload = randomBytes(6 * 1024);
+  const slices = sliceBytesIntoChunks(new Uint8Array(payload), 1024);
+
+  const externalController = new AbortController();
+  const savedReceipts = {};
+  const abortedChunks = [];
+
+  await assert.rejects(
+    () =>
+      uploadChunksConcurrently({
+        slices,
+        concurrency: 2,
+        maxRetries: 2,
+        baseRetryDelayMs: 5,
+        signal: externalController.signal,
+        uploadChunk: ({ chunkIndex, signal }) =>
+          new Promise((resolve, reject) => {
+            if (chunkIndex < 2) {
+              setTimeout(() => resolve(`first-pass-${chunkIndex}`), 5);
+              return;
+            }
+            const onAbort = () => {
+              abortedChunks.push(chunkIndex);
+              reject(new DOMException("Aborted", "AbortError"));
+            };
+            if (signal.aborted) {
+              onAbort();
+              return;
+            }
+            signal.addEventListener("abort", onAbort, { once: true });
+            const timer = setTimeout(() => {
+              signal.removeEventListener("abort", onAbort);
+              resolve(`first-pass-${chunkIndex}`);
+            }, 500);
+            signal.addEventListener("abort", () => clearTimeout(timer), { once: true });
+          }),
+        onChunkComplete: (completed, _total, chunkIndex, receipt) => {
+          savedReceipts[chunkIndex] = receipt;
+          if (completed === 2) {
+            setTimeout(() => externalController.abort(), 15);
+          }
+        },
+      }),
+    (err) => isAbortError(err),
+  );
+
+  assert.deepEqual(savedReceipts, {
+    0: "first-pass-0",
+    1: "first-pass-1",
+  });
+  assert.ok(abortedChunks.length >= 1, "In-flight chunks should be aborted on external cancel");
+
+  // Resume using savedReceipts: chunks 0 and 1 must NOT be uploaded again
+  const resumedUploads = [];
+  const completionCounts = [];
+  const finalReceipts = await uploadChunksConcurrently({
+    slices,
+    concurrency: 2,
+    initialReceipts: savedReceipts,
+    uploadChunk: async ({ chunkIndex }) => {
+      resumedUploads.push(chunkIndex);
+      return `second-pass-${chunkIndex}`;
+    },
+    onChunkComplete: (completed, total) => {
+      completionCounts.push({ completed, total });
+    },
+  });
+
+  assert.deepEqual(
+    [...resumedUploads].sort((a, b) => a - b),
+    [2, 3, 4, 5],
+  );
+  assert.deepEqual(finalReceipts, [
+    "first-pass-0",
+    "first-pass-1",
+    "second-pass-2",
+    "second-pass-3",
+    "second-pass-4",
+    "second-pass-5",
+  ]);
+  assert.deepEqual(completionCounts, [
+    { completed: 3, total: 6 },
+    { completed: 4, total: 6 },
+    { completed: 5, total: 6 },
+    { completed: 6, total: 6 },
+  ]);
+});
+
+test("chunk session persistence: caches incremental receipts across memory and sessionStorage, isolates users, and evicts near-expiry sessions", () => {
+  clearMemoryChunkSessionsForTest();
+  const storage = createMemoryStorage();
+  const baseMs = 1_700_000_000_000;
+  const fpUserA = {
+    githubId: 1001,
+    totalSha256: "a".repeat(64),
+    totalSize: 10 * 1024 * 1024,
+    totalChunks: 4,
+  };
+  const fpUserB = {
+    ...fpUserA,
+    githubId: 2002,
+  };
+
+  const receipt0 = sealChunkReceipt(
+    {
+      githubId: 1001,
+      uploadId: "up_resume_12345678",
+      chunkIndex: 0,
+      totalChunks: 4,
+      chunkSize: 3 * 1024 * 1024,
+      chunkSha256: "b".repeat(64),
+      blobSha: "c".repeat(40),
+    },
+    TEST_SESSION_SECRET,
+    { nowMs: baseMs },
+  );
+  assert.equal(readReceiptExpiryMs(receipt0), (Math.floor(baseMs / 1000) + 30 * 60) * 1000);
+
+  saveChunkSessionReceipt(
+    fpUserA,
+    { uploadId: "up_resume_12345678", chunkIndex: 0, receipt: receipt0 },
+    { storage, nowMs: baseMs },
+  );
+  assert.ok(storage.getItem(CHUNK_SESSION_STORAGE_KEY));
+
+  // Clear in-memory cache to simulate page refresh -> reload from sessionStorage
+  clearMemoryChunkSessionsForTest();
+  const restored = loadChunkSession(fpUserA, { storage, nowMs: baseMs + 60_000 });
+  assert.ok(restored);
+  assert.equal(restored.uploadId, "up_resume_12345678");
+  assert.equal(restored.receipts[0], receipt0);
+
+  // Different authenticated user must NOT see user A's cached session
+  assert.equal(loadChunkSession(fpUserB, { storage, nowMs: baseMs + 60_000 }), null);
+
+  // Near-expiry (within 2-minute buffer of 30-minute TTL) must auto-evict and return null
+  const nearExpiryMs = baseMs + 29 * 60 * 1000;
+  assert.equal(loadChunkSession(fpUserA, { storage, nowMs: nearExpiryMs }), null);
+  assert.equal(storage.getItem(CHUNK_SESSION_STORAGE_KEY), null);
+
+  // Explicit clearChunkSession removes entry
+  saveChunkSessionReceipt(
+    fpUserA,
+    { uploadId: "up_resume_99999999", chunkIndex: 1, receipt: receipt0 },
+    { storage, nowMs: baseMs },
+  );
+  clearChunkSession(fpUserA, { storage });
+  assert.equal(loadChunkSession(fpUserA, { storage, nowMs: baseMs }), null);
+});
+
+test("overrides draft persistence: saves/restores text-only metadata fields, clears on empty or explicit clear, and ignores corrupt storage", () => {
+  const storage = createMemoryStorage();
+  const sampleDraft = {
+    slugOverride: "my-awesome-plugin",
+    categoryOverride: "workflow",
+    tagsInput: "live2d, automation",
+    authorOverride: "Alice Studio",
+    homepageUrl: "https://example.com/plugin",
+    supportUrl: "https://example.com/plugin/issues",
+    summaryOverrides: {
+      en: "English summary",
+      zh: "中文简介",
+      ja: "日本語の概要",
+      ko: "한국어 요약",
+    },
+  };
+
+  saveSubmitOverridesDraft(sampleDraft, { storage });
+  const raw = storage.getItem(SUBMIT_OVERRIDES_DRAFT_STORAGE_KEY);
+  assert.ok(raw);
+  assert.deepEqual(loadSubmitOverridesDraft({ storage }), sampleDraft);
+
+  // Saving an all-empty draft removes the key
+  saveSubmitOverridesDraft(EMPTY_SUBMIT_OVERRIDES_DRAFT, { storage });
+  assert.equal(storage.getItem(SUBMIT_OVERRIDES_DRAFT_STORAGE_KEY), null);
+  assert.equal(loadSubmitOverridesDraft({ storage }), null);
+
+  // Corrupt JSON fails gracefully
+  storage.setItem(SUBMIT_OVERRIDES_DRAFT_STORAGE_KEY, "{bad-json");
+  assert.equal(loadSubmitOverridesDraft({ storage }), null);
+
+  // Explicit clear removes the key
+  saveSubmitOverridesDraft(sampleDraft, { storage });
+  clearSubmitOverridesDraft({ storage });
+  assert.equal(storage.getItem(SUBMIT_OVERRIDES_DRAFT_STORAGE_KEY), null);
+});
+
+test("uploadChunksConcurrently: exhausts retries on persistent 502 error, aborts remaining workers, and surfaces error", async () => {
+  const payload = randomBytes(6 * 1024);
+  const slices = sliceBytesIntoChunks(new Uint8Array(payload), 1024);
+
+  let chunk0Attempts = 0;
+  const abortedSiblings = [];
+  const persistentError = Object.assign(new Error("Upstream 502"), { status: 502 });
+
+  await assert.rejects(
+    () =>
+      uploadChunksConcurrently({
+        slices,
+        concurrency: 3,
+        maxRetries: 2,
+        baseRetryDelayMs: 5,
+        maxRetryDelayMs: 10,
+        uploadChunk: ({ chunkIndex, signal }) =>
+          new Promise((resolve, reject) => {
+            if (chunkIndex === 0) {
+              chunk0Attempts += 1;
+              setTimeout(() => reject(persistentError), 5);
+              return;
+            }
+            const onAbort = () => {
+              abortedSiblings.push(chunkIndex);
+              reject(new DOMException("Aborted", "AbortError"));
+            };
+            if (signal.aborted) {
+              onAbort();
+              return;
+            }
+            signal.addEventListener("abort", onAbort, { once: true });
+            const timer = setTimeout(() => {
+              signal.removeEventListener("abort", onAbort);
+              resolve(`rcpt-${chunkIndex}`);
+            }, 500);
+            signal.addEventListener("abort", () => clearTimeout(timer), { once: true });
+          }),
+      }),
+    (err) => err === persistentError,
+  );
+
+  assert.equal(chunk0Attempts, 3, "Initial attempt + 2 retries = 3 total attempts");
+  assert.ok(abortedSiblings.length >= 1, "Sibling workers must abort once retries are exhausted");
 });

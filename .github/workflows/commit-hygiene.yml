@@ -1,4 +1,4 @@
-# Commit hygiene: central AI coding agent co-author trailer check.
+# Commit hygiene: central AI coding agent identity check (Author, Committer, and Co-authored-by trailers).
 # Calls the pinned reusable workflow in turboism/Turboism with no path filters.
 
 name: Commit hygiene
@@ -18,4 +18,4 @@ concurrency:
 jobs:
   commit-hygiene:
     name: Commit hygiene
-    uses: turboism/Turboism/.github/workflows/reusable-commit-hygiene.yml@74abb310ca00cc6bc81147c3c212ddf3e46dc07b
+    uses: turboism/Turboism/.github/workflows/reusable-commit-hygiene.yml@84a790319a5fd04b25be2d9783e6d927b1855446

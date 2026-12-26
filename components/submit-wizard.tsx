@@ -39,6 +39,11 @@ import { PublisherSignInGate } from "@/components/publisher-sign-in-gate";
 import { usePublisherAuthSession } from "@/components/use-publisher-auth-session";
 import { StatusBanner } from "@/components/ui/status-banner";
 import {
+  PluginMediaManager,
+  serializeMediaManifestForApi,
+} from "@/components/plugin-media-manager";
+import type { PluginMediaItem, PluginMediaManifest } from "@/lib/directory-view.d.mts";
+import {
   PUBLISHER_SUMMARY_LOCALES,
   type EligibleRepositoryRelease,
   type PreflightIssue,
@@ -266,6 +271,10 @@ export function SubmitWizard() {
     zh: "",
     ja: "",
     ko: "",
+  });
+  const [mediaDraft, setMediaDraft] = useState<PluginMediaManifest>({
+    cover: null,
+    screenshots: [],
   });
 
   const [step, setStep] = useState<1 | 2>(1);
@@ -567,6 +576,7 @@ export function SubmitWizard() {
       .split(/[,，\s]+/)
       .map((s) => s.trim().toLowerCase())
       .filter(Boolean);
+    const hasMedia = Boolean(mediaDraft.cover || mediaDraft.screenshots.length > 0);
     return {
       slug: slugOverride.trim() || undefined,
       category: mode === "upload" ? categoryOverride.trim() || undefined : undefined,
@@ -576,6 +586,7 @@ export function SubmitWizard() {
       supportUrl: supportUrl.trim() || undefined,
       summaryOverrides:
         Object.keys(cleanSummaryOverrides).length > 0 ? cleanSummaryOverrides : undefined,
+      media: hasMedia ? serializeMediaManifestForApi(mediaDraft) : undefined,
     };
   };
 
@@ -926,6 +937,7 @@ export function SubmitWizard() {
     setSubmitResult(null);
     setSubmitError(null);
     setAcknowledged(false);
+    setMediaDraft({ cover: null, screenshots: [] });
   };
 
   const returnPath = repoQueryParam
@@ -1227,6 +1239,8 @@ export function SubmitWizard() {
                       onSupportUrlChange={setSupportUrl}
                       summaryOverrides={summaryOverrides}
                       onSummaryOverridesChange={setSummaryOverrides}
+                      media={mediaDraft}
+                      onMediaChange={setMediaDraft}
                     />
 
                     {preflightError && (
@@ -1480,6 +1494,8 @@ export function SubmitWizard() {
                             onSupportUrlChange={setSupportUrl}
                             summaryOverrides={summaryOverrides}
                             onSummaryOverridesChange={setSummaryOverrides}
+                            media={mediaDraft}
+                            onMediaChange={setMediaDraft}
                           />
 
                           {preflightError && (
@@ -1534,6 +1550,7 @@ export function SubmitWizard() {
               catalogLocale={catalogLocale}
               step2HeadingRef={step2HeadingRef}
               submitSuccessHeadingRef={submitSuccessHeadingRef}
+              coverPreview={mediaDraft.cover}
             />
           )}
         </div>
@@ -1563,6 +1580,8 @@ export function OptionalOverridesPanel({
   onSupportUrlChange,
   summaryOverrides,
   onSummaryOverridesChange,
+  media,
+  onMediaChange,
 }: {
   categoryNames: Copy["categoryNames"];
   submitCopy: SubmitWizardCopy;
@@ -1586,6 +1605,8 @@ export function OptionalOverridesPanel({
   onSummaryOverridesChange: React.Dispatch<
     React.SetStateAction<Record<PublisherSummaryLocale, string>>
   >;
+  media?: PluginMediaManifest;
+  onMediaChange?: (next: PluginMediaManifest) => void;
 }) {
   const slugDescribedBy = ["submit-slug-override-hint", slugError ? "submit-preflight-error" : null]
     .filter(Boolean)
@@ -1732,6 +1753,12 @@ export function OptionalOverridesPanel({
           ))}
         </div>
       </fieldset>
+
+      {media && onMediaChange && (
+        <div className="pt-4 border-t border-[var(--tb-border)]">
+          <PluginMediaManager value={media} onChange={onMediaChange} />
+        </div>
+      )}
     </div>
   );
 }
@@ -1784,6 +1811,7 @@ export function Step2PreflightAndSubmit({
   catalogLocale,
   step2HeadingRef,
   submitSuccessHeadingRef,
+  coverPreview,
 }: {
   preflightResult: PreflightSuccessResponse;
   activeReadmeLocale: string;
@@ -1802,6 +1830,7 @@ export function Step2PreflightAndSubmit({
   catalogLocale: string;
   step2HeadingRef?: RefObject<HTMLHeadingElement | null>;
   submitSuccessHeadingRef?: RefObject<HTMLHeadingElement | null>;
+  coverPreview?: PluginMediaItem | null;
 }) {
   const { copy, language } = useLanguage();
   const submitCopy = getSubmitWizardCopy(language);
@@ -2221,40 +2250,54 @@ export function Step2PreflightAndSubmit({
                 <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-[var(--tb-muted)]">
                   {submitCopy.cardPreviewLabel}
                 </h3>
-                <article className="flex flex-col p-5 rounded-2xl border border-[var(--tb-border)] bg-[var(--tb-paper)]">
-                  <div className="flex flex-wrap items-center gap-2 mb-3">
-                    <span
-                      className={`inline-flex items-center rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-semibold uppercase tracking-wider ${trustBadgeClassName("reviewed-third-party")}`}
-                    >
-                      {copy.reviewed}
-                    </span>
-                    <span className="font-mono text-xs font-semibold uppercase tracking-wider text-[var(--tb-muted)]">
-                      {copy.categoryNames[preview.card.category] ?? preview.card.category}
-                    </span>
-                  </div>
-                  <h4 className="text-lg font-bold text-[var(--tb-ink)] mb-1">
-                    {localizedPreview.name}
-                  </h4>
-                  <p className="text-xs font-medium text-[var(--tb-muted)] mb-2">
-                    {copy.authorFilterLabel}:{" "}
-                    <span className="text-[var(--tb-ink)]">{preview.card.author}</span>
-                  </p>
-                  <p className="text-sm text-[var(--tb-muted)] leading-relaxed mb-4">
-                    {localizedPreview.summary}
-                  </p>
-                  <div className="flex flex-wrap gap-1.5 mb-4">
-                    {preview.card.tags.slice(0, 3).map((tag) => (
+                <article className="flex flex-col overflow-hidden rounded-2xl border border-[var(--tb-border)] bg-[var(--tb-paper)]">
+                  {coverPreview && (
+                    <div className="aspect-[16/9] w-full overflow-hidden border-b border-[var(--tb-border)] bg-[var(--tb-soft)]">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={coverPreview.url}
+                        alt={coverPreview.altText || localizedPreview.name}
+                        width={coverPreview.width}
+                        height={coverPreview.height}
+                        className="h-full w-full object-cover"
+                      />
+                    </div>
+                  )}
+                  <div className="flex flex-col p-5">
+                    <div className="flex flex-wrap items-center gap-2 mb-3">
                       <span
-                        key={tag}
-                        className="px-2 py-0.5 rounded text-[11px] font-medium bg-[var(--tb-soft)] text-[var(--tb-ink)] border border-[var(--tb-border)]"
+                        className={`inline-flex items-center rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-semibold uppercase tracking-wider ${trustBadgeClassName("reviewed-third-party")}`}
                       >
-                        {tag}
+                        {copy.reviewed}
                       </span>
-                    ))}
-                  </div>
-                  <div className="pt-3 border-t border-[var(--tb-border)] flex items-center justify-between text-xs font-mono text-[var(--tb-muted)]">
-                    <span>v{preview.card.latestVersion}</span>
-                    <span>{preview.card.license}</span>
+                      <span className="font-mono text-xs font-semibold uppercase tracking-wider text-[var(--tb-muted)]">
+                        {copy.categoryNames[preview.card.category] ?? preview.card.category}
+                      </span>
+                    </div>
+                    <h4 className="text-lg font-bold text-[var(--tb-ink)] mb-1">
+                      {localizedPreview.name}
+                    </h4>
+                    <p className="text-xs font-medium text-[var(--tb-muted)] mb-2">
+                      {copy.authorFilterLabel}:{" "}
+                      <span className="text-[var(--tb-ink)]">{preview.card.author}</span>
+                    </p>
+                    <p className="text-sm text-[var(--tb-muted)] leading-relaxed mb-4">
+                      {localizedPreview.summary}
+                    </p>
+                    <div className="flex flex-wrap gap-1.5 mb-4">
+                      {preview.card.tags.slice(0, 3).map((tag) => (
+                        <span
+                          key={tag}
+                          className="px-2 py-0.5 rounded text-[11px] font-medium bg-[var(--tb-soft)] text-[var(--tb-ink)] border border-[var(--tb-border)]"
+                        >
+                          {tag}
+                        </span>
+                      ))}
+                    </div>
+                    <div className="pt-3 border-t border-[var(--tb-border)] flex items-center justify-between text-xs font-mono text-[var(--tb-muted)]">
+                      <span>v{preview.card.latestVersion}</span>
+                      <span>{preview.card.license}</span>
+                    </div>
                   </div>
                 </article>
               </div>

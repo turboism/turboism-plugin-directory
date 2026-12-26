@@ -1988,7 +1988,7 @@ test("Neon cold-start initialization coalesces concurrent callers and batches qu
         q.query.trim().startsWith("SELECT catalog_version FROM catalog_snapshots"),
       );
 
-      assert.equal(ddlQueries.length, 7);
+      assert.equal(ddlQueries.length, 11);
       assert.equal(ownershipInserts.length, 1);
       assert.equal(ownershipInserts[0].params.length, claimCount * 8);
       assert.equal(catalogSelects.length, 0);
@@ -1997,7 +1997,7 @@ test("Neon cold-start initialization coalesces concurrent callers and batches qu
         catalogUpserts[0].query,
         /WHERE catalog_snapshots\.catalog_version < EXCLUDED\.catalog_version/,
       );
-      assert.equal(batchQueries.length, 9);
+      assert.equal(batchQueries.length, 13);
 
       // Subsequent call on the same connection string reuses the cached promise.
       const repeat = await ensureNeonStoreInitialized({
@@ -2135,7 +2135,7 @@ test("Neon cold-start initialization chunks ownership inserts over 1000 rows and
       ownershipFile: fixture.ownershipFile,
     });
     assert.equal(fallbackOk, true);
-    assert.equal(queryLog.length, 9);
+    assert.equal(queryLog.length, 13);
     const fallbackOwnership = queryLog.filter((q) =>
       q.statement.startsWith("INSERT INTO plugin_visibility"),
     );

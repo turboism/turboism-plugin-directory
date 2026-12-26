@@ -96,3 +96,13 @@ export function handleSubmissionsMetadata(
   request: Request,
   options?: SubmissionRouteOptions,
 ): Promise<Response>;
+
+export function handleSubmissionsMediaUpload(
+  request: Request,
+  options?: SubmissionRouteOptions,
+): Promise<Response>;
+
+export function handleSubmissionsMediaGet(
+  request: Request,
+  options?: SubmissionRouteOptions,
+): Promise<Response>;

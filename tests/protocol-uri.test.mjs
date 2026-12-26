@@ -140,6 +140,9 @@ function loadPluginDetailView(getActiveCopy, getActiveLang) {
         trustBadgeClassName: () => "trust-badge",
       };
     }
+    if (id === "@/components/plugin-media-gallery") {
+      return { PluginMediaGallery: () => null };
+    }
     if (id === "@/components/scroll-region") {
       return {
         ScrollRegion: ({ children, className }) =>

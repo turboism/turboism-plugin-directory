@@ -1,4 +1,5 @@
 import type { RawCatalogV2 } from "../directory-view.d.mts";
+import type { NormalizedPluginMediaManifestInput } from "../media/manifest.d.mts";
 
 export interface PluginMetadataEditPayload {
   author?: string;
@@ -7,6 +8,7 @@ export interface PluginMetadataEditPayload {
   category?: string;
   tags?: string[];
   summaryOverrides?: Record<string, string>;
+  media?: NormalizedPluginMediaManifestInput;
 }
 
 export interface EditablePluginMetadata {

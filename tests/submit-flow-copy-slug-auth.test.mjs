@@ -115,6 +115,12 @@ function makeSubmitWizardExports(getActiveLocale) {
     if (id === "@/components/use-publisher-auth-session") {
       return { usePublisherAuthSession: () => ({ session: null, loading: false, error: null }) };
     }
+    if (id === "@/components/plugin-media-manager") {
+      return {
+        PluginMediaManager: () => null,
+        serializeMediaManifestForApi: (m) => m,
+      };
+    }
     if (id === "@/components/ui/status-banner") {
       return {
         StatusBanner: ({ children, className, id: bannerId, tone }) =>

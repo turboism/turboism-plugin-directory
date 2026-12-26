@@ -1435,6 +1435,25 @@ function PluginCard({
       onPointerLeave={(event) => resetTiltVariables(event.currentTarget)}
     >
       <span className="tb-plugin-card-sheen" aria-hidden="true" />
+      {plugin.cover && (
+        <Link
+          href={detailHref}
+          tabIndex={-1}
+          aria-hidden="true"
+          className="relative aspect-video w-full overflow-hidden rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] mb-4 block"
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={plugin.cover.url}
+            alt={plugin.cover.altText || localized.name}
+            width={plugin.cover.width}
+            height={plugin.cover.height}
+            loading="lazy"
+            decoding="async"
+            className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
+          />
+        </Link>
+      )}
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 mb-2">
         {requirement && (
           <span

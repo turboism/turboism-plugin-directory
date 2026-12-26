@@ -78,10 +78,15 @@ export interface PluginJsonLdInput {
   summary: string;
   canonicalPath: string;
   recommendedVersion?: string;
+  image?: string;
+  screenshots?: string[];
 }
 
 /** Builds SoftwareApplication JSON-LD for an individual plugin detail page. */
 export function buildPluginJsonLd(plugin: PluginJsonLdInput) {
+  const screenshots = Array.isArray(plugin.screenshots)
+    ? plugin.screenshots.filter((url) => typeof url === "string" && url.trim().length > 0)
+    : [];
   return {
     "@context": "https://schema.org",
     "@type": "SoftwareApplication",
@@ -91,6 +96,8 @@ export function buildPluginJsonLd(plugin: PluginJsonLdInput) {
     applicationCategory: "DeveloperApplication",
     operatingSystem: "Windows, macOS",
     ...(plugin.recommendedVersion ? { softwareVersion: plugin.recommendedVersion } : {}),
+    ...(plugin.image ? { image: plugin.image } : {}),
+    ...(screenshots.length > 0 ? { screenshot: screenshots } : {}),
     isPartOf: {
       "@type": "CollectionPage",
       name: SITE_NAME,

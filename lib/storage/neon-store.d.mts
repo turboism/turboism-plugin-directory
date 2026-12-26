@@ -3,7 +3,8 @@ import type {
   EditablePluginMetadata,
   PluginMetadataEditPayload,
 } from "../submissions/metadata-edit.d.mts";
-import type { RawCatalogV2 } from "../directory-view.d.mts";
+import type { PluginMediaItem, PluginMediaManifest, RawCatalogV2 } from "../directory-view.d.mts";
+import type { NormalizedPluginMediaManifestInput } from "../media/manifest.d.mts";
 
 export interface NeonStoreOptions {
   env?: Record<string, string | undefined>;
@@ -118,3 +119,67 @@ export function updateNeonPluginMetadata(params: {
   trustedKeysFile?: string;
   ownershipFile?: string;
 }): Promise<NeonMetadataUpdateResult>;
+
+export interface LoadedPluginMediaBlob {
+  mediaId: string;
+  contentType: string;
+  sha256: string;
+  byteSize: number;
+  bytes: Buffer;
+}
+
+export interface SavePluginMediaManifestResult {
+  ok: true;
+  changed: boolean;
+  pluginId: string;
+  media: PluginMediaManifest;
+}
+
+export function resetNeonMediaCacheForTest(): void;
+export function resetMemoryMediaForTest(): void;
+
+export function storeUploadedPluginMedia(params: {
+  mediaId: string;
+  pluginId?: string | null;
+  ownerGithubId: number;
+  role?: "cover" | "screenshot";
+  contentType: string;
+  width: number;
+  height: number;
+  byteSize: number;
+  sha256: string;
+  altText?: string;
+  storageKey: string;
+  bytes: Buffer | Uint8Array;
+  env?: Record<string, string | undefined>;
+  sqlImpl?: NeonStoreOptions["sqlImpl"];
+  dir?: string;
+  trustedKeysFile?: string;
+  ownershipFile?: string;
+}): Promise<PluginMediaItem>;
+
+export function loadPluginMediaBlob(
+  mediaId: string,
+  options?: NeonStoreOptions,
+): Promise<LoadedPluginMediaBlob | null>;
+
+export function loadPluginMedia(
+  pluginId: string,
+  options?: NeonStoreOptions,
+): Promise<PluginMediaManifest>;
+
+export function loadPluginMediaMap(
+  options?: NeonStoreOptions,
+): Promise<Record<string, PluginMediaManifest>>;
+
+export function savePluginMediaManifest(params: {
+  pluginId: string;
+  ownerGithubId: number;
+  media: NormalizedPluginMediaManifestInput;
+  requireClaimedOwnership?: boolean;
+  env?: Record<string, string | undefined>;
+  sqlImpl?: NeonStoreOptions["sqlImpl"];
+  dir?: string;
+  trustedKeysFile?: string;
+  ownershipFile?: string;
+}): Promise<SavePluginMediaManifestResult>;

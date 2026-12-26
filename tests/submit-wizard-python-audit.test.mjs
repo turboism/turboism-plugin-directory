@@ -150,6 +150,12 @@ function loadStep2PreflightAndSubmit(getActiveCopy, getActiveLocale, i18nModules
         resolveSubmissionErrorMessage: (m) => m,
       };
     }
+    if (id === "@/components/plugin-media-manager") {
+      return {
+        PluginMediaManager: () => null,
+        serializeMediaManifestForApi: (m) => m,
+      };
+    }
     if (id === "@/lib/base-path.mjs") {
       return { withBasePath: (p) => p };
     }

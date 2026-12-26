@@ -60,6 +60,8 @@ export async function generateMetadata({
       ? `${BASE_PATH}/${detail.plugin.slug}`
       : `${BASE_PATH}${resolvePluginPublicRoutePath(detail.plugin, detail.verifiedOwnerLogin ?? segments[0])}`;
   const displayTitle = `${detail.plugin.name} · ${SHORT_SITE_NAME}`;
+  const previewImage = detail.plugin.media?.cover ?? detail.plugin.media?.screenshots?.[0] ?? null;
+  const previewImageUrl = previewImage ? `${SITE_ORIGIN}${previewImage.url}` : null;
   return {
     title: detail.plugin.name,
     description: detail.plugin.summary,
@@ -70,11 +72,24 @@ export async function generateMetadata({
       title: displayTitle,
       description: detail.plugin.summary,
       url: `${SITE_ORIGIN}${canonicalPath}`,
+      ...(previewImage && previewImageUrl
+        ? {
+            images: [
+              {
+                url: previewImageUrl,
+                width: previewImage.width,
+                height: previewImage.height,
+                alt: previewImage.altText || detail.plugin.name,
+              },
+            ],
+          }
+        : {}),
     },
     twitter: {
-      card: "summary",
+      card: previewImageUrl ? "summary_large_image" : "summary",
       title: displayTitle,
       description: detail.plugin.summary,
+      ...(previewImageUrl ? { images: [previewImageUrl] } : {}),
     },
   };
 }
@@ -99,12 +114,18 @@ export default async function PluginDetailPage({ params }: { params: Promise<Plu
     segments.length === 1
       ? `${BASE_PATH}/${plugin.slug}`
       : `${BASE_PATH}${resolvePluginPublicRoutePath(plugin, verifiedOwnerLogin ?? segments[0])}`;
+  const primaryImage = plugin.media?.cover ?? plugin.media?.screenshots?.[0] ?? null;
+  const screenshotUrls = (plugin.media?.screenshots ?? []).map(
+    (item) => `${SITE_ORIGIN}${item.url}`,
+  );
   const pluginJsonLd = serializeJsonLd(
     buildPluginJsonLd({
       name: plugin.name,
       summary: plugin.summary,
       canonicalPath,
       recommendedVersion: plugin.recommendedVersion,
+      ...(primaryImage ? { image: `${SITE_ORIGIN}${primaryImage.url}` } : {}),
+      ...(screenshotUrls.length > 0 ? { screenshots: screenshotUrls } : {}),
     }),
   );
 

@@ -79,6 +79,21 @@ export interface PluginReleaseEntry {
   requiresPython?: string;
 }
 
+export interface PluginMediaItem {
+  mediaId: string;
+  url: string;
+  contentType: string;
+  width: number;
+  height: number;
+  sha256: string;
+  altText: string;
+}
+
+export interface PluginMediaManifest {
+  cover: PluginMediaItem | null;
+  screenshots: PluginMediaItem[];
+}
+
 export interface PluginEntry {
   id: string;
   slug: string;
@@ -123,6 +138,7 @@ export interface PluginEntry {
   checksum: string;
   verification: VerificationState;
   warning?: string;
+  media?: PluginMediaManifest;
 }
 
 export interface DirectorySnapshot {

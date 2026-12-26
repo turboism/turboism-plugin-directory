@@ -214,13 +214,18 @@ export function PublisherDashboard() {
             entry.pluginId === pluginId
               ? {
                   ...entry,
-                  author: payload.metadata.author,
-                  repository: payload.metadata.repository,
-                  support: payload.metadata.support,
-                  summary: payload.metadata.summary,
-                  category: payload.metadata.category,
-                  tags: payload.metadata.tags,
-                  localizations: payload.metadata.localizations,
+                  ...(payload.metadata
+                    ? {
+                        author: payload.metadata.author,
+                        repository: payload.metadata.repository,
+                        support: payload.metadata.support,
+                        summary: payload.metadata.summary,
+                        category: payload.metadata.category,
+                        tags: payload.metadata.tags,
+                        localizations: payload.metadata.localizations,
+                      }
+                    : {}),
+                  ...(payload.media !== undefined ? { media: payload.media } : {}),
                 }
               : entry,
           ),
@@ -237,7 +242,7 @@ export function PublisherDashboard() {
       setEditingPlugin(null);
       router.refresh();
     },
-    [copy, router],
+    [dashboardCopy, router],
   );
 
   useEffect(() => {

@@ -308,7 +308,7 @@ test("directory view preserves reviewed-third-party trust, forwards permissions,
   try {
     const permissions = [
       {
-        id: "dev.turboism.permission.network",
+        id: "turboism.network.fetch",
         scope: "application",
         reason: "Sync presets over HTTPS.",
       },

@@ -828,3 +828,65 @@ test("codePointLength matches spread code-point count for emojis and lone surrog
     );
   }
 });
+
+test("catalog validatePermission accepts newly added canonical SDK permissions and rejects unknown IDs", () => {
+  const accepted = validateParsedCatalog(
+    makeCatalog({
+      plugins: [
+        makePlugin({
+          releases: [
+            makeRelease({
+              permissions: [
+                {
+                  id: "turboism.cubism.project.intercept",
+                  scope: "application",
+                  reason: "Intercept project lifecycle.",
+                },
+                {
+                  id: "turboism.ui.dialog.automate",
+                  scope: "application",
+                  reason: "Automate confirmation dialog.",
+                },
+                {
+                  id: "turboism.action.invocation.observe",
+                  scope: "application",
+                  reason: "Observe action invocations.",
+                },
+              ],
+            }),
+          ],
+        }),
+      ],
+    }),
+  );
+  assert.equal(accepted.ok, true, JSON.stringify(accepted.errors));
+
+  const rejected = validateParsedCatalog(
+    makeCatalog({
+      plugins: [
+        makePlugin({
+          releases: [
+            makeRelease({
+              permissions: [
+                {
+                  id: "turboism.cubism.unknown.read",
+                  scope: "application",
+                  reason: "Unknown permission.",
+                },
+              ],
+            }),
+          ],
+        }),
+      ],
+    }),
+  );
+  assert.equal(rejected.ok, false);
+  assert.ok(
+    rejected.errors.some(
+      (issue) =>
+        issue.path.endsWith(".permissions[0].id") &&
+        issue.message.includes("turboism.cubism.unknown.read"),
+    ),
+    JSON.stringify(rejected.errors),
+  );
+});

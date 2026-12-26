@@ -14,6 +14,8 @@
     "test:catalog": "node --test tests/catalog-v2/validate.test.mjs tests/catalog-v2/query.test.mjs tests/catalog-v2/sign-verify.test.mjs tests/catalog-v2/jar-inspect.test.mjs tests/catalog-v2/ingest-official-release.test.mjs tests/catalog-v2/publish.test.mjs tests/catalog-v2/openapi.test.mjs tests/catalog-v2/directory.test.mjs",
     "test:http:catalog": "node --test tests/catalog-v2/http.test.mjs",
     "validate:directory": "node scripts/validate-directory.js",
+    "check:permissions": "node scripts/sync-permissions.mjs",
+    "sync:permissions": "node scripts/sync-permissions.mjs --write",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "lint": "eslint --cache --cache-location .next/cache/.eslintcache",

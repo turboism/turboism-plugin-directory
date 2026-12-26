@@ -10,7 +10,7 @@ import {
   getThirdPartyOwnerSlugParams,
 } from "@/lib/directory";
 import { loadFrameworkChannelHeads } from "@/lib/framework-channels.mjs";
-import { loadPluginMetrics } from "@/lib/storage/neon-store.mjs";
+import { loadPluginMetrics, prefetchPluginMetrics } from "@/lib/storage/neon-store.mjs";
 import { resolvePluginPublicRoutePath } from "@/lib/submissions/slug-namespace.mjs";
 import {
   BASE_PATH,
@@ -96,6 +96,7 @@ export async function generateMetadata({
 
 export default async function PluginDetailPage({ params }: { params: Promise<PluginRouteParams> }) {
   const frameworkChannelsPromise = loadFrameworkChannelHeads();
+  prefetchPluginMetrics();
   const { slug } = await params;
   const segments = Array.isArray(slug) ? slug : [];
   const detail = await resolveDetail(segments);
@@ -104,12 +105,12 @@ export default async function PluginDetailPage({ params }: { params: Promise<Plu
     notFound();
   }
 
-  const { plugin, readmeBasePath, dependencyPlugins, verifiedOwnerLogin } = detail;
+  const { plugin, generationId, readmeBasePath, dependencyPlugins, verifiedOwnerLogin } = detail;
   const [frameworkChannels, initialMetric] = await Promise.all([
     frameworkChannelsPromise,
     loadPluginMetrics(plugin.id).catch(() => ({ downloads: 0, likes: 0 })),
   ]);
-  const readmes = getPluginReadmes(plugin.id, plugin.recommendedVersion);
+  const readmes = getPluginReadmes(plugin.id, plugin.recommendedVersion, { generationId });
   const canonicalPath =
     segments.length === 1
       ? `${BASE_PATH}/${plugin.slug}`

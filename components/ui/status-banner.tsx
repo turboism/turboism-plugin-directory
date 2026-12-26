@@ -1,13 +1,14 @@
 "use client";
 
 import { X } from "lucide-react";
-import type { HTMLAttributes, ReactNode, RefObject } from "react";
+import type { HTMLAttributes, ReactNode, Ref, RefObject } from "react";
 import { IconButton } from "@/components/ui/icon-button";
 
 export type StatusBannerTone = "info" | "loading" | "success" | "warning" | "error";
 export type StatusBannerDensity = "default" | "compact";
 
 interface StatusBannerBaseProps extends HTMLAttributes<HTMLDivElement> {
+  ref?: Ref<HTMLDivElement>;
   tone: StatusBannerTone;
   children: ReactNode;
   actions?: ReactNode;
@@ -107,6 +108,7 @@ function restoreFocusAfterDismiss(
  *   and safely restores keyboard focus on the next frame to `returnFocusRef`, `fallbackFocusRef`, or `<main>`.
  */
 export function StatusBanner({
+  ref,
   tone,
   children,
   actions,
@@ -146,7 +148,7 @@ export function StatusBanner({
   };
 
   return (
-    <div role={role} className={combinedClassName} {...rest}>
+    <div ref={ref} role={role} className={combinedClassName} {...rest}>
       {hasTrailingControls ? (
         <>
           <div className="min-w-0 flex-1">{children}</div>

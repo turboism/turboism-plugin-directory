@@ -171,6 +171,15 @@ export type Copy = {
   releaseDiffRemoved: string;
   readmeUnavailable: string;
   readmeLoading: string;
+  changelogTitle: string;
+  changelogLoading: string;
+  changelogUnavailable: string;
+  changelogLoadFailed: string;
+  viewReleaseNotes: string;
+  viewReleaseNotesForVersion: string;
+  showChangelog: string;
+  hideChangelog: string;
+  changelogColumnLabel: string;
   copySha256: string;
   sha256Copied: string;
   sha256CopiedAnnouncement: string;
@@ -403,6 +412,15 @@ const copy: Record<Language, Copy> = {
     releaseDiffRemoved: "제거됨",
     readmeUnavailable: "이 버전의 문서를 불러올 수 없습니다.",
     readmeLoading: "이 버전의 문서를 불러오는 중...",
+    changelogTitle: "릴리스 노트 / 변경 로그",
+    changelogLoading: "변경 로그를 불러오는 중...",
+    changelogUnavailable: "이 버전의 인라인 변경 로그가 없습니다.",
+    changelogLoadFailed: "변경 로그를 불러오지 못했습니다.",
+    viewReleaseNotes: "Release 페이지",
+    viewReleaseNotesForVersion: "v{version} 릴리스 페이지 열기",
+    showChangelog: "변경 로그",
+    hideChangelog: "접기",
+    changelogColumnLabel: "변경 로그",
     copySha256: "SHA-256 복사",
     sha256Copied: "복사됨",
     sha256CopiedAnnouncement: "SHA-256 체크섬이 클립보드에 복사되었습니다.",
@@ -686,6 +704,15 @@ const copy: Record<Language, Copy> = {
     releaseDiffRemoved: "Removed",
     readmeUnavailable: "Documentation is unavailable for this version.",
     readmeLoading: "Loading documentation for this version...",
+    changelogTitle: "Release Notes & Changelog",
+    changelogLoading: "Loading release notes...",
+    changelogUnavailable: "No inline release notes for this version.",
+    changelogLoadFailed: "Failed to load release notes.",
+    viewReleaseNotes: "Release Notes",
+    viewReleaseNotesForVersion: "Open release notes for v{version}",
+    showChangelog: "Notes",
+    hideChangelog: "Hide",
+    changelogColumnLabel: "Release Notes",
     copySha256: "Copy SHA-256",
     sha256Copied: "Copied",
     sha256CopiedAnnouncement: "SHA-256 checksum copied to clipboard.",
@@ -964,6 +991,15 @@ const copy: Record<Language, Copy> = {
     releaseDiffRemoved: "移除",
     readmeUnavailable: "此版本文档暂不可用。",
     readmeLoading: "正在加载此版本的文档...",
+    changelogTitle: "版本更新日志",
+    changelogLoading: "正在加载更新日志...",
+    changelogUnavailable: "此版本暂无内联更新日志。",
+    changelogLoadFailed: "更新日志加载失败。",
+    viewReleaseNotes: "查看 Release",
+    viewReleaseNotesForVersion: "打开 v{version} 的 Release 页面",
+    showChangelog: "更新日志",
+    hideChangelog: "收起",
+    changelogColumnLabel: "更新日志",
     copySha256: "复制 SHA-256",
     sha256Copied: "已复制",
     sha256CopiedAnnouncement: "SHA-256 校验和已复制到剪贴板。",
@@ -1237,6 +1273,15 @@ const copy: Record<Language, Copy> = {
     releaseDiffRemoved: "削除",
     readmeUnavailable: "このバージョンのドキュメントは利用できません。",
     readmeLoading: "このバージョンのドキュメントを読み込み中...",
+    changelogTitle: "変更履歴・リリースノート",
+    changelogLoading: "変更履歴を読み込み中...",
+    changelogUnavailable: "このバージョンのインライン変更履歴はありません。",
+    changelogLoadFailed: "変更履歴の読み込みに失敗しました。",
+    viewReleaseNotes: "リリースページ",
+    viewReleaseNotesForVersion: "v{version} のリリースページを開く",
+    showChangelog: "変更履歴",
+    hideChangelog: "閉じる",
+    changelogColumnLabel: "変更履歴",
     copySha256: "SHA-256 をコピー",
     sha256Copied: "コピーしました",
     sha256CopiedAnnouncement: "SHA-256 チェックサムをクリップボードにコピーしました。",

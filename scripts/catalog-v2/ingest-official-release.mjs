@@ -112,6 +112,7 @@ import {
   verifyCatalogBytes,
   loadTrustedKeys,
 } from "../../lib/catalog-v2/catalog.mjs";
+import { writeGenerationChangelogs } from "../../lib/catalog-v2/changelog.mjs";
 import { writeGenerationReadmes } from "../../lib/catalog-v2/readme.mjs";
 import { isPlainObject, writeFileAtomic } from "./lib/fs-guards.mjs";
 import {
@@ -2040,6 +2041,7 @@ async function mainHydrate(argv) {
   if (failure !== null) throw failure;
   if (flags["readmes-dir"]) {
     writeGenerationReadmes(flags["readmes-dir"], manifest);
+    writeGenerationChangelogs(flags["readmes-dir"], manifest);
   }
   writeFileAtomic(manifestOut, Buffer.from(JSON.stringify(manifest), "utf8"));
   console.log(`hydration complete: ${Object.keys(manifest).length} release binding(s) -> ${manifestOut}`);

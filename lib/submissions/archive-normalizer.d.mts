@@ -33,6 +33,7 @@ export type ArchiveNormalizationResult =
       normalizationMode: ArchiveNormalizationMode;
       runtime?: "java" | "python";
       extractedReadmes: Partial<Record<"en" | "zh" | "ja" | "ko", string>>;
+      extractedChangelogs?: Partial<Record<"en" | "zh" | "ja" | "ko", string>>;
       descriptor: Record<string, unknown> | null;
     }
   | {

@@ -113,14 +113,14 @@ test("writeGenerationChangelogs, loadSubmissionChangelogs, and loadPluginChangel
     const jarPath = path.join(tmpDir, "demo-1.2.0.jar");
     writeFileSync(jarPath, archiveJar);
 
-    const genDir = path.join(publicDir, "generations", "gen-0001");
+    const genDir = path.join(publicDir, "generations", "00000001");
     const manifest = writeGenerationChangelogs(
       genDir,
       { "com.example.demo@1.2.0": jarPath },
       { submissionChangelogs: loadedSubmission },
     );
 
-    assert.equal(manifest.generationId, "gen-0001");
+    assert.equal(manifest.generationId, "00000001");
     assert.deepEqual(Object.keys(manifest.plugins["com.example.demo@1.2.0"]).sort(), [
       "en",
       "ja",
@@ -132,7 +132,7 @@ test("writeGenerationChangelogs, loadSubmissionChangelogs, and loadPluginChangel
 
     const loaded = loadPluginChangelogs("com.example.demo", "1.2.0", {
       dir: publicDir,
-      generationId: "gen-0001",
+      generationId: "00000001",
     });
     assert.match(loaded.en, /from submission/);
     assert.match(loaded.ko, /제출 노트/);
@@ -140,13 +140,13 @@ test("writeGenerationChangelogs, loadSubmissionChangelogs, and loadPluginChangel
 
     // Traversal attempts must return empty object
     assert.deepEqual(
-      loadPluginChangelogs("../escape", "1.2.0", { dir: publicDir, generationId: "gen-0001" }),
+      loadPluginChangelogs("../escape", "1.2.0", { dir: publicDir, generationId: "00000001" }),
       {},
     );
     assert.deepEqual(
       loadPluginChangelogs("com.example.demo", "../../etc", {
         dir: publicDir,
-        generationId: "gen-0001",
+        generationId: "00000001",
       }),
       {},
     );

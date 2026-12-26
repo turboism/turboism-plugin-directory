@@ -111,6 +111,12 @@ function makeSubmitWizardExports(getActiveLocale) {
     if (id === "@/components/permission-list") {
       return { PermissionRiskSummaryStrip: () => null, PermissionTieredList: () => null };
     }
+    if (id === "@/components/plugin-media-manager") {
+      return { PluginMediaManager: () => null };
+    }
+    if (id === "@/lib/media/media-manifest.mjs") {
+      return { emptyPluginMediaManifest: () => ({ cover: null, screenshots: [] }) };
+    }
     if (id === "@/components/publisher-sign-in-gate") return { PublisherSignInGate: () => null };
     if (id === "@/components/use-publisher-auth-session") {
       return { usePublisherAuthSession: () => ({ session: null, loading: false, error: null }) };

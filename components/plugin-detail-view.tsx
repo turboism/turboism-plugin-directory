@@ -55,6 +55,7 @@ import {
   trustBadgeClassName,
 } from "@/components/plugin-directory-shared";
 import { ScrollRegion } from "@/components/scroll-region";
+import { PluginMediaGallery } from "@/components/plugin-media-gallery";
 import { LiveRegion } from "@/components/ui/live-region";
 import { StatusBanner } from "@/components/ui/status-banner";
 import { useVersionedReadme } from "@/components/use-versioned-readme";
@@ -810,6 +811,8 @@ export function PluginDetailView({
             </div>
           </section>
         )}
+
+        <PluginMediaGallery media={plugin.media} pluginName={localized.name} />
 
         <section
           aria-labelledby="plugin-install-guide-heading"

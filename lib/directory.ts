@@ -43,6 +43,8 @@ import {
   type PluginEntry,
   type PluginHostCompatibility,
   type PluginLocalizations,
+  type PluginMediaItem,
+  type PluginMediaManifest,
   type PluginPermissionEntry,
   type PluginReleaseEntry,
   type PluginRuntime,
@@ -58,6 +60,8 @@ import {
   isNeonStoreConfigured,
   loadNeonOwnershipClaims,
   loadNeonSignedCatalog,
+  loadPluginMedia,
+  loadPluginMediaMap,
   resolveNeonConnectionString,
 } from "./storage/neon-store.mjs";
 import {
@@ -105,6 +109,8 @@ export {
   type PluginEntry,
   type PluginHostCompatibility,
   type PluginLocalizations,
+  type PluginMediaItem,
+  type PluginMediaManifest,
   type PluginPermissionEntry,
   type PluginReleaseEntry,
   type PluginRuntime,
@@ -431,6 +437,7 @@ export type DirectoryListingEntry = Pick<
 > & {
   routePath?: string;
   compatibility?: PluginHostCompatibility[];
+  cover?: PluginMediaItem | null;
 };
 
 function collectListingCompatibility(plugin: PluginEntry): PluginHostCompatibility[] {
@@ -454,8 +461,11 @@ function collectListingCompatibility(plugin: PluginEntry): PluginHostCompatibili
 function mapDirectoryListingEntry(
   plugin: PluginEntry,
   claims: Record<string, OwnershipClaim>,
+  mediaMap?: Record<string, PluginMediaManifest>,
 ): DirectoryListingEntry {
   const ownerLogin = claims[plugin.id]?.ownerLogin ?? null;
+  const media = mediaMap?.[plugin.id] ?? plugin.media;
+  const cover = media?.cover ?? media?.screenshots?.[0] ?? null;
   return {
     id: plugin.id,
     slug: plugin.slug,
@@ -481,6 +491,7 @@ function mapDirectoryListingEntry(
     recommendedDownloadUrl: plugin.recommendedDownloadUrl,
     frameworkFloor: plugin.frameworkFloor,
     runtime: plugin.runtime,
+    ...(cover ? { cover } : {}),
   };
 }
 
@@ -533,17 +544,19 @@ export async function loadLiveDirectorySnapshot(
   return loadDirectorySnapshot(storage);
 }
 
-/** Projects public listing cards using live ownership visibility state. */
+/** Projects public listing cards using live ownership visibility state and media sidecar. */
 export async function getLiveDirectoryListingPlugins(
   storage?: DirectoryStorageOptions,
 ): Promise<DirectoryListingEntry[]> {
-  const [claims, snapshot] = await Promise.all([
+  const env = storage?.env ?? process.env;
+  const [claims, snapshot, mediaMap] = await Promise.all([
     loadLiveOwnershipClaims(storage),
     loadLiveDirectorySnapshot(storage),
+    loadPluginMediaMap({ env }).catch(() => ({})),
   ]);
   return snapshot.plugins
     .filter((plugin) => claims[plugin.id]?.hidden !== true)
-    .map((plugin) => mapDirectoryListingEntry(plugin, claims));
+    .map((plugin) => mapDirectoryListingEntry(plugin, claims, mediaMap));
 }
 
 export function getDirectoryPluginBySlug(
@@ -603,13 +616,26 @@ function buildPluginDetailWithClaims(
   };
 }
 
-/** Reads one plugin detail view using live ownership visibility state. */
+/** Reads one plugin detail view using live ownership visibility state and media sidecar. */
 export async function getLivePluginDetail(slug: string, storage?: DirectoryStorageOptions) {
+  const env = storage?.env ?? process.env;
   const [claims, snapshot] = await Promise.all([
     loadLiveOwnershipClaims(storage),
     loadLiveDirectorySnapshot(storage),
   ]);
-  return buildPluginDetailWithClaims(slug, claims, storage, snapshot);
+  const detail = buildPluginDetailWithClaims(slug, claims, storage, snapshot);
+  if (!detail) return undefined;
+  const media = await loadPluginMedia(detail.plugin.id, { env }).catch(() => ({
+    cover: null,
+    screenshots: [],
+  }));
+  return {
+    ...detail,
+    plugin: {
+      ...detail.plugin,
+      media,
+    },
+  };
 }
 
 export function getThirdPartyOwnerSlugParams(
@@ -666,17 +692,36 @@ function resolvePluginDetailByOwnerAndSlugWithClaims(
   return undefined;
 }
 
-/** Resolves a third-party owner/slug detail view using live ownership visibility state. */
+/** Resolves a third-party owner/slug detail view using live ownership visibility state and media sidecar. */
 export async function getLivePluginDetailByOwnerAndSlug(
   owner: string,
   localSlug: string,
   storage?: DirectoryStorageOptions,
 ) {
+  const env = storage?.env ?? process.env;
   const [claims, snapshot] = await Promise.all([
     loadLiveOwnershipClaims(storage),
     loadLiveDirectorySnapshot(storage),
   ]);
-  return resolvePluginDetailByOwnerAndSlugWithClaims(owner, localSlug, claims, storage, snapshot);
+  const detail = resolvePluginDetailByOwnerAndSlugWithClaims(
+    owner,
+    localSlug,
+    claims,
+    storage,
+    snapshot,
+  );
+  if (!detail) return undefined;
+  const media = await loadPluginMedia(detail.plugin.id, { env }).catch(() => ({
+    cover: null,
+    screenshots: [],
+  }));
+  return {
+    ...detail,
+    plugin: {
+      ...detail.plugin,
+      media,
+    },
+  };
 }
 
 export function getPluginReadmes(

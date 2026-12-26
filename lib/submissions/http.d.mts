@@ -96,3 +96,14 @@ export function handleSubmissionsMetadata(
   request: Request,
   options?: SubmissionRouteOptions,
 ): Promise<Response>;
+
+export function handleMediaUpload(
+  request: Request,
+  options?: SubmissionRouteOptions & { sqlImpl?: unknown },
+): Promise<Response>;
+
+export function handleMediaServe(
+  request: Request,
+  mediaId: string,
+  options?: Pick<SubmissionRouteOptions, "env"> & { sqlImpl?: unknown },
+): Promise<Response>;

@@ -1,3 +1,7 @@
+import type { PluginMediaItem, PluginMediaManifest } from "./media/media-manifest.d.mts";
+
+export type { PluginMediaItem, PluginMediaManifest };
+
 export type PluginTrust = "official" | "reviewed-third-party";
 export type PluginChannel = "stable" | "preview";
 export type PluginRuntime = "java" | "python";
@@ -123,6 +127,7 @@ export interface PluginEntry {
   checksum: string;
   verification: VerificationState;
   warning?: string;
+  media?: PluginMediaManifest;
 }
 
 export interface DirectorySnapshot {

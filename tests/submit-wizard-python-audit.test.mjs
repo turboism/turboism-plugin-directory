@@ -131,6 +131,12 @@ function loadStep2PreflightAndSubmit(getActiveCopy, getActiveLocale, i18nModules
         PermissionTieredList: () => null,
       };
     }
+    if (id === "@/components/plugin-media-manager") {
+      return { PluginMediaManager: () => null };
+    }
+    if (id === "@/lib/media/media-manifest.mjs") {
+      return { emptyPluginMediaManifest: () => ({ cover: null, screenshots: [] }) };
+    }
     if (id === "@/components/publisher-sign-in-gate") {
       return { PublisherSignInGate: () => null };
     }

@@ -38,6 +38,8 @@ import { getSubmitWizardCopy, type SubmitWizardCopy } from "@/lib/i18n/submit-wi
 import { PublisherSignInGate } from "@/components/publisher-sign-in-gate";
 import { usePublisherAuthSession } from "@/components/use-publisher-auth-session";
 import { StatusBanner } from "@/components/ui/status-banner";
+import { PluginMediaManager } from "@/components/plugin-media-manager";
+import { createEmptyMediaManifest, type PluginMediaManifest } from "@/lib/media/media-manifest.mjs";
 import {
   PUBLISHER_SUMMARY_LOCALES,
   type EligibleRepositoryRelease,
@@ -267,6 +269,9 @@ export function SubmitWizard() {
     ja: "",
     ko: "",
   });
+  const [mediaManifest, setMediaManifest] = useState<PluginMediaManifest>(
+    createEmptyMediaManifest(),
+  );
 
   const [step, setStep] = useState<1 | 2>(1);
   const [preflightLoading, setPreflightLoading] = useState(false);
@@ -567,6 +572,7 @@ export function SubmitWizard() {
       .split(/[,，\s]+/)
       .map((s) => s.trim().toLowerCase())
       .filter(Boolean);
+    const hasMedia = Boolean(mediaManifest.cover) || mediaManifest.screenshots.length > 0;
     return {
       slug: slugOverride.trim() || undefined,
       category: mode === "upload" ? categoryOverride.trim() || undefined : undefined,
@@ -576,6 +582,17 @@ export function SubmitWizard() {
       supportUrl: supportUrl.trim() || undefined,
       summaryOverrides:
         Object.keys(cleanSummaryOverrides).length > 0 ? cleanSummaryOverrides : undefined,
+      media: hasMedia
+        ? {
+            cover: mediaManifest.cover
+              ? { mediaId: mediaManifest.cover.mediaId, altText: mediaManifest.cover.altText }
+              : null,
+            screenshots: mediaManifest.screenshots.map((shot) => ({
+              mediaId: shot.mediaId,
+              altText: shot.altText,
+            })),
+          }
+        : undefined,
     };
   };
 
@@ -1227,6 +1244,8 @@ export function SubmitWizard() {
                       onSupportUrlChange={setSupportUrl}
                       summaryOverrides={summaryOverrides}
                       onSummaryOverridesChange={setSummaryOverrides}
+                      mediaManifest={mediaManifest}
+                      onMediaManifestChange={setMediaManifest}
                     />
 
                     {preflightError && (
@@ -1480,6 +1499,8 @@ export function SubmitWizard() {
                             onSupportUrlChange={setSupportUrl}
                             summaryOverrides={summaryOverrides}
                             onSummaryOverridesChange={setSummaryOverrides}
+                            mediaManifest={mediaManifest}
+                            onMediaManifestChange={setMediaManifest}
                           />
 
                           {preflightError && (
@@ -1563,6 +1584,8 @@ export function OptionalOverridesPanel({
   onSupportUrlChange,
   summaryOverrides,
   onSummaryOverridesChange,
+  mediaManifest,
+  onMediaManifestChange,
 }: {
   categoryNames: Copy["categoryNames"];
   submitCopy: SubmitWizardCopy;
@@ -1586,6 +1609,8 @@ export function OptionalOverridesPanel({
   onSummaryOverridesChange: React.Dispatch<
     React.SetStateAction<Record<PublisherSummaryLocale, string>>
   >;
+  mediaManifest: PluginMediaManifest;
+  onMediaManifestChange: (next: PluginMediaManifest) => void;
 }) {
   const slugDescribedBy = ["submit-slug-override-hint", slugError ? "submit-preflight-error" : null]
     .filter(Boolean)
@@ -1732,6 +1757,8 @@ export function OptionalOverridesPanel({
           ))}
         </div>
       </fieldset>
+
+      <PluginMediaManager value={mediaManifest} onChange={onMediaManifestChange} />
     </div>
   );
 }

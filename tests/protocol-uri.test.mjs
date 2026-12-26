@@ -126,6 +126,11 @@ function loadPluginDetailView(getActiveCopy, getActiveLang) {
         ReleaseDiffPermissionList: () => null,
       };
     }
+    if (id === "@/components/plugin-media-gallery") {
+      return {
+        PluginMediaGallery: () => null,
+      };
+    }
     if (id === "@/lib/permissions/taxonomy.mjs") {
       return {
         classifyReleaseDiffPermissions,

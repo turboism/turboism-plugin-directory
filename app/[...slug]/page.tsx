@@ -46,6 +46,11 @@ function resolveDetail(segments: string[]) {
   return Promise.resolve(null);
 }
 
+function toAbsoluteMediaUrl(url: string): string {
+  if (url.startsWith("https://")) return url;
+  return `${SITE_ORIGIN}${url.startsWith("/") ? url : `/${url}`}`;
+}
+
 export async function generateMetadata({
   params,
 }: {
@@ -60,6 +65,8 @@ export async function generateMetadata({
       ? `${BASE_PATH}/${detail.plugin.slug}`
       : `${BASE_PATH}${resolvePluginPublicRoutePath(detail.plugin, detail.verifiedOwnerLogin ?? segments[0])}`;
   const displayTitle = `${detail.plugin.name} · ${SHORT_SITE_NAME}`;
+  const primaryImage = detail.plugin.media?.cover ?? detail.plugin.media?.screenshots?.[0] ?? null;
+  const primaryImageUrl = primaryImage ? toAbsoluteMediaUrl(primaryImage.url) : null;
   return {
     title: detail.plugin.name,
     description: detail.plugin.summary,
@@ -70,11 +77,24 @@ export async function generateMetadata({
       title: displayTitle,
       description: detail.plugin.summary,
       url: `${SITE_ORIGIN}${canonicalPath}`,
+      ...(primaryImage && primaryImageUrl
+        ? {
+            images: [
+              {
+                url: primaryImageUrl,
+                width: primaryImage.width,
+                height: primaryImage.height,
+                alt: primaryImage.altText || detail.plugin.name,
+              },
+            ],
+          }
+        : {}),
     },
     twitter: {
-      card: "summary",
+      card: primaryImageUrl ? "summary_large_image" : "summary",
       title: displayTitle,
       description: detail.plugin.summary,
+      ...(primaryImageUrl ? { images: [primaryImageUrl] } : {}),
     },
   };
 }
@@ -100,12 +120,18 @@ export default async function PluginDetailPage({ params }: { params: Promise<Plu
     segments.length === 1
       ? `${BASE_PATH}/${plugin.slug}`
       : `${BASE_PATH}${resolvePluginPublicRoutePath(plugin, verifiedOwnerLogin ?? segments[0])}`;
+  const primaryMediaImage = plugin.media?.cover ?? plugin.media?.screenshots?.[0] ?? null;
+  const screenshotUrls = (plugin.media?.screenshots ?? []).map((item) =>
+    toAbsoluteMediaUrl(item.url),
+  );
   const pluginJsonLd = serializeJsonLd(
     buildPluginJsonLd({
       name: plugin.name,
       summary: plugin.summary,
       canonicalPath,
       recommendedVersion: plugin.recommendedVersion,
+      ...(primaryMediaImage ? { image: toAbsoluteMediaUrl(primaryMediaImage.url) } : {}),
+      ...(screenshotUrls.length > 0 ? { screenshots: screenshotUrls } : {}),
     }),
   );
 

@@ -15,6 +15,12 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { StatusBanner } from "@/components/ui/status-banner";
+import { PluginMediaManager } from "@/components/plugin-media-manager";
+import {
+  createEmptyMediaManifest,
+  isMediaManifestEqual,
+  type PluginMediaManifest,
+} from "@/lib/media/media-manifest.mjs";
 import {
   type AuthorCatalogedPlugin,
   type PluginMetadataUpdateResponse,
@@ -155,21 +161,36 @@ export function PluginMetadataEditorModal({
   const submissionErrors = getSubmissionErrors(language);
 
   const initialValues = useMemo(() => buildInitialMetadataFormValues(plugin), [plugin]);
+  const initialMedia = useMemo<PluginMediaManifest>(
+    () => plugin?.media ?? createEmptyMediaManifest(),
+    [plugin],
+  );
 
   const [draft, setDraft] = useState<{
     pluginId: string;
     values: MetadataEditorFormValues;
+  } | null>(null);
+  const [mediaDraft, setMediaDraft] = useState<{
+    pluginId: string;
+    media: PluginMediaManifest;
   } | null>(null);
   const [saving, setSaving] = useState(false);
   const [discardConfirmPluginId, setDiscardConfirmPluginId] = useState<string | null>(null);
   const [errorState, setErrorState] = useState<ErrorState | null>(null);
 
   const values = plugin && draft?.pluginId === plugin.pluginId ? draft.values : initialValues;
+  const media =
+    plugin && mediaDraft?.pluginId === plugin.pluginId ? mediaDraft.media : initialMedia;
 
-  const isDirty = useMemo(
+  const isTextDirty = useMemo(
     () => (plugin ? isMetadataFormDirty(initialValues, values) : false),
     [plugin, initialValues, values],
   );
+  const isMediaDirty = useMemo(
+    () => (plugin ? !isMediaManifestEqual(initialMedia, media) : false),
+    [plugin, initialMedia, media],
+  );
+  const isDirty = isTextDirty || isMediaDirty;
 
   const showDiscardConfirm = Boolean(
     plugin && discardConfirmPluginId === plugin.pluginId && isDirty,
@@ -179,6 +200,7 @@ export function PluginMetadataEditorModal({
 
   const resetLocalState = useCallback(() => {
     setDraft(null);
+    setMediaDraft(null);
     setDiscardConfirmPluginId(null);
     setErrorState(null);
   }, []);
@@ -261,21 +283,31 @@ export function PluginMetadataEditorModal({
     [clearFieldError, initialValues, plugin],
   );
 
+  const updateMedia = useCallback(
+    (nextMedia: PluginMediaManifest) => {
+      if (!plugin) return;
+      setMediaDraft({ pluginId: plugin.pluginId, media: nextMedia });
+    },
+    [plugin],
+  );
+
   const handleSubmit = useCallback(
     async (event: React.FormEvent) => {
       event.preventDefault();
       if (!plugin || saving || !isDirty) return;
 
-      const clientIssues = validateMetadataEditorForm(values);
-      if (clientIssues.length > 0) {
-        const mapped = mapIssuesToLocalizedErrors(clientIssues, editorCopy);
-        setErrorState({
-          pluginId: plugin.pluginId,
-          bannerMessage: null,
-          formMessages: mapped.formMessages,
-          fieldErrors: mapped.fieldErrors,
-        });
-        return;
+      if (isTextDirty) {
+        const clientIssues = validateMetadataEditorForm(values);
+        if (clientIssues.length > 0) {
+          const mapped = mapIssuesToLocalizedErrors(clientIssues, editorCopy);
+          setErrorState({
+            pluginId: plugin.pluginId,
+            bannerMessage: null,
+            formMessages: mapped.formMessages,
+            fieldErrors: mapped.fieldErrors,
+          });
+          return;
+        }
       }
 
       setSaving(true);
@@ -284,26 +316,40 @@ export function PluginMetadataEditorModal({
       onSaveStart?.();
 
       const parsedTags = parseNormalizedTags(values.tagsInput);
+      const requestBody: Record<string, unknown> = {
+        pluginId: plugin.pluginId,
+      };
+      if (isTextDirty) {
+        requestBody.author = values.author.trim();
+        requestBody.category = values.category;
+        requestBody.tags = parsedTags;
+        requestBody.homepageUrl = values.homepageUrl.trim();
+        requestBody.supportUrl = values.supportUrl.trim();
+        requestBody.summaryOverrides = {
+          en: values.summaries.en,
+          zh: values.summaries.zh,
+          ja: values.summaries.ja,
+          ko: values.summaries.ko,
+        };
+      }
+      if (isMediaDirty) {
+        requestBody.media = {
+          cover: media.cover
+            ? { mediaId: media.cover.mediaId, altText: media.cover.altText }
+            : null,
+          screenshots: media.screenshots.map((shot) => ({
+            mediaId: shot.mediaId,
+            altText: shot.altText,
+          })),
+        };
+      }
 
       try {
         const response = await fetch(withBasePath("/api/submissions/metadata"), {
           method: "POST",
           credentials: "same-origin",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            pluginId: plugin.pluginId,
-            author: values.author.trim(),
-            category: values.category,
-            tags: parsedTags,
-            homepageUrl: values.homepageUrl.trim(),
-            supportUrl: values.supportUrl.trim(),
-            summaryOverrides: {
-              en: values.summaries.en,
-              zh: values.summaries.zh,
-              ja: values.summaries.ja,
-              ko: values.summaries.ko,
-            },
-          }),
+          body: JSON.stringify(requestBody),
         });
 
         if (!response.ok) {
@@ -339,7 +385,20 @@ export function PluginMetadataEditorModal({
         setSaving(false);
       }
     },
-    [copy, editorCopy, isDirty, onSaveStart, onSaved, plugin, resetLocalState, saving, values],
+    [
+      editorCopy,
+      isDirty,
+      isMediaDirty,
+      isTextDirty,
+      media,
+      onSaveStart,
+      onSaved,
+      plugin,
+      resetLocalState,
+      saving,
+      submissionErrors,
+      values,
+    ],
   );
 
   return (
@@ -560,6 +619,13 @@ export function PluginMetadataEditorModal({
               })}
             </div>
           </div>
+
+          <PluginMediaManager
+            value={media}
+            onChange={updateMedia}
+            pluginId={plugin?.pluginId}
+            disabled={saving}
+          />
 
           <DialogFooter className="pt-4 border-t border-[var(--tb-border)]">
             {showDiscardConfirm ? (

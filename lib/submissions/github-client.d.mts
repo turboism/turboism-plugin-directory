@@ -1,6 +1,7 @@
 import type { OwnershipRegistry } from "./ownership.d.mts";
 import type { EditablePluginMetadata, PluginMetadataEditPayload } from "./metadata-edit.d.mts";
 import type { SubmissionManifest } from "./preflight.d.mts";
+import type { PluginMediaManifest } from "../media/media-manifest.d.mts";
 
 export const DEFAULT_DIRECTORY_REPO: string;
 export const DEFAULT_DIRECTORY_BASE_BRANCH: string;
@@ -226,6 +227,7 @@ export interface AuthorCatalogedPlugin {
   latestVersion: string | null;
   releasesCount: number;
   hidden?: boolean;
+  media?: PluginMediaManifest;
 }
 
 export interface AuthorSubmissionPrItem {

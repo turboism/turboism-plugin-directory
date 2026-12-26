@@ -11,6 +11,7 @@ import type {
 } from "@/lib/submissions/github-client.d.mts";
 import type { EditablePluginMetadata } from "@/lib/submissions/metadata-edit.d.mts";
 import type { PreflightIssue, SubmissionManifest } from "@/lib/submissions/preflight.d.mts";
+import type { PluginMediaManifest } from "@/lib/media/media-manifest.d.mts";
 
 export const AUTH_CHANGED_EVENT = "turboism:auth-changed";
 export const AUTH_SESSION_SYNCED_EVENT = "turboism:auth-session-synced";
@@ -174,6 +175,7 @@ export interface PluginMetadataUpdateResponse {
   changed: boolean;
   pluginId: string;
   metadata: EditablePluginMetadata;
+  media?: PluginMediaManifest;
   signed?: boolean;
   catalogVersion?: number | null;
   commitSha: string | null;

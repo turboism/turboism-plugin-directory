@@ -4,6 +4,7 @@ import type {
   PluginMetadataEditPayload,
 } from "../submissions/metadata-edit.d.mts";
 import type { RawCatalogV2 } from "../directory-view.d.mts";
+import type { PluginMediaManifest, PluginMediaManifestInput } from "../media/media-manifest.d.mts";
 
 export interface NeonStoreOptions {
   env?: Record<string, string | undefined>;
@@ -119,3 +120,64 @@ export function updateNeonPluginMetadata(params: {
   trustedKeysFile?: string;
   ownershipFile?: string;
 }): Promise<NeonMetadataUpdateResult>;
+
+export interface StagedMediaUploadResult {
+  mediaId: string;
+  url: string;
+  contentType: string;
+  width: number;
+  height: number;
+  byteSize: number;
+  sha256: string;
+  storageKey: string;
+}
+
+export interface LoadedMediaBlob {
+  mediaId: string;
+  contentType: string;
+  byteSize: number;
+  width: number;
+  height: number;
+  sha256: string;
+  bytes: Buffer;
+}
+
+export function resetNeonMediaCacheForTest(): void;
+export function resetMemoryMediaForTest(): void;
+
+export function stagePluginMediaUpload(params: {
+  ownerGithubId: number;
+  pluginId?: string | null;
+  contentType: string;
+  width: number;
+  height: number;
+  byteSize: number;
+  sha256: string;
+  storageKey: string;
+  bytes: Buffer | Uint8Array;
+  env?: Record<string, string | undefined>;
+  sqlImpl?: NeonStoreOptions["sqlImpl"];
+}): Promise<StagedMediaUploadResult>;
+
+export function loadPluginMediaBlob(
+  mediaId: string,
+  options?: NeonStoreOptions,
+): Promise<LoadedMediaBlob | null>;
+
+export function loadPluginMedia(
+  pluginId: string,
+  options?: NeonStoreOptions,
+): Promise<PluginMediaManifest>;
+
+export function loadPluginMediaMap(
+  options?: NeonStoreOptions,
+): Promise<Record<string, PluginMediaManifest>>;
+
+export function savePluginMediaManifest(params: {
+  pluginId: string;
+  ownerGithubId: number;
+  media: PluginMediaManifestInput;
+  requireOwnership?: boolean;
+  env?: Record<string, string | undefined>;
+  sqlImpl?: NeonStoreOptions["sqlImpl"];
+}): Promise<{ changed: boolean; media: PluginMediaManifest }>;

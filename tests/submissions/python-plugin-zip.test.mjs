@@ -943,11 +943,16 @@ test("Python manifests with schemaVersion 3, 4, and 5 and canonical fields pass 
       environment: { requiresCubism: false },
       python: { requiresPython: ">=3.10", vendorDir: "vendor" },
       lifecycle: { hotReload: true, activateOnStartup: false },
-      i18n: { defaultLocale: "en", locales: ["en", "zh"] },
+      i18n: { baseName: "i18n/messages", locales: ["en", "zh-Hans"] },
       capabilities: { actions: true },
       resources: ["assets/icon.png"],
-      eventExports: ["com.example.ready"],
-      eventImports: ["turboism.scene.changed"],
+      ...(schemaVersion >= 4
+        ? {
+            eventExports: ["com.example.ready"],
+            eventImports: ["turboism.scene.changed"],
+          }
+        : {}),
+      ...(schemaVersion === 5 ? { eventContracts: [] } : {}),
       permissions: [],
       dependencies: [],
     };
@@ -997,12 +1002,13 @@ test("Python manifests with schemaVersion 3, 4, and 5 and canonical fields pass 
 
 test("normalizeUploadedArchive applies descriptorOverrides to Python plugin.json in fast path and unpacked-folder path", async () => {
   const baseDescriptor = {
-    schemaVersion: 2,
+    schemaVersion: 3,
     id: "com.example.override-py",
     name: "Override Python",
     version: "1.0.0",
     description: "Tests overrides.",
-    authors: ["Tester"],
+    category: "workflow",
+    authors: [{ name: "Tester" }],
     license: "MIT",
     language: "python",
     entry: "main.py",
@@ -1343,20 +1349,23 @@ test("Python manifest validator rejects invalid language, malformed entry, and i
   }
 });
 
-test("Python manifest defaults requiresCubism to true when environment or requiresCubism is omitted/null and enforces v2-only legacy rules", () => {
-  // Omitted environment, empty environment {}, and requiresCubism: null all default requiresCubism to true -> preflight requires cubism-versions.json
-  for (const [label, envField] of [
-    ["omitted environment", undefined],
-    ["empty environment object", {}],
-    ["null requiresCubism", { requiresCubism: null }],
+test("Python manifest defaults requiresCubism per schema tier and enforces v2-only legacy rules", () => {
+  // Omitted environment defaults requiresCubism to true across v2-v5 -> preflight requires cubism-versions.json
+  for (const [label, schemaVersion, envField] of [
+    ["v2 omitted environment", 2, undefined],
+    ["v2 empty environment object", 2, {}],
+    ["v2 null requiresCubism", 2, { requiresCubism: null }],
+    ["v3 omitted environment", 3, undefined],
+    ["v3 null environment", 3, null],
   ]) {
     const manifest = {
-      schemaVersion: 3,
+      schemaVersion,
       id: "com.example.default-cubism",
       name: "Default Cubism",
       version: "1.0.0",
       language: "python",
       entry: "main.py",
+      ...(schemaVersion >= 3 ? { category: "workflow" } : {}),
       authors: [{ name: "Tester" }],
       ...(envField !== undefined ? { environment: envField } : {}),
     };
@@ -1391,7 +1400,7 @@ test("Python manifest defaults requiresCubism to true when environment or requir
     );
     assert.ok(
       boundMismatch.issues.some((e) => e.path === "descriptor.environment.requiresCubism"),
-      `Expected requiresCubism binding mismatch for ${label}`,
+      `Expected requiresCubism binding mismatch for ${label}, got ${JSON.stringify(boundMismatch.issues)}`,
     );
 
     const boundMatch = bindReleaseToDescriptor(
@@ -1406,7 +1415,51 @@ test("Python manifest defaults requiresCubism to true when environment or requir
       "com.example.default-cubism",
       manifest,
     );
-    assert.equal(boundMatch.ok, true, `Expected ${label} to agree with requiresCubism=true`);
+    assert.equal(
+      boundMatch.ok,
+      true,
+      `Expected ${label} to agree with requiresCubism=true: ${JSON.stringify(boundMatch.issues)}`,
+    );
+  }
+
+  // Explicit environment: {} in schemaVersion 3-5 defaults requiresCubism to false (no cubism-versions.json needed)
+  for (const schemaVersion of [3, 4, 5]) {
+    const manifest = {
+      schemaVersion,
+      id: "com.example.empty-env-v3",
+      name: "Empty Env V3+",
+      version: "1.0.0",
+      language: "python",
+      entry: "main.py",
+      category: "workflow",
+      environment: {},
+      authors: [{ name: "Tester" }],
+    };
+    const zip = makeZip([
+      { name: "plugin.json", data: JSON.stringify(manifest) },
+      { name: "main.py", data: "def enable():\n    pass\n" },
+    ]);
+    const preflight = runPreflightForPythonZip(zip, `empty-env-v${schemaVersion}`);
+    assert.equal(
+      preflight.ok,
+      true,
+      `Expected v${schemaVersion} environment: {} to succeed without cubism-versions.json: ${JSON.stringify(preflight.errors)}`,
+    );
+    assert.equal(preflight.manifest.release.requiresCubism, false);
+
+    const boundFalse = bindReleaseToDescriptor(
+      {
+        version: "1.0.0",
+        turboismApi: "[0.70.0,1.0.0)",
+        requiresCubism: false,
+        runtime: "python",
+        permissions: [],
+        dependencies: [],
+      },
+      manifest.id,
+      manifest,
+    );
+    assert.equal(boundFalse.ok, true, JSON.stringify(boundFalse.issues));
   }
 
   // Explicit environment.requiresCubism: false succeeds without cubism-versions.json
@@ -1420,6 +1473,7 @@ test("Python manifest defaults requiresCubism to true when environment or requir
         version: "1.0.0",
         language: "python",
         entry: "main.py",
+        category: "workflow",
         environment: { requiresCubism: false },
         authors: [{ name: "Tester" }],
       }),
@@ -1466,6 +1520,7 @@ test("Python manifest defaults requiresCubism to true when environment or requir
           version: "1.0.0",
           language: "python",
           entry: "main.py",
+          category: "workflow",
           environment: { requiresCubism: false },
           authors: [{ name: "Tester" }],
           permissions: [],
@@ -1502,6 +1557,7 @@ test("Python manifest defaults requiresCubism to true when environment or requir
       version: "1.0.0",
       language: "python",
       entry: "main.py",
+      category: "workflow",
       environment: { requiresCubism: false },
       lifecycle: { hotReload: true },
     },
@@ -1579,6 +1635,7 @@ test("Python manifest enforces environment.ui allowlist and rejects unknown envi
     version: "1.0.0",
     language: "python",
     entry: "main.py",
+    category: "workflow",
     turboismApi: "[0.70.17,)",
     authors: [{ name: "Tester" }],
   };
@@ -1710,6 +1767,7 @@ test("requiresPython binding normalizes whitespace around commas for equivalent 
     version: "1.0.0",
     language: "python",
     entry: "main.py",
+    category: "workflow",
     turboismApi: "[0.70.17,)",
     environment: { requiresCubism: false },
     python: { requiresPython },
@@ -1756,6 +1814,7 @@ test("Python ZIP enforces the 64 KiB plugin.json manifest cap in both preflight 
       license: "MIT",
       language: "python",
       entry: "main.py",
+      category: "workflow",
       turboismApi: "[0.70.17,)",
       environment: { requiresCubism: false },
       permissions: [],
@@ -1958,15 +2017,36 @@ test("Python archive normalizer returns passthrough-zip for clean root ZIP and r
   assert.equal(passthroughBody.preview.bytecodeAudit.scannedClassCount, 2);
   assert.equal(passthroughBody.preview.bytecodeAudit.vendoredFileCount, 1);
 
-  // 2. Root plugin.json .zip with descriptor overrides (mutated) -> repacked-zip
+  // 2. Root plugin.json .zip with descriptor overrides (mutated) on schemaVersion 3 -> repacked-zip
+  const v3RootZip = makeZip([
+    {
+      name: "plugin.json",
+      data: JSON.stringify({
+        ...descriptor,
+        schemaVersion: 3,
+        category: "development",
+      }),
+    },
+    { name: "main.py", data: "def enable():\n    pass\n" },
+    { name: "vendor/dep.py", data: "X = 1\n" },
+  ]);
   const mutatedRes = await normalizeUploadedArchive({
-    bytes: rootZip,
+    bytes: v3RootZip,
     fileName: "norm-modes.zip",
     descriptorOverrides: { category: "workflow", tags: ["python"] },
   });
   assert.equal(mutatedRes.ok, true, mutatedRes.message);
   assert.equal(mutatedRes.runtime, "python");
   assert.equal(mutatedRes.normalizationMode, "repacked-zip");
+
+  // 2b. Root plugin.json .zip on schemaVersion 2 ignores category/tags mutation to keep v2 descriptor valid
+  const v2OverrideRes = await normalizeUploadedArchive({
+    bytes: rootZip,
+    fileName: "norm-modes-v2.zip",
+    descriptorOverrides: { category: "workflow", tags: ["python"] },
+  });
+  assert.equal(v2OverrideRes.ok, true, v2OverrideRes.message);
+  assert.equal(v2OverrideRes.normalizationMode, "passthrough-zip");
 
   // 3. Wrapped Python .zip (outer directory) -> repacked-zip
   const wrappedZip = makePythonPluginZip({ id: "com.example.wrapped-norm" });
@@ -2007,6 +2087,359 @@ test("Python archive normalizer returns passthrough-zip for clean root ZIP and r
   assert.equal(dirRes.ok, true, dirRes.message);
   assert.equal(dirRes.runtime, "python");
   assert.equal(dirRes.normalizationMode, "repacked-zip");
+});
+
+test("Python manifest enforces tiered v2-v5 allowed fields, required category/permission reason, eventContracts, and dependencies[].reason", () => {
+  const baseForVersion = (schemaVersion) => ({
+    schemaVersion,
+    id: `com.example.tier-v${schemaVersion}`,
+    name: `Tier V${schemaVersion}`,
+    version: "1.0.0",
+    language: "python",
+    entry: "main.py",
+    turboismApi: "[0.70.0,1.0.0)",
+    environment: { requiresCubism: false },
+    authors: [{ name: "Tester" }],
+    ...(schemaVersion >= 3 ? { category: "workflow" } : {}),
+  });
+  const baseRelease = {
+    version: "1.0.0",
+    turboismApi: "[0.70.0,1.0.0)",
+    requiresCubism: false,
+    runtime: "python",
+    permissions: [],
+    dependencies: [],
+  };
+
+  // 1. Cross-tier disallowed fields are rejected in both preflight and bindReleaseToDescriptor
+  const disallowedByTier = [
+    [2, "category", "workflow"],
+    [2, "tags", ["python"]],
+    [2, "eventExports", []],
+    [2, "eventImports", []],
+    [2, "eventContracts", []],
+    [3, "eventExports", []],
+    [3, "eventImports", []],
+    [3, "eventContracts", []],
+    [4, "eventContracts", []],
+  ];
+  for (const [schemaVersion, field, value] of disallowedByTier) {
+    const manifest = { ...baseForVersion(schemaVersion), [field]: value };
+    const zip = makeZip([
+      { name: "plugin.json", data: JSON.stringify(manifest) },
+      { name: "main.py", data: "def enable():\n    pass\n" },
+    ]);
+    const preflight = runPreflightForPythonZip(zip, `tier-v${schemaVersion}-${field}`);
+    assert.equal(preflight.ok, false, `Expected v${schemaVersion} with ${field} to fail preflight`);
+    assert.ok(
+      preflight.errors.some((e) => e.path === `descriptor.${field}`),
+      `Expected descriptor.${field} error for v${schemaVersion}, got ${JSON.stringify(preflight.errors)}`,
+    );
+
+    const bound = bindReleaseToDescriptor(baseRelease, manifest.id, manifest);
+    assert.equal(bound.ok, false, `Expected v${schemaVersion} with ${field} to fail binding`);
+    assert.ok(bound.issues.some((e) => e.path === `descriptor.${field}`));
+  }
+
+  // 2. v5 allows eventContracts: [] and rejects non-empty or non-array eventContracts
+  const v5EmptyContracts = { ...baseForVersion(5), eventContracts: [] };
+  const v5EmptyZip = makeZip([
+    { name: "plugin.json", data: JSON.stringify(v5EmptyContracts) },
+    { name: "main.py", data: "def enable():\n    pass\n" },
+  ]);
+  const v5EmptyPreflight = runPreflightForPythonZip(v5EmptyZip, "v5-empty-contracts");
+  assert.equal(v5EmptyPreflight.ok, true, JSON.stringify(v5EmptyPreflight.errors));
+  assert.equal(
+    bindReleaseToDescriptor(baseRelease, v5EmptyContracts.id, v5EmptyContracts).ok,
+    true,
+  );
+
+  for (const badContracts of [[{ id: "sample.event" }], "invalid", null]) {
+    const v5Bad = { ...baseForVersion(5), eventContracts: badContracts };
+    const zip = makeZip([
+      { name: "plugin.json", data: JSON.stringify(v5Bad) },
+      { name: "main.py", data: "def enable():\n    pass\n" },
+    ]);
+    const preflight = runPreflightForPythonZip(zip, "v5-bad-contracts");
+    assert.equal(preflight.ok, false);
+    assert.ok(
+      preflight.errors.some((e) => e.path === "descriptor.eventContracts"),
+      `Expected descriptor.eventContracts error, got ${JSON.stringify(preflight.errors)}`,
+    );
+    const bound = bindReleaseToDescriptor(baseRelease, v5Bad.id, v5Bad);
+    assert.equal(bound.ok, false);
+    assert.ok(bound.issues.some((e) => e.path === "descriptor.eventContracts"));
+  }
+
+  // 3. v3-v5 require category and non-empty permissions[].reason (<=2000 code points), while v2 stays compatible
+  for (const schemaVersion of [3, 4, 5]) {
+    const noCat = baseForVersion(schemaVersion);
+    delete noCat.category;
+    const noCatZip = makeZip([
+      { name: "plugin.json", data: JSON.stringify(noCat) },
+      { name: "main.py", data: "def enable():\n    pass\n" },
+    ]);
+    const noCatPreflight = runPreflightForPythonZip(noCatZip, `v${schemaVersion}-no-cat`);
+    assert.equal(noCatPreflight.ok, false);
+    assert.ok(noCatPreflight.errors.some((e) => e.path === "descriptor.category"));
+    const noCatBound = bindReleaseToDescriptor(baseRelease, noCat.id, noCat);
+    assert.equal(noCatBound.ok, false);
+    assert.ok(noCatBound.issues.some((e) => e.path === "descriptor.category"));
+
+    for (const badReason of [undefined, "", "   ", "a".repeat(2001)]) {
+      const perm = { id: "turboism.action.register", scope: "application" };
+      if (badReason !== undefined) perm.reason = badReason;
+      const badPermManifest = { ...baseForVersion(schemaVersion), permissions: [perm] };
+      const badPermZip = makeZip([
+        { name: "plugin.json", data: JSON.stringify(badPermManifest) },
+        { name: "main.py", data: "def enable():\n    pass\n" },
+      ]);
+      const badPermPreflight = runPreflightForPythonZip(badPermZip, `v${schemaVersion}-bad-perm`);
+      assert.equal(badPermPreflight.ok, false);
+      assert.ok(
+        badPermPreflight.errors.some((e) => e.path === "descriptor.permissions[0].reason"),
+        `Expected permissions[0].reason error for v${schemaVersion}, got ${JSON.stringify(badPermPreflight.errors)}`,
+      );
+      const badPermBound = bindReleaseToDescriptor(
+        {
+          ...baseRelease,
+          permissions: [{ id: "turboism.action.register", scope: "application", reason: "ok" }],
+        },
+        badPermManifest.id,
+        badPermManifest,
+      );
+      assert.equal(badPermBound.ok, false);
+      assert.ok(badPermBound.issues.some((e) => e.path === "descriptor.permissions[0].reason"));
+    }
+  }
+
+  // 4. dependencies[].reason is validated and preserved in preflight release output
+  const depReasonManifest = {
+    ...baseForVersion(3),
+    dependencies: [
+      {
+        id: "com.example.core-helper",
+        version: "[1.0.0,2.0.0)",
+        type: "required",
+        ordering: "after",
+        reason: "Provides shared mesh utility actions.",
+      },
+    ],
+  };
+  const depReasonZip = makeZip([
+    { name: "plugin.json", data: JSON.stringify(depReasonManifest) },
+    { name: "main.py", data: "def enable():\n    pass\n" },
+  ]);
+  const depReasonPreflight = runPreflightForPythonZip(depReasonZip, "dep-reason-ok");
+  assert.equal(depReasonPreflight.ok, true, JSON.stringify(depReasonPreflight.errors));
+  assert.deepEqual(depReasonPreflight.manifest.release.dependencies, [
+    {
+      id: "com.example.core-helper",
+      version: "[1.0.0,2.0.0)",
+      type: "required",
+      ordering: "after",
+      reason: "Provides shared mesh utility actions.",
+    },
+  ]);
+  assert.equal(
+    bindReleaseToDescriptor(
+      depReasonPreflight.manifest.release,
+      depReasonManifest.id,
+      depReasonManifest,
+    ).ok,
+    true,
+  );
+
+  // Blank dependencies[].reason is rejected
+  const blankDepReasonManifest = {
+    ...baseForVersion(3),
+    dependencies: [
+      {
+        id: "com.example.core-helper",
+        version: "[1.0.0,2.0.0)",
+        reason: "   ",
+      },
+    ],
+  };
+  const blankDepReasonZip = makeZip([
+    { name: "plugin.json", data: JSON.stringify(blankDepReasonManifest) },
+    { name: "main.py", data: "def enable():\n    pass\n" },
+  ]);
+  const blankDepReasonPreflight = runPreflightForPythonZip(blankDepReasonZip, "dep-reason-blank");
+  assert.equal(blankDepReasonPreflight.ok, false);
+  assert.ok(
+    blankDepReasonPreflight.errors.some((e) => e.path === "descriptor.dependencies[0].reason"),
+  );
+
+  // 5. i18n object field allowlist and value validation
+  for (const [label, badI18n, expectedPath] of [
+    [
+      "unknown key",
+      { baseName: "i18n/messages", locales: ["en"], extra: true },
+      "descriptor.i18n.extra",
+    ],
+    [
+      "bad baseName extension",
+      { baseName: "i18n/messages.properties", locales: ["en"] },
+      "descriptor.i18n.baseName",
+    ],
+    [
+      "bad baseName traversal",
+      { baseName: "../messages", locales: ["en"] },
+      "descriptor.i18n.baseName",
+    ],
+    ["non-array locales", { baseName: "i18n/messages", locales: "en" }, "descriptor.i18n.locales"],
+    [
+      "invalid locale id",
+      { baseName: "i18n/messages", locales: ["123!"] },
+      "descriptor.i18n.locales[0]",
+    ],
+    [
+      "duplicate locales",
+      { baseName: "i18n/messages", locales: ["en", "en"] },
+      "descriptor.i18n.locales[1]",
+    ],
+  ]) {
+    const manifest = { ...baseForVersion(3), i18n: badI18n };
+    const zip = makeZip([
+      { name: "plugin.json", data: JSON.stringify(manifest) },
+      { name: "main.py", data: "def enable():\n    pass\n" },
+    ]);
+    const res = runPreflightForPythonZip(zip, "bad-i18n");
+    assert.equal(res.ok, false, `Expected ${label} to fail`);
+    assert.ok(
+      res.errors.some((e) => e.path === expectedPath),
+      `Expected ${expectedPath} for ${label}, got ${JSON.stringify(res.errors)}`,
+    );
+  }
+});
+
+test("Python ZIP preflight extracts localized .properties bundles for root and prefixed archives and reports zip.i18n errors", () => {
+  const manifest = {
+    format: "turboism.plugin.meta",
+    schemaVersion: 4,
+    id: "com.example.py-i18n",
+    name: "Python I18n Demo",
+    version: "1.0.0",
+    description: "English fallback description.",
+    category: "workflow",
+    tags: ["python"],
+    language: "python",
+    entry: "main.py",
+    turboismApi: "[0.70.0,1.0.0)",
+    environment: {},
+    authors: [{ name: "I18n Author" }],
+    i18n: {
+      baseName: "i18n/messages",
+      locales: ["en", "zh-Hans", "zh-Hant", "ja", "ko"],
+    },
+    permissions: [
+      {
+        id: "turboism.action.register",
+        scope: "application",
+        reason: "Registers localized demo actions.",
+      },
+    ],
+  };
+
+  const i18nEntries = (prefix) => [
+    { name: `${prefix}plugin.json`, data: JSON.stringify(manifest) },
+    { name: `${prefix}main.py`, data: "def enable():\n    pass\n" },
+    {
+      name: `${prefix}i18n/messages.properties`,
+      data: "plugin.name=Python I18n Base\nplugin.description=Base description.\n",
+    },
+    {
+      name: `${prefix}i18n/messages_en.properties`,
+      data: "plugin.name=Python I18n EN\nplugin.description=English bundle description.\n",
+    },
+    {
+      name: `${prefix}i18n/messages_zh_Hans.properties`,
+      data: "plugin.name=Python 多语言示例\nplugin.description=简体中文简介。\n",
+    },
+    {
+      name: `${prefix}i18n/messages_zh_Hant.properties`,
+      data: "plugin.name=Python 多語言範例\nplugin.description=繁體中文簡介。\n",
+    },
+    {
+      name: `${prefix}i18n/messages_ja.properties`,
+      data: "plugin.name=Python 多言語デモ\nplugin.description=日本語の説明。\n",
+    },
+    {
+      name: `${prefix}i18n/messages_ko.properties`,
+      data: "plugin.name=Python 다국어 데모\nplugin.description=한국어 설명.\n",
+    },
+  ];
+
+  // Both root layout and single top-level directory prefix layout extract all 4 locales
+  for (const [label, prefix] of [
+    ["root ZIP", ""],
+    ["prefixed ZIP", "py-i18n/"],
+  ]) {
+    const zip = makeZip(i18nEntries(prefix));
+    const result = runPreflightForPythonZip(zip, "py-i18n");
+    assert.equal(result.ok, true, `${label}: ${JSON.stringify(result.errors)}`);
+    assert.equal(result.manifest.plugin.name, "Python I18n EN");
+    assert.equal(result.manifest.plugin.summary, "English fallback description.");
+    assert.deepEqual(Object.keys(result.manifest.plugin.localizations), [
+      "zh-Hans",
+      "zh-Hant",
+      "ja",
+      "ko",
+    ]);
+    assert.deepEqual(result.manifest.plugin.localizations["zh-Hans"], {
+      name: "Python 多语言示例",
+      summary: "简体中文简介。",
+    });
+    assert.deepEqual(result.manifest.plugin.localizations["zh-Hant"], {
+      name: "Python 多語言範例",
+      summary: "繁體中文簡介。",
+    });
+    assert.deepEqual(result.manifest.plugin.localizations.ja, {
+      name: "Python 多言語デモ",
+      summary: "日本語の説明。",
+    });
+    assert.deepEqual(result.manifest.plugin.localizations.ko, {
+      name: "Python 다국어 데모",
+      summary: "한국어 설명.",
+    });
+  }
+
+  // Partial bundle succeeds and only emits available locales
+  const partialZip = makeZip([
+    {
+      name: "plugin.json",
+      data: JSON.stringify({
+        ...manifest,
+        i18n: { baseName: "i18n/messages", locales: ["zh-Hans"] },
+      }),
+    },
+    { name: "main.py", data: "def enable():\n    pass\n" },
+    {
+      name: "i18n/messages_zh_Hans.properties",
+      data: "plugin.name=仅简体名称\nplugin.description=仅简体简介\n",
+    },
+  ]);
+  const partialResult = runPreflightForPythonZip(partialZip, "py-i18n-partial");
+  assert.equal(partialResult.ok, true, JSON.stringify(partialResult.errors));
+  assert.deepEqual(Object.keys(partialResult.manifest.plugin.localizations), ["zh-Hans"]);
+  assert.equal(partialResult.manifest.plugin.localizations["zh-Hans"].name, "仅简体名称");
+
+  // Invalid UTF-8 in .properties file triggers zip.i18n error
+  const invalidUtf8Zip = makeZip([
+    { name: "py-i18n/plugin.json", data: JSON.stringify(manifest) },
+    { name: "py-i18n/main.py", data: "def enable():\n    pass\n" },
+    {
+      name: "py-i18n/i18n/messages_zh_Hans.properties",
+      data: Buffer.from([0x70, 0x6c, 0x75, 0x67, 0x69, 0x6e, 0x3d, 0xff, 0xfe]),
+    },
+  ]);
+  const invalidUtf8Result = runPreflightForPythonZip(invalidUtf8Zip, "py-i18n-bad-utf8");
+  assert.equal(invalidUtf8Result.ok, false);
+  assert.ok(
+    invalidUtf8Result.errors.some((e) => e.path === "zip.i18n"),
+    `Expected zip.i18n error, got ${JSON.stringify(invalidUtf8Result.errors)}`,
+  );
 });
 
 test("Python manifest validation accepts newly added canonical permissions and rejects unknown permission IDs in v2 and v3-5", () => {

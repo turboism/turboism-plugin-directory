@@ -19,7 +19,13 @@ import {
   loadBundledOwnershipClaims,
   readRegularFileStamp,
 } from "../../lib/catalog-v2/storage-files.mjs";
-import { GENERATIONS_DIR, MAX_POINTER_BYTES, POINTER_FILE } from "../../lib/catalog-v2/storage.mjs";
+import {
+  GENERATIONS_DIR,
+  MAX_POINTER_BYTES,
+  POINTER_FILE,
+  loadCurrentGenerationId,
+  resolveGenerationDir,
+} from "../../lib/catalog-v2/storage.mjs";
 import { deployPair, makePopulatedDirectoryCatalog } from "./fixtures.mjs";
 
 function tempDir() {
@@ -173,6 +179,87 @@ test("computeVerifiedGenerationFingerprint enforces pointer caps, strict generat
     const symlinkedKeys = path.join(dir, "trusted-keys-link.json");
     symlinkSync(trustedKeysFile, symlinkedKeys);
     assert.equal(computeVerifiedGenerationFingerprint(dir, symlinkedKeys), null);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(outside, { recursive: true, force: true });
+  }
+});
+
+test("loadCurrentGenerationId and resolveGenerationDir enforce pointer caps, strict generation IDs, and symlink guards without reading catalog.json", () => {
+  const dir = tempDir();
+  const outside = tempDir();
+  try {
+    const genDir = path.join(dir, GENERATIONS_DIR, "00000001");
+    mkdirSync(genDir, { recursive: true });
+    const pointerPath = path.join(dir, POINTER_FILE);
+    writeFileSync(pointerPath, "00000001");
+
+    // Works even when catalog.json and catalog.json.sig do not exist at all.
+    const ok = loadCurrentGenerationId(dir);
+    assert.equal(ok.ok, true);
+    assert.equal(ok.generationId, "00000001");
+    assert.equal(ok.genDir, genDir);
+
+    const directOk = resolveGenerationDir(dir, "00000001");
+    assert.equal(directOk.ok, true);
+    assert.equal(directOk.generationId, "00000001");
+    assert.equal(directOk.genDir, genDir);
+
+    // Oversized pointer (> MAX_POINTER_BYTES) is rejected with catalog_invalid.
+    writeFileSync(pointerPath, "00000001" + " ".repeat(MAX_POINTER_BYTES));
+    const oversized = loadCurrentGenerationId(dir);
+    assert.equal(oversized.ok, false);
+    assert.equal(oversized.code, "catalog_invalid");
+
+    // Invalid generation IDs (traversal, whitespace, non-numeric, zero) are rejected.
+    for (const badId of ["00000001\n", " 00000001", "v1", "../escape", "0", ""]) {
+      writeFileSync(pointerPath, badId);
+      const badPtr = loadCurrentGenerationId(dir);
+      assert.equal(badPtr.ok, false, `pointer expected failure for ${JSON.stringify(badId)}`);
+      assert.equal(badPtr.code, "catalog_unavailable");
+
+      const badDirect = resolveGenerationDir(dir, badId);
+      assert.equal(badDirect.ok, false, `direct expected failure for ${JSON.stringify(badId)}`);
+      assert.equal(badDirect.code, "catalog_unavailable");
+    }
+
+    // Symlinked current pointer is rejected.
+    const outsidePointer = path.join(outside, "current");
+    writeFileSync(outsidePointer, "00000001");
+    rmSync(pointerPath);
+    symlinkSync(outsidePointer, pointerPath);
+    const symlinkPtr = loadCurrentGenerationId(dir);
+    assert.equal(symlinkPtr.ok, false);
+    assert.equal(symlinkPtr.code, "catalog_unavailable");
+
+    // Directory in place of current pointer is rejected.
+    rmSync(pointerPath);
+    mkdirSync(pointerPath);
+    const dirPtr = loadCurrentGenerationId(dir);
+    assert.equal(dirPtr.ok, false);
+    assert.equal(dirPtr.code, "catalog_unavailable");
+
+    // Restore valid pointer.
+    rmSync(pointerPath, { recursive: true, force: true });
+    writeFileSync(pointerPath, "00000001");
+    assert.equal(loadCurrentGenerationId(dir).ok, true);
+
+    // Missing generation directory is rejected.
+    assert.equal(resolveGenerationDir(dir, "00000099").ok, false);
+
+    // Symlinked generation directory is rejected.
+    const outsideGenDir = path.join(outside, "00000001");
+    mkdirSync(outsideGenDir, { recursive: true });
+    rmSync(genDir, { recursive: true, force: true });
+    symlinkSync(outsideGenDir, genDir);
+    assert.equal(loadCurrentGenerationId(dir).ok, false);
+    assert.equal(resolveGenerationDir(dir, "00000001").ok, false);
+
+    // Non-directory generation path is rejected.
+    rmSync(genDir);
+    writeFileSync(genDir, "not-a-directory");
+    assert.equal(loadCurrentGenerationId(dir).ok, false);
+    assert.equal(resolveGenerationDir(dir, "00000001").ok, false);
   } finally {
     rmSync(dir, { recursive: true, force: true });
     rmSync(outside, { recursive: true, force: true });

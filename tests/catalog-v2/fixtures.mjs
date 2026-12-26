@@ -112,7 +112,7 @@ export function makeDescriptor(overrides = {}) {
       menu: "dev.turboism.plugin.projectinspector.MenuContributor",
     },
     permissions: [
-      { id: "dev.turboism.plugin.core", scope: "application", reason: "inspect project files" },
+      { id: "turboism.cubism.project.read", scope: "application", reason: "inspect project files" },
     ],
     dependencies: [
       {
@@ -151,7 +151,7 @@ export function makeRelease(overrides = {}) {
       },
     ],
     permissions: [
-      { id: "dev.turboism.plugin.core", scope: "application", reason: "inspect project files" },
+      { id: "turboism.cubism.project.read", scope: "application", reason: "inspect project files" },
     ],
     releaseUrl: "https://github.com/turboism/turboism-releases/releases/tag/v0.1.0",
     artifact: {

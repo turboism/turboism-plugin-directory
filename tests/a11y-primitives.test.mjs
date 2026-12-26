@@ -17,6 +17,12 @@ test("StatusBanner, LiveRegion, and IconButton primitives satisfy WCAG 2.2 ARIA 
   assert.match(statusBanner, /tone === "error" \? "alert" : "status"/);
   assert.match(statusBanner, /role=\{role\}/);
   assert.match(statusBanner, /<IconButton/);
+  assert.match(statusBanner, /returnFocusRef\?: RefObject<HTMLElement \| null>/);
+  assert.match(statusBanner, /fallbackFocusRef\?: RefObject<HTMLElement \| null>/);
+  assert.match(statusBanner, /density\?: StatusBannerDensity/);
+  assert.match(statusBanner, /dismissLabel: string;/);
+  assert.doesNotMatch(statusBanner, /dismissLabel = "Dismiss"/);
+  assert.match(statusBanner, /<X size=\{density === "compact" \? 14 : 15\} aria-hidden="true" \/>/);
 
   const liveRegion = read("components/ui/live-region.tsx");
   assert.match(liveRegion, /role="status"/);
@@ -78,12 +84,21 @@ test("directory-browser.tsx and plugin-detail-view.tsx adopt LiveRegion, StatusB
   );
 });
 
-test("publisher-dashboard.tsx adopts StatusBanner with onDismiss and leaves announcement-banner.tsx intact", () => {
+test("publisher-dashboard.tsx adopts StatusBanner with onDismiss, contextual dismissLabel, and focus restoration while leaving announcement-banner.tsx intact", () => {
   const dashboard = read("components/publisher-dashboard.tsx");
   assert.match(dashboard, /from "@\/components\/ui\/status-banner"/);
   assert.match(dashboard, /<StatusBanner tone="error">/);
   assert.match(dashboard, /onDismiss=\{\(\) => setVisibilityNotice\(null\)\}/);
-  assert.match(dashboard, /dismissLabel=\{copy\.auth\.closeModal\}/);
+  assert.match(dashboard, /dismissLabel=\{copy\.dismissVisibilityNotice\}/);
+  assert.match(dashboard, /returnFocusRef=\{noticeTriggerRef\}/);
+  assert.match(dashboard, /fallbackFocusRef=\{pageHeadingRef\}/);
+  assert.match(dashboard, /ref=\{pageHeadingRef\}[\s\S]*?tabIndex=\{-1\}/);
+
+  const authBar = read("components/publisher-auth-bar.tsx");
+  assert.match(authBar, /returnFocusRef=\{signInButtonRef\}/);
+
+  const oauthBanner = read("components/oauth-error-banner.tsx");
+  assert.match(oauthBanner, /returnFocusRef=\{returnFocusRef\}/);
 
   const announcement = read("components/announcement-banner.tsx");
   assert.match(announcement, /role="status"/);
@@ -225,6 +240,9 @@ test("language-provider.tsx defines localized accessibility copy keys across all
     "downloadsCountLabel",
     "likePluginLabel",
     "pluginDocumentationLabel",
+    "dismissProtocolHint",
+    "dismissLikeError",
+    "dismissVisibilityNotice",
   ]) {
     const matches = provider.match(new RegExp(`\\b${key}:`, "g")) ?? [];
     assert.equal(

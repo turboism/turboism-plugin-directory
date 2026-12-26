@@ -230,6 +230,7 @@ export function PublisherAuthBar() {
         returnPath={returnPath}
         session={session}
         onOpenSignInModal={(trigger) => openSignInModal(trigger, null)}
+        returnFocusRef={signInButtonRef}
       />
     </>
   );

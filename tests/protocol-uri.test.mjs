@@ -191,8 +191,8 @@ function loadPluginDetailView(getActiveCopy, getActiveLang, transformSource = (s
     }
     if (id === "@/components/ui/status-banner") {
       return {
-        StatusBanner: ({ children, className }) =>
-          React.createElement("div", { className }, children),
+        StatusBanner: ({ children, actions, className }) =>
+          React.createElement("div", { className }, children, actions),
       };
     }
     if (id === "@/components/use-versioned-readme") {
@@ -372,7 +372,7 @@ test("PluginDetailView renders Download as primary CTA and additive Open in Turb
   assert.ok(!invalidHtml.includes("turboism://plugin/"));
 });
 
-test("protocol hint uses a dedicated dismiss label and renders on directory cards too", () => {
+test("protocol hint and like error banners use StatusBanner with contextual dismiss labels and focus restoration on cards and detail views", () => {
   const detailSource = readFileSync(
     new URL("../components/plugin-detail-view.tsx", import.meta.url),
     "utf8",
@@ -382,16 +382,22 @@ test("protocol hint uses a dedicated dismiss label and renders on directory card
     "utf8",
   );
 
-  // The hint is not a modal, so its dismiss control must not reuse modal copy.
-  assert.match(detailSource, /aria-label=\{copy\.dismissHint\}/);
+  // Protocol hints use StatusBanner (tone="info", density="compact") with contextual dismissProtocolHint and returnFocusRef.
+  assert.match(
+    detailSource,
+    /<StatusBanner[\s\S]*?tone="info"[\s\S]*?density="compact"[\s\S]*?onDismiss=\{\(\) => setProtocolHintVisible\(false\)\}[\s\S]*?dismissLabel=\{copy\.dismissProtocolHint\}[\s\S]*?returnFocusRef=\{protocolLinkRef\}/,
+  );
+  assert.match(
+    cardSource,
+    /<StatusBanner[\s\S]*?tone="info"[\s\S]*?density="compact"[\s\S]*?onDismiss=\{\(\) => setProtocolHintVisible\(false\)\}[\s\S]*?dismissLabel=\{copy\.dismissProtocolHint\}[\s\S]*?returnFocusRef=\{protocolLinkRef\}/,
+  );
   assert.doesNotMatch(
     detailSource,
-    /setProtocolHintVisible\(false\)\s*\n\s*aria-label=\{copy\.auth\.closeModal\}/,
+    /setProtocolHintVisible\(false\)\s*\n\s*(?:aria-label|dismissLabel)=\{copy\.auth\.closeModal\}/,
   );
 
   // Cards keep Download as the filled CTA and expose the same fallback hint as the detail view.
   assert.match(cardSource, /copy\.openInTurboismHint/);
-  assert.match(cardSource, /aria-label=\{copy\.dismissHint\}/);
   const cardProtocolAnchor = cardSource.slice(cardSource.indexOf("href={protocolUri}"));
   assert.ok(
     cardProtocolAnchor.startsWith(
@@ -400,20 +406,17 @@ test("protocol hint uses a dedicated dismiss label and renders on directory card
     "card Open in Turboism link must stay a secondary, border-styled action",
   );
 
-  // Like-error status banners are non-modal too and must use copy.dismissHint, not copy.auth.closeModal.
-  assert.doesNotMatch(
+  // Like-error banners use StatusBanner (tone="error", density="compact") with contextual dismissLikeError and returnFocusRef.
+  assert.match(
     detailSource,
-    /setLikeError\(false\)\}\s*\n\s*aria-label=\{copy\.auth\.closeModal\}/,
-  );
-  assert.match(detailSource, /setLikeError\(false\)\}\s*\n\s*aria-label=\{copy\.dismissHint\}/);
-  assert.doesNotMatch(
-    cardSource,
-    /onDismissLikeError\?\.\(plugin\.id\)\}\s*\n\s*aria-label=\{copy\.auth\.closeModal\}/,
+    /<StatusBanner[\s\S]*?tone="error"[\s\S]*?density="compact"[\s\S]*?onDismiss=\{\(\) => setLikeError\(false\)\}[\s\S]*?dismissLabel=\{copy\.dismissLikeError\}[\s\S]*?returnFocusRef=\{likeButtonRef\}/,
   );
   assert.match(
     cardSource,
-    /onDismissLikeError\?\.\(plugin\.id\)\}\s*\n\s*aria-label=\{copy\.dismissHint\}/,
+    /<StatusBanner[\s\S]*?tone="error"[\s\S]*?density="compact"[\s\S]*?onDismiss=\{\(\) => onDismissLikeError\?\.\(plugin\.id\)\}[\s\S]*?dismissLabel=\{copy\.dismissLikeError\}[\s\S]*?returnFocusRef=\{likeButtonRef\}/,
   );
+  assert.doesNotMatch(detailSource, /rounded p-0\.5/);
+  assert.doesNotMatch(cardSource, /rounded p-0\.5/);
 });
 
 test("isZipPluginArchive detects python runtime, .zip fileName, and .zip downloadUrl pathname", () => {

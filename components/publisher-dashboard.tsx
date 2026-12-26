@@ -99,6 +99,8 @@ export function PublisherDashboard() {
   const [editingPlugin, setEditingPlugin] = useState<AuthorCatalogedPlugin | null>(null);
   const hideTriggerRef = useRef<HTMLButtonElement | null>(null);
   const editTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const noticeTriggerRef = useRef<HTMLElement | null>(null);
+  const pageHeadingRef = useRef<HTMLHeadingElement | null>(null);
 
   const loadMine = useCallback(
     async (signal?: AbortSignal) => {
@@ -270,7 +272,11 @@ export function PublisherDashboard() {
             <ArrowLeft size={15} />
             {copy.backToDirectory}
           </Link>
-          <h1 className="text-3xl md:text-4xl font-bold tracking-tight text-[var(--tb-ink)] mb-2">
+          <h1
+            ref={pageHeadingRef}
+            tabIndex={-1}
+            className="tb-focus-ring rounded-sm text-3xl md:text-4xl font-bold tracking-tight text-[var(--tb-ink)] mb-2"
+          >
             {dashboardCopy.pageTitle}
           </h1>
           <p className="text-base text-[var(--tb-muted)] max-w-2xl leading-relaxed">
@@ -346,7 +352,9 @@ export function PublisherDashboard() {
             <StatusBanner
               tone="success"
               onDismiss={() => setVisibilityNotice(null)}
-              dismissLabel={copy.auth.closeModal}
+              dismissLabel={copy.dismissVisibilityNotice}
+              returnFocusRef={noticeTriggerRef}
+              fallbackFocusRef={pageHeadingRef}
             >
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-start gap-2.5 min-w-0">
@@ -586,6 +594,7 @@ export function PublisherDashboard() {
                               type="button"
                               onClick={(event) => {
                                 editTriggerRef.current = event.currentTarget;
+                                noticeTriggerRef.current = event.currentTarget;
                                 setEditingPlugin(plugin);
                               }}
                               className="tb-focus-ring inline-flex items-center gap-1.5 rounded-full border border-[var(--tb-border)] bg-white px-3.5 py-1.5 text-xs font-medium text-[var(--tb-ink)] hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)] transition-colors cursor-pointer whitespace-nowrap"
@@ -607,6 +616,7 @@ export function PublisherDashboard() {
                             <button
                               type="button"
                               onClick={(event) => {
+                                noticeTriggerRef.current = event.currentTarget;
                                 if (isHidden) {
                                   void handleToggleVisibility(plugin, false);
                                 } else {

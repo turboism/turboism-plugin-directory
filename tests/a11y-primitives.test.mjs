@@ -203,7 +203,7 @@ test("directory-browser.tsx and plugin-detail-view.tsx adopt Base UI Popover, 24
   assert.match(detailView, /ref=\{compareButtonRef\}/);
   assert.match(detailView, /compareButtonRef\.current\?\.focus\(\)/);
 
-  // Release diff table includes sr-only caption, 3 scope="col" headers, and 5 scope="row" headers
+  // Release diff table includes sr-only caption, 3 scope="col" headers, and 6 scope="row" headers
   const diffSectionMatch = detailView.match(/id="plugin-release-diff"[\s\S]*?<\/table>/);
   assert.ok(diffSectionMatch, "Expected #plugin-release-diff table markup");
   const diffSection = diffSectionMatch[0];
@@ -211,7 +211,7 @@ test("directory-browser.tsx and plugin-detail-view.tsx adopt Base UI Popover, 24
   const colHeaders = diffSection.match(/<th\s+scope="col"/g) ?? [];
   assert.equal(colHeaders.length, 3, "Expected 3 column headers with scope='col' in release diff");
   const rowHeaders = diffSection.match(/<th[\s\S]*?scope="row"/g) ?? [];
-  assert.equal(rowHeaders.length, 5, "Expected 5 row headers with scope='row' in release diff");
+  assert.equal(rowHeaders.length, 6, "Expected 6 row headers with scope='row' in release diff");
 
   // Soft-surface contrast token on diff header version range and README blockquotes
   assert.match(diffSection, /text-\[var\(--tb-muted-on-soft\)\][\s\S]*?activeRelease\.version/);

@@ -120,6 +120,7 @@ export interface PreflightSuccessResponse {
     permissions: Array<{ id: string; scope: string; reason: string }>;
     bytecodeAudit: BytecodeAuditReport;
     readmesHtml: Record<string, string>;
+    changelogsHtml?: Record<string, string>;
     packageNormalization?: {
       mode: ArchiveNormalizationMode;
       assetFileName: string;

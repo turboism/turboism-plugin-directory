@@ -117,6 +117,7 @@ export interface EligibleRepositoryRelease {
   id: number;
   tagName: string;
   name: string;
+  body?: string;
   htmlUrl: string;
   prerelease: boolean;
   channel: "stable" | "preview";

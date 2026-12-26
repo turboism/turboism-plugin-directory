@@ -6,6 +6,7 @@ import {
   getDirectoryPlugins,
   getLivePluginDetail,
   getLivePluginDetailByOwnerAndSlug,
+  getPluginChangelogs,
   getPluginReadmes,
   getThirdPartyOwnerSlugParams,
 } from "@/lib/directory";
@@ -110,12 +111,20 @@ export default async function PluginDetailPage({ params }: { params: Promise<Plu
     notFound();
   }
 
-  const { plugin, generationId, readmeBasePath, dependencyPlugins, verifiedOwnerLogin } = detail;
+  const {
+    plugin,
+    generationId,
+    readmeBasePath,
+    changelogBasePath,
+    dependencyPlugins,
+    verifiedOwnerLogin,
+  } = detail;
   const [frameworkChannels, initialMetric] = await Promise.all([
     frameworkChannelsPromise,
     loadPluginMetrics(plugin.id).catch(() => ({ downloads: 0, likes: 0 })),
   ]);
   const readmes = getPluginReadmes(plugin.id, plugin.recommendedVersion, { generationId });
+  const changelogs = getPluginChangelogs(plugin.id, plugin.recommendedVersion, { generationId });
   const canonicalPath =
     segments.length === 1
       ? `${BASE_PATH}/${plugin.slug}`
@@ -141,8 +150,10 @@ export default async function PluginDetailPage({ params }: { params: Promise<Plu
       <PluginDetailView
         plugin={plugin}
         readmes={readmes}
+        changelogs={changelogs}
         frameworkChannels={frameworkChannels}
         readmeBasePath={readmeBasePath}
+        changelogBasePath={changelogBasePath}
         dependencyPlugins={dependencyPlugins}
         verifiedOwnerLogin={verifiedOwnerLogin}
         initialMetric={initialMetric}

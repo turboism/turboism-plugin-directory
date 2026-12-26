@@ -47,6 +47,7 @@ import {
   validateCatalogBytes,
   verifyCatalogBytes,
 } from "../../lib/catalog-v2/catalog.mjs";
+import { writeGenerationChangelogs } from "../../lib/catalog-v2/changelog.mjs";
 import { writeGenerationReadmes } from "../../lib/catalog-v2/readme.mjs";
 import {
   POINTER_FILE,
@@ -67,6 +68,7 @@ const keyPath = argValue("--key");
 const keyId = argValue("--key-id");
 const keysPath = argValue("--keys");
 const outDir = argValue("--out");
+const submissionsDirArg = argValue("--submissions-dir");
 const maxArtifactBytesArg = argValue("--max-artifact-bytes");
 const dryRun = args.includes("--dry-run");
 
@@ -317,6 +319,45 @@ const staged = stageGeneration(
 if (!staged.ok) {
   fail("staging", staged.message);
 }
+function loadSubmissionChangelogsMap(submissionsRoot) {
+  const result = {};
+  if (!submissionsRoot || !existsSync(submissionsRoot)) {
+    return result;
+  }
+  const walk = (dir) => {
+    const entries = readdirSync(dir, { withFileTypes: true }).sort((a, b) =>
+      a.name.localeCompare(b.name),
+    );
+    for (const entry of entries) {
+      if (entry.isSymbolicLink()) continue;
+      const fullPath = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        walk(fullPath);
+      } else if (entry.isFile() && entry.name.endsWith(".json")) {
+        try {
+          const parsed = JSON.parse(readFileSync(fullPath, "utf8"));
+          const pluginId = parsed?.plugin?.id;
+          const version = parsed?.release?.version;
+          const changelogs = parsed?.changelogs;
+          if (
+            typeof pluginId === "string" &&
+            typeof version === "string" &&
+            changelogs &&
+            typeof changelogs === "object" &&
+            !Array.isArray(changelogs)
+          ) {
+            result[`${pluginId}@${version}`] = changelogs;
+          }
+        } catch {
+          // Ignore unreadable or non-submission JSON files.
+        }
+      }
+    }
+  };
+  walk(submissionsRoot);
+  return result;
+}
+
 try {
   writeGenerationReadmes(staged.genDir, manifest);
 } catch (error) {
@@ -325,19 +366,33 @@ try {
     `cannot extract or write generation READMEs: ${error instanceof Error ? error.message : String(error)}`,
   );
 }
+try {
+  const defaultSubmissionsDir = path.join(path.dirname(path.resolve(catalogPath)), "submissions");
+  const submissionChangelogs = loadSubmissionChangelogsMap(
+    submissionsDirArg ?? defaultSubmissionsDir,
+  );
+  writeGenerationChangelogs(staged.genDir, manifest, submissionChangelogs);
+} catch (error) {
+  fail(
+    "changelogs",
+    `cannot extract or write generation changelogs: ${error instanceof Error ? error.message : String(error)}`,
+  );
+}
 const committed = commitPointer(outDir, next.id);
 if (!committed.ok) {
   fail("pointer", committed.message);
 }
 
-// Prune superseded generation readmes/ trees to keep static deployment file counts bounded
-// while preserving every historical catalog.json and catalog.json.sig snapshot.
+// Prune superseded generation readmes/ and changelogs/ trees to keep static deployment file counts
+// bounded while preserving every historical catalog.json and catalog.json.sig snapshot.
 const generationsRoot = path.join(outDir, "generations");
 for (const entry of readdirSync(generationsRoot, { withFileTypes: true })) {
   if (!entry.isDirectory() || entry.name === next.id) continue;
-  const oldReadmesDir = path.join(generationsRoot, entry.name, "readmes");
-  if (existsSync(oldReadmesDir)) {
-    rmSync(oldReadmesDir, { recursive: true, force: true });
+  for (const sidecarDirName of ["readmes", "changelogs"]) {
+    const oldSidecarDir = path.join(generationsRoot, entry.name, sidecarDirName);
+    if (existsSync(oldSidecarDir)) {
+      rmSync(oldSidecarDir, { recursive: true, force: true });
+    }
   }
 }
 

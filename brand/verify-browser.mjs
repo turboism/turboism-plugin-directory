@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { readFile, mkdir, writeFile } from "node:fs/promises";
+import { resolveBrandNavHref } from "./navigation.mjs";
 const require = createRequire(import.meta.url),
   { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
 const navigation = JSON.parse(
@@ -155,12 +156,16 @@ try {
         await row
           .locator(":scope > nav > a")
           .evaluateAll((nodes) => nodes.map((a) => [a.getAttribute("href"), a.textContent])),
-        navigation.links.map(([key, href]) => [href, navigation.labels[locale][key]]),
+        navigation.links.map(([key, href]) => [
+          resolveBrandNavHref(key, href, locale),
+          navigation.labels[locale][key],
+        ]),
       );
       assert.equal(await row.locator(':scope > nav > a[aria-current="page"]').count(), 1);
+      const activeEntry = navigation.links.find(([key]) => key === site);
       assert.equal(
         await row.locator(':scope > nav > a[aria-current="page"]').getAttribute("href"),
-        navigation.links.find(([key]) => key === site)[1],
+        resolveBrandNavHref(activeEntry[0], activeEntry[1], locale),
       );
       assert.equal(await row.locator(":scope > .tb-tools").count(), 0);
       assert.deepEqual(

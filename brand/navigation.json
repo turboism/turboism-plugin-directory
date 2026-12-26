@@ -1,5 +1,5 @@
 {
-  "version": "1.3.0",
+  "version": "1.6.0",
   "links": [
     ["home", "https://turboism.dev/"],
     ["features", "https://turboism.dev/features"],
@@ -9,6 +9,7 @@
     ["sponsor", "https://turboism.dev/sponsor"],
     ["thanks", "https://turboism.dev/thanks"],
     ["download", "https://turboism.dev/download"],
+    ["changelog", "https://turboism.dev/changelog"],
     ["about", "https://turboism.dev/about"]
   ],
   "labels": {
@@ -20,14 +21,21 @@
       "plugins": "Plugins",
       "thanks": "Thanks",
       "download": "Download",
+      "changelog": "Changelog",
       "menu": "Navigation and language",
       "nav": "Turboism sites",
+      "language": "Language",
       "skipToMain": "Skip to main content",
       "sponsor": "Sponsor",
       "about": "About",
       "legal": "Legal",
       "privacy": "Privacy",
-      "terms": "Terms"
+      "terms": "Terms",
+      "githubLabel": "Turboism GitHub",
+      "githubTitle": "GitHub",
+      "githubStarSingular": "star",
+      "githubStarPlural": "stars",
+      "githubStarsTitle": "GitHub ({count} {unit})"
     },
     "zh": {
       "home": "首页",
@@ -37,14 +45,21 @@
       "plugins": "插件",
       "thanks": "致谢",
       "download": "下载",
+      "changelog": "更新日志",
       "menu": "导航与语言",
       "nav": "Turboism 站点",
+      "language": "语言",
       "skipToMain": "跳至正文内容",
       "sponsor": "赞助",
       "about": "关于",
       "legal": "法律条款",
       "privacy": "隐私权政策",
-      "terms": "服务条款"
+      "terms": "服务条款",
+      "githubLabel": "Turboism GitHub 仓库",
+      "githubTitle": "GitHub 仓库",
+      "githubStarSingular": "个星标",
+      "githubStarPlural": "个星标",
+      "githubStarsTitle": "GitHub（{count} {unit}）"
     },
     "ko": {
       "home": "홈",
@@ -54,14 +69,21 @@
       "plugins": "플러그인",
       "thanks": "감사의 말",
       "download": "다운로드",
+      "changelog": "변경 기록",
       "menu": "탐색 및 언어",
       "nav": "Turboism 사이트",
+      "language": "언어",
       "skipToMain": "본문으로 바로가기",
       "sponsor": "후원",
       "about": "소개",
       "legal": "법적 고지",
       "privacy": "개인정보 처리방침",
-      "terms": "이용약관"
+      "terms": "이용약관",
+      "githubLabel": "Turboism GitHub 저장소",
+      "githubTitle": "GitHub 저장소",
+      "githubStarSingular": "스타",
+      "githubStarPlural": "스타",
+      "githubStarsTitle": "GitHub ({count} {unit})"
     },
     "ja": {
       "home": "ホーム",
@@ -71,14 +93,21 @@
       "plugins": "プラグイン",
       "thanks": "謝辞",
       "download": "ダウンロード",
+      "changelog": "変更履歴",
       "menu": "ナビゲーションと言語",
       "nav": "Turboism サイト",
+      "language": "言語",
       "skipToMain": "メインコンテンツへスキップ",
       "sponsor": "支援",
       "about": "概要",
       "legal": "法的情報",
       "privacy": "プライバシーポリシー",
-      "terms": "利用規約"
+      "terms": "利用規約",
+      "githubLabel": "Turboism GitHub リポジトリ",
+      "githubTitle": "GitHub リポジトリ",
+      "githubStarSingular": "スター",
+      "githubStarPlural": "スター",
+      "githubStarsTitle": "GitHub（{count} {unit}）"
     }
   },
   "socials": [

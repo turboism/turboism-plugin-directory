@@ -1,0 +1,269 @@
+#!/bin/sh
+# Rejects outgoing commits with disallowed AI coding agent author/committer
+# identities or Co-authored-by trailers before push (fail closed).
+# Keep aligned with turboism/Turboism scripts/check_remote_hygiene.py
+# (ASSISTANT_COAUTHOR_IDENTITIES, ASSISTANT_COAUTHOR_DOMAINS,
+# ACCEPTED_COAUTHOR_BOTS).
+# Human identities and accepted workspace bots
+# (google-labs-stitch[bot], github-actions[bot],
+# turboism-plugin-directory[bot], turboism[bot], turboism-agent)
+# remain permitted.
+set -eu
+
+if ! command -v git >/dev/null 2>&1; then
+  printf '%s\n' "pre-push: git is missing; refusing push (fail closed)." >&2
+  exit 1
+fi
+
+if ! command -v awk >/dev/null 2>&1; then
+  printf '%s\n' "pre-push: awk is missing; refusing push (fail closed)." >&2
+  exit 1
+fi
+
+remote_name="${1:-}"
+
+is_zero_oid() {
+  case "$1" in
+    0000000000000000000000000000000000000000|\
+    0000000000000000000000000000000000000000000000000000000000000000)
+      return 0
+      ;;
+    *)
+      return 1
+      ;;
+  esac
+}
+
+# shellcheck disable=SC2016
+awk_commit_checker='
+function strip_ident_timestamp(s,    i, last_gt) {
+  sub(/^[ \t\r\n]+/, "", s)
+  sub(/[ \t\r\n]+$/, "", s)
+  last_gt = 0
+  for (i = length(s); i >= 1; i--) {
+    if (substr(s, i, 1) == ">") {
+      last_gt = i
+      break
+    }
+  }
+  if (last_gt > 0) {
+    s = substr(s, 1, last_gt)
+    sub(/[ \t\r\n]+$/, "", s)
+  }
+  return s
+}
+
+function is_accepted_bot(name) {
+  return (name == "google-labs-stitch[bot]" ||
+          name == "github-actions[bot]" ||
+          name == "turboism-plugin-directory[bot]" ||
+          name == "turboism[bot]" ||
+          name == "turboism-agent")
+}
+
+function is_assistant_identity(raw,    val, low, name, lt) {
+  val = strip_ident_timestamp(raw)
+  if (val == "") return 0
+  lt = index(val, "<")
+  name = (lt > 0) ? substr(val, 1, lt - 1) : val
+  sub(/^[ \t\r\n]+/, "", name)
+  sub(/[ \t\r\n]+$/, "", name)
+  sub(/^"+/, "", name)
+  sub(/"+$/, "", name)
+  sub(/^[ \t\r\n]+/, "", name)
+  sub(/[ \t\r\n]+$/, "", name)
+  name = tolower(name)
+  if (is_accepted_bot(name)) return 0
+  low = tolower(val)
+  if (low ~ /(^|[^a-z0-9_])(aider|amp|claude|cline|codex|copilot|cursor|deepseek|devin|gemini|glm|kiro|mistral|openhands|sisyphus|vibe|windsurf)([^a-z0-9_]|$)/) {
+    return 1
+  }
+  if (low ~ /@([a-z0-9-]+\.)*(aider\.chat|all-hands\.dev|ampcode\.com|anthropic\.com|cline\.bot|codeium\.com|cognition\.ai|cursor\.com|deepseek\.com|mistral\.ai|openai\.com|zhipuai\.cn)($|[ \t\r\n>,;])/) {
+    return 1
+  }
+  return 0
+}
+
+BEGIN {
+  in_body = 0
+  found = 0
+  reported_author = 0
+  reported_committer = 0
+}
+
+{
+  line = $0
+  sub(/\r$/, "", line)
+  if (!in_body) {
+    if (line == "") {
+      in_body = 1
+      next
+    }
+    if (!reported_author && index(line, "author ") == 1) {
+      val = substr(line, 8)
+      if (is_assistant_identity(val)) {
+        printf "%s: assistant-author-identity: %s\n", sha, strip_ident_timestamp(val)
+        reported_author = 1
+        found = 1
+      }
+    } else if (!reported_committer && index(line, "committer ") == 1) {
+      val = substr(line, 11)
+      if (is_assistant_identity(val)) {
+        printf "%s: assistant-committer-identity: %s\n", sha, strip_ident_timestamp(val)
+        reported_committer = 1
+        found = 1
+      }
+    }
+    next
+  }
+
+  if (line == "# ------------------------ >8 ------------------------") {
+    exit
+  }
+  low_line = tolower(line)
+  if (low_line ~ /^[ \t]*co-authored-by:[ \t]*/) {
+    trailer = line
+    sub(/^[ \t]*[Cc][Oo]-[Aa][Uu][Tt][Hh][Oo][Rr][Ee][Dd]-[Bb][Yy]:[ \t]*/, "", trailer)
+    if (is_assistant_identity(trailer)) {
+      printf "%s: assistant-coauthor-trailer: %s\n", sha, line
+      found = 1
+    }
+  }
+}
+
+END {
+  if (found) exit 1
+  exit 0
+}
+'
+
+list_outgoing_commits() {
+  local_oid="$1"
+  remote_oid="$2"
+
+  if ! local_commit="$(git rev-parse --verify -q "${local_oid}^{commit}" 2>/dev/null)" || [ -z "$local_commit" ]; then
+    printf '%s\n' "pre-push: failed to resolve local commit '$local_oid'; refusing push (fail closed)." >&2
+    return 2
+  fi
+
+  use_incremental=0
+  if ! is_zero_oid "$remote_oid"; then
+    verify_status=0
+    git rev-parse --verify -q "${remote_oid}^{commit}" >/dev/null 2>&1 || verify_status=$?
+    if [ "$verify_status" -gt 1 ]; then
+      printf '%s\n' "pre-push: git error verifying remote commit '$remote_oid'; refusing push (fail closed)." >&2
+      return 2
+    fi
+    if [ "$verify_status" -eq 0 ]; then
+      ancestor_status=0
+      git merge-base --is-ancestor "$remote_oid" "$local_commit" >/dev/null 2>&1 || ancestor_status=$?
+      if [ "$ancestor_status" -gt 1 ]; then
+        printf '%s\n' "pre-push: git error checking ancestry for '$remote_oid' -> '$local_commit'; refusing push (fail closed)." >&2
+        return 2
+      fi
+      if [ "$ancestor_status" -eq 0 ]; then
+        use_incremental=1
+      fi
+    fi
+  fi
+
+  if [ "$use_incremental" -eq 1 ]; then
+    git rev-list "${remote_oid}..${local_commit}"
+    return $?
+  fi
+
+  if [ -n "$remote_name" ]; then
+    remote_refs="$(git for-each-ref --count=1 "refs/remotes/${remote_name}" 2>/dev/null || true)"
+    if [ -n "$remote_refs" ]; then
+      git rev-list "$local_commit" --not --remotes="$remote_name"
+      return $?
+    fi
+  fi
+
+  any_remote_refs="$(git for-each-ref --count=1 "refs/remotes" 2>/dev/null || true)"
+  if [ -n "$any_remote_refs" ]; then
+    git rev-list "$local_commit" --not --remotes
+    return $?
+  fi
+
+  git rev-list "$local_commit"
+}
+
+ref_count=0
+has_violation=0
+
+while IFS= read -r line || [ -n "$line" ]; do
+  ref_count=$((ref_count + 1))
+
+  local_ref=""
+  local_oid=""
+  remote_ref=""
+  remote_oid=""
+  set -f
+  # shellcheck disable=SC2086
+  set -- $line
+  set +f
+  if [ "$#" -ne 4 ]; then
+    printf '%s\n' "pre-push: malformed push line $ref_count (expected 4 fields, got $#); refusing push (fail closed)." >&2
+    exit 1
+  fi
+  local_ref="$1"
+  local_oid="$2"
+  remote_ref="$3"
+  remote_oid="$4"
+
+  if [ -z "$local_ref" ] || [ -z "$local_oid" ] || [ -z "$remote_ref" ] || [ -z "$remote_oid" ]; then
+    printf '%s\n' "pre-push: empty field in push line $ref_count; refusing push (fail closed)." >&2
+    exit 1
+  fi
+
+  if is_zero_oid "$local_oid"; then
+    continue
+  fi
+
+  rev_status=0
+  commits="$(list_outgoing_commits "$local_oid" "$remote_oid")" || rev_status=$?
+  if [ "$rev_status" -ne 0 ]; then
+    printf '%s\n' "pre-push: failed to determine outgoing commits for $local_ref -> $remote_ref (exit $rev_status); refusing push (fail closed)." >&2
+    exit 1
+  fi
+
+  for sha in $commits; do
+    commit_obj=""
+    if ! commit_obj="$(git cat-file commit "$sha" 2>/dev/null)"; then
+      printf '%s\n' "pre-push: failed to read commit object '$sha'; refusing push (fail closed)." >&2
+      exit 1
+    fi
+
+    scan_status=0
+    report="$(printf '%s\n' "$commit_obj" | LC_ALL=C awk -v sha="$sha" "$awk_commit_checker")" || scan_status=$?
+    if [ "$scan_status" -gt 1 ]; then
+      printf '%s\n' "pre-push: failed to scan commit '$sha' (exit $scan_status); refusing push (fail closed)." >&2
+      exit 1
+    fi
+    if [ "$scan_status" -eq 1 ]; then
+      if [ "$has_violation" -eq 0 ]; then
+        printf '%s\n' "pre-push: rejected outgoing commit(s) with disallowed AI attribution:" >&2
+      fi
+      printf '%s\n' "$report" >&2
+      has_violation=1
+    fi
+  done
+done
+
+if [ "$ref_count" -eq 0 ]; then
+  printf '%s\n' "pre-push: no push refs on stdin; refusing push (fail closed)." >&2
+  exit 1
+fi
+
+if [ "$has_violation" -ne 0 ]; then
+  {
+    printf '\n'
+    printf '%s\n' "Rewrite the flagged commit(s) with a human author/committer identity and without AI Co-authored-by trailers"
+    printf '%s\n' "(for example: git commit --amend --reset-author --no-edit, or git rebase -i) and retry the push."
+    printf '%s\n' "Human identities and accepted workspace bots remain permitted."
+  } >&2
+  exit 1
+fi
+
+exit 0

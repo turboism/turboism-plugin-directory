@@ -95,6 +95,9 @@ export type Copy = {
   openInTurboism: string;
   openInTurboismHint: string;
   dismissHint: string;
+  dismissProtocolHint: string;
+  dismissLikeError: string;
+  dismissVisibilityNotice: string;
   installTurboismLink: string;
   downloadJar: string;
   downloadZip: string;
@@ -265,6 +268,9 @@ const copy: Record<Language, Copy> = {
     openInTurboismHint:
       "데스크톱 프롬프트가 나타나지 않으면 Turboism을 먼저 설치하거나 아래의 수동 다운로드를 이용하세요.",
     dismissHint: "닫기",
+    dismissProtocolHint: "Turboism에서 열기 안내 닫기",
+    dismissLikeError: "좋아요 오류 알림 닫기",
+    dismissVisibilityNotice: "공개 상태 알림 닫기",
     installTurboismLink: "Turboism 설치",
     downloadJar: "JAR 다운로드",
     downloadZip: "ZIP 다운로드",
@@ -508,6 +514,9 @@ const copy: Record<Language, Copy> = {
     openInTurboismHint:
       "If the desktop prompt does not appear, install Turboism first or use the manual download option.",
     dismissHint: "Dismiss",
+    dismissProtocolHint: "Dismiss Open in Turboism hint",
+    dismissLikeError: "Dismiss like error",
+    dismissVisibilityNotice: "Dismiss visibility notice",
     installTurboismLink: "Install Turboism",
     downloadJar: "Download JAR",
     downloadZip: "Download ZIP",
@@ -752,6 +761,9 @@ const copy: Record<Language, Copy> = {
     openInTurboism: "在 Turboism 中打开",
     openInTurboismHint: "如果桌面端提示未弹出，请先安装 Turboism，或改用手动下载安装包。",
     dismissHint: "关闭",
+    dismissProtocolHint: "关闭在 Turboism 中打开提示",
+    dismissLikeError: "关闭点赞失败提示",
+    dismissVisibilityNotice: "关闭可见性通知",
     installTurboismLink: "安装 Turboism",
     downloadJar: "下载 JAR",
     downloadZip: "下载 ZIP",
@@ -985,6 +997,9 @@ const copy: Record<Language, Copy> = {
     openInTurboismHint:
       "デスクトップアプリの確認ダイアログが表示されない場合は、Turboism をインストールするか手動ダウンロードをご利用ください。",
     dismissHint: "閉じる",
+    dismissProtocolHint: "Turboism で開くヒントを閉じる",
+    dismissLikeError: "いいねエラーを閉じる",
+    dismissVisibilityNotice: "表示設定の通知を閉じる",
     installTurboismLink: "Turboism をインストール",
     downloadJar: "JAR をダウンロード",
     downloadZip: "ZIP をダウンロード",

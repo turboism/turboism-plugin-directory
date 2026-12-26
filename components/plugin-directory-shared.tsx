@@ -1,6 +1,7 @@
 "use client";
 
 import { Heart } from "lucide-react";
+import type { Ref } from "react";
 import type { PluginRuntime, PluginTrust } from "@/lib/directory";
 
 export type FrameworkChannelHeads = Record<string, string>;
@@ -85,6 +86,7 @@ export function formatCubismRange(entry: { cubismVersions: string[] }): string |
 }
 
 export function PluginLikeButton({
+  ref,
   actionLabel,
   formattedLikes,
   liked,
@@ -92,6 +94,7 @@ export function PluginLikeButton({
   variant,
   onClick,
 }: {
+  ref?: Ref<HTMLButtonElement>;
   actionLabel: string;
   formattedLikes: string;
   liked: boolean;
@@ -103,6 +106,7 @@ export function PluginLikeButton({
 
   return (
     <button
+      ref={ref}
       type="button"
       onClick={onClick}
       disabled={liking}

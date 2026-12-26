@@ -1878,6 +1878,16 @@ test("Python ZIP preflight validates python.requiresPython with PEP 440 semantic
 test("publish-contract.json stays consistent with catalog.mjs, preflight.mjs, and archive-normalizer.mjs", () => {
   assert.equal(publishContract.format, "turboism.plugin.publish-contract");
   assert.equal(publishContract.desktopCatalogVerifierRecommendedMaxBytes, 16 * 1024 * 1024);
+  assert.deepEqual(publishContract.desktopCatalogVerifierMaxBytesByChannel, {
+    stable: {
+      maxArtifactBytes: 16 * 1024 * 1024,
+      runtimeVersion: "<= 0.70.16",
+    },
+    beta: {
+      maxArtifactBytes: 32 * 1024 * 1024,
+      runtimeVersion: ">= 0.70.19-beta.1",
+    },
+  });
   assert.equal(publishContract.rawChunkedUploadMaxBytes, 128 * 1024 * 1024);
 
   const java = publishContract.artifacts.java;

@@ -2,7 +2,7 @@
 
 The curated Turboism Plugin Directory, canonically served at [`turboism.dev/plugins`](https://turboism.dev/plugins) while remaining independently deployed.
 
-The first release intentionally supports an honest empty state. Entries are reviewed through Git and must meet the directory’s provenance and availability requirements before being listed.
+The directory is live in production and driven by the Ed25519-signed v2 catalog (`catalog/v2/catalog.json`). Entries are reviewed through Git and must meet the directory’s provenance and availability requirements before being listed.
 
 ## Local development
 

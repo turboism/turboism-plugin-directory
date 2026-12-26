@@ -143,6 +143,14 @@ test("docs/plugin-directory-api-v2.md aligns with publish-contract.json and Open
     spec.components.schemas.Artifact.properties.size.maximum,
     contract.artifacts.java.maxCompressedBytes,
   );
+  assert.equal(
+    contract.desktopCatalogVerifierMaxBytesByChannel.stable.maxArtifactBytes,
+    16 * 1024 * 1024,
+  );
+  assert.equal(
+    contract.desktopCatalogVerifierMaxBytesByChannel.beta.maxArtifactBytes,
+    spec.components.schemas.Artifact.properties.size.maximum,
+  );
   assert.deepEqual(spec.components.schemas.Artifact.properties.mediaType.enum, [
     contract.artifacts.java.mediaType,
     contract.artifacts.python.mediaType,
@@ -164,6 +172,37 @@ test("docs/plugin-directory-api-v2.md aligns with publish-contract.json and Open
     /`artifact\.fileName`\s+ends\s+in\s+`\.jar`,\s+media\s+type\s+is\s+exactly\s+`application\/java-archive`/,
   );
   assert.doesNotMatch(apiDoc, /Every release is backed by a JAR whose/);
+
+  // 5 OpenAPI locales must be documented in docs/plugin-directory-api-v2.md
+  for (const locale of spec.components.schemas.Locale.enum) {
+    assert.ok(
+      apiDoc.includes(locale),
+      `docs/plugin-directory-api-v2.md missing OpenAPI locale "${locale}"`,
+    );
+  }
+  assert.match(apiDoc, /en\s*\/\s*zh-Hans\s*\/\s*zh-Hant\s*\/\s*ja\s*\/\s*ko/);
+
+  // Section 5.2 must document requiresPython
+  const section52Match = apiDoc.match(/### 5\.2[\s\S]*?(?=### 5\.3)/);
+  assert.ok(section52Match, "Expected Section 5.2 in docs/plugin-directory-api-v2.md");
+  assert.ok(
+    section52Match[0].includes("`requiresPython`"),
+    "Section 5.2 of docs/plugin-directory-api-v2.md must document requiresPython",
+  );
+
+  // Reject stale schema-v3-only wording
+  assert.doesNotMatch(apiDoc, /Require plugin metadata schema v3(?![–-]\s*v?5)\b/);
+  assert.doesNotMatch(apiDoc, /any release descriptor is not schema v3\b/);
+  assert.doesNotMatch(apiDoc, /schema-v3 descriptor-bound/);
+
+  // Reject stale empty-catalog / provisioning-gated claims
+  assert.doesNotMatch(apiDoc, /remains intentionally empty/i);
+  assert.doesNotMatch(apiDoc, /activation remains provisioning-gated/i);
+
+  // README.md must not claim the live directory is still in an initial empty state
+  const readme = readFileSync(path.join(process.cwd(), "README.md"), "utf8");
+  assert.doesNotMatch(readme, /honest empty state/i);
+  assert.doesNotMatch(readme, /intentionally empty/i);
 });
 
 test("lib/i18n/submit-wizard.ts and lib/i18n/submission-errors.ts wizard copy aligns with publish-contract.json across all 4 locales", () => {
@@ -192,6 +231,37 @@ test("lib/i18n/submit-wizard.ts and lib/i18n/submission-errors.ts wizard copy al
     assert.ok(hint.includes("32 MiB"), `directDropzoneHint missing 32 MiB: ${hint}`);
     assert.ok(hint.includes("2,048"), `directDropzoneHint missing 2,048: ${hint}`);
     assert.ok(hint.includes("16 MiB"), `directDropzoneHint missing 16 MiB: ${hint}`);
+    assert.ok(
+      hint.includes("Stable") && hint.includes("0.70.16"),
+      `directDropzoneHint must scope 16 MiB recommendation to Stable (<= 0.70.16): ${hint}`,
+    );
+    assert.ok(
+      hint.includes("Beta") && hint.includes("0.70.19-beta.1"),
+      `directDropzoneHint must note Beta (>= 0.70.19-beta.1) supports 32 MiB: ${hint}`,
+    );
+  }
+
+  const eligibilityLimitItems = [
+    ...submitWizardI18n.matchAll(/eligibilityItems:\s*\[\s*\n\s*"[^"]+",\s*\n\s*"([^"]+)"/g),
+  ].map((m) => m[1]);
+  assert.equal(
+    eligibilityLimitItems.length,
+    4,
+    "Expected 4 localized eligibilityItems size-limit entries",
+  );
+  for (const item of eligibilityLimitItems) {
+    assert.ok(!item.includes("100 MiB"), `eligibilityItems still mentions 100 MiB: ${item}`);
+    assert.ok(item.includes("32 MiB"), `eligibilityItems missing 32 MiB: ${item}`);
+    assert.ok(item.includes("128 MiB"), `eligibilityItems missing 128 MiB: ${item}`);
+    assert.ok(item.includes("16 MiB"), `eligibilityItems missing 16 MiB: ${item}`);
+    assert.ok(
+      item.includes("Stable") && item.includes("0.70.16"),
+      `eligibilityItems must scope 16 MiB recommendation to Stable (<= 0.70.16): ${item}`,
+    );
+    assert.ok(
+      item.includes("Beta") && item.includes("0.70.19-beta.1"),
+      `eligibilityItems must note Beta (>= 0.70.19-beta.1) supports 32 MiB: ${item}`,
+    );
   }
 
   const tooLargeMsgs = [

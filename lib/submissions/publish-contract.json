@@ -2,6 +2,16 @@
   "format": "turboism.plugin.publish-contract",
   "schemaVersion": 1,
   "desktopCatalogVerifierRecommendedMaxBytes": 16777216,
+  "desktopCatalogVerifierMaxBytesByChannel": {
+    "stable": {
+      "maxArtifactBytes": 16777216,
+      "runtimeVersion": "<= 0.70.16"
+    },
+    "beta": {
+      "maxArtifactBytes": 33554432,
+      "runtimeVersion": ">= 0.70.19-beta.1"
+    }
+  },
   "rawChunkedUploadMaxBytes": 134217728,
   "artifacts": {
     "java": {

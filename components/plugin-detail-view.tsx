@@ -14,12 +14,13 @@ import {
   ChevronDown,
   Copy,
   Download,
+  FileText,
   Loader2,
   RotateCcw,
   ShieldAlert,
   X,
 } from "lucide-react";
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { DependencyPluginTarget, PluginEntry, PluginRuntime } from "@/lib/directory";
 import {
   type PluginMetricCounts,
@@ -37,7 +38,7 @@ import {
   resolveExternalPluginLink,
   resolveLocalizedPlugin,
 } from "@/lib/directory-view.mjs";
-import { useLanguage } from "@/components/language-provider";
+import { useLanguage, type Copy as LanguageCopy } from "@/components/language-provider";
 import {
   PermissionRiskSummaryStrip,
   PermissionTieredList,
@@ -61,6 +62,7 @@ import { ScrollRegion } from "@/components/scroll-region";
 import { PluginMediaGallery } from "@/components/plugin-media-gallery";
 import { LiveRegion } from "@/components/ui/live-region";
 import { StatusBanner } from "@/components/ui/status-banner";
+import { useVersionedChangelog } from "@/components/use-versioned-changelog";
 import { useVersionedReadme } from "@/components/use-versioned-readme";
 import {
   deriveGitRefFromReleaseUrl,
@@ -110,6 +112,147 @@ function isGitHubRepositoryUrl(rawUrl: string): boolean {
   }
 }
 
+function resolveSafeReleaseUrl(rawUrl?: string): string | null {
+  if (typeof rawUrl !== "string") return null;
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === "https:") {
+      return parsed.toString();
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+const COMPACT_CHANGELOG_PROSE_CLASS =
+  "prose prose-sm prose-slate max-w-none text-sm text-[var(--tb-ink)] leading-relaxed " +
+  "[&>h2]:text-base [&>h2]:font-bold [&>h2]:text-[var(--tb-ink)] [&>h2]:mt-3 [&>h2]:mb-1.5 " +
+  "[&>h3]:text-sm [&>h3]:font-semibold [&>h3]:text-[var(--tb-ink)] [&>h3]:mt-2.5 [&>h3]:mb-1 " +
+  "[&>p]:my-2 [&>ul]:my-2 [&>ul]:list-disc [&>ul]:pl-5 [&>ul]:space-y-1 " +
+  "[&>ol]:my-2 [&>ol]:list-decimal [&>ol]:pl-5 [&>ol]:space-y-1 " +
+  "[&_code]:font-mono [&_code]:text-xs [&_code]:bg-[var(--tb-soft)] [&_code]:px-1 [&_code]:py-0.5 [&_code]:rounded";
+
+function VersionHistoryChangelogRow({
+  version,
+  recommendedVersion,
+  catalogLocale,
+  changelogBasePath,
+  initialChangelogs,
+  repositoryUrl,
+  releaseUrl,
+  sourceRevision,
+  colSpan,
+  copy,
+}: {
+  version: string;
+  recommendedVersion: string;
+  catalogLocale: string;
+  changelogBasePath?: string;
+  initialChangelogs: Record<string, string>;
+  repositoryUrl?: string;
+  releaseUrl?: string;
+  sourceRevision?: string;
+  colSpan: number;
+  copy: LanguageCopy;
+}) {
+  const { status, changelogs, retry } = useVersionedChangelog({
+    selectedVersion: version,
+    recommendedVersion,
+    catalogLocale,
+    changelogBasePath,
+    initialChangelogs,
+    enabled: true,
+  });
+  const { content } = selectLocalizedReadme(changelogs, catalogLocale);
+  const gitRef = useMemo(
+    () => deriveGitRefFromReleaseUrl(repositoryUrl, releaseUrl, sourceRevision),
+    [repositoryUrl, releaseUrl, sourceRevision],
+  );
+  const html = useMemo(
+    () =>
+      content
+        ? renderSafeReadmeMarkdown(content, repositoryUrl, {
+            gitRef,
+            idPrefix: `history-changelog-${version.replace(/[^A-Za-z0-9_-]/g, "-")}-`,
+          })
+        : "",
+    [content, repositoryUrl, gitRef, version],
+  );
+  const safeReleaseUrl = resolveSafeReleaseUrl(releaseUrl);
+
+  return (
+    <tr
+      id={`version-changelog-${version}`}
+      className="border-b border-[var(--tb-border)]/60 bg-[var(--tb-paper)]/70"
+    >
+      <td colSpan={colSpan} className="px-4 py-3.5">
+        {status === "loading" ? (
+          <div className="flex items-center gap-2 text-xs text-[var(--tb-muted)]" aria-busy="true">
+            <Loader2
+              size={14}
+              className="animate-spin text-[var(--tb-violet)]"
+              aria-hidden="true"
+            />
+            <span>{copy.changelogLoading}</span>
+          </div>
+        ) : html ? (
+          <div className="space-y-2.5">
+            <div
+              className={COMPACT_CHANGELOG_PROSE_CLASS}
+              dangerouslySetInnerHTML={{ __html: html }}
+            />
+            {safeReleaseUrl && (
+              <div>
+                <a
+                  href={safeReleaseUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  aria-label={copy.viewReleaseNotesForVersion.replace("{version}", version)}
+                  className="tb-focus-ring inline-flex items-center gap-1 rounded-sm text-xs font-medium text-[var(--tb-violet)] hover:text-[var(--tb-deep)] hover:underline transition-colors"
+                >
+                  <span>{copy.viewReleaseNotes}</span>
+                  <ArrowUpRight size={13} aria-hidden="true" />
+                </a>
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--tb-muted)]">
+            <span>{status === "error" ? copy.changelogLoadFailed : copy.changelogUnavailable}</span>
+            <div className="flex flex-wrap items-center gap-3">
+              {(status === "error" || status === "not_found") && (
+                <button
+                  type="button"
+                  onClick={retry}
+                  className="tb-focus-ring inline-flex items-center gap-1 rounded-md border border-[var(--tb-border)] bg-white px-2.5 py-1 text-xs font-medium text-[var(--tb-ink)] hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)] transition-colors cursor-pointer"
+                >
+                  <RotateCcw size={12} aria-hidden="true" />
+                  <span>{copy.retryAction}</span>
+                </button>
+              )}
+              {safeReleaseUrl && (
+                <a
+                  href={safeReleaseUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  aria-label={copy.viewReleaseNotesForVersion.replace("{version}", version)}
+                  className="tb-focus-ring inline-flex items-center gap-1 rounded-sm font-medium text-[var(--tb-violet)] hover:text-[var(--tb-deep)] hover:underline transition-colors"
+                >
+                  <span>{copy.viewReleaseNotes}</span>
+                  <ArrowUpRight size={13} aria-hidden="true" />
+                </a>
+              )}
+            </div>
+          </div>
+        )}
+      </td>
+    </tr>
+  );
+}
+
 function BackToDirectoryLink({ label }: { label: string }) {
   const searchParams = useSearchParams();
   const returnHref = buildDirectoryReturnHref(searchParams.get("from"));
@@ -127,16 +270,20 @@ function BackToDirectoryLink({ label }: { label: string }) {
 export function PluginDetailView({
   plugin,
   readmes = {},
+  changelogs = {},
   frameworkChannels = {},
   readmeBasePath,
+  changelogBasePath,
   dependencyPlugins = {},
   verifiedOwnerLogin = null,
   initialMetric = { downloads: 0, likes: 0 },
 }: {
   plugin: PluginEntry;
   readmes?: Record<string, string>;
+  changelogs?: Record<string, string>;
   frameworkChannels?: FrameworkChannelHeads;
   readmeBasePath?: string;
+  changelogBasePath?: string;
   dependencyPlugins?: Record<string, DependencyPluginTarget>;
   verifiedOwnerLogin?: string | null;
   initialMetric?: PluginMetricCounts;
@@ -162,6 +309,9 @@ export function PluginDetailView({
   const compareButtonRef = useRef<HTMLButtonElement | null>(null);
   const [permissionsOpenOverride, setPermissionsOpenOverride] = useState<boolean | null>(null);
   const [versionHistoryOpen, setVersionHistoryOpen] = useState(false);
+  const [expandedChangelogVersions, setExpandedChangelogVersions] = useState<
+    Record<string, boolean>
+  >({});
   const permissionsToggleRef = useRef<HTMLButtonElement | null>(null);
   const [metric, setMetric] = useState<PluginMetricCounts>(initialMetric);
   const [liked, setLiked] = useState(false);
@@ -325,6 +475,56 @@ export function PluginDetailView({
         : "",
     [readmeContent, plugin.repository, readmeGitRef],
   );
+  const {
+    status: changelogStatus,
+    changelogs: activeChangelogs,
+    retry: retryChangelog,
+  } = useVersionedChangelog({
+    selectedVersion,
+    recommendedVersion: plugin.recommendedVersion,
+    catalogLocale,
+    changelogBasePath,
+    initialChangelogs: changelogs,
+  });
+  const { content: activeChangelogContent } = selectLocalizedReadme(
+    activeChangelogs,
+    catalogLocale,
+  );
+  const activeChangelogHtml = useMemo(
+    () =>
+      activeChangelogContent
+        ? renderSafeReadmeMarkdown(activeChangelogContent, plugin.repository, {
+            gitRef: readmeGitRef,
+            idPrefix: "changelog-",
+          })
+        : "",
+    [activeChangelogContent, plugin.repository, readmeGitRef],
+  );
+  const { content: recommendedChangelogContent } = selectLocalizedReadme(changelogs, catalogLocale);
+  const recommendedGitRef = useMemo(
+    () =>
+      deriveGitRefFromReleaseUrl(
+        plugin.repository,
+        recommendedRelease?.releaseUrl,
+        recommendedRelease?.sourceRevision,
+      ),
+    [plugin.repository, recommendedRelease?.releaseUrl, recommendedRelease?.sourceRevision],
+  );
+  const recommendedChangelogHtml = useMemo(
+    () =>
+      recommendedChangelogContent
+        ? renderSafeReadmeMarkdown(recommendedChangelogContent, plugin.repository, {
+            gitRef: recommendedGitRef,
+            idPrefix: "changelog-recommended-",
+          })
+        : "",
+    [recommendedChangelogContent, plugin.repository, recommendedGitRef],
+  );
+  const activeReleaseUrl = resolveSafeReleaseUrl(activeRelease?.releaseUrl);
+  const recommendedReleaseUrl = resolveSafeReleaseUrl(recommendedRelease?.releaseUrl);
+  const toggleHistoryChangelog = useCallback((version: string) => {
+    setExpandedChangelogVersions((prev) => ({ ...prev, [version]: !prev[version] }));
+  }, []);
   const formattedDownloads = formatMetricCount(metric.downloads);
   const formattedLikes = formatMetricCount(metric.likes);
 
@@ -811,6 +1011,87 @@ export function PluginDetailView({
                       <div className="break-all text-[11px]">{releaseDiff.sha256.latest}</div>
                     </td>
                   </tr>
+
+                  <tr>
+                    <th
+                      scope="row"
+                      className="px-4 py-3 text-left font-medium text-[var(--tb-ink)] align-top"
+                    >
+                      <span>{copy.changelogColumnLabel}</span>
+                    </th>
+                    <td className="px-4 py-3 text-[var(--tb-ink)] align-top">
+                      {changelogStatus === "loading" ? (
+                        <div
+                          className="flex items-center gap-1.5 text-xs text-[var(--tb-muted)]"
+                          aria-busy="true"
+                        >
+                          <Loader2
+                            size={13}
+                            className="animate-spin text-[var(--tb-violet)]"
+                            aria-hidden="true"
+                          />
+                          <span>{copy.changelogLoading}</span>
+                        </div>
+                      ) : activeChangelogHtml ? (
+                        <div
+                          className={`${COMPACT_CHANGELOG_PROSE_CLASS} max-h-60 overflow-y-auto pr-1`}
+                          dangerouslySetInnerHTML={{ __html: activeChangelogHtml }}
+                        />
+                      ) : (
+                        <p className="text-xs text-[var(--tb-muted)]">
+                          {changelogStatus === "error"
+                            ? copy.changelogLoadFailed
+                            : copy.changelogUnavailable}
+                        </p>
+                      )}
+                      {activeReleaseUrl && (
+                        <div className="mt-2">
+                          <a
+                            href={activeReleaseUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            aria-label={copy.viewReleaseNotesForVersion.replace(
+                              "{version}",
+                              activeRelease.version,
+                            )}
+                            className="tb-focus-ring inline-flex items-center gap-1 rounded-sm text-xs font-medium text-[var(--tb-violet)] hover:text-[var(--tb-deep)] hover:underline transition-colors"
+                          >
+                            <span>{copy.viewReleaseNotes}</span>
+                            <ArrowUpRight size={12} aria-hidden="true" />
+                          </a>
+                        </div>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 text-[var(--tb-ink)] align-top">
+                      {recommendedChangelogHtml ? (
+                        <div
+                          className={`${COMPACT_CHANGELOG_PROSE_CLASS} max-h-60 overflow-y-auto pr-1`}
+                          dangerouslySetInnerHTML={{ __html: recommendedChangelogHtml }}
+                        />
+                      ) : (
+                        <p className="text-xs text-[var(--tb-muted)]">
+                          {copy.changelogUnavailable}
+                        </p>
+                      )}
+                      {recommendedReleaseUrl && (
+                        <div className="mt-2">
+                          <a
+                            href={recommendedReleaseUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            aria-label={copy.viewReleaseNotesForVersion.replace(
+                              "{version}",
+                              recommendedRelease.version,
+                            )}
+                            className="tb-focus-ring inline-flex items-center gap-1 rounded-sm text-xs font-medium text-[var(--tb-violet)] hover:text-[var(--tb-deep)] hover:underline transition-colors"
+                          >
+                            <span>{copy.viewReleaseNotes}</span>
+                            <ArrowUpRight size={12} aria-hidden="true" />
+                          </a>
+                        </div>
+                      )}
+                    </td>
+                  </tr>
                 </tbody>
               </table>
             </div>
@@ -864,6 +1145,90 @@ export function PluginDetailView({
               </span>
             </li>
           </ol>
+        </section>
+
+        <section
+          id="plugin-changelog-section"
+          aria-labelledby="plugin-changelog-heading"
+          className="mb-8 rounded-xl border border-[var(--tb-border)] bg-white p-5"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <FileText size={16} className="text-[var(--tb-violet)] shrink-0" aria-hidden="true" />
+              <h2
+                id="plugin-changelog-heading"
+                className="text-xs font-mono font-bold uppercase tracking-widest text-[var(--tb-ink)]"
+              >
+                {copy.changelogTitle}
+              </h2>
+              <span className="rounded-full bg-[var(--tb-soft)] px-2 py-0.5 font-mono text-[11px] font-semibold text-[var(--tb-violet)]">
+                v{activeVersion}
+              </span>
+            </div>
+            {activeReleaseUrl && (activeChangelogHtml || changelogStatus === "loading") && (
+              <a
+                href={activeReleaseUrl}
+                target="_blank"
+                rel="noreferrer"
+                aria-label={copy.viewReleaseNotesForVersion.replace("{version}", activeVersion)}
+                className="tb-focus-ring inline-flex items-center gap-1 rounded-sm text-xs font-medium text-[var(--tb-violet)] hover:text-[var(--tb-deep)] hover:underline transition-colors"
+              >
+                <span>{copy.viewReleaseNotes}</span>
+                <ArrowUpRight size={14} aria-hidden="true" />
+              </a>
+            )}
+          </div>
+          {changelogStatus === "loading" ? (
+            <div className="space-y-2.5" aria-busy="true">
+              <StatusBanner tone="loading">
+                <Loader2
+                  size={14}
+                  className="animate-spin shrink-0 text-[var(--tb-violet)]"
+                  aria-hidden="true"
+                />
+                <span>{copy.changelogLoading}</span>
+              </StatusBanner>
+              <div className="space-y-2" aria-hidden="true">
+                <div className="h-4 w-3/4 rounded bg-[var(--tb-soft)] animate-pulse" />
+                <div className="h-4 w-1/2 rounded bg-[var(--tb-soft)] animate-pulse" />
+              </div>
+            </div>
+          ) : activeChangelogHtml ? (
+            <div
+              className={COMPACT_CHANGELOG_PROSE_CLASS}
+              dangerouslySetInnerHTML={{ __html: activeChangelogHtml }}
+            />
+          ) : (
+            <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-[var(--tb-muted)]">
+              <span>
+                {changelogStatus === "error" ? copy.changelogLoadFailed : copy.changelogUnavailable}
+              </span>
+              <div className="flex flex-wrap items-center gap-3 shrink-0">
+                {(changelogStatus === "error" || changelogStatus === "not_found") && (
+                  <button
+                    type="button"
+                    onClick={retryChangelog}
+                    className="tb-focus-ring inline-flex items-center gap-1.5 rounded-lg border border-[var(--tb-border)] bg-[var(--tb-paper)] px-3 py-1.5 text-xs font-semibold text-[var(--tb-ink)] hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)] transition-colors cursor-pointer"
+                  >
+                    <RotateCcw size={13} aria-hidden="true" />
+                    <span>{copy.retryAction}</span>
+                  </button>
+                )}
+                {activeReleaseUrl && (
+                  <a
+                    href={activeReleaseUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    aria-label={copy.viewReleaseNotesForVersion.replace("{version}", activeVersion)}
+                    className="tb-focus-ring inline-flex items-center gap-1.5 rounded-lg border border-[var(--tb-violet)]/30 bg-[var(--tb-soft)]/70 px-3 py-1.5 text-xs font-semibold text-[var(--tb-violet)] hover:bg-[var(--tb-soft)] transition-colors"
+                  >
+                    <span>{copy.viewReleaseNotes}</span>
+                    <ArrowUpRight size={13} aria-hidden="true" />
+                  </a>
+                )}
+              </div>
+            </div>
+          )}
         </section>
 
         {!isOfficial && (
@@ -1182,6 +1547,9 @@ export function PluginDetailView({
                         {copy.publishedColumnLabel}
                       </th>
                       <th scope="col" className="px-4 py-2.5">
+                        {copy.changelogColumnLabel}
+                      </th>
+                      <th scope="col" className="px-4 py-2.5">
                         <span className="sr-only">{copy.downloadColumnLabel}</span>
                       </th>
                     </tr>
@@ -1199,56 +1567,110 @@ export function PluginDetailView({
                         fileName: release.fileName,
                         downloadUrl: release.downloadUrl,
                       });
+                      const isChangelogExpanded = Boolean(
+                        expandedChangelogVersions[release.version],
+                      );
+                      const safeRowReleaseUrl = resolveSafeReleaseUrl(release.releaseUrl);
                       return (
-                        <tr
-                          key={release.version}
-                          className={`border-b border-[var(--tb-border)]/60 last:border-0 ${isSelected ? "bg-[var(--tb-soft)]/70" : ""}`}
-                        >
-                          <th
-                            scope="row"
-                            className="px-4 py-2.5 text-left font-normal font-mono whitespace-nowrap text-[var(--tb-ink)]"
+                        <Fragment key={release.version}>
+                          <tr
+                            className={`border-b border-[var(--tb-border)]/60 last:border-0 ${isSelected ? "bg-[var(--tb-soft)]/70" : ""}`}
                           >
-                            <button
-                              type="button"
-                              onClick={() => selectVersion(release.version)}
-                              aria-pressed={isSelected}
-                              className="tb-focus-ring inline-flex items-center gap-1.5 rounded-sm hover:text-[var(--tb-violet)] focus-visible:underline cursor-pointer"
+                            <th
+                              scope="row"
+                              className="px-4 py-2.5 text-left font-normal font-mono whitespace-nowrap text-[var(--tb-ink)]"
                             >
-                              v{release.version}
-                              {isRecommended && (
-                                <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--tb-violet)]">
-                                  {copy.recommendedLabel}
-                                </span>
-                              )}
-                            </button>
-                          </th>
-                          <td className="px-4 py-2.5 font-mono text-xs text-[var(--tb-muted)] whitespace-nowrap">
-                            {release.channel}
-                          </td>
-                          <td className="px-4 py-2.5 font-mono text-xs whitespace-nowrap text-[var(--tb-ink)]">
-                            {releaseRequirement ? releaseRequirement.label : "-"}
-                          </td>
-                          <td className="px-4 py-2.5 font-mono text-xs text-[var(--tb-muted)] whitespace-nowrap">
-                            {release.requiresCubism && release.cubismVersions.length > 0
-                              ? formatCubismRange(release)
-                              : copy.cubismIndependent}
-                          </td>
-                          <td className="px-4 py-2.5 font-mono text-xs text-[var(--tb-muted)] whitespace-nowrap">
-                            {release.publishedAt.slice(0, 10)}
-                          </td>
-                          <td className="px-4 py-2.5 text-right whitespace-nowrap">
-                            <a
-                              href={release.downloadUrl}
-                              target="_blank"
-                              rel="noreferrer"
-                              onClick={handleDetailDownload}
-                              className="inline-flex items-center gap-1 text-xs font-medium text-[var(--tb-violet)] hover:text-[var(--tb-deep)] transition-colors"
-                            >
-                              <Download size={12} />
-                              {releaseIsZip ? copy.downloadZip : copy.downloadJar}
-                            </a>
-                          </td>
-                        </tr>
+                              <button
+                                type="button"
+                                onClick={() => selectVersion(release.version)}
+                                aria-pressed={isSelected}
+                                className="tb-focus-ring inline-flex items-center gap-1.5 rounded-sm hover:text-[var(--tb-violet)] focus-visible:underline cursor-pointer"
+                              >
+                                v{release.version}
+                                {isRecommended && (
+                                  <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--tb-violet)]">
+                                    {copy.recommendedLabel}
+                                  </span>
+                                )}
+                              </button>
+                            </th>
+                            <td className="px-4 py-2.5 font-mono text-xs text-[var(--tb-muted)] whitespace-nowrap">
+                              {release.channel}
+                            </td>
+                            <td className="px-4 py-2.5 font-mono text-xs whitespace-nowrap text-[var(--tb-ink)]">
+                              {releaseRequirement ? releaseRequirement.label : "-"}
+                            </td>
+                            <td className="px-4 py-2.5 font-mono text-xs text-[var(--tb-muted)] whitespace-nowrap">
+                              {release.requiresCubism && release.cubismVersions.length > 0
+                                ? formatCubismRange(release)
+                                : copy.cubismIndependent}
+                            </td>
+                            <td className="px-4 py-2.5 font-mono text-xs text-[var(--tb-muted)] whitespace-nowrap">
+                              {release.publishedAt.slice(0, 10)}
+                            </td>
+                            <td className="px-4 py-2.5 whitespace-nowrap">
+                              <div className="inline-flex items-center gap-2.5">
+                                <button
+                                  type="button"
+                                  onClick={() => toggleHistoryChangelog(release.version)}
+                                  aria-expanded={isChangelogExpanded}
+                                  aria-controls={`version-changelog-${release.version}`}
+                                  className="tb-focus-ring inline-flex items-center gap-1 rounded-md border border-[var(--tb-border)] bg-[var(--tb-paper)] px-2 py-1 text-xs font-medium text-[var(--tb-ink)] hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)] transition-colors cursor-pointer"
+                                >
+                                  <span>
+                                    {isChangelogExpanded ? copy.hideChangelog : copy.showChangelog}
+                                  </span>
+                                  <ChevronDown
+                                    size={12}
+                                    aria-hidden="true"
+                                    className={`transition-transform ${isChangelogExpanded ? "rotate-180" : ""}`}
+                                  />
+                                </button>
+                                {safeRowReleaseUrl && (
+                                  <a
+                                    href={safeRowReleaseUrl}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    aria-label={copy.viewReleaseNotesForVersion.replace(
+                                      "{version}",
+                                      release.version,
+                                    )}
+                                    className="tb-focus-ring inline-flex items-center gap-1 rounded-sm text-xs font-medium text-[var(--tb-violet)] hover:text-[var(--tb-deep)] hover:underline transition-colors"
+                                  >
+                                    <span>{copy.viewReleaseNotes}</span>
+                                    <ArrowUpRight size={12} aria-hidden="true" />
+                                  </a>
+                                )}
+                              </div>
+                            </td>
+                            <td className="px-4 py-2.5 text-right whitespace-nowrap">
+                              <a
+                                href={release.downloadUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                onClick={handleDetailDownload}
+                                className="inline-flex items-center gap-1 text-xs font-medium text-[var(--tb-violet)] hover:text-[var(--tb-deep)] transition-colors"
+                              >
+                                <Download size={12} />
+                                {releaseIsZip ? copy.downloadZip : copy.downloadJar}
+                              </a>
+                            </td>
+                          </tr>
+                          {isChangelogExpanded && (
+                            <VersionHistoryChangelogRow
+                              version={release.version}
+                              recommendedVersion={plugin.recommendedVersion}
+                              catalogLocale={catalogLocale}
+                              changelogBasePath={changelogBasePath}
+                              initialChangelogs={changelogs}
+                              repositoryUrl={plugin.repository}
+                              releaseUrl={release.releaseUrl}
+                              sourceRevision={release.sourceRevision}
+                              colSpan={7}
+                              copy={copy}
+                            />
+                          )}
+                        </Fragment>
                       );
                     })}
                   </tbody>

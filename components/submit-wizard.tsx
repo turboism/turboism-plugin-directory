@@ -272,6 +272,8 @@ export function SubmitWizard() {
   const [mediaManifest, setMediaManifest] = useState<PluginMediaManifest>(
     createEmptyMediaManifest(),
   );
+  const [changelogInput, setChangelogInput] = useState("");
+  const [changelogPrefilledFromRelease, setChangelogPrefilledFromRelease] = useState(false);
 
   const [step, setStep] = useState<1 | 2>(1);
   const [preflightLoading, setPreflightLoading] = useState(false);
@@ -428,9 +430,14 @@ export function SubmitWizard() {
         if (firstRelease) {
           setSelectedTag(firstRelease.tagName);
           setSelectedAssetName(firstRelease.assets[0]?.name ?? "");
+          const releaseBody = typeof firstRelease.body === "string" ? firstRelease.body : "";
+          setChangelogInput(releaseBody);
+          setChangelogPrefilledFromRelease(releaseBody.trim().length > 0);
         } else {
           setSelectedTag("");
           setSelectedAssetName("");
+          setChangelogInput("");
+          setChangelogPrefilledFromRelease(false);
         }
       } catch {
         setReleasesError({ message: submissionErrors.unknown });
@@ -471,6 +478,9 @@ export function SubmitWizard() {
     setSelectedTag(nextTag);
     const matched = releasesData?.releases.find((item) => item.tagName === nextTag);
     setSelectedAssetName(matched?.assets[0]?.name ?? "");
+    const releaseBody = typeof matched?.body === "string" ? matched.body : "";
+    setChangelogInput(releaseBody);
+    setChangelogPrefilledFromRelease(releaseBody.trim().length > 0);
     setPreflightError(null);
   };
 
@@ -573,6 +583,7 @@ export function SubmitWizard() {
       .map((s) => s.trim().toLowerCase())
       .filter(Boolean);
     const hasMedia = Boolean(mediaManifest.cover) || mediaManifest.screenshots.length > 0;
+    const trimmedChangelog = changelogInput.trim();
     return {
       slug: slugOverride.trim() || undefined,
       category: mode === "upload" ? categoryOverride.trim() || undefined : undefined,
@@ -593,6 +604,7 @@ export function SubmitWizard() {
             })),
           }
         : undefined,
+      changelogs: trimmedChangelog.length > 0 ? { en: trimmedChangelog } : undefined,
     };
   };
 
@@ -1246,6 +1258,12 @@ export function SubmitWizard() {
                       onSummaryOverridesChange={setSummaryOverrides}
                       mediaManifest={mediaManifest}
                       onMediaManifestChange={setMediaManifest}
+                      changelogInput={changelogInput}
+                      onChangelogChange={(val) => {
+                        setChangelogInput(val);
+                        setChangelogPrefilledFromRelease(false);
+                      }}
+                      changelogPrefilledFromRelease={false}
                     />
 
                     {preflightError && (
@@ -1501,6 +1519,12 @@ export function SubmitWizard() {
                             onSummaryOverridesChange={setSummaryOverrides}
                             mediaManifest={mediaManifest}
                             onMediaManifestChange={setMediaManifest}
+                            changelogInput={changelogInput}
+                            onChangelogChange={(val) => {
+                              setChangelogInput(val);
+                              setChangelogPrefilledFromRelease(false);
+                            }}
+                            changelogPrefilledFromRelease={changelogPrefilledFromRelease}
                           />
 
                           {preflightError && (
@@ -1563,6 +1587,63 @@ export function SubmitWizard() {
   );
 }
 
+function renderSimpleMarkdownPreview(markdown: string) {
+  const lines = markdown.replace(/\r\n/g, "\n").split("\n");
+  const blocks: React.ReactNode[] = [];
+  let listItems: string[] = [];
+
+  const flushList = (keyBase: number) => {
+    if (listItems.length === 0) return;
+    blocks.push(
+      <ul key={`ul-${keyBase}`} className="list-disc pl-5 my-1.5 space-y-0.5 text-sm">
+        {listItems.map((item, idx) => (
+          <li key={idx}>{item}</li>
+        ))}
+      </ul>,
+    );
+    listItems = [];
+  };
+
+  lines.forEach((rawLine, idx) => {
+    const trimmed = rawLine.trim();
+    if (!trimmed) {
+      flushList(idx);
+      return;
+    }
+    const bulletMatch = trimmed.match(/^[-*+]\s+(.+)$/);
+    if (bulletMatch) {
+      listItems.push(bulletMatch[1]);
+      return;
+    }
+    flushList(idx);
+    const headingMatch = trimmed.match(/^(#{1,4})\s+(.+)$/);
+    if (headingMatch) {
+      const level = headingMatch[1].length;
+      const text = headingMatch[2];
+      blocks.push(
+        <p
+          key={`h-${idx}`}
+          className={
+            level <= 2
+              ? "text-base font-bold text-[var(--tb-ink)] mt-3 mb-1"
+              : "text-sm font-semibold text-[var(--tb-ink)] mt-2.5 mb-1"
+          }
+        >
+          {text}
+        </p>,
+      );
+      return;
+    }
+    blocks.push(
+      <p key={`p-${idx}`} className="text-sm text-[var(--tb-ink)] my-1.5 leading-relaxed">
+        {trimmed}
+      </p>,
+    );
+  });
+  flushList(lines.length);
+  return blocks;
+}
+
 export function OptionalOverridesPanel({
   categoryNames,
   submitCopy,
@@ -1586,6 +1667,9 @@ export function OptionalOverridesPanel({
   onSummaryOverridesChange,
   mediaManifest,
   onMediaManifestChange,
+  changelogInput = "",
+  onChangelogChange,
+  changelogPrefilledFromRelease = false,
 }: {
   categoryNames: Copy["categoryNames"];
   submitCopy: SubmitWizardCopy;
@@ -1611,7 +1695,22 @@ export function OptionalOverridesPanel({
   >;
   mediaManifest: PluginMediaManifest;
   onMediaManifestChange: (next: PluginMediaManifest) => void;
+  changelogInput?: string;
+  onChangelogChange?: (val: string) => void;
+  changelogPrefilledFromRelease?: boolean;
 }) {
+  const [changelogTab, setChangelogTab] = useState<"edit" | "preview">("edit");
+  const changelogBytes = useMemo(
+    () => new TextEncoder().encode(changelogInput).byteLength,
+    [changelogInput],
+  );
+  const changelogPreviewNodes = useMemo(
+    () =>
+      changelogTab === "preview" && changelogInput.trim().length > 0
+        ? renderSimpleMarkdownPreview(changelogInput)
+        : null,
+    [changelogTab, changelogInput],
+  );
   const slugDescribedBy = ["submit-slug-override-hint", slugError ? "submit-preflight-error" : null]
     .filter(Boolean)
     .join(" ");
@@ -1759,6 +1858,93 @@ export function OptionalOverridesPanel({
       </fieldset>
 
       <PluginMediaManager value={mediaManifest} onChange={onMediaManifestChange} />
+      {onChangelogChange && (
+        <div className="space-y-2 pt-2 border-t border-[var(--tb-border)]">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label
+              htmlFor="submit-changelog-input"
+              className="text-xs font-medium text-[var(--tb-ink)]"
+            >
+              {submitCopy.changelogFieldLabel}
+            </label>
+            <div className="flex items-center gap-2">
+              <span
+                className={`font-mono text-[11px] ${
+                  changelogBytes > 64 * 1024
+                    ? "text-rose-700 font-semibold"
+                    : "text-[var(--tb-muted)]"
+                }`}
+              >
+                {formatByteSize(changelogBytes)} / 64 KiB
+              </span>
+              <div className="inline-flex rounded-lg border border-[var(--tb-border)] bg-white p-0.5">
+                <button
+                  type="button"
+                  aria-pressed={changelogTab === "edit"}
+                  onClick={() => setChangelogTab("edit")}
+                  className={`tb-focus-ring rounded-md px-2.5 py-0.5 text-[11px] font-medium cursor-pointer ${
+                    changelogTab === "edit"
+                      ? "bg-[var(--tb-soft)] text-[var(--tb-violet)] font-semibold"
+                      : "text-[var(--tb-muted)] hover:text-[var(--tb-ink)]"
+                  }`}
+                >
+                  {submitCopy.changelogEditTab}
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={changelogTab === "preview"}
+                  onClick={() => setChangelogTab("preview")}
+                  className={`tb-focus-ring rounded-md px-2.5 py-0.5 text-[11px] font-medium cursor-pointer ${
+                    changelogTab === "preview"
+                      ? "bg-[var(--tb-soft)] text-[var(--tb-violet)] font-semibold"
+                      : "text-[var(--tb-muted)] hover:text-[var(--tb-ink)]"
+                  }`}
+                >
+                  {submitCopy.changelogPreviewTab}
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <p
+            id="submit-changelog-hint"
+            className="text-[11px] text-[var(--tb-muted)] leading-relaxed"
+          >
+            {submitCopy.changelogFieldHint}
+          </p>
+
+          {changelogPrefilledFromRelease && (
+            <p className="text-[11px] font-medium text-[var(--tb-violet)]">
+              {submitCopy.changelogPrefilledNotice}
+            </p>
+          )}
+
+          {changelogTab === "edit" ? (
+            <textarea
+              id="submit-changelog-input"
+              rows={5}
+              value={changelogInput}
+              onChange={(event) => onChangelogChange(event.target.value)}
+              placeholder={submitCopy.changelogPlaceholder}
+              aria-describedby="submit-changelog-hint"
+              aria-invalid={changelogBytes > 64 * 1024}
+              className={`tb-focus-ring w-full rounded-xl border bg-white px-3 py-2 text-sm font-mono text-[var(--tb-ink)] ${
+                changelogBytes > 64 * 1024
+                  ? "border-rose-400 focus:border-rose-500"
+                  : "border-[var(--tb-border)] focus:border-[var(--tb-violet)]"
+              }`}
+            />
+          ) : changelogPreviewNodes ? (
+            <div className="rounded-xl border border-[var(--tb-border)] bg-white p-4 text-[var(--tb-ink)] max-h-64 overflow-y-auto">
+              {changelogPreviewNodes}
+            </div>
+          ) : (
+            <p className="rounded-xl border border-[var(--tb-border)] bg-white p-4 text-xs text-[var(--tb-muted)]">
+              {submitCopy.changelogEmptyPreview}
+            </p>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -1854,6 +2040,19 @@ export function Step2PreflightAndSubmit({
 
   const readmeLocales = Object.keys(preview.readmesHtml);
   const activeHtml = preview.readmesHtml[activeReadmeLocale] ?? "";
+  const changelogsHtml = preview.changelogsHtml ?? {};
+  const changelogLocales = Object.keys(changelogsHtml);
+  const defaultChangelogLocale = changelogLocales.includes(language)
+    ? language
+    : changelogLocales.includes("en")
+      ? "en"
+      : (changelogLocales[0] ?? "en");
+  const [selectedChangelogLocale, setSelectedChangelogLocale] = useState<string>("");
+  const activeChangelogLocale =
+    selectedChangelogLocale && changelogsHtml[selectedChangelogLocale]
+      ? selectedChangelogLocale
+      : defaultChangelogLocale;
+  const activeChangelogHtml = changelogsHtml[activeChangelogLocale] ?? "";
   const { bytecodeAudit: rawBytecodeAudit, packageNormalization } = preview;
   const bytecodeAudit = {
     status: rawBytecodeAudit?.status,
@@ -2430,6 +2629,51 @@ export function Step2PreflightAndSubmit({
                     {submitCopy.noReadmeAvailable}
                   </p>
                 )}
+
+                <div className="pt-3 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3
+                      id="submit-changelog-preview-heading"
+                      className="text-xs font-mono font-bold uppercase tracking-wider text-[var(--tb-muted)]"
+                    >
+                      {submitCopy.changelogPreviewLabel}
+                    </h3>
+                    {changelogLocales.length > 1 && (
+                      <div
+                        role="group"
+                        aria-labelledby="submit-changelog-preview-heading"
+                        className="flex items-center gap-1"
+                      >
+                        {changelogLocales.map((loc) => (
+                          <button
+                            key={loc}
+                            type="button"
+                            aria-pressed={activeChangelogLocale === loc}
+                            onClick={() => setSelectedChangelogLocale(loc)}
+                            className={`tb-focus-ring rounded-md border px-2.5 py-1 font-mono text-xs uppercase cursor-pointer ${
+                              activeChangelogLocale === loc
+                                ? "border-[var(--tb-violet)] bg-[var(--tb-soft)] text-[var(--tb-violet)] font-semibold"
+                                : "border-[var(--tb-border)] bg-white text-[var(--tb-muted)]"
+                            }`}
+                          >
+                            {loc}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {activeChangelogHtml ? (
+                    <div
+                      className="prose prose-sm max-w-none rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] p-5 text-[var(--tb-ink)] max-h-64 overflow-y-auto [&>h2]:text-lg [&>h2]:font-bold [&>h2]:mt-3 [&>h2]:mb-1.5 [&>h3]:text-base [&>h3]:font-semibold [&>h3]:mt-3 [&>h3]:mb-1 [&>p]:my-2 [&>ul]:list-disc [&>ul]:pl-5 [&_code]:font-mono [&_code]:text-xs"
+                      dangerouslySetInnerHTML={{ __html: activeChangelogHtml }}
+                    />
+                  ) : (
+                    <p className="rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] p-4 text-xs text-[var(--tb-muted)]">
+                      {submitCopy.noChangelogAvailable}
+                    </p>
+                  )}
+                </div>
               </div>
             </div>
           </div>

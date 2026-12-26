@@ -206,6 +206,16 @@ function loadPluginDetailView(getActiveCopy, getActiveLang, transformSource = (s
         }),
       };
     }
+    if (id === "@/components/use-versioned-changelog") {
+      return {
+        useVersionedChangelog: () => ({
+          changelogs: {},
+          status: "idle",
+          notFound: false,
+          retry: () => {},
+        }),
+      };
+    }
     if (id === "@/lib/readme-renderer") {
       return {
         deriveGitRefFromReleaseUrl: () => null,

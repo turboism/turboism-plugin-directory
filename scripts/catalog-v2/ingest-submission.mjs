@@ -114,6 +114,7 @@ export function ingestSubmissionManifest({ manifest, jarPathOrBytes, catalog, ow
     catalog: currentCatalog,
     ownership: currentOwnership,
     repoReadmes: manifest.readmes,
+    repoChangelogs: manifest.changelogs ?? {},
     submittedAt: manifest.submittedAt,
     overrides: manifest.overrides,
   });

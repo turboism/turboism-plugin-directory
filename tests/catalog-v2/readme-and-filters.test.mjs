@@ -1,7 +1,14 @@
-import { existsSync } from "node:fs";
+import fs, { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { extractJarReadmes, loadPluginReadmes } from "../../lib/catalog-v2/readme.mjs";
+import {
+  MAX_README_CACHE_ENTRIES,
+  extractJarReadmes,
+  loadPluginReadmes,
+  resetPluginReadmeCacheForTest,
+} from "../../lib/catalog-v2/readme.mjs";
 import {
   createSafeMarkedParser,
   deriveGitRefFromReleaseUrl,
@@ -1246,4 +1253,130 @@ test("buildPluginDetailHref and buildDirectoryReturnHref preserve allowed query 
     buildDirectoryReturnHref("?sort=likes&cubism=5.3&unknown=drop"),
     "/?sort=likes&cubism=5.3",
   );
+});
+
+test("loadPluginReadmes skips catalog.json, falls back from missing Neon generationId, caches hits with zero readFileSync, and returns shallow copies", (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), "catalog-v2-readme-cache-"));
+  resetPluginReadmeCacheForTest();
+  try {
+    const gen1ReadmeDir = path.join(
+      dir,
+      "generations",
+      "00000001",
+      "readmes",
+      "dev.turboism.plugin.demo",
+      "1.0.0",
+    );
+    mkdirSync(gen1ReadmeDir, { recursive: true });
+    writeFileSync(path.join(gen1ReadmeDir, "README.md"), "# Demo EN Gen 1\n", "utf8");
+    writeFileSync(path.join(gen1ReadmeDir, "README_zh.md"), "# Demo ZH Gen 1\n", "utf8");
+    writeFileSync(path.join(dir, "current"), "00000001", "utf8");
+    // Deliberately omit catalog.json and catalog.json.sig to prove they are never read.
+
+    // 1. Direct generationId reads READMEs without requiring catalog.json.
+    const spy = t.mock.method(fs, "readFileSync");
+    const first = loadPluginReadmes("dev.turboism.plugin.demo", "1.0.0", {
+      dir,
+      generationId: "00000001",
+    });
+    assert.deepEqual(first, {
+      en: "# Demo EN Gen 1\n",
+      zh: "# Demo ZH Gen 1\n",
+    });
+    assert.equal(spy.mock.callCount(), 4, "cold miss reads the 4 locale paths");
+
+    // 2. Mutating the returned object must not pollute the cache.
+    first.en = "MUTATED";
+    first.ko = "INJECTED";
+
+    // 3. Hot cache hit for the same generationId performs zero readFileSync calls.
+    spy.mock.resetCalls();
+    const second = loadPluginReadmes("dev.turboism.plugin.demo", "1.0.0", {
+      dir,
+      generationId: "00000001",
+    });
+    assert.equal(spy.mock.callCount(), 0, "hot cache hit must not call readFileSync");
+    assert.deepEqual(second, {
+      en: "# Demo EN Gen 1\n",
+      zh: "# Demo ZH Gen 1\n",
+    });
+
+    // 4. Missing Neon generationId (00000099 not on local disk) falls back to local current (00000001)
+    //    and reuses the cached READMEs without re-reading the 4 locale files.
+    spy.mock.resetCalls();
+    const neonFallback = loadPluginReadmes("dev.turboism.plugin.demo", "1.0.0", {
+      dir,
+      generationId: "00000099",
+    });
+    assert.deepEqual(neonFallback, {
+      en: "# Demo EN Gen 1\n",
+      zh: "# Demo ZH Gen 1\n",
+    });
+    assert.equal(spy.mock.callCount(), 0, "fallback hit in cache must not re-read README files");
+
+    // 5. Switching current pointer to generation 00000002 is isolated by generationId cache key.
+    const gen2ReadmeDir = path.join(
+      dir,
+      "generations",
+      "00000002",
+      "readmes",
+      "dev.turboism.plugin.demo",
+      "1.0.0",
+    );
+    mkdirSync(gen2ReadmeDir, { recursive: true });
+    writeFileSync(path.join(gen2ReadmeDir, "README.md"), "# Demo EN Gen 2\n", "utf8");
+    writeFileSync(path.join(dir, "current"), "00000002", "utf8");
+
+    const fromGen2 = loadPluginReadmes("dev.turboism.plugin.demo", "1.0.0", { dir });
+    assert.deepEqual(fromGen2, { en: "# Demo EN Gen 2\n" });
+
+    // 6. resetPluginReadmeCacheForTest invalidates cached content for rewritten files in same gen.
+    writeFileSync(path.join(gen2ReadmeDir, "README.md"), "# Demo EN Gen 2 Updated\n", "utf8");
+    resetPluginReadmeCacheForTest();
+    const afterReset = loadPluginReadmes("dev.turboism.plugin.demo", "1.0.0", {
+      dir,
+      generationId: "00000002",
+    });
+    assert.deepEqual(afterReset, { en: "# Demo EN Gen 2 Updated\n" });
+  } finally {
+    resetPluginReadmeCacheForTest();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("loadPluginReadmes evicts least-recently-used entries when exceeding MAX_README_CACHE_ENTRIES", (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), "catalog-v2-readme-lru-"));
+  resetPluginReadmeCacheForTest();
+  try {
+    const genDir = path.join(dir, "generations", "00000001", "readmes");
+    mkdirSync(genDir, { recursive: true });
+    writeFileSync(path.join(dir, "current"), "00000001", "utf8");
+
+    // Populate MAX_README_CACHE_ENTRIES + 1 distinct plugin versions.
+    for (let i = 0; i <= MAX_README_CACHE_ENTRIES; i += 1) {
+      loadPluginReadmes(`dev.turboism.plugin.p${i}`, "1.0.0", {
+        dir,
+        generationId: "00000001",
+      });
+    }
+
+    const spy = t.mock.method(fs, "readFileSync");
+    // Entry p0 was evicted (oldest), so re-reading it hits disk.
+    loadPluginReadmes("dev.turboism.plugin.p0", "1.0.0", {
+      dir,
+      generationId: "00000001",
+    });
+    assert.equal(spy.mock.callCount(), 4, "evicted oldest entry must re-read from disk");
+
+    // Entry p2 (still in cache) must hit memory with zero readFileSync calls.
+    spy.mock.resetCalls();
+    loadPluginReadmes("dev.turboism.plugin.p2", "1.0.0", {
+      dir,
+      generationId: "00000001",
+    });
+    assert.equal(spy.mock.callCount(), 0, "recent entry must remain cached");
+  } finally {
+    resetPluginReadmeCacheForTest();
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

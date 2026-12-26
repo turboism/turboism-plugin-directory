@@ -1396,7 +1396,6 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
           : navLang.toLowerCase().startsWith("ko")
             ? "ko"
             : "en");
-    persistLanguage(nextLanguage);
     const timer = window.setTimeout(() => {
       setBrowserHint(navLang);
       setLanguage(nextLanguage);

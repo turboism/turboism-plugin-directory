@@ -13,7 +13,9 @@ import {
 } from "../../lib/directory.ts";
 import { handleGetPluginMetrics, handleTogglePluginLike } from "../../lib/metrics/http.mjs";
 import {
+  loadPluginMetrics,
   loadPluginMetricsMap,
+  prefetchPluginMetrics,
   recordPluginDownload,
   resetMemoryMetricsForTest,
   resetNeonMetricsCacheForTest,
@@ -408,6 +410,124 @@ test("loadPluginMetricsMap caches by connection key within TTL, invalidates on d
   }
 });
 
+test("loadPluginMetrics reuses shared Neon TTL cache, coalesces with loadPluginMetricsMap and prefetchPluginMetrics, and invalidates on writes", async () => {
+  resetMemoryMetricsForTest();
+  resetNeonSnapshotCacheForTest();
+  const prevFetch = neonConfig.fetchFunction;
+  const fixture = setupTempCatalogDir();
+  try {
+    const state = {
+      visibility: new Map(),
+      metrics: new Map([
+        ["com.acme.ttl-plugin", { downloads: 12, likes: 4 }],
+        ["com.acme.other-plugin", { downloads: 7, likes: 2 }],
+      ]),
+      likesByActor: new Map(),
+    };
+    const harness = createNeonHarness(state, { delayMs: 15 });
+    neonConfig.fetchFunction = harness.fetchFn;
+
+    const envA = { DATABASE_URL: uniqueDatabaseUrl("single-metrics-a") };
+    const envB = { DATABASE_URL: uniqueDatabaseUrl("single-metrics-b") };
+
+    // Empty, whitespace, or non-string plugin IDs return zero without querying Neon.
+    assert.deepEqual(await loadPluginMetrics("", { env: envA, ...fixture }), {
+      downloads: 0,
+      likes: 0,
+    });
+    assert.deepEqual(await loadPluginMetrics("   ", { env: envA, ...fixture }), {
+      downloads: 0,
+      likes: 0,
+    });
+    assert.deepEqual(await loadPluginMetrics(null, { env: envA, ...fixture }), {
+      downloads: 0,
+      likes: 0,
+    });
+    assert.equal(harness.counts.metricsMapSelects, 0);
+
+    // Concurrent loadPluginMetrics + loadPluginMetricsMap coalesce into 1 Neon SQL query.
+    const [single1, single2, map1] = await Promise.all([
+      loadPluginMetrics("com.acme.ttl-plugin", { env: envA, ...fixture }),
+      loadPluginMetrics("com.acme.other-plugin", { env: envA, ...fixture }),
+      loadPluginMetricsMap({ env: envA, ...fixture }),
+    ]);
+    assert.equal(harness.counts.metricsMapSelects, 1);
+    assert.deepEqual(single1, { downloads: 12, likes: 4 });
+    assert.deepEqual(single2, { downloads: 7, likes: 2 });
+    assert.deepEqual(map1["com.acme.ttl-plugin"], { downloads: 12, likes: 4 });
+
+    // Caller mutation must not corrupt the shared cache, and missing IDs hit cache without extra SQL.
+    single1.downloads = 9999;
+    assert.deepEqual(await loadPluginMetrics("com.acme.ttl-plugin", { env: envA, ...fixture }), {
+      downloads: 12,
+      likes: 4,
+    });
+    assert.deepEqual(await loadPluginMetrics("com.acme.missing", { env: envA, ...fixture }), {
+      downloads: 0,
+      likes: 0,
+    });
+    assert.equal(harness.counts.metricsMapSelects, 1);
+
+    // recordPluginDownload invalidates shared cache for envA.
+    await recordPluginDownload({ pluginId: "com.acme.ttl-plugin", env: envA });
+    assert.deepEqual(await loadPluginMetrics("com.acme.ttl-plugin", { env: envA, ...fixture }), {
+      downloads: 13,
+      likes: 4,
+    });
+    assert.equal(harness.counts.metricsMapSelects, 2);
+
+    // togglePluginLike invalidates shared cache for envA.
+    await togglePluginLike({ pluginId: "com.acme.ttl-plugin", actorKey: "u:99", env: envA });
+    assert.deepEqual(await loadPluginMetrics("com.acme.ttl-plugin", { env: envA, ...fixture }), {
+      downloads: 13,
+      likes: 5,
+    });
+    assert.equal(harness.counts.metricsMapSelects, 3);
+
+    // prefetchPluginMetrics warms envB in parallel so a subsequent loadPluginMetrics coalesces into 1 query.
+    prefetchPluginMetrics({ env: envB, ...fixture });
+    const prefetched = await loadPluginMetrics("com.acme.ttl-plugin", { env: envB, ...fixture });
+    assert.equal(harness.counts.metricsMapSelects, 4);
+    assert.deepEqual(prefetched, { downloads: 13, likes: 5 });
+
+    // prefetchPluginMetrics is a no-op when unconfigured or using injected sqlImpl.
+    let injectedCalls = 0;
+    const guardSql = {
+      async query() {
+        injectedCalls += 1;
+        return [];
+      },
+    };
+    prefetchPluginMetrics({ env: {} });
+    prefetchPluginMetrics({ env: envA, sqlImpl: guardSql, ...fixture });
+    assert.equal(injectedCalls, 0);
+    assert.equal(harness.counts.metricsMapSelects, 4);
+
+    // prefetchPluginMetrics silently swallows Neon errors without unhandled rejections.
+    let unhandledRejection = null;
+    const onUnhandled = (reason) => {
+      unhandledRejection = reason;
+    };
+    process.once("unhandledRejection", onUnhandled);
+    try {
+      const failingEnv = { DATABASE_URL: uniqueDatabaseUrl("prefetch-fail") };
+      neonConfig.fetchFunction = async () => {
+        throw new Error("simulated Neon failure");
+      };
+      prefetchPluginMetrics({ env: failingEnv, ...fixture });
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      assert.equal(unhandledRejection, null);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
+  } finally {
+    neonConfig.fetchFunction = prevFetch;
+    resetMemoryMetricsForTest();
+    resetNeonSnapshotCacheForTest();
+    rmSync(fixture.dir, { recursive: true, force: true });
+  }
+});
+
 test("handleGetPluginMetrics separates public edge-cacheable anonymous responses from private personalized responses", async () => {
   resetMemoryMetricsForTest();
   try {
@@ -521,14 +641,20 @@ test("PluginDetailPage starts loadFrameworkChannelHeads in parallel with resolve
   assert.ok(detailFnStart >= 0, "PluginDetailPage function must exist");
   const detailFnSource = pageSource.slice(detailFnStart);
   const channelsIdx = detailFnSource.indexOf("loadFrameworkChannelHeads()");
+  const prefetchIdx = detailFnSource.indexOf("prefetchPluginMetrics()");
   const resolveIdx = detailFnSource.indexOf("resolveDetail(segments)");
   const metricsIdx = detailFnSource.indexOf("loadPluginMetrics(plugin.id)");
 
   assert.ok(channelsIdx > 0, "loadFrameworkChannelHeads() must be called in PluginDetailPage");
+  assert.ok(prefetchIdx > 0, "prefetchPluginMetrics() must be called in PluginDetailPage");
   assert.ok(resolveIdx > 0, "resolveDetail(segments) must be called in PluginDetailPage");
   assert.ok(metricsIdx > 0, "loadPluginMetrics(plugin.id) must be called in PluginDetailPage");
   assert.ok(
     channelsIdx < resolveIdx,
     "loadFrameworkChannelHeads() must start before awaiting resolveDetail(segments)",
+  );
+  assert.ok(
+    prefetchIdx < resolveIdx,
+    "prefetchPluginMetrics() must start before awaiting resolveDetail(segments)",
   );
 });

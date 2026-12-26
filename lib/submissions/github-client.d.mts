@@ -10,6 +10,7 @@ export const ALLOWED_RELEASE_DOWNLOAD_HOSTS: readonly string[];
 
 export const LABEL_PLUGIN_SUBMISSION: string;
 export const LABEL_DIRECT_UPLOAD: string;
+export const LABEL_NEEDS_SECURITY_REVIEW: string;
 export const LABEL_AUTHOR_ID_PREFIX: string;
 export const LABEL_SLUG_PREFIX: string;
 export const SUBMISSION_BRANCH_PREFIX: string;
@@ -124,6 +125,23 @@ export interface EligibleRepositoryRelease {
   assets: EligibleReleaseAsset[];
 }
 
+export type AutoMergeManualReviewReasonCode =
+  | "high_risk_level"
+  | "undeclared_capabilities"
+  | "native_extension_binaries"
+  | "skipped_python_audit";
+
+export interface AutoMergeManualReviewReason {
+  code: AutoMergeManualReviewReasonCode;
+  message: string;
+  details?: string[];
+}
+
+export interface AutoMergeEligibility {
+  eligible: boolean;
+  manualReviewReasons: AutoMergeManualReviewReason[];
+}
+
 export interface SubmissionPrPayload {
   branchName: string;
   filePath: string;
@@ -131,6 +149,8 @@ export interface SubmissionPrPayload {
   title: string;
   body: string;
   contentText: string;
+  autoMergeEligible: boolean;
+  manualReviewReasons: AutoMergeManualReviewReason[];
 }
 
 export interface SubmissionPrecheckPullRequest {
@@ -174,6 +194,7 @@ export type CreateOrUpdateSubmissionPrResult =
       ok: true;
       action: "created" | "updated" | "merged";
       autoMerged?: boolean;
+      manualReviewReasons?: AutoMergeManualReviewReason[];
       prNumber: number;
       prUrl: string;
       branchName: string;
@@ -351,6 +372,8 @@ export function stageDirectUploadReleaseAsset(params: {
   catalog?: { plugins?: Array<Record<string, unknown>> };
   fetchImpl?: typeof fetch;
 }): Promise<StageDirectUploadReleaseResult>;
+
+export function evaluateAutoMergeEligibility(manifest: SubmissionManifest): AutoMergeEligibility;
 
 export function buildSubmissionPrPayload(manifest: SubmissionManifest): SubmissionPrPayload;
 

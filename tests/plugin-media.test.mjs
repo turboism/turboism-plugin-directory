@@ -1,9 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import zlib from "node:zlib";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
 
 import { MAX_MEDIA_BYTES, processUploadedImage } from "../lib/media/image-processor.mjs";
 import {

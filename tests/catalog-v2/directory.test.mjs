@@ -4,6 +4,7 @@ import { execFileSync } from "node:child_process";
 import {
   cpSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -30,6 +31,7 @@ import {
   getDirectoryListingPlugins,
   getLiveDirectoryListingPlugins,
   getLivePluginDetail,
+  getPluginReadmes,
   loadDirectorySnapshot,
   normalizeCatalogLocale,
   projectCatalogToDirectory,
@@ -675,5 +677,47 @@ test("loadDirectorySnapshot rejects symlinked generation directories and bypasse
   } finally {
     rmSync(dir, { recursive: true, force: true });
     rmSync(outside, { recursive: true, force: true });
+  }
+});
+
+test("getLivePluginDetail exposes generationId and getPluginReadmes forwards generationId with fallback", async () => {
+  const dir = tempDir();
+  try {
+    deployPair(dir, {
+      catalog: makePopulatedDirectoryCatalog(),
+      keyId: "turboism-official-v1",
+      purpose: "production",
+      generationId: "00000001",
+    });
+    const readmeDir = path.join(
+      dir,
+      "generations",
+      "00000001",
+      "readmes",
+      "dev.turboism.plugin.mcp",
+      "0.2.0",
+    );
+    mkdirSync(readmeDir, { recursive: true });
+    writeFileSync(path.join(readmeDir, "README.md"), "# MCP Server\n", "utf8");
+
+    const storage = { dir, trustedKeysFile: path.join(dir, "trusted-keys.json") };
+    const detail = await getLivePluginDetail("mcp", storage);
+    assert.ok(detail);
+    assert.equal(detail.generationId, "00000001");
+
+    const withGen = getPluginReadmes(detail.plugin.id, detail.plugin.recommendedVersion, {
+      ...storage,
+      generationId: detail.generationId,
+    });
+    assert.deepEqual(withGen, { en: "# MCP Server\n" });
+
+    // Forwarded Neon generationId ahead of local disk falls back to local generation 00000001.
+    const withNeonGen = getPluginReadmes(detail.plugin.id, detail.plugin.recommendedVersion, {
+      ...storage,
+      generationId: "00000099",
+    });
+    assert.deepEqual(withNeonGen, { en: "# MCP Server\n" });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });

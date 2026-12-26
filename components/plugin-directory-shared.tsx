@@ -5,6 +5,64 @@ import type { PluginRuntime, PluginTrust } from "@/lib/directory";
 
 export type FrameworkChannelHeads = Record<string, string>;
 
+export const TURBOISM_HOME_URL = "https://turboism.dev";
+export const TURBOISM_DOCS_URL = "https://turboism.dev/docs";
+
+const SUPPORTED_DOCS_LANGUAGES = new Set(["en", "zh", "ja", "ko"]);
+
+function normalizeDocsLanguage(language?: string | null): "en" | "zh" | "ja" | "ko" {
+  const normalized = typeof language === "string" ? language.trim().toLowerCase() : "";
+  if (SUPPORTED_DOCS_LANGUAGES.has(normalized)) {
+    return normalized as "en" | "zh" | "ja" | "ko";
+  }
+  return "en";
+}
+
+function hasZipPathExtension(rawUrl?: string | null): boolean {
+  if (!rawUrl) return false;
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return false;
+  try {
+    const parsed = new URL(trimmed);
+    return /\.zip$/i.test(parsed.pathname);
+  } catch {
+    const withoutQueryOrHash = trimmed.split(/[?#]/, 1)[0] ?? "";
+    return /\.zip$/i.test(withoutQueryOrHash);
+  }
+}
+
+export function isZipPluginArchive({
+  runtime,
+  fileName,
+  downloadUrl,
+}: {
+  runtime?: PluginRuntime | string | null;
+  fileName?: string | null;
+  downloadUrl?: string | null;
+}): boolean {
+  if (runtime === "python") return true;
+  if (typeof fileName === "string" && /\.zip$/i.test(fileName.trim())) return true;
+  return hasZipPathExtension(downloadUrl);
+}
+
+export function buildTurboismDocsUrl(language?: string | null, subPath?: string): string {
+  const resolvedLanguage = normalizeDocsLanguage(language);
+  const normalizedSubPath = typeof subPath === "string" ? subPath.trim().replace(/^\/+/, "") : "";
+  return normalizedSubPath
+    ? `${TURBOISM_DOCS_URL}/${resolvedLanguage}/${normalizedSubPath}`
+    : `${TURBOISM_DOCS_URL}/${resolvedLanguage}`;
+}
+
+/**
+ * The apex site (`turboism.dev`) does not serve `/<lang>` path routes; it
+ * resolves locale from the shared `.turboism.dev` `turboism-language` cookie
+ * and `Accept-Language`. Keep the root URL to avoid 404s across all locales.
+ */
+export function buildTurboismHomeUrl(language?: string | null): string {
+  void normalizeDocsLanguage(language);
+  return TURBOISM_HOME_URL;
+}
+
 export function runtimeBadgeClassName(runtime: PluginRuntime): string {
   if (runtime === "python") {
     return "border-sky-300 bg-sky-50 text-sky-900";

@@ -63,10 +63,43 @@ function loadLanguageCopy() {
   return moduleObj.exports.__TEST_COPY__;
 }
 
-function loadPluginDetailView(getActiveCopy, getActiveLang) {
+function loadSharedHelpers() {
   const source = readFileSync(
-    new URL("../components/plugin-detail-view.tsx", import.meta.url),
+    new URL("../components/plugin-directory-shared.tsx", import.meta.url),
     "utf8",
+  );
+  const transpiled = ts.transpileModule(source, {
+    compilerOptions: {
+      module: ts.ModuleKind.CommonJS,
+      jsx: ts.JsxEmit.ReactJSX,
+      target: ts.ScriptTarget.ES2020,
+      esModuleInterop: true,
+    },
+  }).outputText;
+
+  const IconStub = () => React.createElement("span", { "data-icon": "true" });
+  const lucideProxy = new Proxy({}, { get: () => IconStub });
+  const moduleObj = { exports: {} };
+  const customRequire = (id) => {
+    if (id === "react") return React;
+    if (id === "react/jsx-runtime") return require("react/jsx-runtime");
+    if (id === "lucide-react") return lucideProxy;
+    return require(id);
+  };
+
+  new Function("require", "module", "exports", transpiled)(
+    customRequire,
+    moduleObj,
+    moduleObj.exports,
+  );
+  return moduleObj.exports;
+}
+
+const SHARED = loadSharedHelpers();
+
+function loadPluginDetailView(getActiveCopy, getActiveLang, transformSource = (s) => s) {
+  const source = transformSource(
+    readFileSync(new URL("../components/plugin-detail-view.tsx", import.meta.url), "utf8"),
   );
   const transpiled = ts.transpileModule(source, {
     compilerOptions: {
@@ -140,15 +173,17 @@ function loadPluginDetailView(getActiveCopy, getActiveLang) {
     if (id === "@/components/plugin-directory-shared") {
       return {
         PluginLikeButton: () => null,
+        buildTurboismDocsUrl: SHARED.buildTurboismDocsUrl,
+        buildTurboismHomeUrl: SHARED.buildTurboismHomeUrl,
         formatCubismRange: () => "5.0+",
+        isZipPluginArchive: SHARED.isZipPluginArchive,
         runtimeBadgeClassName: () => "runtime-badge",
         trustBadgeClassName: () => "trust-badge",
       };
     }
     if (id === "@/components/scroll-region") {
       return {
-        ScrollRegion: ({ children, className }) =>
-          React.createElement("div", { className }, children),
+        ScrollRegion: ({ children, ...props }) => React.createElement("div", props, children),
       };
     }
     if (id === "@/components/ui/live-region") {
@@ -364,4 +399,169 @@ test("protocol hint uses a dedicated dismiss label and renders on directory card
     ),
     "card Open in Turboism link must stay a secondary, border-styled action",
   );
+
+  // Like-error status banners are non-modal too and must use copy.dismissHint, not copy.auth.closeModal.
+  assert.doesNotMatch(
+    detailSource,
+    /setLikeError\(false\)\}\s*\n\s*aria-label=\{copy\.auth\.closeModal\}/,
+  );
+  assert.match(detailSource, /setLikeError\(false\)\}\s*\n\s*aria-label=\{copy\.dismissHint\}/);
+  assert.doesNotMatch(
+    cardSource,
+    /onDismissLikeError\?\.\(plugin\.id\)\}\s*\n\s*aria-label=\{copy\.auth\.closeModal\}/,
+  );
+  assert.match(
+    cardSource,
+    /onDismissLikeError\?\.\(plugin\.id\)\}\s*\n\s*aria-label=\{copy\.dismissHint\}/,
+  );
+});
+
+test("isZipPluginArchive detects python runtime, .zip fileName, and .zip downloadUrl pathname", () => {
+  assert.equal(SHARED.isZipPluginArchive({ runtime: "python" }), true);
+  assert.equal(SHARED.isZipPluginArchive({ runtime: "java", fileName: "demo-1.0.0.ZIP" }), true);
+  assert.equal(
+    SHARED.isZipPluginArchive({
+      runtime: "java",
+      fileName: "demo-1.0.0.jar",
+      downloadUrl: "https://example.com/releases/demo-1.0.0.zip?download=1",
+    }),
+    true,
+  );
+  assert.equal(
+    SHARED.isZipPluginArchive({
+      runtime: "java",
+      fileName: "demo-1.0.0.jar",
+      downloadUrl: "https://example.com/releases/demo-1.0.0.jar?format=.zip",
+    }),
+    false,
+  );
+  assert.equal(
+    SHARED.isZipPluginArchive({
+      runtime: "java",
+      fileName: "demo-1.0.0.jar",
+      downloadUrl: "https://example.com/releases/demo-1.0.0.jar",
+    }),
+    false,
+  );
+});
+
+test("buildTurboismDocsUrl and buildTurboismHomeUrl handle all four locales and unknown fallbacks", () => {
+  for (const locale of ["en", "zh", "ja", "ko"]) {
+    assert.equal(SHARED.buildTurboismDocsUrl(locale), `https://turboism.dev/docs/${locale}`);
+    assert.equal(
+      SHARED.buildTurboismDocsUrl(locale, "build-a-plugin/overview"),
+      `https://turboism.dev/docs/${locale}/build-a-plugin/overview`,
+    );
+    assert.equal(
+      SHARED.buildTurboismDocsUrl(locale, "/build-a-plugin/overview"),
+      `https://turboism.dev/docs/${locale}/build-a-plugin/overview`,
+    );
+    assert.equal(SHARED.buildTurboismHomeUrl(locale), "https://turboism.dev");
+  }
+
+  assert.equal(SHARED.buildTurboismDocsUrl(""), "https://turboism.dev/docs/en");
+  assert.equal(SHARED.buildTurboismDocsUrl("fr"), "https://turboism.dev/docs/en");
+  assert.equal(
+    SHARED.buildTurboismDocsUrl(null, "plugins"),
+    "https://turboism.dev/docs/en/plugins",
+  );
+  assert.equal(SHARED.buildTurboismHomeUrl(""), "https://turboism.dev");
+  assert.equal(SHARED.buildTurboismHomeUrl("fr"), "https://turboism.dev");
+});
+
+test("PluginDetailView renders localized docs link and per-release ZIP/JAR labels in mixed version history", () => {
+  const ExpandedPluginDetailView = loadPluginDetailView(
+    () => COPY[activeLang],
+    () => activeLang,
+    (source) =>
+      source
+        .replace(
+          "const [versionHistoryOpen, setVersionHistoryOpen] = useState(false);",
+          "const [versionHistoryOpen, setVersionHistoryOpen] = useState(true);",
+        )
+        .replace(
+          "const [protocolHintVisible, setProtocolHintVisible] = useState(false);",
+          "const [protocolHintVisible, setProtocolHintVisible] = useState(true);",
+        ),
+  );
+
+  const mixedPlugin = {
+    ...makePlugin("dev.turboism.plugin.mixed"),
+    runtime: "python",
+    recommendedVersion: "2.0.0",
+    recommendedDownloadUrl: "https://example.com/mixed-2.0.0.zip",
+    fileName: "mixed-2.0.0.zip",
+    releases: [
+      {
+        version: "2.0.0",
+        channel: "stable",
+        runtime: "python",
+        downloadUrl: "https://example.com/mixed-2.0.0.zip",
+        fileName: "mixed-2.0.0.zip",
+        sha256: "b".repeat(64),
+        size: 8192,
+        turboismApi: "[0.70.0,1.0.0)",
+        cubismVersions: ["5.0"],
+        requiresCubism: false,
+        permissions: [],
+        dependencies: [],
+        publishedAt: "2026-12-10T00:00:00Z",
+      },
+      {
+        version: "1.0.0",
+        channel: "stable",
+        runtime: "java",
+        downloadUrl: "https://example.com/mixed-1.0.0.jar",
+        fileName: "mixed-1.0.0.jar",
+        sha256: "a".repeat(64),
+        size: 4096,
+        turboismApi: "[0.70.0,1.0.0)",
+        cubismVersions: ["5.0"],
+        requiresCubism: false,
+        permissions: [],
+        dependencies: [],
+        publishedAt: "2026-12-01T00:00:00Z",
+      },
+    ],
+  };
+
+  for (const locale of ["en", "zh", "ja", "ko"]) {
+    activeLang = locale;
+    const html = renderToStaticMarkup(
+      React.createElement(ExpandedPluginDetailView, {
+        plugin: mixedPlugin,
+        initialMetric: { downloads: 5, likes: 1 },
+        frameworkChannels: {},
+        dependencyTargets: {},
+      }),
+    );
+
+    assert.ok(
+      html.includes(`href="https://turboism.dev/docs/${locale}"`),
+      `Expected localized docs link for ${locale}`,
+    );
+    assert.ok(
+      html.includes('href="https://turboism.dev"'),
+      `Expected Turboism home fallback link for ${locale}`,
+    );
+
+    const historyStart = html.indexOf('id="plugin-version-history"');
+    assert.notEqual(historyStart, -1, "Expected expanded version history table");
+    const historyHtml = html.slice(historyStart);
+    const zipRowIdx = historyHtml.indexOf('href="https://example.com/mixed-2.0.0.zip"');
+    const jarRowIdx = historyHtml.indexOf('href="https://example.com/mixed-1.0.0.jar"');
+    assert.notEqual(zipRowIdx, -1, "Expected 2.0.0 ZIP release row");
+    assert.notEqual(jarRowIdx, -1, "Expected 1.0.0 JAR release row");
+
+    const zipAnchor = historyHtml.slice(zipRowIdx, historyHtml.indexOf("</a>", zipRowIdx));
+    const jarAnchor = historyHtml.slice(jarRowIdx, historyHtml.indexOf("</a>", jarRowIdx));
+    assert.ok(
+      zipAnchor.includes(COPY[locale].downloadZip),
+      `Expected 2.0.0 ZIP row to show downloadZip for ${locale}`,
+    );
+    assert.ok(
+      jarAnchor.includes(COPY[locale].downloadJar),
+      `Expected 1.0.0 JAR row to show downloadJar for ${locale}`,
+    );
+  }
 });

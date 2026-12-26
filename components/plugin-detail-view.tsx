@@ -51,7 +51,10 @@ import {
 import {
   type FrameworkChannelHeads,
   PluginLikeButton,
+  buildTurboismDocsUrl,
+  buildTurboismHomeUrl,
   formatCubismRange,
+  isZipPluginArchive,
   runtimeBadgeClassName,
   trustBadgeClassName,
 } from "@/components/plugin-directory-shared";
@@ -67,9 +70,6 @@ import {
   selectLocalizedReadme,
 } from "@/lib/readme-renderer";
 import { buildTurboismPluginUri } from "@/lib/protocol-uri";
-
-const TURBOISM_DOCS_URL = "https://turboism.dev/docs";
-const TURBOISM_HOME_URL = "https://turboism.dev";
 
 async function copyTextToClipboard(text: string): Promise<boolean> {
   if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
@@ -288,7 +288,7 @@ export function PluginDetailView({
   verifiedOwnerLogin?: string | null;
   initialMetric?: PluginMetricCounts;
 }) {
-  const { copy, catalogLocale } = useLanguage();
+  const { copy, language, catalogLocale } = useLanguage();
   const isOfficial = plugin.trust === "official";
   const localized = resolveLocalizedPlugin(plugin, catalogLocale);
   const categoryLabel = copy.categoryNames[plugin.category] ?? plugin.category;
@@ -403,10 +403,15 @@ export function PluginDetailView({
   const activeRequiresCubism = activeRelease ? activeRelease.requiresCubism : plugin.requiresCubism;
   const activeCubismVersions = activeRelease ? activeRelease.cubismVersions : plugin.cubismVersions;
   const activeFileName = activeRelease?.fileName ?? plugin.fileName;
+  const activeDownloadUrl = activeRelease?.downloadUrl ?? plugin.recommendedDownloadUrl;
   const activeRuntime: PluginRuntime =
     (activeRelease?.runtime ?? plugin.runtime) === "python" ? "python" : "java";
   const activeRequiresPython = activeRelease?.requiresPython ?? plugin.requiresPython;
-  const isZipArchive = activeRuntime === "python" || /\.zip$/i.test(activeFileName ?? "");
+  const isZipArchive = isZipPluginArchive({
+    runtime: activeRuntime,
+    fileName: activeFileName,
+    downloadUrl: activeDownloadUrl,
+  });
   const activeSha256 = activeRelease?.sha256 ?? plugin.sha256;
   const activePermissions = useMemo(
     () => activeRelease?.permissions ?? plugin.permissions,
@@ -719,7 +724,7 @@ export function PluginDetailView({
             <span>{copy.openInTurboismHint}</span>
             <div className="flex items-center gap-3 shrink-0">
               <a
-                href={TURBOISM_HOME_URL}
+                href={buildTurboismHomeUrl(language)}
                 target="_blank"
                 rel="noreferrer"
                 className="font-semibold text-[var(--tb-violet)] underline underline-offset-2 hover:text-[var(--tb-deep)]"
@@ -757,7 +762,7 @@ export function PluginDetailView({
               <button
                 type="button"
                 onClick={() => setLikeError(false)}
-                aria-label={copy.auth.closeModal}
+                aria-label={copy.dismissHint}
                 className="rounded p-0.5 text-rose-700 hover:bg-rose-100 hover:text-rose-950 cursor-pointer"
               >
                 <X size={14} />
@@ -1110,7 +1115,7 @@ export function PluginDetailView({
               </h2>
             </div>
             <a
-              href={TURBOISM_DOCS_URL}
+              href={buildTurboismDocsUrl(language)}
               target="_blank"
               rel="noreferrer"
               className="tb-focus-ring inline-flex items-center gap-1 rounded-sm text-xs font-medium text-[var(--tb-violet)] hover:text-[var(--tb-deep)] hover:underline transition-colors"
@@ -1557,6 +1562,11 @@ export function PluginDetailView({
                       );
                       const isRecommended = release.version === plugin.recommendedVersion;
                       const isSelected = release.version === selectedVersion;
+                      const releaseIsZip = isZipPluginArchive({
+                        runtime: release.runtime ?? plugin.runtime,
+                        fileName: release.fileName,
+                        downloadUrl: release.downloadUrl,
+                      });
                       const isChangelogExpanded = Boolean(
                         expandedChangelogVersions[release.version],
                       );
@@ -1642,7 +1652,7 @@ export function PluginDetailView({
                                 className="inline-flex items-center gap-1 text-xs font-medium text-[var(--tb-violet)] hover:text-[var(--tb-deep)] transition-colors"
                               >
                                 <Download size={12} />
-                                {copy.downloadJar}
+                                {releaseIsZip ? copy.downloadZip : copy.downloadJar}
                               </a>
                             </td>
                           </tr>

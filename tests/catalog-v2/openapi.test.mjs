@@ -195,6 +195,39 @@ test("docs/plugin-directory-api-v2.md aligns with publish-contract.json and Open
   assert.doesNotMatch(apiDoc, /any release descriptor is not schema v3\b/);
   assert.doesNotMatch(apiDoc, /schema-v3 descriptor-bound/);
 
+  // Section 3 must document companion GET /api/v2/metrics endpoint
+  const section3Match = apiDoc.match(/## 3\.[\s\S]*?(?=## 4\.)/);
+  assert.ok(section3Match, "Expected Section 3 in docs/plugin-directory-api-v2.md");
+  assert.ok(
+    section3Match[0].includes("/api/v2/metrics"),
+    "Section 3 of docs/plugin-directory-api-v2.md must document /api/v2/metrics",
+  );
+
+  // Section 6 must document every query parameter defined in OpenAPI for GET /api/v2/plugins
+  const section6Match = apiDoc.match(/## 6\.[\s\S]*?(?=## 7\.)/);
+  assert.ok(section6Match, "Expected Section 6 in docs/plugin-directory-api-v2.md");
+  const openApiQueryParams = spec.paths["/api/v2/plugins"].get.parameters
+    .filter((param) => param.in === "query")
+    .map((param) => param.name);
+  assert.ok(openApiQueryParams.length > 0, "Expected OpenAPI query parameters for /api/v2/plugins");
+  for (const paramName of openApiQueryParams) {
+    assert.match(
+      section6Match[0],
+      new RegExp(`\\|\\s*\`${paramName}\`\\s*\\|`),
+      `Section 6 query parameter table in docs/plugin-directory-api-v2.md missing OpenAPI parameter "${paramName}"`,
+    );
+  }
+
+  // Reject stale Non-goals wording that contradicts live submission, auth, media, and metrics routes
+  assert.doesNotMatch(apiDoc, /Uploading JARs to this service\./i);
+  assert.doesNotMatch(apiDoc, /self-service publication/i);
+  const nonGoalsMatch = apiDoc.match(/### Non-goals[\s\S]*?(?=## 3\.)/);
+  assert.ok(nonGoalsMatch, "Expected Non-goals subsection in docs/plugin-directory-api-v2.md");
+  assert.doesNotMatch(
+    nonGoalsMatch[0],
+    /User accounts,\s*ratings,\s*download counts,\s*recommendations/i,
+  );
+
   // Reject stale empty-catalog / provisioning-gated claims
   assert.doesNotMatch(apiDoc, /remains intentionally empty/i);
   assert.doesNotMatch(apiDoc, /activation remains provisioning-gated/i);

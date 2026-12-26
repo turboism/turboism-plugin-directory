@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { deploymentBasePath } from "./base-path.mjs";
 import { defaultProductionDir } from "./catalog-v2/catalog.mjs";
 import { CATALOG_CACHE_CONTROL, loadVerifiedCurrentGeneration } from "./catalog-v2/http.mjs";
+import { loadPluginChangelogs as loadPluginChangelogsFromStorage } from "./catalog-v2/changelog.mjs";
 import { loadPluginReadmes as loadPluginReadmesFromStorage } from "./catalog-v2/readme.mjs";
 import {
   computeVerifiedGenerationFingerprint,
@@ -582,6 +583,7 @@ function buildPluginDetailWithClaims(
       plugin: PluginEntry;
       generationId: string;
       readmeBasePath: string;
+      changelogBasePath: string;
       dependencyPlugins: Record<string, DependencyPluginTarget>;
       verifiedOwnerLogin: string | null;
     }
@@ -613,6 +615,7 @@ function buildPluginDetailWithClaims(
     plugin,
     generationId: snapshot.generationId,
     readmeBasePath: `${deploymentBasePath()}/api/v2/generations/${snapshot.generationId}/readmes/${plugin.id}`,
+    changelogBasePath: `${deploymentBasePath()}/api/v2/generations/${snapshot.generationId}/changelogs/${plugin.id}`,
     dependencyPlugins,
     verifiedOwnerLogin,
   };
@@ -745,6 +748,23 @@ export function getPluginReadmes(
       : (storageOrGenerationId?.generationId ?? undefined);
   const { dir } = resolveStoragePaths(storage);
   return loadPluginReadmesFromStorage(pluginId, version, { dir, generationId });
+}
+
+export function getPluginChangelogs(
+  pluginId: string,
+  version: string,
+  storageOrGenerationId?: PluginReadmeOptions | string | null,
+): Record<string, string> {
+  const storage =
+    typeof storageOrGenerationId === "string" || storageOrGenerationId == null
+      ? undefined
+      : storageOrGenerationId;
+  const generationId =
+    typeof storageOrGenerationId === "string"
+      ? storageOrGenerationId
+      : (storageOrGenerationId?.generationId ?? undefined);
+  const { dir } = resolveStoragePaths(storage);
+  return loadPluginChangelogsFromStorage(pluginId, version, { dir, generationId });
 }
 
 function buildLegacyPluginsResponse(

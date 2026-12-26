@@ -107,6 +107,15 @@ export type SubmitWizardCopy = {
   cardPreviewLabel: string;
   readmePreviewLabel: string;
   noReadmeAvailable: string;
+  changelogFieldLabel: string;
+  changelogFieldHint: string;
+  changelogPlaceholder: string;
+  changelogEditTab: string;
+  changelogPreviewTab: string;
+  changelogEmptyPreview: string;
+  changelogPrefilledNotice: string;
+  changelogPreviewLabel: string;
+  noChangelogAvailable: string;
   acknowledgementTitle: string;
   acknowledgementText: string;
   acknowledgementDirectUploadText: string;
@@ -272,6 +281,16 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
     cardPreviewLabel: "목록 카드 미리보기",
     readmePreviewLabel: "서버 정제 README 미리보기",
     noReadmeAvailable: "추출된 README 문서가 없습니다.",
+    changelogFieldLabel: "릴리스 변경 로그 (Markdown, 선택)",
+    changelogFieldHint:
+      "선택 사항 · 최대 64 KiB. 비워 두면 패키지의 CHANGELOG.md 또는 GitHub 릴리스 노트가 자동으로 사용됩니다.",
+    changelogPlaceholder: "### 변경 사항\n- 새로운 기능 추가\n- 버그 수정",
+    changelogEditTab: "편집",
+    changelogPreviewTab: "미리보기",
+    changelogEmptyPreview: "입력된 변경 로그가 없습니다.",
+    changelogPrefilledNotice: "선택한 GitHub 릴리스 노트에서 자동으로 불러왔습니다.",
+    changelogPreviewLabel: "서버 정제 변경 로그 미리보기",
+    noChangelogAvailable: "이 릴리스에 포함된 변경 로그가 없습니다.",
     acknowledgementTitle: "제출 확인 및 약관 동의",
     acknowledgementText:
       "본인은 이 저장소의 합법적 게시 권한을 보유하고 있으며, Turboism이 서드파티 플러그인의 보안성이나 문제를 보증하지 않음을 이해하고, 게시된 릴리스의 .jar/.zip 자산을 교체하지 않을 것을 확인합니다.",
@@ -447,6 +466,16 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
     cardPreviewLabel: "Directory card preview",
     readmePreviewLabel: "Server-sanitized README preview",
     noReadmeAvailable: "No README documentation found for this release.",
+    changelogFieldLabel: "Release changelog (Markdown, optional)",
+    changelogFieldHint:
+      "Optional · max 64 KiB. Leave blank to auto-extract CHANGELOG.md from your package or use GitHub Release notes.",
+    changelogPlaceholder: "### What's Changed\n- Added ...\n- Fixed ...",
+    changelogEditTab: "Edit",
+    changelogPreviewTab: "Preview",
+    changelogEmptyPreview: "No changelog content entered yet.",
+    changelogPrefilledNotice: "Auto-prefilled from the selected GitHub Release notes.",
+    changelogPreviewLabel: "Server-sanitized changelog preview",
+    noChangelogAvailable: "No changelog provided for this release.",
     acknowledgementTitle: "Publisher declaration",
     acknowledgementText:
       "I confirm that I hold lawful publishing authority for this repository, understand that Turboism provides no guarantee regarding the security or issues of third-party plugins, and commit not to replace the published .jar or .zip asset.",
@@ -619,6 +648,16 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
     cardPreviewLabel: "目录卡片预览",
     readmePreviewLabel: "服务端安全渲染 README 预览",
     noReadmeAvailable: "该版本未附带 README 文档。",
+    changelogFieldLabel: "版本更新日志 (Markdown，可选)",
+    changelogFieldHint:
+      "可选 · 上限 64 KiB。留空时将自动提取插件包中的 CHANGELOG.md 或 GitHub Release 说明。",
+    changelogPlaceholder: "### 更新内容\n- 新增...\n- 修复...",
+    changelogEditTab: "编辑",
+    changelogPreviewTab: "预览",
+    changelogEmptyPreview: "尚未填写更新日志内容。",
+    changelogPrefilledNotice: "已从所选 GitHub Release 说明自动预填。",
+    changelogPreviewLabel: "服务端安全渲染更新日志预览",
+    noChangelogAvailable: "该版本未提供更新日志。",
     acknowledgementTitle: "发布者声明与确认",
     acknowledgementText:
       "本人确认拥有该插件的合法发布权，知悉第三方插件由机器人自动合入发布（Turboism 不保证插件的安全性及任何潜在问题），并承诺不替换已发布 Release 中的同名 .jar 或 .zip 资产。",
@@ -796,6 +835,16 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
     cardPreviewLabel: "カードプレビュー",
     readmePreviewLabel: "サーバー無害化済み README プレビュー",
     noReadmeAvailable: "このリリースには README が含まれていません。",
+    changelogFieldLabel: "リリース変更履歴 (Markdown、任意)",
+    changelogFieldHint:
+      "任意・最大 64 KiB。空欄の場合はパッケージ内の CHANGELOG.md または GitHub リリースノートが自動使用されます。",
+    changelogPlaceholder: "### 変更点\n- 追加...\n- 修正...",
+    changelogEditTab: "編集",
+    changelogPreviewTab: "プレビュー",
+    changelogEmptyPreview: "変更履歴はまだ入力されていません。",
+    changelogPrefilledNotice: "選択した GitHub リリースノートから自動入力されました。",
+    changelogPreviewLabel: "サーバー無害化済み変更履歴プレビュー",
+    noChangelogAvailable: "このリリースには変更履歴が含まれていません。",
     acknowledgementTitle: "提出者の同意事項",
     acknowledgementText:
       "私はこのプラグインの正当な公開権限を保持していること、Turboism がサードパーティ製プラグインの安全性や不具合を保証しないことを理解し、公開済み .jar または .zip アセットを差し替えないことを約束します。",

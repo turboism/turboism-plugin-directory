@@ -47,7 +47,10 @@ import { useLanguage } from "@/components/language-provider";
 import {
   type FrameworkChannelHeads,
   PluginLikeButton,
+  buildTurboismDocsUrl,
+  buildTurboismHomeUrl,
   formatCubismRange,
+  isZipPluginArchive,
   runtimeBadgeClassName,
   trustBadgeClassName,
 } from "@/components/plugin-directory-shared";
@@ -57,11 +60,8 @@ import { StatusBanner } from "@/components/ui/status-banner";
 import { buildTurboismPluginUri } from "@/lib/protocol-uri";
 import { PLUGIN_CARD_MAX_TILT_DEG, applyTiltVariables, resetTiltVariables } from "@/lib/tilt-3d";
 
-const TURBOISM_HOME_URL = "https://turboism.dev";
-
 const REPORT_URL =
   "https://github.com/turboism/turboism-plugin-directory/issues/new?template=directory-report.md";
-const TURBOISM_DOCS_URL = "https://turboism.dev/docs";
 const BUILD_PLUGIN_DOCS_PATH = "build-a-plugin/overview";
 
 function normalizeTrustParam(rawTrust: string | null): PluginTrust | null {
@@ -611,7 +611,7 @@ export function DirectoryBrowser({
           {copy.directoryLabel}
         </h1>
         <a
-          href={`${TURBOISM_DOCS_URL}/${language}/${BUILD_PLUGIN_DOCS_PATH}`}
+          href={buildTurboismDocsUrl(language, BUILD_PLUGIN_DOCS_PATH)}
           target="_blank"
           rel="noreferrer"
           className="tb-focus-ring inline-flex items-center gap-1 rounded-sm text-xs md:text-sm font-medium text-[var(--tb-muted)] hover:text-[var(--tb-violet)] hover:underline transition-colors"
@@ -1408,11 +1408,13 @@ function PluginCard({
   onToggleLike?: (pluginId: string) => void;
   onDismissLikeError?: (pluginId: string) => void;
 }) {
-  const { copy, catalogLocale } = useLanguage();
+  const { copy, language, catalogLocale } = useLanguage();
   const isOfficial = plugin.trust === "official";
   const pluginRuntime: PluginRuntime = plugin.runtime === "python" ? "python" : "java";
-  const isZipDownload =
-    pluginRuntime === "python" || plugin.downloadUrl.toLowerCase().endsWith(".zip");
+  const isZipDownload = isZipPluginArchive({
+    runtime: pluginRuntime,
+    downloadUrl: plugin.recommendedDownloadUrl || plugin.downloadUrl,
+  });
   const localized = resolveLocalizedPlugin(plugin, catalogLocale);
   const categoryLabel = copy.categoryNames[plugin.category] ?? plugin.category;
   const cubismRange = formatCubismRange(plugin);
@@ -1573,7 +1575,7 @@ function PluginCard({
           <span>{copy.openInTurboismHint}</span>
           <div className="flex items-center gap-2 shrink-0">
             <a
-              href={TURBOISM_HOME_URL}
+              href={buildTurboismHomeUrl(language)}
               target="_blank"
               rel="noreferrer"
               className="font-semibold text-[var(--tb-violet)] underline underline-offset-2 hover:text-[var(--tb-deep)]"
@@ -1610,7 +1612,7 @@ function PluginCard({
             <button
               type="button"
               onClick={() => onDismissLikeError?.(plugin.id)}
-              aria-label={copy.auth.closeModal}
+              aria-label={copy.dismissHint}
               className="rounded p-0.5 text-rose-700 hover:bg-rose-100 hover:text-rose-950 cursor-pointer"
             >
               <X size={13} />

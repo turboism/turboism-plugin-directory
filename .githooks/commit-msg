@@ -1,48 +1,183 @@
 #!/bin/sh
-# Rejects disallowed AI coding agent Co-authored-by trailers at commit time.
-# Human Co-authored-by trailers and accepted workspace bots
+# Rejects disallowed AI coding agent attribution in commit author/committer
+# identities and Co-authored-by trailers at commit time (fail closed).
+# Keep aligned with turboism/Turboism scripts/check_remote_hygiene.py
+# (ASSISTANT_COAUTHOR_IDENTITIES, ASSISTANT_COAUTHOR_DOMAINS,
+# ACCEPTED_COAUTHOR_BOTS).
+# Human identities and accepted workspace bots
 # (google-labs-stitch[bot], github-actions[bot],
 # turboism-plugin-directory[bot], turboism[bot], turboism-agent)
-# are explicitly permitted.
+# remain permitted.
 set -eu
 
-if [ "$#" -lt 1 ] || [ -z "$1" ] || [ ! -r "$1" ]; then
+if [ "$#" -lt 1 ] || [ -z "$1" ] || [ ! -r "$1" ] || [ -d "$1" ]; then
   printf '%s\n' "commit-msg: commit message file is missing or unreadable; refusing commit (fail closed)." >&2
+  exit 1
+fi
+
+if ! command -v git >/dev/null 2>&1; then
+  printf '%s\n' "commit-msg: git is missing; refusing commit (fail closed)." >&2
+  exit 1
+fi
+
+if ! command -v awk >/dev/null 2>&1; then
+  printf '%s\n' "commit-msg: awk is missing; refusing commit (fail closed)." >&2
   exit 1
 fi
 
 msg_file="$1"
 
-# Keep aligned with turboism/Turboism scripts/check_remote_hygiene.py
-# (ASSISTANT_COAUTHOR_IDENTITIES).
-disallowed_pattern='^[[:space:]]*co-authored-by:(.*[^[:alnum:]_])?(aider|claude|codex|copilot|cursor|devin|deepseek|gemini|glm|openhands|sisyphus)([^[:alnum:]_]|$)'
-allowed_bot_pattern='^[[:space:]]*co-authored-by:[[:space:]]*(google-labs-stitch\[bot\]|github-actions\[bot\]|turboism-plugin-directory\[bot\]|turboism\[bot\]|turboism-agent)([[:space:]]|<|$)'
-
-status=0
-candidates="$(LC_ALL=C grep -iE -- "$disallowed_pattern" "$msg_file")" || status=$?
-if [ "$status" -gt 1 ]; then
-  printf '%s\n' "commit-msg: failed to scan commit message (exit $status); refusing commit (fail closed)." >&2
+if ! author_ident="$(git var GIT_AUTHOR_IDENT 2>&1)" || [ -z "$author_ident" ]; then
+  printf '%s\n' "commit-msg: failed to resolve GIT_AUTHOR_IDENT; refusing commit (fail closed)." >&2
   exit 1
 fi
 
-if [ "$status" -eq 1 ] || [ -z "$candidates" ]; then
+if ! committer_ident="$(git var GIT_COMMITTER_IDENT 2>&1)" || [ -z "$committer_ident" ]; then
+  printf '%s\n' "commit-msg: failed to resolve GIT_COMMITTER_IDENT; refusing commit (fail closed)." >&2
+  exit 1
+fi
+
+awk_lib='
+function strip_ident_timestamp(s,    i, last_gt) {
+  sub(/^[ \t\r\n]+/, "", s)
+  sub(/[ \t\r\n]+$/, "", s)
+  last_gt = 0
+  for (i = length(s); i >= 1; i--) {
+    if (substr(s, i, 1) == ">") {
+      last_gt = i
+      break
+    }
+  }
+  if (last_gt > 0) {
+    s = substr(s, 1, last_gt)
+    sub(/[ \t\r\n]+$/, "", s)
+  }
+  return s
+}
+
+function is_accepted_bot(name) {
+  return (name == "google-labs-stitch[bot]" ||
+          name == "github-actions[bot]" ||
+          name == "turboism-plugin-directory[bot]" ||
+          name == "turboism[bot]" ||
+          name == "turboism-agent")
+}
+
+function is_assistant_identity(raw,    val, low, name, lt) {
+  val = strip_ident_timestamp(raw)
+  if (val == "") return 0
+  lt = index(val, "<")
+  name = (lt > 0) ? substr(val, 1, lt - 1) : val
+  sub(/^[ \t\r\n]+/, "", name)
+  sub(/[ \t\r\n]+$/, "", name)
+  sub(/^"+/, "", name)
+  sub(/"+$/, "", name)
+  sub(/^[ \t\r\n]+/, "", name)
+  sub(/[ \t\r\n]+$/, "", name)
+  name = tolower(name)
+  if (is_accepted_bot(name)) return 0
+  low = tolower(val)
+  if (low ~ /(^|[^a-z0-9_])(aider|amp|claude|cline|codex|copilot|cursor|deepseek|devin|gemini|glm|kiro|mistral|openhands|sisyphus|vibe|windsurf)([^a-z0-9_]|$)/) {
+    return 1
+  }
+  if (low ~ /@([a-z0-9-]+\.)*(aider\.chat|all-hands\.dev|ampcode\.com|anthropic\.com|cline\.bot|codeium\.com|cognition\.ai|cursor\.com|deepseek\.com|mistral\.ai|openai\.com|zhipuai\.cn)($|[ \t\r\n>,;])/) {
+    return 1
+  }
+  return 0
+}
+'
+
+check_ident() {
+  ident_value="$1"
+  ident_status=0
+  printf '%s\n' "$ident_value" | LC_ALL=C awk "$awk_lib"'
+{
+  line = $0
+  sub(/\r$/, "", line)
+  if (is_assistant_identity(line)) {
+    print strip_ident_timestamp(line)
+    found = 1
+  }
+}
+END {
+  if (found) exit 1
   exit 0
-fi
+}
+' || ident_status=$?
+  return "$ident_status"
+}
 
-filter_status=0
-violations="$(printf '%s\n' "$candidates" | LC_ALL=C grep -ivE -- "$allowed_bot_pattern")" || filter_status=$?
-if [ "$filter_status" -gt 1 ]; then
-  printf '%s\n' "commit-msg: failed to evaluate allowed bot list (exit $filter_status); refusing commit (fail closed)." >&2
+has_violation=0
+author_violation=""
+committer_violation=""
+trailer_violations=""
+
+author_status=0
+author_violation="$(check_ident "$author_ident")" || author_status=$?
+if [ "$author_status" -gt 1 ]; then
+  printf '%s\n' "commit-msg: failed to evaluate GIT_AUTHOR_IDENT (exit $author_status); refusing commit (fail closed)." >&2
   exit 1
 fi
+if [ "$author_status" -eq 1 ]; then
+  has_violation=1
+fi
 
-if [ "$filter_status" -eq 0 ] && [ -n "$violations" ]; then
+committer_status=0
+committer_violation="$(check_ident "$committer_ident")" || committer_status=$?
+if [ "$committer_status" -gt 1 ]; then
+  printf '%s\n' "commit-msg: failed to evaluate GIT_COMMITTER_IDENT (exit $committer_status); refusing commit (fail closed)." >&2
+  exit 1
+fi
+if [ "$committer_status" -eq 1 ]; then
+  has_violation=1
+fi
+
+msg_status=0
+trailer_violations="$(LC_ALL=C awk "$awk_lib"'
+{
+  line = $0
+  sub(/\r$/, "", line)
+  if (line == "# ------------------------ >8 ------------------------") {
+    exit
+  }
+  low_line = tolower(line)
+  if (low_line ~ /^[ \t]*co-authored-by:[ \t]*/) {
+    trailer = line
+    sub(/^[ \t]*[Cc][Oo]-[Aa][Uu][Tt][Hh][Oo][Rr][Ee][Dd]-[Bb][Yy]:[ \t]*/, "", trailer)
+    if (is_assistant_identity(trailer)) {
+      print line
+      found = 1
+    }
+  }
+}
+END {
+  if (found) exit 1
+  exit 0
+}
+' < "$msg_file")" || msg_status=$?
+if [ "$msg_status" -gt 1 ]; then
+  printf '%s\n' "commit-msg: failed to scan commit message (exit $msg_status); refusing commit (fail closed)." >&2
+  exit 1
+fi
+if [ "$msg_status" -eq 1 ]; then
+  has_violation=1
+fi
+
+if [ "$has_violation" -ne 0 ]; then
   {
-    printf '%s\n' "commit-msg: rejected disallowed AI coding agent Co-authored-by trailer:"
-    printf '%s\n' "$violations"
+    if [ -n "$author_violation" ]; then
+      printf '%s\n' "commit-msg: rejected disallowed AI author identity (assistant-author-identity): $author_violation"
+    fi
+    if [ -n "$committer_violation" ]; then
+      printf '%s\n' "commit-msg: rejected disallowed AI committer identity (assistant-committer-identity): $committer_violation"
+    fi
+    if [ -n "$trailer_violations" ]; then
+      printf '%s\n' "commit-msg: rejected disallowed AI coding agent Co-authored-by trailer (assistant-coauthor-trailer):"
+      printf '%s\n' "$trailer_violations"
+    fi
     printf '\n'
-    printf '%s\n' "Remove the AI assistant Co-authored-by trailer and retry the commit."
-    printf '%s\n' "Human Co-authored-by trailers and accepted workspace bots remain permitted."
+    printf '%s\n' "Set git user.name / user.email (or unset GIT_AUTHOR_* / GIT_COMMITTER_*), remove any AI Co-authored-by trailer, and retry."
+    printf '%s\n' "Human identities and accepted workspace bots remain permitted."
   } >&2
   exit 1
 fi

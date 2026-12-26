@@ -38,9 +38,9 @@ Run these checks locally before pushing so agent runs match `.github/workflows/c
 
 ## Commit Attribution and Git Hooks
 
-- Do not add AI coding agent `Co-authored-by` trailers (such as Claude, Copilot, Codex, Cursor, Devin, DeepSeek, Gemini, Aider, GLM, OpenHands, or Sisyphus) to commit messages.
-- Human `Co-authored-by` trailers and accepted workspace bots (`google-labs-stitch[bot]`, `github-actions[bot]`, `turboism-plugin-directory[bot]`, `turboism[bot]`, and `turboism-agent`) remain permitted.
-- `npm install` automatically configures `core.hooksPath` to `.githooks` via the `prepare` script in local Git checkouts. The versioned `.githooks/pre-commit` hook runs Prettier and ESLint checks, and `.githooks/commit-msg` enforces this trailer policy. To activate them manually, run:
+- Do not use AI coding agent identities (`aider`, `amp`, `claude`, `cline`, `codex`, `copilot`, `cursor`, `deepseek`, `devin`, `gemini`, `glm`, `kiro`, `mistral`, `openhands`, `sisyphus`, `vibe`, `windsurf`) or AI vendor email domains (`aider.chat`, `all-hands.dev`, `ampcode.com`, `anthropic.com`, `cline.bot`, `codeium.com`, `cognition.ai`, `cursor.com`, `deepseek.com`, `mistral.ai`, `openai.com`, `zhipuai.cn`) in Git author/committer identities or `Co-authored-by` trailers.
+- Human identities, human `Co-authored-by` trailers, and accepted workspace bots (`google-labs-stitch[bot]`, `github-actions[bot]`, `turboism-plugin-directory[bot]`, `turboism[bot]`, and `turboism-agent`) remain permitted.
+- `npm install` automatically configures `core.hooksPath` to `.githooks` via the `prepare` script in local Git checkouts. The versioned `.githooks/pre-commit` hook runs Prettier and ESLint checks, `.githooks/commit-msg` enforces this attribution policy at commit time, and `.githooks/pre-push` scans all outgoing commits before push. To activate them manually, run:
   ```bash
   git config core.hooksPath .githooks
   ```

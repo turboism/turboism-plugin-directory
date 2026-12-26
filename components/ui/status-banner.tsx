@@ -1,12 +1,13 @@
 "use client";
 
 import { X } from "lucide-react";
-import type { HTMLAttributes, ReactNode } from "react";
+import type { HTMLAttributes, ReactNode, Ref } from "react";
 import { IconButton } from "@/components/ui/icon-button";
 
 export type StatusBannerTone = "info" | "loading" | "success" | "warning" | "error";
 
 export interface StatusBannerProps extends HTMLAttributes<HTMLDivElement> {
+  ref?: Ref<HTMLDivElement>;
   tone: StatusBannerTone;
   children: ReactNode;
   onDismiss?: () => void;
@@ -43,6 +44,7 @@ const DISMISS_BUTTON_TONE_CLASSES: Record<StatusBannerTone, string> = {
  * - Optional `onDismiss` renders an accessible 24x24px `IconButton`.
  */
 export function StatusBanner({
+  ref,
   tone,
   children,
   onDismiss,
@@ -60,7 +62,7 @@ export function StatusBanner({
     .join(" ");
 
   return (
-    <div role={role} className={combinedClassName} {...rest}>
+    <div ref={ref} role={role} className={combinedClassName} {...rest}>
       {onDismiss ? (
         <>
           <div className="min-w-0 flex-1">{children}</div>

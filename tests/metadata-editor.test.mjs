@@ -191,9 +191,12 @@ test("PluginMetadataEditorModal extracts metadata editing with en-first summarie
   assert.doesNotMatch(dashboard, /copy\.submit\.authorOverrideLabel/);
   assert.doesNotMatch(dashboard, /copy\.submit\.summaryOverridesLabel/);
 
-  // Modal uses Base UI Dialog, disables Save when clean/saving, intercepts close with inline discard confirm,
-  // renders localized category names only (no raw slug), and never renders raw font-mono issue paths.
-  assert.match(modal, /disabled=\{saving \|\| !isDirty\}/);
+  // Modal uses Base UI Dialog, disables Save only when clean (keeps focusable with aria-disabled/aria-busy while saving),
+  // intercepts close with inline discard confirm, renders localized category names only (no raw slug),
+  // and never renders raw font-mono issue paths.
+  assert.match(modal, /disabled=\{!isDirty && !saving\}/);
+  assert.match(modal, /aria-disabled=\{saving \|\| undefined\}/);
+  assert.match(modal, /aria-busy=\{saving \|\| undefined\}/);
   assert.match(modal, /showDiscardConfirm/);
   assert.match(modal, /editorCopy\.discardConfirmPrompt/);
   assert.match(modal, /editorCopy\.discardConfirmKeepEditingButton/);
@@ -201,6 +204,25 @@ test("PluginMetadataEditorModal extracts metadata editing with en-first summarie
   assert.doesNotMatch(modal, /\{copy\.categoryNames\[cat\] \?\? cat\} \(\{cat\}\)/);
   assert.doesNotMatch(modal, /issue\.path.*issue\.message/);
   assert.doesNotMatch(modal, /font-mono text-rose/);
+
+  // Localized summaries use semantic <fieldset> + <legend> grouping (WCAG 2.2 SC 1.3.1).
+  assert.match(
+    modal,
+    /<fieldset className="border-0 p-0 m-0">\s*<legend className="block text-xs font-medium text-\[var\(--tb-ink\)\] mb-2\.5">\s*\{editorCopy\.summariesLabel\}\s*<\/legend>/,
+  );
+
+  // Focus management for validation/server errors, error banner, and discard confirmation (WCAG 2.2 SC 2.4.3).
+  const statusBanner = read("components/ui/status-banner.tsx");
+  assert.match(statusBanner, /ref\?: Ref<HTMLDivElement>/);
+  assert.match(statusBanner, /<div ref=\{ref\} role=\{role\}/);
+  assert.match(modal, /ref=\{errorBannerRef\}/);
+  assert.match(modal, /tabIndex=\{-1\}/);
+  assert.match(modal, /fieldRefs\.current\.author\s*=/);
+  assert.match(modal, /fieldRefs\.current\[summaryErrorKey\]\s*=/);
+  assert.match(modal, /ref=\{keepEditingButtonRef\}/);
+  assert.match(modal, /ref=\{cancelButtonRef\}/);
+  assert.match(modal, /keepEditingButtonRef\.current\?\.focus\(\)/);
+  assert.match(modal, /cancelButtonRef\.current\?\.focus\(\)/);
 
   // Only one <Dialog> inside the modal (no nested discard confirmation modal).
   const dialogMatches = modal.match(/<Dialog\b/g) ?? [];

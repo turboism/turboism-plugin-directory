@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
+import { SubmitWizardLoadingSkeleton } from "@/components/route-loading-skeleton";
 import { SubmitWizard } from "@/components/submit-wizard";
 import { BASE_PATH, BASE_URL, SHORT_SITE_NAME, SITE_NAME } from "@/lib/seo";
 
@@ -27,7 +28,7 @@ export const metadata: Metadata = {
 
 export default function SubmitPage() {
   return (
-    <Suspense fallback={<div className="container mx-auto max-w-5xl px-4 py-16 min-h-screen" />}>
+    <Suspense fallback={<SubmitWizardLoadingSkeleton />}>
       <SubmitWizard />
     </Suspense>
   );

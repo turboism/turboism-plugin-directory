@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { DirectoryBrowser } from "@/components/directory-browser";
+import { DirectoryLoadingSkeleton } from "@/components/route-loading-skeleton";
 import { getLiveDirectoryListingPlugins } from "@/lib/directory";
 import { loadFrameworkChannelHeads } from "@/lib/framework-channels.mjs";
 import { loadPluginMetricsMap } from "@/lib/storage/neon-store.mjs";
@@ -13,7 +14,7 @@ export default async function HomePage() {
     loadPluginMetricsMap().catch(() => ({})),
   ]);
   return (
-    <Suspense fallback={<div className="container mx-auto px-4 pt-24 min-h-screen" />}>
+    <Suspense fallback={<DirectoryLoadingSkeleton />}>
       <DirectoryBrowser
         plugins={plugins}
         frameworkChannels={frameworkChannels}

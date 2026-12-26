@@ -320,6 +320,12 @@ export function listEligibleRepositoryReleases(params: {
   authToken?: string;
 }): Promise<EligibleRepositoryRelease[]>;
 
+export function downloadGitHubReleaseJarBytes(params: {
+  url: string;
+  expectedSize?: number;
+  fetchImpl?: typeof fetch;
+}): Promise<{ bytes: Buffer; size: number; sha256: string }>;
+
 export function downloadGitHubReleaseJar(params: {
   url: string;
   expectedSize?: number;

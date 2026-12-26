@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { deploymentBasePath } from "./base-path.mjs";
 import { defaultProductionDir } from "./catalog-v2/catalog.mjs";
 import { CATALOG_CACHE_CONTROL, loadVerifiedCurrentGeneration } from "./catalog-v2/http.mjs";
+import { loadPluginChangelogs as loadPluginChangelogsFromStorage } from "./catalog-v2/changelog.mjs";
 import { loadPluginReadmes as loadPluginReadmesFromStorage } from "./catalog-v2/readme.mjs";
 import {
   computeVerifiedGenerationFingerprint,
@@ -568,6 +569,7 @@ function buildPluginDetailWithClaims(
   | {
       plugin: PluginEntry;
       readmeBasePath: string;
+      changelogBasePath: string;
       dependencyPlugins: Record<string, DependencyPluginTarget>;
       verifiedOwnerLogin: string | null;
     }
@@ -598,6 +600,7 @@ function buildPluginDetailWithClaims(
   return {
     plugin,
     readmeBasePath: `${deploymentBasePath()}/api/v2/generations/${snapshot.generationId}/readmes/${plugin.id}`,
+    changelogBasePath: `${deploymentBasePath()}/api/v2/generations/${snapshot.generationId}/changelogs/${plugin.id}`,
     dependencyPlugins,
     verifiedOwnerLogin,
   };
@@ -686,6 +689,15 @@ export function getPluginReadmes(
 ): Record<string, string> {
   const { dir } = resolveStoragePaths(storage);
   return loadPluginReadmesFromStorage(pluginId, version, { dir });
+}
+
+export function getPluginChangelogs(
+  pluginId: string,
+  version: string,
+  storage?: DirectoryStorageOptions,
+): Record<string, string> {
+  const { dir } = resolveStoragePaths(storage);
+  return loadPluginChangelogsFromStorage(pluginId, version, { dir });
 }
 
 function buildLegacyPluginsResponse(

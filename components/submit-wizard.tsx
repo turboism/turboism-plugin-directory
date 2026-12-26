@@ -267,6 +267,7 @@ export function SubmitWizard() {
     ja: "",
     ko: "",
   });
+  const [changelogInput, setChangelogInput] = useState("");
 
   const [step, setStep] = useState<1 | 2>(1);
   const [preflightLoading, setPreflightLoading] = useState(false);
@@ -423,9 +424,11 @@ export function SubmitWizard() {
         if (firstRelease) {
           setSelectedTag(firstRelease.tagName);
           setSelectedAssetName(firstRelease.assets[0]?.name ?? "");
+          setChangelogInput(typeof firstRelease.body === "string" ? firstRelease.body : "");
         } else {
           setSelectedTag("");
           setSelectedAssetName("");
+          setChangelogInput("");
         }
       } catch {
         setReleasesError({ message: submissionErrors.unknown });
@@ -466,6 +469,7 @@ export function SubmitWizard() {
     setSelectedTag(nextTag);
     const matched = releasesData?.releases.find((item) => item.tagName === nextTag);
     setSelectedAssetName(matched?.assets[0]?.name ?? "");
+    setChangelogInput(typeof matched?.body === "string" ? matched.body : "");
     setPreflightError(null);
   };
 
@@ -567,6 +571,7 @@ export function SubmitWizard() {
       .split(/[,，\s]+/)
       .map((s) => s.trim().toLowerCase())
       .filter(Boolean);
+    const trimmedChangelog = changelogInput.trim();
     return {
       slug: slugOverride.trim() || undefined,
       category: mode === "upload" ? categoryOverride.trim() || undefined : undefined,
@@ -576,6 +581,7 @@ export function SubmitWizard() {
       supportUrl: supportUrl.trim() || undefined,
       summaryOverrides:
         Object.keys(cleanSummaryOverrides).length > 0 ? cleanSummaryOverrides : undefined,
+      changelogs: trimmedChangelog.length > 0 ? { en: trimmedChangelog } : undefined,
     };
   };
 
@@ -926,6 +932,7 @@ export function SubmitWizard() {
     setSubmitResult(null);
     setSubmitError(null);
     setAcknowledged(false);
+    setChangelogInput("");
   };
 
   const returnPath = repoQueryParam
@@ -1227,6 +1234,9 @@ export function SubmitWizard() {
                       onSupportUrlChange={setSupportUrl}
                       summaryOverrides={summaryOverrides}
                       onSummaryOverridesChange={setSummaryOverrides}
+                      changelogInput={changelogInput}
+                      onChangelogChange={setChangelogInput}
+                      changelogBaseUrl={homepageUrl.trim() || undefined}
                     />
 
                     {preflightError && (
@@ -1480,6 +1490,10 @@ export function SubmitWizard() {
                             onSupportUrlChange={setSupportUrl}
                             summaryOverrides={summaryOverrides}
                             onSummaryOverridesChange={setSummaryOverrides}
+                            changelogInput={changelogInput}
+                            onChangelogChange={setChangelogInput}
+                            changelogPrefilled={Boolean(selectedRelease?.body?.trim())}
+                            changelogBaseUrl={releasesData.repository.url}
                           />
 
                           {preflightError && (
@@ -1563,6 +1577,10 @@ export function OptionalOverridesPanel({
   onSupportUrlChange,
   summaryOverrides,
   onSummaryOverridesChange,
+  changelogInput = "",
+  onChangelogChange,
+  changelogPrefilled = false,
+  changelogBaseUrl,
 }: {
   categoryNames: Copy["categoryNames"];
   submitCopy: SubmitWizardCopy;
@@ -1586,7 +1604,13 @@ export function OptionalOverridesPanel({
   onSummaryOverridesChange: React.Dispatch<
     React.SetStateAction<Record<PublisherSummaryLocale, string>>
   >;
+  changelogInput?: string;
+  onChangelogChange?: (val: string) => void;
+  changelogPrefilled?: boolean;
+  changelogBaseUrl?: string;
 }) {
+  const [changelogTab, setChangelogTab] = useState<"edit" | "preview">("edit");
+
   const slugDescribedBy = ["submit-slug-override-hint", slugError ? "submit-preflight-error" : null]
     .filter(Boolean)
     .join(" ");
@@ -1732,6 +1756,243 @@ export function OptionalOverridesPanel({
           ))}
         </div>
       </fieldset>
+
+      {onChangelogChange && (
+        <div className="space-y-2 pt-2 border-t border-[var(--tb-border)]">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <label
+                htmlFor="submit-changelog-input"
+                className="text-xs font-medium text-[var(--tb-ink)]"
+              >
+                {submitCopy.changelogLabel}
+              </label>
+              {changelogPrefilled && (
+                <span className="rounded-full border border-emerald-300 bg-emerald-50 px-2 py-0.5 font-mono text-[10px] font-medium text-emerald-800">
+                  {submitCopy.changelogPrefilledFromRelease}
+                </span>
+              )}
+            </div>
+            <div
+              className="flex items-center gap-1"
+              role="group"
+              aria-label={submitCopy.changelogLabel}
+            >
+              <button
+                type="button"
+                aria-pressed={changelogTab === "edit"}
+                onClick={() => setChangelogTab("edit")}
+                className={`tb-focus-ring rounded-md border px-2.5 py-1 text-xs font-medium cursor-pointer ${
+                  changelogTab === "edit"
+                    ? "border-[var(--tb-violet)] bg-[var(--tb-soft)] text-[var(--tb-violet)] font-semibold"
+                    : "border-[var(--tb-border)] bg-white text-[var(--tb-muted)]"
+                }`}
+              >
+                {submitCopy.changelogEditTab}
+              </button>
+              <button
+                type="button"
+                aria-pressed={changelogTab === "preview"}
+                onClick={() => setChangelogTab("preview")}
+                className={`tb-focus-ring rounded-md border px-2.5 py-1 text-xs font-medium cursor-pointer ${
+                  changelogTab === "preview"
+                    ? "border-[var(--tb-violet)] bg-[var(--tb-soft)] text-[var(--tb-violet)] font-semibold"
+                    : "border-[var(--tb-border)] bg-white text-[var(--tb-muted)]"
+                }`}
+              >
+                {submitCopy.changelogPreviewTab}
+              </button>
+            </div>
+          </div>
+
+          {changelogTab === "edit" ? (
+            <textarea
+              id="submit-changelog-input"
+              rows={6}
+              value={changelogInput}
+              onChange={(event) => onChangelogChange(event.target.value)}
+              placeholder={submitCopy.changelogPlaceholder}
+              aria-describedby="submit-changelog-hint"
+              className="tb-focus-ring w-full rounded-xl border border-[var(--tb-border)] bg-white px-3 py-2.5 text-sm font-mono text-[var(--tb-ink)] focus:border-[var(--tb-violet)] resize-y"
+            />
+          ) : changelogInput.trim() ? (
+            <SafeChangelogPreview markdown={changelogInput} baseUrl={changelogBaseUrl} />
+          ) : (
+            <p className="rounded-xl border border-[var(--tb-border)] bg-white p-4 text-xs text-[var(--tb-muted)]">
+              {submitCopy.changelogEmptyPreview}
+            </p>
+          )}
+
+          <p
+            id="submit-changelog-hint"
+            className="text-[11px] leading-relaxed text-[var(--tb-muted)]"
+          >
+            {submitCopy.changelogHint}
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function resolveSafePreviewHref(rawHref: string, baseUrl?: string): string | null {
+  const trimmed = rawHref.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = baseUrl ? new URL(trimmed, baseUrl) : new URL(trimmed);
+    return parsed.protocol === "https:" ? parsed.href : null;
+  } catch {
+    return null;
+  }
+}
+
+function renderInlineChangelogTokens(text: string, baseUrl?: string): React.ReactNode[] {
+  const nodes: React.ReactNode[] = [];
+  const tokenRe = /`([^`]+)`|\[([^\]]+)\]\(([^)]+)\)|\*\*([^*]+)\*\*|\*([^*]+)\*/g;
+  let lastIndex = 0;
+  let keyIdx = 0;
+  for (const match of text.matchAll(tokenRe)) {
+    const matchStart = match.index ?? 0;
+    if (matchStart > lastIndex) {
+      nodes.push(text.slice(lastIndex, matchStart));
+    }
+    if (match[1] !== undefined) {
+      nodes.push(
+        <code
+          key={`c-${keyIdx++}`}
+          className="rounded bg-[var(--tb-soft)] px-1 py-0.5 font-mono text-xs text-[var(--tb-ink)]"
+        >
+          {match[1]}
+        </code>,
+      );
+    } else if (match[2] !== undefined && match[3] !== undefined) {
+      const safeHref = resolveSafePreviewHref(match[3], baseUrl);
+      if (safeHref) {
+        nodes.push(
+          <a
+            key={`a-${keyIdx++}`}
+            href={safeHref}
+            target="_blank"
+            rel="noreferrer"
+            className="text-[var(--tb-violet)] underline hover:text-[var(--tb-deep)]"
+          >
+            {match[2]}
+          </a>,
+        );
+      } else {
+        nodes.push(match[2]);
+      }
+    } else if (match[4] !== undefined) {
+      nodes.push(<strong key={`b-${keyIdx++}`}>{match[4]}</strong>);
+    } else if (match[5] !== undefined) {
+      nodes.push(<em key={`i-${keyIdx++}`}>{match[5]}</em>);
+    }
+    lastIndex = matchStart + match[0].length;
+  }
+  if (lastIndex < text.length) {
+    nodes.push(text.slice(lastIndex));
+  }
+  return nodes;
+}
+
+function SafeChangelogPreview({ markdown, baseUrl }: { markdown: string; baseUrl?: string }) {
+  const blocks = useMemo(() => {
+    const lines = markdown.replace(/\r\n?/g, "\n").split("\n");
+    const rendered: React.ReactNode[] = [];
+    let i = 0;
+    let blockKey = 0;
+    while (i < lines.length) {
+      const line = lines[i];
+      if (!line.trim()) {
+        i += 1;
+        continue;
+      }
+      if (line.trimStart().startsWith("```")) {
+        const codeLines: string[] = [];
+        i += 1;
+        while (i < lines.length && !lines[i].trimStart().startsWith("```")) {
+          codeLines.push(lines[i]);
+          i += 1;
+        }
+        if (i < lines.length) i += 1;
+        rendered.push(
+          <pre
+            key={`pre-${blockKey++}`}
+            className="my-2 overflow-x-auto rounded-lg bg-slate-900 p-3 font-mono text-xs text-slate-100"
+          >
+            <code>{codeLines.join("\n")}</code>
+          </pre>,
+        );
+        continue;
+      }
+      const headingMatch = /^(#{1,6})\s+(.+)$/.exec(line.trim());
+      if (headingMatch) {
+        const level = headingMatch[1].length;
+        const content = renderInlineChangelogTokens(headingMatch[2], baseUrl);
+        const className =
+          level <= 2
+            ? "text-base font-bold mt-3 mb-1.5 text-[var(--tb-ink)]"
+            : "text-sm font-semibold mt-2.5 mb-1 text-[var(--tb-ink)]";
+        rendered.push(
+          <p key={`h-${blockKey++}`} className={className}>
+            {content}
+          </p>,
+        );
+        i += 1;
+        continue;
+      }
+      if (/^\s*[-*+]\s+/.test(line)) {
+        const items: React.ReactNode[] = [];
+        while (i < lines.length && /^\s*[-*+]\s+/.test(lines[i])) {
+          const itemText = lines[i].replace(/^\s*[-*+]\s+/, "");
+          items.push(<li key={`li-${i}`}>{renderInlineChangelogTokens(itemText, baseUrl)}</li>);
+          i += 1;
+        }
+        rendered.push(
+          <ul key={`ul-${blockKey++}`} className="my-2 list-disc pl-5 space-y-1 text-sm">
+            {items}
+          </ul>,
+        );
+        continue;
+      }
+      if (/^\s*\d+\.\s+/.test(line)) {
+        const items: React.ReactNode[] = [];
+        while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
+          const itemText = lines[i].replace(/^\s*\d+\.\s+/, "");
+          items.push(<li key={`oli-${i}`}>{renderInlineChangelogTokens(itemText, baseUrl)}</li>);
+          i += 1;
+        }
+        rendered.push(
+          <ol key={`ol-${blockKey++}`} className="my-2 list-decimal pl-5 space-y-1 text-sm">
+            {items}
+          </ol>,
+        );
+        continue;
+      }
+      const paraLines: string[] = [];
+      while (
+        i < lines.length &&
+        lines[i].trim() &&
+        !lines[i].trimStart().startsWith("```") &&
+        !/^(#{1,6})\s+/.test(lines[i].trim()) &&
+        !/^\s*[-*+]\s+/.test(lines[i]) &&
+        !/^\s*\d+\.\s+/.test(lines[i])
+      ) {
+        paraLines.push(lines[i]);
+        i += 1;
+      }
+      rendered.push(
+        <p key={`p-${blockKey++}`} className="my-2 text-sm leading-relaxed">
+          {renderInlineChangelogTokens(paraLines.join(" "), baseUrl)}
+        </p>,
+      );
+    }
+    return rendered;
+  }, [markdown, baseUrl]);
+
+  return (
+    <div className="rounded-xl border border-[var(--tb-border)] bg-white p-4 text-[var(--tb-ink)] max-h-64 overflow-y-auto">
+      {blocks}
     </div>
   );
 }
@@ -1827,6 +2088,20 @@ export function Step2PreflightAndSubmit({
 
   const readmeLocales = Object.keys(preview.readmesHtml);
   const activeHtml = preview.readmesHtml[activeReadmeLocale] ?? "";
+  const changelogsHtmlMap = preview.changelogsHtml ?? {};
+  const changelogLocales = Object.keys(changelogsHtmlMap);
+  const [selectedChangelogLocale, setSelectedChangelogLocale] = useState<string>("");
+  const activeChangelogLocale =
+    selectedChangelogLocale && changelogsHtmlMap[selectedChangelogLocale]
+      ? selectedChangelogLocale
+      : changelogsHtmlMap[language]
+        ? language
+        : changelogsHtmlMap.en
+          ? "en"
+          : (changelogLocales[0] ?? "");
+  const activeChangelogHtml = activeChangelogLocale
+    ? (changelogsHtmlMap[activeChangelogLocale] ?? "")
+    : "";
   const { bytecodeAudit: rawBytecodeAudit, packageNormalization } = preview;
   const bytecodeAudit = {
     status: rawBytecodeAudit?.status,
@@ -2304,6 +2579,52 @@ export function Step2PreflightAndSubmit({
                 )}
               </div>
             </div>
+
+            {changelogLocales.length > 0 && (
+              <div className="pt-5 border-t border-[var(--tb-border)] space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3
+                    id="submit-changelog-preview-heading"
+                    className="text-xs font-mono font-bold uppercase tracking-wider text-[var(--tb-muted)]"
+                  >
+                    {submitCopy.changelogPreviewLabel}
+                  </h3>
+                  {changelogLocales.length > 1 && (
+                    <div
+                      role="group"
+                      aria-labelledby="submit-changelog-preview-heading"
+                      className="flex items-center gap-1"
+                    >
+                      {changelogLocales.map((loc) => (
+                        <button
+                          key={loc}
+                          type="button"
+                          aria-pressed={activeChangelogLocale === loc}
+                          onClick={() => setSelectedChangelogLocale(loc)}
+                          className={`tb-focus-ring rounded-md border px-2.5 py-1 font-mono text-xs uppercase cursor-pointer ${
+                            activeChangelogLocale === loc
+                              ? "border-[var(--tb-violet)] bg-[var(--tb-soft)] text-[var(--tb-violet)] font-semibold"
+                              : "border-[var(--tb-border)] bg-white text-[var(--tb-muted)]"
+                          }`}
+                        >
+                          {loc}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                {activeChangelogHtml ? (
+                  <div
+                    className="prose prose-sm max-w-none rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] p-5 text-[var(--tb-ink)] max-h-80 overflow-y-auto [&>h2]:text-xl [&>h2]:font-bold [&>h2]:mt-4 [&>h2]:mb-2 [&>h3]:text-lg [&>h3]:font-semibold [&>h3]:mt-4 [&>h3]:mb-1.5 [&>p]:my-2 [&>ul]:list-disc [&>ul]:pl-5 [&_code]:font-mono [&_code]:text-xs [&_pre]:bg-slate-900 [&_pre]:text-slate-100 [&_pre]:p-3 [&_pre]:rounded-lg [&_pre]:overflow-x-auto"
+                    dangerouslySetInnerHTML={{ __html: activeChangelogHtml }}
+                  />
+                ) : (
+                  <p className="rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] p-5 text-sm text-[var(--tb-muted)]">
+                    {submitCopy.noChangelogAvailable}
+                  </p>
+                )}
+              </div>
+            )}
           </div>
 
           <div className="rounded-2xl border border-[var(--tb-border)] bg-white p-6 md:p-8 shadow-sm space-y-5">

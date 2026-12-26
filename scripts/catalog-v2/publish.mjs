@@ -47,6 +47,10 @@ import {
   validateCatalogBytes,
   verifyCatalogBytes,
 } from "../../lib/catalog-v2/catalog.mjs";
+import {
+  loadSubmissionChangelogs,
+  writeGenerationChangelogs,
+} from "../../lib/catalog-v2/changelog.mjs";
 import { writeGenerationReadmes } from "../../lib/catalog-v2/readme.mjs";
 import {
   POINTER_FILE,
@@ -63,6 +67,7 @@ const argValue = (name) => {
 };
 const catalogPath = argValue("--catalog");
 const jarsPath = argValue("--jars");
+const submissionsDirArg = argValue("--submissions-dir");
 const keyPath = argValue("--key");
 const keyId = argValue("--key-id");
 const keysPath = argValue("--keys");
@@ -325,19 +330,34 @@ try {
     `cannot extract or write generation READMEs: ${error instanceof Error ? error.message : String(error)}`,
   );
 }
+try {
+  const submissionsDir =
+    submissionsDirArg ?? (catalogPath ? path.join(path.dirname(catalogPath), "submissions") : null);
+  const submissionChangelogs = submissionsDir ? loadSubmissionChangelogs(submissionsDir) : {};
+  writeGenerationChangelogs(staged.genDir, manifest, { submissionChangelogs });
+} catch (error) {
+  fail(
+    "changelogs",
+    `cannot extract or write generation changelogs: ${error instanceof Error ? error.message : String(error)}`,
+  );
+}
 const committed = commitPointer(outDir, next.id);
 if (!committed.ok) {
   fail("pointer", committed.message);
 }
 
-// Prune superseded generation readmes/ trees to keep static deployment file counts bounded
-// while preserving every historical catalog.json and catalog.json.sig snapshot.
+// Prune superseded generation readmes/ and changelogs/ trees to keep static deployment file counts
+// bounded while preserving every historical catalog.json and catalog.json.sig snapshot.
 const generationsRoot = path.join(outDir, "generations");
 for (const entry of readdirSync(generationsRoot, { withFileTypes: true })) {
   if (!entry.isDirectory() || entry.name === next.id) continue;
   const oldReadmesDir = path.join(generationsRoot, entry.name, "readmes");
   if (existsSync(oldReadmesDir)) {
     rmSync(oldReadmesDir, { recursive: true, force: true });
+  }
+  const oldChangelogsDir = path.join(generationsRoot, entry.name, "changelogs");
+  if (existsSync(oldChangelogsDir)) {
+    rmSync(oldChangelogsDir, { recursive: true, force: true });
   }
 }
 

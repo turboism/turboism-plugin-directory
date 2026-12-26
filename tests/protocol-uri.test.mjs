@@ -155,6 +155,20 @@ function loadPluginDetailView(getActiveCopy, getActiveLang) {
           React.createElement("div", { className }, children),
       };
     }
+    if (id === "@/components/use-versioned-changelog") {
+      return {
+        useVersionedChangelog: () => ({
+          status: "empty",
+          changelogs: {},
+          retry: () => {},
+        }),
+        useReleaseHistoryChangelogs: () => ({
+          loadVersion: () => {},
+          retryVersion: () => {},
+          getEntry: () => ({ status: "empty", changelogs: {} }),
+        }),
+      };
+    }
     if (id === "@/components/use-versioned-readme") {
       return {
         useVersionedReadme: () => ({

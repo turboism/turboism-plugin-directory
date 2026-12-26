@@ -52,6 +52,7 @@ export interface SubmissionPreflightInput {
   catalog: { plugins: Array<Record<string, unknown>> };
   ownership: OwnershipRegistry;
   repoReadmes?: Partial<Record<"en" | "zh" | "ja" | "ko", string>>;
+  changelogs?: Partial<Record<"en" | "zh" | "ja" | "ko", string>> | string;
   submittedAt?: string;
   overrides?: SubmissionOverridesInput;
 }
@@ -86,6 +87,7 @@ export interface SubmissionManifest {
   release: Record<string, unknown>;
   bytecodeAudit: BytecodeAuditReport;
   readmes: Partial<Record<"en" | "zh" | "ja" | "ko", string>>;
+  changelogs?: Partial<Record<"en" | "zh" | "ja" | "ko", string>>;
 }
 
 export type SubmissionPreflightResult =

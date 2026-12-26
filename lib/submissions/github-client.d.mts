@@ -119,6 +119,7 @@ export interface EligibleRepositoryRelease {
   prerelease: boolean;
   channel: "stable" | "preview";
   publishedAt: string;
+  body?: string;
   sourceRevision: string;
   isMock?: boolean;
   assets: EligibleReleaseAsset[];

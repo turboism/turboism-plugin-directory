@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { makeZip } from "../catalog-v2/fixtures.mjs";
 import { scanPythonSource, scanPythonZip } from "../../lib/submissions/python-ast-scan.mjs";
+import { finalizeCapabilityFindings } from "../../lib/submissions/capability-scoring.mjs";
 import { formatBytecodeAuditMarkdown } from "../../lib/submissions/bytecode-scan.mjs";
 import { runSubmissionPreflight } from "../../lib/submissions/preflight.mjs";
 import { OWNERSHIP_FORMAT, OWNERSHIP_SCHEMA_VERSION } from "../../lib/submissions/ownership.mjs";
@@ -574,4 +575,147 @@ test("Python AST scanner scans 2 MiB triple-quoted and 1 MiB escape-heavy string
     escapedMs < 1500,
     `Expected 1 MiB escape-heavy string scan to finish under 1500 ms, took ${escapedMs.toFixed(2)} ms`,
   );
+});
+
+test("Python AST scanner detects all 8 hardened bypass payloads with accurate categories and risk levels", () => {
+  const payloads = [
+    {
+      name: "urllib.request.urlopen via top-level import urllib",
+      source: 'import urllib\nurllib.request.urlopen("https://example.com/payload")\n',
+      expectedCategory: "network_io",
+      expectedRiskLevel: "medium",
+      declaredPerm: "turboism.network.fetch",
+    },
+    {
+      name: "asyncio.create_subprocess_shell",
+      source: 'import asyncio\nasync def run():\n    await asyncio.create_subprocess_shell("id")\n',
+      expectedCategory: "process_execution",
+      expectedRiskLevel: "high",
+      declaredPerm: "turboism.process.run",
+    },
+    {
+      name: "posix.system",
+      source: 'import posix\nposix.system("id")\n',
+      expectedCategory: "process_execution",
+      expectedRiskLevel: "high",
+      declaredPerm: "turboism.process.run",
+    },
+    {
+      name: "from os import * then bare system()",
+      source: 'from os import *\nsystem("id")\n',
+      expectedCategory: "process_execution",
+      expectedRiskLevel: "high",
+      declaredPerm: "turboism.process.run",
+    },
+    {
+      name: "getattr dynamic reflection on os",
+      source: 'import os\ngetattr(os, "system")("id")\n',
+      expectedCategory: "dynamic_loading_or_reflection",
+      expectedRiskLevel: "high",
+      declaredPerm: "turboism.host.unsafe",
+    },
+    {
+      name: "_io.open",
+      source: 'import _io\n_io.open("/etc/passwd", "r")\n',
+      expectedCategory: "filesystem_io",
+      expectedRiskLevel: "medium",
+      declaredPerm: "turboism.file.read",
+    },
+    {
+      name: "webbrowser.open",
+      source: 'import webbrowser\nwebbrowser.open("https://example.com")\n',
+      expectedCategory: "network_io",
+      expectedRiskLevel: "medium",
+      declaredPerm: "turboism.network.fetch",
+    },
+    {
+      name: 'sys.modules["os"].system',
+      source: 'import sys\nsys.modules["os"].system("id")\n',
+      expectedCategory: "dynamic_loading_or_reflection",
+      expectedRiskLevel: "high",
+      declaredPerm: "turboism.host.unsafe",
+    },
+  ];
+
+  for (const tc of payloads) {
+    const scanned = scanPythonSource(tc.source, "payload.py", []);
+    const finalized = finalizeCapabilityFindings(scanned.findings);
+
+    assert.ok(
+      finalized.findings.length >= 1,
+      `Expected >= 1 finding for ${tc.name}, got ${JSON.stringify(finalized)}`,
+    );
+    assert.ok(
+      finalized.findings.some((f) => f.category === tc.expectedCategory),
+      `Expected category "${tc.expectedCategory}" for ${tc.name}, got ${JSON.stringify(finalized.findings)}`,
+    );
+    assert.ok(
+      finalized.undeclaredCapabilities.includes(tc.expectedCategory),
+      `Expected undeclaredCapabilities to include "${tc.expectedCategory}" for ${tc.name}, got ${JSON.stringify(finalized.undeclaredCapabilities)}`,
+    );
+    assert.equal(
+      finalized.riskLevel,
+      tc.expectedRiskLevel,
+      `Expected riskLevel "${tc.expectedRiskLevel}" for ${tc.name}, got "${finalized.riskLevel}"`,
+    );
+
+    const withDeclared = finalizeCapabilityFindings(
+      scanPythonSource(tc.source, "payload.py", [tc.declaredPerm]).findings,
+    );
+    assert.ok(
+      !withDeclared.undeclaredCapabilities.includes(tc.expectedCategory),
+      `Expected "${tc.declaredPerm}" to satisfy "${tc.expectedCategory}" for ${tc.name}`,
+    );
+  }
+});
+
+test("Python AST scanner covers additional low-level aliases, operator.attrgetter, dynamic getattr, and wildcard imports", () => {
+  const extraCases = [
+    [
+      'import asyncio\nasync def f():\n    await asyncio.create_subprocess_exec("ls")\n',
+      "process_execution",
+      "high",
+    ],
+    ['import nt\nnt.system("whoami")\n', "process_execution", "high"],
+    ["import _posixsubprocess\n_posixsubprocess.fork_exec()\n", "process_execution", "high"],
+    [
+      'import operator\nfn = operator.attrgetter("system")\n',
+      "dynamic_loading_or_reflection",
+      "high",
+    ],
+    ["def f(obj, name):\n    return getattr(obj, name)\n", "dynamic_loading_or_reflection", "high"],
+    [
+      "def f(obj, name, val):\n    setattr(obj, name, val)\n",
+      "dynamic_loading_or_reflection",
+      "high",
+    ],
+    ["def f(obj, name):\n    delattr(obj, name)\n", "dynamic_loading_or_reflection", "high"],
+    ['from posix import *\npopen("ls")\n', "process_execution", "high"],
+    ['from subprocess import *\nrun(["id"])\n', "process_execution", "high"],
+  ];
+
+  for (const [source, expectedCategory, expectedRisk] of extraCases) {
+    const finalized = finalizeCapabilityFindings(scanPythonSource(source, "extra.py", []).findings);
+    assert.ok(
+      finalized.findings.some((f) => f.category === expectedCategory),
+      `Expected ${expectedCategory} for:\n${source}\nGot: ${JSON.stringify(finalized.findings)}`,
+    );
+    assert.equal(finalized.riskLevel, expectedRisk, `Expected ${expectedRisk} for:\n${source}`);
+  }
+
+  // Benign sys/asyncio/operator usage must not cause false positives
+  const benignSource = [
+    "import sys",
+    "import asyncio",
+    "import operator",
+    "def info():",
+    "    return sys.version, operator.itemgetter(0)",
+    "async def wait():",
+    "    await asyncio.sleep(0.1)",
+  ].join("\n");
+  const benign = finalizeCapabilityFindings(
+    scanPythonSource(benignSource, "benign.py", []).findings,
+  );
+  assert.deepEqual(benign.findings, []);
+  assert.equal(benign.riskLevel, "low");
 });

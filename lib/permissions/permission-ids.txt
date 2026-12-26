@@ -1,0 +1,61 @@
+# Canonical permission id vocabulary.
+#
+# One id per line, in declaration order. Synchronized from
+# Turboism/sdk/src/main/resources/dev/turboism/sdk/permission/permission-ids.txt
+# via `npm run sync:permissions -- --upstream <path>`.
+# Lines starting with '#' and blank lines are ignored.
+turboism.action.register
+turboism.action.invoke
+turboism.ui.menu.contribute
+turboism.ui.toolbar.contribute
+turboism.ui.toolbar.main.contribute
+turboism.ui.toolbar.palette.contribute
+turboism.ui.toolbar.mesh.contribute
+turboism.ui.context-menu.contribute
+turboism.ui.context-source.read
+turboism.ui.overlay.contribute
+turboism.ui.viewport.read
+turboism.ui.dialog.contribute
+turboism.ui.dialog.automate
+turboism.ui.panel.contribute
+turboism.ui.settings.contribute
+turboism.ui.file-chooser.request
+turboism.ui.status.notify
+turboism.ui.canvas.hint
+turboism.ui.appearance.modify
+turboism.ui.appearance.observe
+turboism.config.plugin.read
+turboism.config.plugin.write
+turboism.cubism.project.read
+turboism.cubism.project.intercept
+turboism.cubism.editor.intercept
+turboism.cubism.model.read
+turboism.cubism.model.write
+turboism.cubism.edit
+turboism.cubism.parameter.read
+turboism.cubism.mesh.read
+turboism.cubism.mesh.automesh.contribute
+turboism.cubism.model.observe
+turboism.cubism.model.intercept
+turboism.cubism.backup.observe
+turboism.cubism.backup.intercept
+turboism.cubism.selection.observe
+turboism.ui.scene-table.observe
+turboism.cubism.log.observe
+turboism.performance.sample.observe
+turboism.action.invocation.observe
+turboism.action.invocation.intercept
+turboism.plugin.lifecycle.observe
+turboism.cubism.recent-file.read
+turboism.ui.recent-preview.contribute
+turboism.ui.recent-preview.manage
+turboism.event.publish
+turboism.event.subscribe
+turboism.file.read
+turboism.file.write
+turboism.performance.stats.read
+turboism.host.unsafe
+turboism.network.fetch
+turboism.process.run
+turboism.mcp.connection.read
+turboism.mcp.connection.publish

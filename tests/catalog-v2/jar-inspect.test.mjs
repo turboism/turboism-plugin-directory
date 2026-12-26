@@ -378,7 +378,7 @@ test("normalization: omitted permission scope and dependency type/ordering bind 
   try {
     const { jarPath, artifact } = deployJar(dir, {
       descriptorOverrides: {
-        permissions: [{ id: "dev.turboism.plugin.core" }],
+        permissions: [{ id: "turboism.cubism.project.read" }],
         dependencies: [{ id: "dev.turboism.plugin.core", version: "[0.1.0,0.3.0)" }],
       },
     });

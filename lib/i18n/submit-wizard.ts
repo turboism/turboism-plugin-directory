@@ -79,6 +79,9 @@ export type SubmitWizardCopy = {
   scannedClassesLabel: string;
   scannedPythonFilesLabel: string;
   vendoredPythonFilesLabel: string;
+  nativeExtensionFilesLabel: string;
+  nativeExtensionFilesWarningTitle: string;
+  nativeExtensionFilesReviewHint: string;
   riskLevelLabel: string;
   riskLevelLabels: Record<string, string>;
   undeclaredCapabilitiesWarning: string;
@@ -100,6 +103,10 @@ export type SubmitWizardCopy = {
   submitPrButton: string;
   submittingPr: string;
   submitSuccessTitle: string;
+  submitManualReviewTitle: string;
+  submitManualReviewBody: string;
+  manualReviewReasonsTitle: string;
+  manualReviewReasonLabels: Record<string, string>;
   submitSuccessPrLink: string;
   submitActionLabels: Record<string, string>;
   simulatedPrBannerTitle: string;
@@ -130,7 +137,7 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
     modeGitHubRequiresAuth: "GitHub로 로그인해야 가져올 수 있습니다",
     directDropzoneTitle: ".jar, .zip 파일 또는 빌드된 플러그인 폴더를 여기에 끌어다 놓으세요",
     directDropzoneHint:
-      "원본 분할 업로드는 최대 128 MiB입니다. 정규화 디렉터리 패키지는 Java .jar 최대 32 MiB, Python .zip 최대 32 MiB(압축 해제 128 MiB, 2,048개 항목)입니다(현재 데스크톱 카탈로그 검증기 호환을 위해 카탈로그 배포 패키지는 16 MiB 이하 권장)",
+      "원본 분할 업로드는 최대 128 MiB입니다. 정규화 디렉터리 패키지는 Java .jar 최대 32 MiB(압축 해제 128 MiB), Python .zip 최대 32 MiB(압축 해제 128 MiB, 2,048개 항목)입니다(Beta 0.70.19-beta.1 이상 데스크톱 검증기는 32 MiB 지원; Stable 0.70.16 이하 호환이 필요한 경우에만 16 MiB 이하 권장)",
     selectArchiveButton: ".jar / .zip 파일 선택",
     selectFolderButton: "폴더 선택",
     selectedPackageLabel: "선택된 패키지",
@@ -155,7 +162,7 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
     eligibilityTitle: "제출 요건",
     eligibilityItems: [
       "직접 업로드(.jar / .zip / 폴더) 또는 공개 GitHub Release 중 원하는 방식을 사용할 수 있습니다.",
-      "패키지(정규화 후 Java .jar 32 MiB 이하, Python .zip 32 MiB 이하·압축 해제 128 MiB·2,048개 항목 이하; 현재 데스크톱 카탈로그 검증기 호환을 위해 16 MiB 이하 권장)에 유효한 META-INF/turboism/plugin.json 또는 plugin.json 매니페스트 파일과 명확한 라이선스가 포함되어야 합니다.",
+      "패키지(정규화 후 Java .jar 32 MiB 이하·압축 해제 128 MiB 이하, Python .zip 32 MiB 이하·압축 해제 128 MiB·2,048개 항목 이하; Beta 0.70.19-beta.1 이상 데스크톱 검증기는 32 MiB 지원, Stable 0.70.16 이하 호환 시 16 MiB 이하 권장)에 유효한 META-INF/turboism/plugin.json 또는 plugin.json 매니페스트 파일과 명확한 라이선스가 포함되어야 합니다.",
       "역방향 도메인 ID는 dev.turboism.* 또는 예약된 경로명을 사용할 수 없으며, 공식 사칭 닉네임은 차단됩니다.",
     ],
     minimalPermissionsTitle: "최소 권한 안내",
@@ -220,6 +227,10 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
     scannedClassesLabel: "검사된 클래스 수",
     scannedPythonFilesLabel: "검사된 .py 파일 수",
     vendoredPythonFilesLabel: "건너뛴 외부 의존성 파일 수",
+    nativeExtensionFilesLabel: "네이티브 바이너리 확장",
+    nativeExtensionFilesWarningTitle: "네이티브 바이너리 확장 파일이 감지되었습니다",
+    nativeExtensionFilesReviewHint:
+      "이 패키지에는 컴파일된 네이티브 바이너리(.so/.pyd/.dll/.dylib)가 포함되어 있습니다. 제출 시 자동 병합을 건너뛰고 유지 관리자 수동 보안 검토 대기열에 등록됩니다.",
     riskLevelLabel: "위험 등급",
     riskLevelLabels: {
       none: "없음 (None)",
@@ -248,6 +259,16 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
     submitPrButton: "자동 병합 및 게시하기",
     submittingPr: "패키지 호스팅 및 App Bot 자동 병합 중...",
     submitSuccessTitle: "자동 병합 및 게시가 트리거되었습니다",
+    submitManualReviewTitle: "PR이 생성되었으며 수동 보안 검토 대기 중입니다",
+    submitManualReviewBody:
+      "자동 병합이 보안 게이트에 의해 보류되었습니다. 유지 관리자가 아래 항목을 검토한 후 병합 여부를 결정합니다.",
+    manualReviewReasonsTitle: "수동 보안 검토 사유",
+    manualReviewReasonLabels: {
+      high_risk_level: "정적 감사 위험 등급이 높음(high)으로 평가됨",
+      undeclared_capabilities: "선언되지 않은 민감 권한 호출이 감지됨",
+      native_extension_binaries: "네이티브 바이너리 확장 파일이 포함됨",
+      skipped_python_audit: "Python 정적 AST 감사가 건너뛰어짐",
+    },
     submitSuccessPrLink: "GitHub에서 Pull Request 보기",
     submitActionLabels: {
       created: "새 PR 생성됨",
@@ -281,7 +302,7 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
     modeGitHubRequiresAuth: "Sign in with GitHub to import a release",
     directDropzoneTitle: "Drop a .jar file, .zip archive, or unpacked plugin folder here",
     directDropzoneHint:
-      "Raw chunked upload up to 128 MiB; normalized directory artifact up to 32 MiB for Java .jar or 32 MiB compressed (128 MiB uncompressed, 2,048 entries) for Python .zip (keep catalog-distributed artifacts <= 16 MiB for the current desktop verifier)",
+      "Raw chunked upload up to 128 MiB; normalized directory artifact up to 32 MiB compressed (128 MiB uncompressed) for Java .jar or 32 MiB compressed (128 MiB uncompressed, 2,048 entries) for Python .zip (Beta >= 0.70.19-beta.1 desktop verifier supports up to 32 MiB; keep <= 16 MiB only when targeting Stable <= 0.70.16)",
     selectArchiveButton: "Choose .jar / .zip",
     selectFolderButton: "Choose Folder",
     selectedPackageLabel: "Selected package",
@@ -306,7 +327,7 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
     eligibilityTitle: "Admission requirements",
     eligibilityItems: [
       "Submit either via Direct Package Upload (.jar, .zip, or unpacked folder) or from an active public GitHub Release.",
-      "Built plugin package (normalized Java .jar <= 32 MiB; Python .zip <= 32 MiB compressed, 128 MiB uncompressed, 2,048 entries; <= 16 MiB recommended for the current desktop catalog verifier) containing a valid META-INF/turboism/plugin.json or plugin.json descriptor and a clear license.",
+      "Built plugin package (normalized Java .jar <= 32 MiB compressed, 128 MiB uncompressed; Python .zip <= 32 MiB compressed, 128 MiB uncompressed, 2,048 entries; Beta >= 0.70.19-beta.1 desktop verifier supports 32 MiB, keep <= 16 MiB only for Stable <= 0.70.16 compatibility) containing a valid META-INF/turboism/plugin.json or plugin.json descriptor and a clear license.",
       "Reverse-domain plugin id outside dev.turboism.* and retired first-party IDs; display nicknames cannot impersonate official brands.",
     ],
     minimalPermissionsTitle: "Least-privilege OAuth scope",
@@ -370,6 +391,10 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
     scannedClassesLabel: "Scanned .class files",
     scannedPythonFilesLabel: "Scanned .py files",
     vendoredPythonFilesLabel: "Skipped vendored files",
+    nativeExtensionFilesLabel: "Native extension binaries",
+    nativeExtensionFilesWarningTitle: "Native extension binaries detected in package",
+    nativeExtensionFilesReviewHint:
+      "This archive bundles compiled native binaries (.so/.pyd/.dll/.dylib). Submitting this release will skip auto-merge and queue it for manual maintainer security review.",
     riskLevelLabel: "Risk level",
     riskLevelLabels: {
       none: "None",
@@ -398,6 +423,16 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
     submitPrButton: "Publish plugin automatically",
     submittingPr: "Staging package & auto-merging via App Bot...",
     submitSuccessTitle: "Plugin auto-merged & queued for publication",
+    submitManualReviewTitle: "Pull request created — awaiting manual security review",
+    submitManualReviewBody:
+      "Automatic merge was skipped by the security gate. Maintainers will review the items below before deciding whether to merge.",
+    manualReviewReasonsTitle: "Reasons manual security review is required",
+    manualReviewReasonLabels: {
+      high_risk_level: "Static audit reported high risk level",
+      undeclared_capabilities: "Undeclared sensitive capabilities detected",
+      native_extension_binaries: "Package contains native extension binaries",
+      skipped_python_audit: "Python static AST audit was skipped",
+    },
     submitSuccessPrLink: "View pull request on GitHub",
     submitActionLabels: {
       created: "Created",
@@ -429,7 +464,7 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
     modeGitHubRequiresAuth: "需使用 GitHub 登录后才能导入",
     directDropzoneTitle: "将 .jar、.zip 压缩包或打包好的插件文件夹拖拽到此处",
     directDropzoneHint:
-      "原始分片上传最大 128 MiB；规范化目录产物 Java .jar 最大 32 MiB，Python .zip 最大 32 MiB 压缩（128 MiB 解压、2,048 个条目）（为兼容当前桌面端目录校验器，通过目录分发的插件包建议控制在 16 MiB 以内）",
+      "原始分片上传最大 128 MiB；规范化目录产物 Java .jar 最大 32 MiB 压缩（128 MiB 解压），Python .zip 最大 32 MiB 压缩（128 MiB 解压、2,048 个条目）（Beta >= 0.70.19-beta.1 桌面端校验器已支持 32 MiB；仅需兼容 Stable <= 0.70.16 时建议控制在 16 MiB 以内）",
     selectArchiveButton: "选择 .jar / .zip 文件",
     selectFolderButton: "直接选择文件夹",
     selectedPackageLabel: "已选插件包",
@@ -454,7 +489,7 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
     eligibilityTitle: "目录准入要求",
     eligibilityItems: [
       "支持「直接上传本地 .jar / .zip / 文件夹」或「从公开 GitHub Release 导入」两种方式。",
-      "构建产物（规范化后 Java .jar <= 32 MiB，Python .zip <= 32 MiB 压缩 / 128 MiB 解压 / 2,048 个条目；兼容当前桌面端目录校验器建议 <= 16 MiB）须内含合法的 META-INF/turboism/plugin.json 或 plugin.json 描述文件与明确许可证。",
+      "构建产物（规范化后 Java .jar <= 32 MiB 压缩 / 128 MiB 解压，Python .zip <= 32 MiB 压缩 / 128 MiB 解压 / 2,048 个条目；Beta >= 0.70.19-beta.1 桌面端校验器支持 32 MiB，仅兼容 Stable <= 0.70.16 时建议 <= 16 MiB）须内含合法的 META-INF/turboism/plugin.json 或 plugin.json 描述文件与明确许可证。",
       "反向域名 plugin.id 不得占用 dev.turboism.* 等保留命名空间，自定义昵称不得冒充官方标识。",
     ],
     minimalPermissionsTitle: "最小权限说明",
@@ -517,6 +552,10 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
     scannedClassesLabel: "已扫描 .class 数量",
     scannedPythonFilesLabel: "已扫描 .py 文件数",
     vendoredPythonFilesLabel: "已跳过第三方依赖文件数",
+    nativeExtensionFilesLabel: "原生二进制扩展",
+    nativeExtensionFilesWarningTitle: "检测到原生二进制扩展文件",
+    nativeExtensionFilesReviewHint:
+      "当前插件包内包含原生编译二进制文件（.so/.pyd/.dll/.dylib）。提交后将跳过自动合并，并进入维护者人工安全审查队列。",
     riskLevelLabel: "风险等级",
     riskLevelLabels: {
       none: "无 (None)",
@@ -545,6 +584,16 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
     submitPrButton: "确认并自动合入发布",
     submittingPr: "正在托管插件包并由 App Bot 自动合入发布...",
     submitSuccessTitle: "已由 App Bot 自动合入并触发签名发布",
+    submitManualReviewTitle: "PR 已创建，等待人工安全审查",
+    submitManualReviewBody:
+      "由于触发安全门禁策略，本次提交已跳过自动合并并附加安全审查标签，等待维护者人工复核后决定是否合入。",
+    manualReviewReasonsTitle: "触发人工安全审查的原因",
+    manualReviewReasonLabels: {
+      high_risk_level: "静态安全审计风险等级为高风险（high）",
+      undeclared_capabilities: "检测到未在清单中声明的敏感能力调用",
+      native_extension_binaries: "插件包内包含原生二进制扩展文件",
+      skipped_python_audit: "Python 静态 AST 审计被跳过",
+    },
     submitSuccessPrLink: "前往 GitHub 查看 Pull Request",
     submitActionLabels: {
       created: "已新建",
@@ -578,7 +627,7 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
     modeGitHubRequiresAuth: "GitHub でサインインするとインポートできます",
     directDropzoneTitle: ".jar、.zip ファイル、またはパッケージ済みフォルダをここにドロップ",
     directDropzoneHint:
-      "生の分割アップロードは最大 128 MiB です。正規化済みディレクトリ成果物は Java .jar 最大 32 MiB、Python .zip 最大 32 MiB 圧縮（展開後 128 MiB、2,048 エントリ）です（現行デスクトップカタログ検証器との互換性のため、カタログ配布物は 16 MiB 以下を推奨）",
+      "生の分割アップロードは最大 128 MiB です。正規化済みディレクトリ成果物は Java .jar 最大 32 MiB 圧縮（展開後 128 MiB）、Python .zip 最大 32 MiB 圧縮（展開後 128 MiB、2,048 エントリ）です（Beta 0.70.19-beta.1 以降のデスクトップ検証器は 32 MiB に対応；Stable 0.70.16 以下との互換性が必要な場合のみ 16 MiB 以下を推奨）",
     selectArchiveButton: ".jar / .zip を選択",
     selectFolderButton: "フォルダを選択",
     selectedPackageLabel: "選択中のパッケージ",
@@ -603,7 +652,7 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
     eligibilityTitle: "掲載要件",
     eligibilityItems: [
       "直接パッケージアップロード（.jar / .zip / フォルダ）または公開 GitHub リリースのいずれかで提出できます。",
-      "パッケージ（正規化後 Java .jar 32 MiB 以下、Python .zip 圧縮 32 MiB 以下・展開後 128 MiB 以下・2,048 エントリ以下、現行デスクトップカタログ検証器向けに 16 MiB 以下推奨）に有効な META-INF/turboism/plugin.json または plugin.json 記述ファイルと明確なライセンスが含まれていること。",
+      "パッケージ（正規化後 Java .jar 圧縮 32 MiB 以下・展開後 128 MiB 以下、Python .zip 圧縮 32 MiB 以下・展開後 128 MiB 以下・2,048 エントリ以下；Beta 0.70.19-beta.1 以降のデスクトップ検証器は 32 MiB に対応、Stable 0.70.16 以下向けのみ 16 MiB 以下推奨）に有効な META-INF/turboism/plugin.json または plugin.json 記述ファイルと明確なライセンスが含まれていること。",
       "逆ドメイン ID が dev.turboism.* 等の予約領域と重複せず、表示名が公式ブランドを詐称していないこと。",
     ],
     minimalPermissionsTitle: "最小権限ポリシー",
@@ -669,6 +718,10 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
     scannedClassesLabel: "検査済み .class 数",
     scannedPythonFilesLabel: "検査済み .py ファイル数",
     vendoredPythonFilesLabel: "スキップ済み依存ファイル数",
+    nativeExtensionFilesLabel: "ネイティブ拡張バイナリ",
+    nativeExtensionFilesWarningTitle: "ネイティブ拡張バイナリが検出されました",
+    nativeExtensionFilesReviewHint:
+      "このアーカイブにはコンパイル済みネイティブバイナリ（.so/.pyd/.dll/.dylib）が含まれています。提出時は自動マージがスキップされ、メンテナーによる手動セキュリティレビュー対象となります。",
     riskLevelLabel: "リスクレベル",
     riskLevelLabels: {
       none: "なし (None)",
@@ -697,6 +750,16 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
     submitPrButton: "自動マージして公開する",
     submittingPr: "パッケージをステージングし App Bot で自動マージ中...",
     submitSuccessTitle: "App Bot による自動マージと公開が開始されました",
+    submitManualReviewTitle: "PR を作成しました — 手動セキュリティレビュー待ち",
+    submitManualReviewBody:
+      "セキュリティゲートにより自動マージがスキップされました。メンテナーが以下の項目を確認したうえでマージ可否を判断します。",
+    manualReviewReasonsTitle: "手動セキュリティレビューが必要な理由",
+    manualReviewReasonLabels: {
+      high_risk_level: "静的監査のリスクレベルが高（high）と判定されました",
+      undeclared_capabilities: "未宣言の機密機能呼び出しが検出されました",
+      native_extension_binaries: "ネイティブ拡張バイナリファイルが含まれています",
+      skipped_python_audit: "Python 静的 AST 監査がスキップされました",
+    },
     submitSuccessPrLink: "GitHub で Pull Request を開く",
     submitActionLabels: {
       created: "新規作成",

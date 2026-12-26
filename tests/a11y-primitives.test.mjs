@@ -85,7 +85,7 @@ test("publisher-dashboard.tsx adopts StatusBanner with onDismiss and leaves anno
   assert.match(dashboard, /onDismiss=\{\(\) => setVisibilityNotice\(null\)\}/);
   assert.match(dashboard, /dismissLabel=\{copy\.auth\.closeModal\}/);
 
-  const announcement = read("components/announcement-banner.tsx");
+  const announcement = read("brand/announcement-banner.tsx");
   assert.match(announcement, /role="status"/);
 });
 

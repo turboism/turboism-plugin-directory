@@ -62,6 +62,16 @@ export type SubmitWizardCopy = {
   packingDirectoryProgress: string;
   uploadingChunksProgress: string;
   verifyingChunksProgress: string;
+  uploadProgressLabel: string;
+  uploadProgressChunksCount: string;
+  uploadProgressBytesCount: string;
+  uploadProgressResumedNotice: string;
+  uploadProgressRetryingNotice: string;
+  cancelUploadButton: string;
+  uploadCancelledNotice: string;
+  draftRestoredNotice: string;
+  clearDraftButton: string;
+  draftClearedNotice: string;
   preflightIssuesTitle: string;
   backToStep1: string;
   l1ContractTitle: string;
@@ -218,6 +228,17 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
     packingDirectoryProgress: "로컬에서 폴더를 ZIP으로 정리 중...",
     uploadingChunksProgress: "대용량 패키지 분할 업로드 중 ({current}/{total} 조각)...",
     verifyingChunksProgress: "조각 병합 및 바이트코드 사전 검사 중...",
+    uploadProgressLabel: "업로드 및 사전 검사 진행률",
+    uploadProgressChunksCount: "{completed} / {total} 조각 완료",
+    uploadProgressBytesCount: "{uploaded} / {total}",
+    uploadProgressResumedNotice: "이전 업로드 조각 {count}개를 이어서 재사용했습니다",
+    uploadProgressRetryingNotice: "{chunk}번 조각 재시도 중 ({attempt}/{max})...",
+    cancelUploadButton: "업로드 취소",
+    uploadCancelledNotice:
+      "업로드가 취소되었습니다. 완료된 조각은 이 브라우저 세션에 유지되므로 같은 패키지로 다시 시도하면 이어서 업로드됩니다.",
+    draftRestoredNotice: "이 브라우저에 저장된 이전 입력 임시 저장을 복원했습니다.",
+    clearDraftButton: "임시 저장 지우기",
+    draftClearedNotice: "저장된 임시 입력을 지웠습니다.",
     preflightIssuesTitle: "사전 검사 항목을 통과하지 못했습니다",
     backToStep1: "1단계로 돌아가기",
     l1ContractTitle: "패키지 및 소유권 확인",
@@ -392,6 +413,17 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
     packingDirectoryProgress: "Packing folder locally into a clean archive...",
     uploadingChunksProgress: "Uploading package in chunks ({current}/{total})...",
     verifyingChunksProgress: "Reassembling chunks & auditing bytecode...",
+    uploadProgressLabel: "Upload and preflight progress",
+    uploadProgressChunksCount: "{completed} / {total} chunks",
+    uploadProgressBytesCount: "{uploaded} / {total}",
+    uploadProgressResumedNotice: "Resumed {count} previously uploaded chunks",
+    uploadProgressRetryingNotice: "Retrying chunk {chunk} ({attempt}/{max})...",
+    cancelUploadButton: "Cancel upload",
+    uploadCancelledNotice:
+      "Upload cancelled. Completed chunks remain cached in this session so retrying the same package will resume automatically.",
+    draftRestoredNotice: "Restored your saved metadata draft from this browser.",
+    clearDraftButton: "Clear draft",
+    draftClearedNotice: "Saved metadata draft cleared.",
     preflightIssuesTitle: "Preflight inspection failed",
     backToStep1: "Back to Step 1",
     l1ContractTitle: "Package & Ownership Check",
@@ -563,6 +595,17 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
     packingDirectoryProgress: "正在本地过滤无关文件并打包文件夹...",
     uploadingChunksProgress: "正在分片上传大体积插件包（第 {current}/{total} 片）...",
     verifyingChunksProgress: "正在服务端重组分片并执行字节码安全预检...",
+    uploadProgressLabel: "上传与预检进度",
+    uploadProgressChunksCount: "已完成 {completed} / {total} 片",
+    uploadProgressBytesCount: "{uploaded} / {total}",
+    uploadProgressResumedNotice: "已续传复用此前完成的 {count} 个分片",
+    uploadProgressRetryingNotice: "正在自动重试第 {chunk} 片（第 {attempt}/{max} 次）...",
+    cancelUploadButton: "取消上传",
+    uploadCancelledNotice:
+      "已取消本次上传。已完成的分片回执仍保留在当前会话中，再次提交同一插件包时将自动续传。",
+    draftRestoredNotice: "已自动恢复本地保存的元数据覆写草稿。",
+    clearDraftButton: "清除草稿",
+    draftClearedNotice: "已清除本地保存的草稿。",
     preflightIssuesTitle: "预检未通过",
     backToStep1: "返回上一步",
     l1ContractTitle: "插件包与归属确认",
@@ -739,6 +782,17 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
     packingDirectoryProgress: "ローカルでフォルダをクリーンなアーカイブに圧縮中...",
     uploadingChunksProgress: "大容量パッケージを分割アップロード中 ({current}/{total})...",
     verifyingChunksProgress: "チャンクを再結合してバイトコード事前検査を実行中...",
+    uploadProgressLabel: "アップロードと事前検査の進捗",
+    uploadProgressChunksCount: "{completed} / {total} チャンク完了",
+    uploadProgressBytesCount: "{uploaded} / {total}",
+    uploadProgressResumedNotice: "以前アップロード済みの {count} チャンクを再利用しました",
+    uploadProgressRetryingNotice: "チャンク {chunk} を再試行中 ({attempt}/{max})...",
+    cancelUploadButton: "アップロードをキャンセル",
+    uploadCancelledNotice:
+      "アップロードをキャンセルしました。完了済みチャンクはこのセッションに保持されるため、同じパッケージで再試行すると途中から再開できます。",
+    draftRestoredNotice: "このブラウザに保存されていたメタデータの下書きを復元しました。",
+    clearDraftButton: "下書きをクリア",
+    draftClearedNotice: "保存されていた下書きをクリアしました。",
     preflightIssuesTitle: "事前検査で問題が検出されました",
     backToStep1: "ステップ 1 に戻る",
     l1ContractTitle: "パッケージ・所有権確認",

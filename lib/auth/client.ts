@@ -5,6 +5,7 @@ import type { DevMockSimulatedPr } from "@/lib/submissions/dev-mock-fixtures.d.m
 import type {
   AuthorCatalogedPlugin,
   AuthorSubmissionPrItem,
+  AutoMergeManualReviewReason,
   EligibleRepositoryRelease,
   PublicRepositorySummary,
 } from "@/lib/submissions/github-client.d.mts";
@@ -134,6 +135,7 @@ export type SubmitPrSuccessResponse =
         ok: true;
         action: "created" | "updated" | "merged";
         autoMerged?: boolean;
+        manualReviewReasons?: AutoMergeManualReviewReason[];
         prNumber: number;
         prUrl: string;
         branchName: string;

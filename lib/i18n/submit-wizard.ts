@@ -79,6 +79,9 @@ export type SubmitWizardCopy = {
   scannedClassesLabel: string;
   scannedPythonFilesLabel: string;
   vendoredPythonFilesLabel: string;
+  nativeExtensionFilesLabel: string;
+  nativeExtensionFilesWarningTitle: string;
+  nativeExtensionFilesReviewHint: string;
   riskLevelLabel: string;
   riskLevelLabels: Record<string, string>;
   undeclaredCapabilitiesWarning: string;
@@ -100,6 +103,10 @@ export type SubmitWizardCopy = {
   submitPrButton: string;
   submittingPr: string;
   submitSuccessTitle: string;
+  submitManualReviewTitle: string;
+  submitManualReviewBody: string;
+  manualReviewReasonsTitle: string;
+  manualReviewReasonLabels: Record<string, string>;
   submitSuccessPrLink: string;
   submitActionLabels: Record<string, string>;
   simulatedPrBannerTitle: string;
@@ -220,6 +227,10 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
     scannedClassesLabel: "검사된 클래스 수",
     scannedPythonFilesLabel: "검사된 .py 파일 수",
     vendoredPythonFilesLabel: "건너뛴 외부 의존성 파일 수",
+    nativeExtensionFilesLabel: "네이티브 바이너리 확장",
+    nativeExtensionFilesWarningTitle: "네이티브 바이너리 확장 파일이 감지되었습니다",
+    nativeExtensionFilesReviewHint:
+      "이 패키지에는 컴파일된 네이티브 바이너리(.so/.pyd/.dll/.dylib)가 포함되어 있습니다. 제출 시 자동 병합을 건너뛰고 유지 관리자 수동 보안 검토 대기열에 등록됩니다.",
     riskLevelLabel: "위험 등급",
     riskLevelLabels: {
       none: "없음 (None)",
@@ -248,6 +259,16 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
     submitPrButton: "자동 병합 및 게시하기",
     submittingPr: "패키지 호스팅 및 App Bot 자동 병합 중...",
     submitSuccessTitle: "자동 병합 및 게시가 트리거되었습니다",
+    submitManualReviewTitle: "PR이 생성되었으며 수동 보안 검토 대기 중입니다",
+    submitManualReviewBody:
+      "자동 병합이 보안 게이트에 의해 보류되었습니다. 유지 관리자가 아래 항목을 검토한 후 병합 여부를 결정합니다.",
+    manualReviewReasonsTitle: "수동 보안 검토 사유",
+    manualReviewReasonLabels: {
+      high_risk_level: "정적 감사 위험 등급이 높음(high)으로 평가됨",
+      undeclared_capabilities: "선언되지 않은 민감 권한 호출이 감지됨",
+      native_extension_binaries: "네이티브 바이너리 확장 파일이 포함됨",
+      skipped_python_audit: "Python 정적 AST 감사가 건너뛰어짐",
+    },
     submitSuccessPrLink: "GitHub에서 Pull Request 보기",
     submitActionLabels: {
       created: "새 PR 생성됨",
@@ -370,6 +391,10 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
     scannedClassesLabel: "Scanned .class files",
     scannedPythonFilesLabel: "Scanned .py files",
     vendoredPythonFilesLabel: "Skipped vendored files",
+    nativeExtensionFilesLabel: "Native extension binaries",
+    nativeExtensionFilesWarningTitle: "Native extension binaries detected in package",
+    nativeExtensionFilesReviewHint:
+      "This archive bundles compiled native binaries (.so/.pyd/.dll/.dylib). Submitting this release will skip auto-merge and queue it for manual maintainer security review.",
     riskLevelLabel: "Risk level",
     riskLevelLabels: {
       none: "None",
@@ -398,6 +423,16 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
     submitPrButton: "Publish plugin automatically",
     submittingPr: "Staging package & auto-merging via App Bot...",
     submitSuccessTitle: "Plugin auto-merged & queued for publication",
+    submitManualReviewTitle: "Pull request created — awaiting manual security review",
+    submitManualReviewBody:
+      "Automatic merge was skipped by the security gate. Maintainers will review the items below before deciding whether to merge.",
+    manualReviewReasonsTitle: "Reasons manual security review is required",
+    manualReviewReasonLabels: {
+      high_risk_level: "Static audit reported high risk level",
+      undeclared_capabilities: "Undeclared sensitive capabilities detected",
+      native_extension_binaries: "Package contains native extension binaries",
+      skipped_python_audit: "Python static AST audit was skipped",
+    },
     submitSuccessPrLink: "View pull request on GitHub",
     submitActionLabels: {
       created: "Created",
@@ -517,6 +552,10 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
     scannedClassesLabel: "已扫描 .class 数量",
     scannedPythonFilesLabel: "已扫描 .py 文件数",
     vendoredPythonFilesLabel: "已跳过第三方依赖文件数",
+    nativeExtensionFilesLabel: "原生二进制扩展",
+    nativeExtensionFilesWarningTitle: "检测到原生二进制扩展文件",
+    nativeExtensionFilesReviewHint:
+      "当前插件包内包含原生编译二进制文件（.so/.pyd/.dll/.dylib）。提交后将跳过自动合并，并进入维护者人工安全审查队列。",
     riskLevelLabel: "风险等级",
     riskLevelLabels: {
       none: "无 (None)",
@@ -545,6 +584,16 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
     submitPrButton: "确认并自动合入发布",
     submittingPr: "正在托管插件包并由 App Bot 自动合入发布...",
     submitSuccessTitle: "已由 App Bot 自动合入并触发签名发布",
+    submitManualReviewTitle: "PR 已创建，等待人工安全审查",
+    submitManualReviewBody:
+      "由于触发安全门禁策略，本次提交已跳过自动合并并附加安全审查标签，等待维护者人工复核后决定是否合入。",
+    manualReviewReasonsTitle: "触发人工安全审查的原因",
+    manualReviewReasonLabels: {
+      high_risk_level: "静态安全审计风险等级为高风险（high）",
+      undeclared_capabilities: "检测到未在清单中声明的敏感能力调用",
+      native_extension_binaries: "插件包内包含原生二进制扩展文件",
+      skipped_python_audit: "Python 静态 AST 审计被跳过",
+    },
     submitSuccessPrLink: "前往 GitHub 查看 Pull Request",
     submitActionLabels: {
       created: "已新建",
@@ -669,6 +718,10 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
     scannedClassesLabel: "検査済み .class 数",
     scannedPythonFilesLabel: "検査済み .py ファイル数",
     vendoredPythonFilesLabel: "スキップ済み依存ファイル数",
+    nativeExtensionFilesLabel: "ネイティブ拡張バイナリ",
+    nativeExtensionFilesWarningTitle: "ネイティブ拡張バイナリが検出されました",
+    nativeExtensionFilesReviewHint:
+      "このアーカイブにはコンパイル済みネイティブバイナリ（.so/.pyd/.dll/.dylib）が含まれています。提出時は自動マージがスキップされ、メンテナーによる手動セキュリティレビュー対象となります。",
     riskLevelLabel: "リスクレベル",
     riskLevelLabels: {
       none: "なし (None)",
@@ -697,6 +750,16 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
     submitPrButton: "自動マージして公開する",
     submittingPr: "パッケージをステージングし App Bot で自動マージ中...",
     submitSuccessTitle: "App Bot による自動マージと公開が開始されました",
+    submitManualReviewTitle: "PR を作成しました — 手動セキュリティレビュー待ち",
+    submitManualReviewBody:
+      "セキュリティゲートにより自動マージがスキップされました。メンテナーが以下の項目を確認したうえでマージ可否を判断します。",
+    manualReviewReasonsTitle: "手動セキュリティレビューが必要な理由",
+    manualReviewReasonLabels: {
+      high_risk_level: "静的監査のリスクレベルが高（high）と判定されました",
+      undeclared_capabilities: "未宣言の機密機能呼び出しが検出されました",
+      native_extension_binaries: "ネイティブ拡張バイナリファイルが含まれています",
+      skipped_python_audit: "Python 静的 AST 監査がスキップされました",
+    },
     submitSuccessPrLink: "GitHub で Pull Request を開く",
     submitActionLabels: {
       created: "新規作成",

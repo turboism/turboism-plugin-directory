@@ -154,6 +154,7 @@ export default async function PluginDetailPage({ params }: { params: Promise<Plu
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: pluginJsonLd }} />
       <PluginDetailView
         plugin={plugin}
+        canonicalPath={canonicalPath}
         readmes={readmes}
         changelogs={changelogs}
         frameworkChannels={frameworkChannels}

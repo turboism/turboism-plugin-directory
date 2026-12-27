@@ -32,6 +32,7 @@ import {
 } from "@/lib/metrics/client";
 import { AUTH_SESSION_SYNCED_EVENT, getLastKnownAuthenticated } from "@/lib/auth/client";
 import {
+  DIRECTORY_REPORT_URL,
   buildPluginDetailHref,
   collectAvailableCubismVersions,
   collectCategoryCounts,
@@ -60,8 +61,6 @@ import { StatusBanner } from "@/components/ui/status-banner";
 import { buildTurboismPluginUri } from "@/lib/protocol-uri";
 import { PLUGIN_CARD_MAX_TILT_DEG, applyTiltVariables, resetTiltVariables } from "@/lib/tilt-3d";
 
-const REPORT_URL =
-  "https://github.com/turboism/turboism-plugin-directory/issues/new?template=directory-report.md";
 const BUILD_PLUGIN_DOCS_PATH = "build-a-plugin/overview";
 
 function normalizeTrustParam(rawTrust: string | null): PluginTrust | null {
@@ -1076,7 +1075,7 @@ export function DirectoryBrowser({
           </Popover.Root>
 
           <a
-            href={REPORT_URL}
+            href={DIRECTORY_REPORT_URL}
             target="_blank"
             rel="noreferrer"
             className="inline-flex items-center gap-1.5 h-11 rounded-full border border-[var(--tb-border)] bg-white px-4 text-sm font-medium text-[var(--tb-ink)] transition-colors hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tb-violet)]/60 focus-visible:ring-offset-2 whitespace-nowrap"
@@ -1297,7 +1296,7 @@ export function DirectoryBrowser({
           </Link>
         </div>
         <a
-          href={REPORT_URL}
+          href={DIRECTORY_REPORT_URL}
           target="_blank"
           rel="noreferrer"
           className="inline-flex items-center gap-1.5 text-sm font-medium text-[var(--tb-muted)] hover:text-[var(--tb-violet)] transition-colors"

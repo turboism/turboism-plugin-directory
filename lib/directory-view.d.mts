@@ -321,3 +321,17 @@ export function buildPluginDetailHref(
 ): string;
 
 export function buildDirectoryReturnHref(rawFrom: string | null | undefined): string;
+
+export const DIRECTORY_REPORT_URL: string;
+export const SECURITY_ADVISORY_URL: string;
+
+export interface PluginReportUrlInput {
+  pluginId?: string | null;
+  pluginSlug?: string | null;
+  pluginName?: string | null;
+  pluginUrl?: string | null;
+  version?: string | null;
+  sha256?: string | null;
+}
+
+export function buildPluginReportUrl(input?: PluginReportUrlInput): string;

@@ -33,12 +33,17 @@ function DialogClose({ ...props }: DialogPrimitive.Close.Props) {
   return <DialogPrimitive.Close data-slot="dialog-close" {...props} />;
 }
 
-function DialogOverlay({ className, ...props }: DialogPrimitive.Backdrop.Props) {
+function DialogOverlay({
+  className,
+  variant = "default",
+  ...props
+}: DialogPrimitive.Backdrop.Props & { variant?: "default" | "lightbox" }) {
+  const backdropTone = variant === "lightbox" ? "bg-slate-950/90" : "bg-black/40";
   return (
     <DialogPrimitive.Backdrop
       data-slot="dialog-overlay"
       className={mergeClassName(
-        "fixed inset-0 z-[100] bg-black/40 transition-opacity duration-150 data-ending-style:opacity-0 data-starting-style:opacity-0",
+        `fixed inset-0 z-[100] ${backdropTone} transition-opacity duration-150 data-ending-style:opacity-0 data-starting-style:opacity-0`,
         className,
       )}
       {...props}
@@ -77,6 +82,41 @@ function DialogContent({
           data-slot="dialog-content"
           className={mergeClassName(
             "relative z-[100] w-full max-w-sm rounded-2xl border border-[var(--tb-border)] bg-white p-6 shadow-xl transition duration-150 data-ending-style:opacity-0 data-starting-style:opacity-0",
+            className,
+          )}
+          {...props}
+        >
+          {children}
+        </DialogPrimitive.Popup>
+      </DialogViewport>
+    </DialogPortal>
+  );
+}
+
+function DialogLightboxContent({
+  className,
+  overlayClassName,
+  viewportClassName,
+  onTouchStart,
+  onTouchEnd,
+  children,
+  ...props
+}: DialogPrimitive.Popup.Props & {
+  overlayClassName?: string;
+  viewportClassName?: string;
+}) {
+  return (
+    <DialogPortal>
+      <DialogOverlay variant="lightbox" className={overlayClassName} />
+      <DialogViewport
+        className={mergeClassName("p-4 sm:p-8", viewportClassName) as string}
+        onTouchStart={onTouchStart}
+        onTouchEnd={onTouchEnd}
+      >
+        <DialogPrimitive.Popup
+          data-slot="dialog-lightbox-content"
+          className={mergeClassName(
+            "pointer-events-none relative z-[100] flex max-h-[90vh] max-w-[min(92vw,72rem)] flex-col items-center outline-none transition duration-150 data-ending-style:opacity-0 data-starting-style:opacity-0",
             className,
           )}
           {...props}
@@ -132,6 +172,7 @@ export {
   DialogOverlay,
   DialogViewport,
   DialogContent,
+  DialogLightboxContent,
   DialogHeader,
   DialogFooter,
   DialogTitle,

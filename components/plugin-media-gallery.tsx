@@ -1,9 +1,10 @@
-/* eslint-disable @next/next/no-img-element */
 "use client";
 
 import { ChevronLeft, ChevronRight, Expand, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLanguage } from "@/components/language-provider";
+import { Dialog, DialogClose, DialogLightboxContent, DialogTitle } from "@/components/ui/dialog";
+import { ResilientMediaImage } from "@/components/ui/resilient-media-image";
 import type { PluginMediaItem, PluginMediaManifest } from "@/lib/directory";
 import { getPluginMediaCopy } from "@/lib/i18n/plugin-media";
 
@@ -35,12 +36,14 @@ export function PluginMediaGallery({ media, pluginName }: PluginMediaGalleryProp
 
   const [activeIndex, setActiveIndex] = useState(0);
   const [lightboxOpen, setLightboxOpen] = useState(false);
+  const [failedMainSrc, setFailedMainSrc] = useState<string | null>(null);
   const touchStartXRef = useRef<number | null>(null);
   const openTriggerRef = useRef<HTMLButtonElement | null>(null);
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
 
   const safeIndex = items.length > 0 ? Math.min(activeIndex, items.length - 1) : 0;
   const activeItem = items[safeIndex] ?? null;
+  const isMainImageFailed = Boolean(activeItem && failedMainSrc === activeItem.url);
 
   const goPrev = useCallback(() => {
     if (items.length <= 1) return;
@@ -52,24 +55,11 @@ export function PluginMediaGallery({ media, pluginName }: PluginMediaGalleryProp
     setActiveIndex((prev) => (prev + 1) % items.length);
   }, [items.length]);
 
-  const closeLightbox = useCallback(() => {
-    setLightboxOpen(false);
-    window.requestAnimationFrame(() => {
-      openTriggerRef.current?.focus();
-    });
-  }, []);
-
   useEffect(() => {
     if (!lightboxOpen) return;
-    closeButtonRef.current?.focus();
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
 
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        closeLightbox();
-      } else if (event.key === "ArrowLeft") {
+      if (event.key === "ArrowLeft") {
         event.preventDefault();
         goPrev();
       } else if (event.key === "ArrowRight") {
@@ -80,10 +70,9 @@ export function PluginMediaGallery({ media, pluginName }: PluginMediaGalleryProp
 
     window.addEventListener("keydown", handleKeyDown);
     return () => {
-      document.body.style.overflow = previousOverflow;
       window.removeEventListener("keydown", handleKeyDown);
     };
-  }, [closeLightbox, goNext, goPrev, lightboxOpen]);
+  }, [goNext, goPrev, lightboxOpen]);
 
   const handleRegionKeyDown = (event: React.KeyboardEvent<HTMLElement>) => {
     if (lightboxOpen) return;
@@ -131,29 +120,36 @@ export function PluginMediaGallery({ media, pluginName }: PluginMediaGalleryProp
         onTouchStart={handleTouchStart}
         onTouchEnd={handleTouchEnd}
       >
-        <button
-          ref={openTriggerRef}
-          type="button"
-          onClick={() => setLightboxOpen(true)}
-          aria-label={mediaCopy.openLightboxLabel}
-          className="tb-focus-ring group relative block h-full w-full cursor-zoom-in"
-        >
-          <img
-            src={activeItem.url}
-            alt={activeItem.altText || pluginName}
-            width={activeItem.width}
-            height={activeItem.height}
-            decoding="async"
-            className="h-full w-full object-contain bg-[var(--tb-paper)]"
-          />
-          <span
-            aria-hidden="true"
-            className="pointer-events-none absolute right-3 top-3 inline-flex items-center gap-1 rounded-full bg-slate-900/75 px-2.5 py-1 text-[11px] font-medium text-white opacity-90 transition-opacity group-hover:opacity-100"
+        <ResilientMediaImage
+          src={activeItem.url}
+          alt={activeItem.altText || pluginName}
+          width={activeItem.width}
+          height={activeItem.height}
+          decoding="async"
+          allowRetry
+          fallbackMessage={mediaCopy.imageLoadFailedMessage}
+          retryLabel={mediaCopy.retryImageLabel}
+          onErrorStateChange={(failed) => setFailedMainSrc(failed ? activeItem.url : null)}
+          className="h-full w-full object-contain bg-[var(--tb-paper)]"
+        />
+
+        {!isMainImageFailed && (
+          <button
+            ref={openTriggerRef}
+            type="button"
+            onClick={() => setLightboxOpen(true)}
+            aria-label={mediaCopy.openLightboxLabel}
+            className="tb-focus-ring group absolute inset-0 block h-full w-full cursor-zoom-in"
           >
-            <Expand size={12} />
-            {items.length > 1 && <span className="font-mono">{counterText}</span>}
-          </span>
-        </button>
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute right-3 top-3 inline-flex items-center gap-1 rounded-full bg-slate-900/75 px-2.5 py-1 text-[11px] font-medium text-white opacity-90 transition-opacity group-hover:opacity-100"
+            >
+              <Expand size={12} />
+              {items.length > 1 && <span className="font-mono">{counterText}</span>}
+            </span>
+          </button>
+        )}
 
         {items.length > 1 && (
           <>
@@ -161,7 +157,7 @@ export function PluginMediaGallery({ media, pluginName }: PluginMediaGalleryProp
               type="button"
               onClick={goPrev}
               aria-label={mediaCopy.previousImageLabel}
-              className="tb-focus-ring absolute left-3 top-1/2 -translate-y-1/2 inline-flex h-9 w-9 items-center justify-center rounded-full border border-white/30 bg-slate-900/70 text-white hover:bg-slate-900/90 transition-colors cursor-pointer"
+              className="tb-focus-ring absolute left-3 top-1/2 z-10 -translate-y-1/2 inline-flex h-9 w-9 items-center justify-center rounded-full border border-white/30 bg-slate-900/70 text-white hover:bg-slate-900/90 transition-colors cursor-pointer"
             >
               <ChevronLeft size={18} aria-hidden="true" />
             </button>
@@ -169,7 +165,7 @@ export function PluginMediaGallery({ media, pluginName }: PluginMediaGalleryProp
               type="button"
               onClick={goNext}
               aria-label={mediaCopy.nextImageLabel}
-              className="tb-focus-ring absolute right-3 top-1/2 -translate-y-1/2 inline-flex h-9 w-9 items-center justify-center rounded-full border border-white/30 bg-slate-900/70 text-white hover:bg-slate-900/90 transition-colors cursor-pointer"
+              className="tb-focus-ring absolute right-3 top-1/2 z-10 -translate-y-1/2 inline-flex h-9 w-9 items-center justify-center rounded-full border border-white/30 bg-slate-900/70 text-white hover:bg-slate-900/90 transition-colors cursor-pointer"
             >
               <ChevronRight size={18} aria-hidden="true" />
             </button>
@@ -207,13 +203,15 @@ export function PluginMediaGallery({ media, pluginName }: PluginMediaGalleryProp
                     : "border-[var(--tb-border)] opacity-75 hover:opacity-100 hover:border-[var(--tb-violet)]/60"
                 }`}
               >
-                <img
+                <ResilientMediaImage
                   src={item.url}
                   alt=""
                   width={item.width}
                   height={item.height}
                   loading="lazy"
                   decoding="async"
+                  compact
+                  allowRetry={false}
                   className="h-full w-full object-cover"
                 />
               </button>
@@ -222,74 +220,71 @@ export function PluginMediaGallery({ media, pluginName }: PluginMediaGalleryProp
         </div>
       )}
 
-      {lightboxOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={mediaCopy.lightboxTitle}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/88 p-4 sm:p-8"
-          onClick={(event) => {
-            if (event.target === event.currentTarget) {
-              closeLightbox();
-            }
-          }}
+      <Dialog open={lightboxOpen} onOpenChange={setLightboxOpen}>
+        <DialogLightboxContent
+          initialFocus={closeButtonRef}
+          finalFocus={openTriggerRef}
           onTouchStart={handleTouchStart}
           onTouchEnd={handleTouchEnd}
         >
-          <div className="relative flex max-h-[90vh] w-full max-w-5xl flex-col items-center">
-            <div className="mb-3 flex w-full items-center justify-between text-white">
-              <span className="font-mono text-xs text-white/80">{counterText}</span>
+          <DialogTitle className="sr-only">{mediaCopy.lightboxTitle}</DialogTitle>
+          <div className="pointer-events-none mb-3 flex w-full min-w-[min(18rem,88vw)] items-center justify-between gap-4 text-white">
+            <span className="pointer-events-auto rounded-full bg-slate-900/75 px-2.5 py-1 font-mono text-xs text-white/90">
+              {counterText}
+            </span>
+            <DialogClose
+              ref={closeButtonRef}
+              aria-label={mediaCopy.closeLightboxLabel}
+              className="pointer-events-auto tb-focus-ring inline-flex h-9 w-9 items-center justify-center rounded-full border border-white/25 bg-white/10 text-white hover:bg-white/20 transition-colors cursor-pointer"
+            >
+              <X size={18} aria-hidden="true" />
+            </DialogClose>
+          </div>
+
+          <div className="pointer-events-none relative flex max-h-[78vh] items-center justify-center">
+            {items.length > 1 && (
               <button
-                ref={closeButtonRef}
                 type="button"
-                onClick={closeLightbox}
-                aria-label={mediaCopy.closeLightboxLabel}
-                className="tb-focus-ring inline-flex h-9 w-9 items-center justify-center rounded-full border border-white/25 bg-white/10 text-white hover:bg-white/20 transition-colors cursor-pointer"
+                onClick={goPrev}
+                aria-label={mediaCopy.previousImageLabel}
+                className="pointer-events-auto tb-focus-ring absolute left-2 z-10 inline-flex h-10 w-10 items-center justify-center rounded-full border border-white/25 bg-slate-900/80 text-white hover:bg-slate-900 transition-colors cursor-pointer"
               >
-                <X size={18} aria-hidden="true" />
+                <ChevronLeft size={20} aria-hidden="true" />
               </button>
-            </div>
+            )}
 
-            <div className="relative flex max-h-[78vh] w-full items-center justify-center">
-              {items.length > 1 && (
-                <button
-                  type="button"
-                  onClick={goPrev}
-                  aria-label={mediaCopy.previousImageLabel}
-                  className="tb-focus-ring absolute left-2 z-10 inline-flex h-10 w-10 items-center justify-center rounded-full border border-white/25 bg-slate-900/80 text-white hover:bg-slate-900 transition-colors cursor-pointer"
-                >
-                  <ChevronLeft size={20} aria-hidden="true" />
-                </button>
-              )}
+            <ResilientMediaImage
+              src={activeItem.url}
+              alt={activeItem.altText || pluginName}
+              width={activeItem.width}
+              height={activeItem.height}
+              tone="dark"
+              allowRetry
+              fallbackMessage={mediaCopy.imageLoadFailedMessage}
+              retryLabel={mediaCopy.retryImageLabel}
+              className="pointer-events-auto max-h-[76vh] max-w-[min(90vw,64rem)] rounded-xl object-contain shadow-2xl"
+              fallbackClassName="pointer-events-auto aspect-video w-[min(36rem,88vw)] max-h-[76vh] rounded-xl shadow-2xl"
+            />
 
-              <img
-                src={activeItem.url}
-                alt={activeItem.altText || pluginName}
-                width={activeItem.width}
-                height={activeItem.height}
-                className="max-h-[76vh] max-w-full rounded-xl object-contain shadow-2xl"
-              />
-
-              {items.length > 1 && (
-                <button
-                  type="button"
-                  onClick={goNext}
-                  aria-label={mediaCopy.nextImageLabel}
-                  className="tb-focus-ring absolute right-2 z-10 inline-flex h-10 w-10 items-center justify-center rounded-full border border-white/25 bg-slate-900/80 text-white hover:bg-slate-900 transition-colors cursor-pointer"
-                >
-                  <ChevronRight size={20} aria-hidden="true" />
-                </button>
-              )}
-            </div>
-
-            {activeItem.altText && (
-              <p className="mt-3 max-w-2xl text-center text-sm text-white/90">
-                {activeItem.altText}
-              </p>
+            {items.length > 1 && (
+              <button
+                type="button"
+                onClick={goNext}
+                aria-label={mediaCopy.nextImageLabel}
+                className="pointer-events-auto tb-focus-ring absolute right-2 z-10 inline-flex h-10 w-10 items-center justify-center rounded-full border border-white/25 bg-slate-900/80 text-white hover:bg-slate-900 transition-colors cursor-pointer"
+              >
+                <ChevronRight size={20} aria-hidden="true" />
+              </button>
             )}
           </div>
-        </div>
-      )}
+
+          {activeItem.altText && (
+            <p className="pointer-events-auto mt-3 max-w-2xl rounded-lg bg-slate-950/60 px-3 py-1.5 text-center text-sm text-white/90">
+              {activeItem.altText}
+            </p>
+          )}
+        </DialogLightboxContent>
+      </Dialog>
     </section>
   );
 }

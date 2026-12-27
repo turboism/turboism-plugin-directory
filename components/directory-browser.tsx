@@ -60,6 +60,7 @@ import {
 } from "@/components/plugin-directory-shared";
 import { IconButton } from "@/components/ui/icon-button";
 import { LiveRegion } from "@/components/ui/live-region";
+import { ResilientMediaImage } from "@/components/ui/resilient-media-image";
 import { StatusBanner } from "@/components/ui/status-banner";
 import { buildTurboismPluginUri } from "@/lib/protocol-uri";
 import { PLUGIN_CARD_MAX_TILT_DEG, applyTiltVariables, resetTiltVariables } from "@/lib/tilt-3d";
@@ -1593,14 +1594,14 @@ function PluginCard({
           aria-hidden="true"
           className="mb-4 block aspect-video w-full overflow-hidden rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)]"
         >
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
+          <ResilientMediaImage
             src={plugin.cover.url}
             alt={plugin.cover.altText || localized.name}
             width={plugin.cover.width}
             height={plugin.cover.height}
             loading="lazy"
             decoding="async"
+            allowRetry={false}
             className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
           />
         </Link>

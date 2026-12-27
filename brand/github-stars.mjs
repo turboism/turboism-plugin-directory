@@ -160,16 +160,51 @@ export async function loadGitHubStars({
   return cached ? cached.stars : null;
 }
 
-export function applyGitHubStarsToLink(link, count) {
-  if (!link || !isValidStarCount(count)) return;
+export const DEFAULT_GITHUB_STAR_LABELS = {
+  githubLabel: "Turboism GitHub",
+  githubTitle: "GitHub",
+  githubStarSingular: "star",
+  githubStarPlural: "stars",
+  githubStarsTitle: "GitHub ({count} {unit})",
+};
+
+export function formatGitHubStarCopy(count, labels = DEFAULT_GITHUB_STAR_LABELS, locale = "en") {
+  const copy = { ...DEFAULT_GITHUB_STAR_LABELS, ...(labels ?? {}) };
+  if (!isValidStarCount(count)) {
+    return {
+      formatted: "",
+      exact: "",
+      suffix: "",
+      title: copy.githubTitle,
+    };
+  }
   const formatted = formatGitHubStars(count);
-  const exact = count.toLocaleString("en-US");
+  const numberLocale = locale === "zh" ? "zh-CN" : locale || "en-US";
+  const exact = count.toLocaleString(numberLocale);
+  const unit = count === 1 ? copy.githubStarSingular : copy.githubStarPlural;
+  return {
+    formatted,
+    exact,
+    suffix: ` ${unit}`,
+    title: copy.githubStarsTitle.replace("{count}", exact).replace("{unit}", unit),
+  };
+}
+
+export function applyGitHubStarsToLink(
+  link,
+  count,
+  labels = DEFAULT_GITHUB_STAR_LABELS,
+  locale = "en",
+) {
+  if (!link || !isValidStarCount(count)) return;
+  const { formatted, suffix, title } = formatGitHubStarCopy(count, labels, locale);
   const badge = link.querySelector?.("[data-tb-github-stars]");
   if (badge) badge.textContent = formatted;
-  const suffix = link.querySelector?.("[data-tb-github-stars-suffix]");
-  if (suffix) suffix.textContent = ` ${count === 1 ? "star" : "stars"}`;
+  const suffixNode = link.querySelector?.("[data-tb-github-stars-suffix]");
+  if (suffixNode) suffixNode.textContent = suffix;
+  link.setAttribute?.("data-tb-github-stars-count", String(count));
   link.setAttribute?.("data-stars-loaded", "true");
-  link.setAttribute?.("title", `GitHub (${exact} stars)`);
+  link.setAttribute?.("title", title);
 }
 
 export function attachGitHubStars(root, options = {}) {
@@ -181,7 +216,15 @@ export function attachGitHubStars(root, options = {}) {
   void loadGitHubStars({
     ...options,
     onUpdate: (count) => {
-      if (active) applyGitHubStarsToLink(link, count);
+      if (!active) return;
+      const locale =
+        options.getLocale?.(link) ??
+        link.closest?.("[data-tb-locale]")?.getAttribute?.("data-tb-locale") ??
+        options.locale ??
+        "en";
+      const labels =
+        options.labelsByLocale?.[locale] ?? options.labelsByLocale?.en ?? options.labels;
+      applyGitHubStarsToLink(link, count, labels, locale);
     },
   });
   return () => {
@@ -190,6 +233,6 @@ export function attachGitHubStars(root, options = {}) {
 }
 
 /** Generates a self-contained browser snippet for static SDK Javadoc headers. */
-export function githubStarsStaticScript() {
-  return `(()=>{const GITHUB_STARS_ENDPOINT=${JSON.stringify(GITHUB_STARS_ENDPOINT)};const GITHUB_STARS_LOCAL_PATH=${JSON.stringify(GITHUB_STARS_LOCAL_PATH)};const GITHUB_REPO_API_URL=${JSON.stringify(GITHUB_REPO_API_URL)};const STAR_CACHE_STORAGE_KEY=${JSON.stringify(STAR_CACHE_STORAGE_KEY)};const STAR_CACHE_TTL_MS=${STAR_CACHE_TTL_MS};const STAR_FETCH_TIMEOUT_MS=${STAR_FETCH_TIMEOUT_MS};const APEX_ORIGINS=${JSON.stringify(APEX_ORIGINS)};const THOUSAND_THRESHOLD=${THOUSAND_THRESHOLD};const COMPACT_HUNDRED_THOUSAND=${COMPACT_HUNDRED_THOUSAND};const MILLION_THRESHOLD=${MILLION_THRESHOLD};const MILLION_ROUNDING_BOUNDARY=${MILLION_ROUNDING_BOUNDARY};const LOCALHOST_ORIGIN_PATTERN=${LOCALHOST_ORIGIN_PATTERN.toString()};let inFlightStarsPromise=null;const isValidStarCount=${isValidStarCount.toString()};const formatGitHubStars=${formatGitHubStars.toString()};const extractStarCount=${extractStarCount.toString()};const resolveStarEndpoints=${resolveStarEndpoints.toString()};const readCachedGitHubStars=${readCachedGitHubStars.toString()};const writeCachedGitHubStars=${writeCachedGitHubStars.toString()};const fetchEndpointStarCount=${fetchEndpointStarCount.toString()};const fetchGitHubStars=${fetchGitHubStars.toString()};const getDefaultStorage=${getDefaultStorage.toString()};const loadGitHubStars=${loadGitHubStars.toString()};const applyGitHubStarsToLink=${applyGitHubStarsToLink.toString()};const attachGitHubStars=${attachGitHubStars.toString()};document.querySelectorAll('[data-tb-github]').forEach(node=>attachGitHubStars(node));})();`;
+export function githubStarsStaticScript(labelsByLocale = null) {
+  return `(()=>{const GITHUB_STARS_ENDPOINT=${JSON.stringify(GITHUB_STARS_ENDPOINT)};const GITHUB_STARS_LOCAL_PATH=${JSON.stringify(GITHUB_STARS_LOCAL_PATH)};const GITHUB_REPO_API_URL=${JSON.stringify(GITHUB_REPO_API_URL)};const STAR_CACHE_STORAGE_KEY=${JSON.stringify(STAR_CACHE_STORAGE_KEY)};const STAR_CACHE_TTL_MS=${STAR_CACHE_TTL_MS};const STAR_FETCH_TIMEOUT_MS=${STAR_FETCH_TIMEOUT_MS};const APEX_ORIGINS=${JSON.stringify(APEX_ORIGINS)};const THOUSAND_THRESHOLD=${THOUSAND_THRESHOLD};const COMPACT_HUNDRED_THOUSAND=${COMPACT_HUNDRED_THOUSAND};const MILLION_THRESHOLD=${MILLION_THRESHOLD};const MILLION_ROUNDING_BOUNDARY=${MILLION_ROUNDING_BOUNDARY};const LOCALHOST_ORIGIN_PATTERN=${LOCALHOST_ORIGIN_PATTERN.toString()};const DEFAULT_GITHUB_STAR_LABELS=${JSON.stringify(DEFAULT_GITHUB_STAR_LABELS)};const LABELS_BY_LOCALE=${JSON.stringify(labelsByLocale)};let inFlightStarsPromise=null;const isValidStarCount=${isValidStarCount.toString()};const formatGitHubStars=${formatGitHubStars.toString()};const extractStarCount=${extractStarCount.toString()};const resolveStarEndpoints=${resolveStarEndpoints.toString()};const readCachedGitHubStars=${readCachedGitHubStars.toString()};const writeCachedGitHubStars=${writeCachedGitHubStars.toString()};const fetchEndpointStarCount=${fetchEndpointStarCount.toString()};const fetchGitHubStars=${fetchGitHubStars.toString()};const getDefaultStorage=${getDefaultStorage.toString()};const loadGitHubStars=${loadGitHubStars.toString()};const formatGitHubStarCopy=${formatGitHubStarCopy.toString()};const applyGitHubStarsToLink=${applyGitHubStarsToLink.toString()};const attachGitHubStars=${attachGitHubStars.toString()};document.querySelectorAll('[data-tb-github]').forEach(node=>attachGitHubStars(node,{labelsByLocale:LABELS_BY_LOCALE}));})();`;
 }

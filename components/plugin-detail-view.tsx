@@ -19,6 +19,7 @@ import {
   Loader2,
   RotateCcw,
   ShieldAlert,
+  Star,
   X,
 } from "lucide-react";
 import { Fragment, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -27,6 +28,7 @@ import {
   type PluginMetricCounts,
   fetchPluginMetrics,
   formatMetricCount,
+  formatRatingAverage,
   togglePluginLikeRequest,
   trackPluginDownload,
 } from "@/lib/metrics/client";
@@ -47,6 +49,7 @@ import {
   PermissionTieredList,
   ReleaseDiffPermissionList,
 } from "@/components/permission-list";
+import { PluginReviewsSection } from "@/components/plugin-reviews-section";
 import {
   classifyReleaseDiffPermissions,
   summarizePermissionRisks,
@@ -357,9 +360,15 @@ export function PluginDetailView({
   const handleDetailDownload = useCallback(() => {
     setMetric((prev) => ({ ...prev, downloads: prev.downloads + 1 }));
     void trackPluginDownload(plugin.id).then((updated) => {
-      if (updated) setMetric(updated);
+      if (updated) {
+        setMetric((prev) => ({
+          ...prev,
+          downloads: updated.downloads,
+          likes: updated.likes,
+        }));
+      }
     });
-  }, [plugin.id]);
+  }, [plugin.id, setMetric]);
   const [protocolHintVisible, setProtocolHintVisible] = useState(false);
   const protocolLinkRef = useRef<HTMLAnchorElement | null>(null);
   const likeButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -381,7 +390,11 @@ export function PluginDetailView({
       const updated = await togglePluginLikeRequest(plugin.id);
       if (updated) {
         setLiked(updated.liked);
-        setMetric({ downloads: updated.downloads, likes: updated.likes });
+        setMetric((prev) => ({
+          ...prev,
+          downloads: updated.downloads,
+          likes: updated.likes,
+        }));
       } else {
         setLiked(previousLiked);
         setMetric((prev) => ({ ...prev, likes: previousLikes }));
@@ -746,6 +759,40 @@ export function PluginDetailView({
             variant="detail"
             onClick={() => void handleDetailToggleLike()}
           />
+          <a
+            href="#plugin-reviews"
+            aria-label={
+              (metric.ratingCount ?? 0) > 0 && typeof metric.ratingAverage === "number"
+                ? `${copy.ratingBadgeLabel
+                    .replace("{rating}", formatRatingAverage(metric.ratingAverage))
+                    .replace(
+                      "{count}",
+                      String(metric.ratingCount ?? 0),
+                    )} — ${copy.jumpToReviewsLabel}`
+                : `${copy.ratingNoReviews} — ${copy.jumpToReviewsLabel}`
+            }
+            className="tb-focus-ring inline-flex items-center gap-1.5 rounded-full border border-[var(--tb-border)] bg-white px-3.5 py-2 font-mono text-xs font-semibold text-[var(--tb-ink)] hover:border-amber-300 hover:bg-amber-50/70 hover:text-amber-900 transition-colors"
+          >
+            <Star
+              size={14}
+              aria-hidden="true"
+              className={
+                (metric.ratingCount ?? 0) > 0
+                  ? "shrink-0 fill-amber-400 text-amber-500"
+                  : "shrink-0 text-[var(--tb-muted)]"
+              }
+            />
+            {(metric.ratingCount ?? 0) > 0 && typeof metric.ratingAverage === "number" ? (
+              <span aria-hidden="true">
+                {formatRatingAverage(metric.ratingAverage)} (
+                {formatMetricCount(metric.ratingCount ?? 0)})
+              </span>
+            ) : (
+              <span aria-hidden="true" className="text-[var(--tb-muted)]">
+                {copy.ratingNoReviews}
+              </span>
+            )}
+          </a>
         </div>
         {protocolUri && protocolHintVisible && (
           <StatusBanner
@@ -1857,6 +1904,19 @@ export function PluginDetailView({
             />
           </section>
         ) : null}
+
+        <PluginReviewsSection
+          plugin={plugin}
+          selectedVersion={selectedVersion}
+          initialRatingCount={metric.ratingCount ?? 0}
+          initialRatingAverage={metric.ratingAverage ?? null}
+          onMetricsChange={(nextMetrics) =>
+            setMetric((prev) => ({
+              ...prev,
+              ...nextMetrics,
+            }))
+          }
+        />
       </div>
     </div>
   );

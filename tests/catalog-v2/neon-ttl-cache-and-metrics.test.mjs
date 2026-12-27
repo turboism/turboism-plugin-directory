@@ -264,18 +264,27 @@ function createNeonHarness(state, options = {}) {
       });
       return sqlResult([], []);
     }
-    if (sql.startsWith("SELECT plugin_id, downloads, likes FROM plugin_metrics")) {
+    if (
+      sql.startsWith(
+        "SELECT plugin_id, downloads, likes, rating_count, rating_sum FROM plugin_metrics",
+      ) ||
+      sql.startsWith("SELECT plugin_id, downloads, likes FROM plugin_metrics")
+    ) {
       counts.metricsMapSelects += 1;
       const rows = [...state.metrics.entries()].map(([pluginId, m]) => [
         pluginId,
         String(m.downloads),
         String(m.likes),
+        String(m.ratingCount ?? 0),
+        String(m.ratingSum ?? 0),
       ]);
       return sqlResult(
         [
           { name: "plugin_id", dataTypeID: 25 },
           { name: "downloads", dataTypeID: 20 },
           { name: "likes", dataTypeID: 20 },
+          { name: "rating_count", dataTypeID: 20 },
+          { name: "rating_sum", dataTypeID: 20 },
         ],
         rows,
       );
@@ -493,14 +502,32 @@ test("loadPluginMetricsMap caches by connection key within TTL, invalidates on d
       loadPluginMetricsMap({ env: envA, ...fixture }),
     ]);
     assert.equal(harness.counts.metricsMapSelects, 1);
-    assert.deepEqual(map1["com.acme.ttl-plugin"], { downloads: 10, likes: 3 });
-    assert.deepEqual(map2["com.acme.ttl-plugin"], { downloads: 10, likes: 3 });
+    assert.deepEqual(map1["com.acme.ttl-plugin"], {
+      downloads: 10,
+      likes: 3,
+      ratingCount: 0,
+      ratingSum: 0,
+      ratingAverage: null,
+    });
+    assert.deepEqual(map2["com.acme.ttl-plugin"], {
+      downloads: 10,
+      likes: 3,
+      ratingCount: 0,
+      ratingSum: 0,
+      ratingAverage: null,
+    });
 
     // Caller mutation must not corrupt cached object.
     map1["com.acme.ttl-plugin"].downloads = 9999;
     const map3 = await loadPluginMetricsMap({ env: envA, ...fixture });
     assert.equal(harness.counts.metricsMapSelects, 1);
-    assert.deepEqual(map3["com.acme.ttl-plugin"], { downloads: 10, likes: 3 });
+    assert.deepEqual(map3["com.acme.ttl-plugin"], {
+      downloads: 10,
+      likes: 3,
+      ratingCount: 0,
+      ratingSum: 0,
+      ratingAverage: null,
+    });
 
     // Separate connection key does not share cache with envA.
     await loadPluginMetricsMap({ env: envB, ...fixture });
@@ -510,13 +537,25 @@ test("loadPluginMetricsMap caches by connection key within TTL, invalidates on d
     await recordPluginDownload({ pluginId: "com.acme.ttl-plugin", env: envA });
     const afterDownload = await loadPluginMetricsMap({ env: envA, ...fixture });
     assert.equal(harness.counts.metricsMapSelects, 3);
-    assert.deepEqual(afterDownload["com.acme.ttl-plugin"], { downloads: 11, likes: 3 });
+    assert.deepEqual(afterDownload["com.acme.ttl-plugin"], {
+      downloads: 11,
+      likes: 3,
+      ratingCount: 0,
+      ratingSum: 0,
+      ratingAverage: null,
+    });
 
     // togglePluginLike invalidates envA's cached metrics map.
     await togglePluginLike({ pluginId: "com.acme.ttl-plugin", actorKey: "u:42", env: envA });
     const afterLike = await loadPluginMetricsMap({ env: envA, ...fixture });
     assert.equal(harness.counts.metricsMapSelects, 4);
-    assert.deepEqual(afterLike["com.acme.ttl-plugin"], { downloads: 11, likes: 4 });
+    assert.deepEqual(afterLike["com.acme.ttl-plugin"], {
+      downloads: 11,
+      likes: 4,
+      ratingCount: 0,
+      ratingSum: 0,
+      ratingAverage: null,
+    });
 
     // updateNeonPluginVisibility also invalidates envA's metrics map cache.
     await updateNeonPluginVisibility({
@@ -534,9 +573,22 @@ test("loadPluginMetricsMap caches by connection key within TTL, invalidates on d
     const mockSql = {
       async query(statement) {
         const sql = String(statement).trim();
-        if (sql.startsWith("SELECT plugin_id, downloads, likes FROM plugin_metrics")) {
+        if (
+          sql.startsWith(
+            "SELECT plugin_id, downloads, likes, rating_count, rating_sum FROM plugin_metrics",
+          ) ||
+          sql.startsWith("SELECT plugin_id, downloads, likes FROM plugin_metrics")
+        ) {
           injectedSelects += 1;
-          return [{ plugin_id: "com.acme.ttl-plugin", downloads: "5", likes: "1" }];
+          return [
+            {
+              plugin_id: "com.acme.ttl-plugin",
+              downloads: "5",
+              likes: "1",
+              rating_count: "0",
+              rating_sum: "0",
+            },
+          ];
         }
         return [];
       },
@@ -576,14 +628,23 @@ test("loadPluginMetrics reuses shared Neon TTL cache, coalesces with loadPluginM
     assert.deepEqual(await loadPluginMetrics("", { env: envA, ...fixture }), {
       downloads: 0,
       likes: 0,
+      ratingCount: 0,
+      ratingSum: 0,
+      ratingAverage: null,
     });
     assert.deepEqual(await loadPluginMetrics("   ", { env: envA, ...fixture }), {
       downloads: 0,
       likes: 0,
+      ratingCount: 0,
+      ratingSum: 0,
+      ratingAverage: null,
     });
     assert.deepEqual(await loadPluginMetrics(null, { env: envA, ...fixture }), {
       downloads: 0,
       likes: 0,
+      ratingCount: 0,
+      ratingSum: 0,
+      ratingAverage: null,
     });
     assert.equal(harness.counts.metricsMapSelects, 0);
 
@@ -594,19 +655,43 @@ test("loadPluginMetrics reuses shared Neon TTL cache, coalesces with loadPluginM
       loadPluginMetricsMap({ env: envA, ...fixture }),
     ]);
     assert.equal(harness.counts.metricsMapSelects, 1);
-    assert.deepEqual(single1, { downloads: 12, likes: 4 });
-    assert.deepEqual(single2, { downloads: 7, likes: 2 });
-    assert.deepEqual(map1["com.acme.ttl-plugin"], { downloads: 12, likes: 4 });
+    assert.deepEqual(single1, {
+      downloads: 12,
+      likes: 4,
+      ratingCount: 0,
+      ratingSum: 0,
+      ratingAverage: null,
+    });
+    assert.deepEqual(single2, {
+      downloads: 7,
+      likes: 2,
+      ratingCount: 0,
+      ratingSum: 0,
+      ratingAverage: null,
+    });
+    assert.deepEqual(map1["com.acme.ttl-plugin"], {
+      downloads: 12,
+      likes: 4,
+      ratingCount: 0,
+      ratingSum: 0,
+      ratingAverage: null,
+    });
 
     // Caller mutation must not corrupt the shared cache, and missing IDs hit cache without extra SQL.
     single1.downloads = 9999;
     assert.deepEqual(await loadPluginMetrics("com.acme.ttl-plugin", { env: envA, ...fixture }), {
       downloads: 12,
       likes: 4,
+      ratingCount: 0,
+      ratingSum: 0,
+      ratingAverage: null,
     });
     assert.deepEqual(await loadPluginMetrics("com.acme.missing", { env: envA, ...fixture }), {
       downloads: 0,
       likes: 0,
+      ratingCount: 0,
+      ratingSum: 0,
+      ratingAverage: null,
     });
     assert.equal(harness.counts.metricsMapSelects, 1);
 
@@ -615,6 +700,9 @@ test("loadPluginMetrics reuses shared Neon TTL cache, coalesces with loadPluginM
     assert.deepEqual(await loadPluginMetrics("com.acme.ttl-plugin", { env: envA, ...fixture }), {
       downloads: 13,
       likes: 4,
+      ratingCount: 0,
+      ratingSum: 0,
+      ratingAverage: null,
     });
     assert.equal(harness.counts.metricsMapSelects, 2);
 
@@ -623,6 +711,9 @@ test("loadPluginMetrics reuses shared Neon TTL cache, coalesces with loadPluginM
     assert.deepEqual(await loadPluginMetrics("com.acme.ttl-plugin", { env: envA, ...fixture }), {
       downloads: 13,
       likes: 5,
+      ratingCount: 0,
+      ratingSum: 0,
+      ratingAverage: null,
     });
     assert.equal(harness.counts.metricsMapSelects, 3);
 
@@ -630,7 +721,13 @@ test("loadPluginMetrics reuses shared Neon TTL cache, coalesces with loadPluginM
     prefetchPluginMetrics({ env: envB, ...fixture });
     const prefetched = await loadPluginMetrics("com.acme.ttl-plugin", { env: envB, ...fixture });
     assert.equal(harness.counts.metricsMapSelects, 4);
-    assert.deepEqual(prefetched, { downloads: 13, likes: 5 });
+    assert.deepEqual(prefetched, {
+      downloads: 13,
+      likes: 5,
+      ratingCount: 0,
+      ratingSum: 0,
+      ratingAverage: null,
+    });
 
     // prefetchPluginMetrics is a no-op when unconfigured or using injected sqlImpl.
     let injectedCalls = 0;

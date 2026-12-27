@@ -1,12 +1,12 @@
-/* eslint-disable @next/next/no-img-element */
 "use client";
 
 import { ArrowDown, ArrowUp, GripVertical, ImagePlus, Loader2, Trash2, Upload } from "lucide-react";
 import { useRef, useState } from "react";
 import { useLanguage } from "@/components/language-provider";
+import { ResilientMediaImage } from "@/components/ui/resilient-media-image";
 import { StatusBanner } from "@/components/ui/status-banner";
 import { withBasePath } from "@/lib/base-path.mjs";
-import { getPluginMediaCopy } from "@/lib/i18n/plugin-media";
+import { getPluginMediaCopy, resolveMediaUploadErrorMessage } from "@/lib/i18n/plugin-media";
 import {
   MAX_ALT_TEXT_CODE_POINTS,
   MAX_MEDIA_IMAGE_BYTES,
@@ -55,11 +55,6 @@ export function PluginMediaManager({
   const [coverDragOver, setCoverDragOver] = useState(false);
   const [shotsDragOver, setShotsDragOver] = useState(false);
   const [draggingShotIndex, setDraggingShotIndex] = useState<number | null>(null);
-  const [failedImageUrls, setFailedImageUrls] = useState<Record<string, true>>({});
-
-  const markImageFailed = (url: string) => {
-    setFailedImageUrls((prev) => (prev[url] ? prev : { ...prev, [url]: true }));
-  };
 
   const coverInputRef = useRef<HTMLInputElement | null>(null);
   const shotsInputRef = useRef<HTMLInputElement | null>(null);
@@ -91,7 +86,7 @@ export function PluginMediaManager({
     });
     const payload = (await response.json().catch(() => ({}))) as UploadApiResponse;
     if (!response.ok || !payload.ok || !payload.media) {
-      setErrorMessage(payload.error?.message || mediaCopy.uploadFailedError);
+      setErrorMessage(resolveMediaUploadErrorMessage(mediaCopy, payload.error?.code));
       return null;
     }
 
@@ -231,7 +226,7 @@ export function PluginMediaManager({
           tone="error"
           className="p-3 text-xs"
           onDismiss={() => setErrorMessage(null)}
-          dismissLabel={mediaCopy.closeLightboxLabel}
+          dismissLabel={mediaCopy.dismissErrorLabel}
         >
           <span>{errorMessage}</span>
         </StatusBanner>
@@ -286,21 +281,16 @@ export function PluginMediaManager({
         {value.cover ? (
           <div className="space-y-2 rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] p-3">
             <div className="aspect-video w-full max-w-sm overflow-hidden rounded-lg border border-[var(--tb-border)] bg-white">
-              {failedImageUrls[value.cover.url] ? (
-                <div className="flex h-full w-full flex-col items-center justify-center gap-1 bg-[var(--tb-soft)]/40 px-3 text-center text-[11px] text-[var(--tb-muted)]">
-                  <ImagePlus size={18} className="text-[var(--tb-muted)]" aria-hidden="true" />
-                  <span className="truncate max-w-full font-mono">{value.cover.mediaId}</span>
-                </div>
-              ) : (
-                <img
-                  src={value.cover.url}
-                  alt={value.cover.altText || mediaCopy.coverHeading}
-                  width={value.cover.width || undefined}
-                  height={value.cover.height || undefined}
-                  onError={() => markImageFailed(value.cover!.url)}
-                  className="h-full w-full object-cover"
-                />
-              )}
+              <ResilientMediaImage
+                src={value.cover.url}
+                alt={value.cover.altText || mediaCopy.coverHeading}
+                width={value.cover.width}
+                height={value.cover.height}
+                allowRetry
+                fallbackMessage={mediaCopy.imageLoadFailedMessage}
+                retryLabel={mediaCopy.retryImageLabel}
+                className="h-full w-full object-cover"
+              />
             </div>
             <input
               type="text"
@@ -409,20 +399,16 @@ export function PluginMediaManager({
                     aria-hidden="true"
                   />
                   <div className="h-14 w-24 overflow-hidden rounded-lg border border-[var(--tb-border)] bg-white">
-                    {failedImageUrls[shot.url] ? (
-                      <div className="flex h-full w-full items-center justify-center bg-[var(--tb-soft)]/40 text-[var(--tb-muted)]">
-                        <ImagePlus size={14} aria-hidden="true" />
-                      </div>
-                    ) : (
-                      <img
-                        src={shot.url}
-                        alt={shot.altText || `Screenshot ${idx + 1}`}
-                        width={shot.width || undefined}
-                        height={shot.height || undefined}
-                        onError={() => markImageFailed(shot.url)}
-                        className="h-full w-full object-cover"
-                      />
-                    )}
+                    <ResilientMediaImage
+                      src={shot.url}
+                      alt={shot.altText || `Screenshot ${idx + 1}`}
+                      width={shot.width}
+                      height={shot.height}
+                      compact
+                      allowRetry
+                      retryLabel={mediaCopy.retryImageLabel}
+                      className="h-full w-full object-cover"
+                    />
                   </div>
                 </div>
 

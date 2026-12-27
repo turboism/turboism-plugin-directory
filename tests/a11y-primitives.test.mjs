@@ -371,3 +371,52 @@ test("submit-wizard.tsx implements semantic stepper, focus management, tablist k
   assert.match(submitWizard, /aria-invalid=\{Boolean\(preflightError\)\}/);
   assert.match(submitWizard, /aria-invalid=\{Boolean\(submitError\)\}/);
 });
+
+test("Pagination primitive and DirectoryBrowser pagination wiring satisfy ARIA, focus, and four-locale copy contracts", () => {
+  const pagination = read("components/ui/pagination.tsx");
+  const browser = read("components/directory-browser.tsx");
+  const provider = read("components/language-provider.tsx");
+  const globalsCss = read("app/globals.css");
+
+  assert.match(pagination, /<nav\s+aria-label=\{labels\.navLabel\}/);
+  assert.match(pagination, /aria-current=\{isActive \? "page" : undefined\}/);
+  assert.match(pagination, /<ChevronLeft[\s\S]*?aria-hidden="true"/);
+  assert.match(pagination, /<ChevronRight[\s\S]*?aria-hidden="true"/);
+  assert.match(pagination, /tb-focus-ring/);
+  assert.match(pagination, /min-h-9/);
+  assert.match(pagination, /min-h-8/);
+  assert.match(pagination, /variant\?: PaginationVariant/);
+
+  assert.match(browser, /from "@\/components\/ui\/pagination"/);
+  assert.match(
+    browser,
+    /paginateDirectoryItems\(sortedPlugins, requestedPage, DIRECTORY_PAGE_SIZE\)/,
+  );
+  const paginationUsages = browser.match(/<Pagination\b/g) ?? [];
+  assert.equal(paginationUsages.length, 2, "Expected top compact and bottom full Pagination bars");
+  assert.match(browser, /variant="compact"/);
+  assert.match(browser, /tb-plugin-card-enter/);
+
+  assert.match(globalsCss, /@keyframes tb-card-fade-up\s*\{/);
+  assert.match(globalsCss, /\.tb-plugin-card-enter\s*\{/);
+  assert.match(
+    globalsCss,
+    /@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{[\s\S]*?\.tb-plugin-card-enter\s*\{\s*animation:\s*none;\s*\}/,
+  );
+
+  for (const key of [
+    "paginationNavLabel",
+    "paginationPrevious",
+    "paginationNext",
+    "paginationPageLabel",
+    "paginationPageStatus",
+    "paginationRangeSummary",
+  ]) {
+    const matches = provider.match(new RegExp(`\\b${key}:`, "g")) ?? [];
+    assert.equal(
+      matches.length,
+      5,
+      `Expected ${key} in Copy type plus all 4 locales (ko, en, zh, ja), found ${matches.length}`,
+    );
+  }
+});

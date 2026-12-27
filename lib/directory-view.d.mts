@@ -20,7 +20,22 @@ export type DirectorySortOption =
   | "rating-asc";
 
 export const CATALOG_LOCALES: readonly CatalogLocale[];
+export const DIRECTORY_PAGE_SIZE: number;
 export const DIRECTORY_SORT_OPTIONS: readonly DirectorySortOption[];
+
+export type PaginationItem = number | "ellipsis";
+
+export interface DirectoryPaginationResult<T> {
+  items: T[];
+  page: number;
+  pageSize: number;
+  totalItems: number;
+  totalPages: number;
+  startItem: number;
+  endItem: number;
+  hasPrevious: boolean;
+  hasNext: boolean;
+}
 
 export interface PluginHostCompatibility {
   turboismApi: string;
@@ -241,6 +256,17 @@ export function collectCubismMinorCounts(
   })[],
 ): CubismMinorCountEntry[];
 export function normalizeDirectorySort(sortBy?: string | null): DirectorySortOption;
+export function normalizeDirectoryPage(rawPage?: string | number | null): number;
+export function paginateDirectoryItems<T>(
+  entries: readonly T[],
+  requestedPage?: string | number | null,
+  pageSize?: number,
+): DirectoryPaginationResult<T>;
+export function buildPaginationItems(
+  currentPage: number,
+  totalPages: number,
+  siblingCount?: number,
+): PaginationItem[];
 export function sortPlugins<
   T extends Pick<PluginEntry, "id" | "name" | "summary" | "localizations"> & {
     publishedAt?: string;

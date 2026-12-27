@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { PERMISSION_TAXONOMY } from "../../lib/permissions/taxonomy.mjs";
 
 const specPath = path.join(process.cwd(), "docs", "openapi", "plugin-directory-v2.openapi.json");
 const spec = JSON.parse(readFileSync(specPath, "utf8"));
@@ -236,6 +237,86 @@ test("docs/plugin-directory-api-v2.md aligns with publish-contract.json and Open
   const readme = readFileSync(path.join(process.cwd(), "README.md"), "utf8");
   assert.doesNotMatch(readme, /honest empty state/i);
   assert.doesNotMatch(readme, /intentionally empty/i);
+});
+
+test("every live app/api/v2 route, rating metric field, and OAuth provider is documented and OpenAPI info.description avoids schema-v3-only wording", () => {
+  const apiDoc = readFileSync(
+    path.join(process.cwd(), "docs", "plugin-directory-api-v2.md"),
+    "utf8",
+  );
+
+  // Recursively discover all live app/api/v2/**/route.ts endpoints
+  const v2ApiRoot = path.join(process.cwd(), "app", "api", "v2");
+  const discoveredRoutes = [];
+  const walkRoutes = (dir, prefix) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const fullPath = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        walkRoutes(fullPath, `${prefix}/${entry.name}`);
+      } else if (entry.isFile() && entry.name === "route.ts") {
+        discoveredRoutes.push(prefix);
+      }
+    }
+  };
+  walkRoutes(v2ApiRoot, "/api/v2");
+  discoveredRoutes.sort();
+
+  assert.ok(discoveredRoutes.length >= 8, "Expected at least 8 live /api/v2 routes");
+  for (const routePath of discoveredRoutes) {
+    assert.ok(
+      apiDoc.includes(`\`${routePath}\``),
+      `docs/plugin-directory-api-v2.md must document live route "${routePath}"`,
+    );
+  }
+
+  for (const token of [
+    "POST /api/v2/metrics/download",
+    "POST /api/v2/metrics/like",
+    "ratingCount",
+    "ratingSum",
+    "ratingAverage",
+    "/api/auth/discord/*",
+    "/api/auth/google/*",
+  ]) {
+    assert.ok(apiDoc.includes(token), `docs/plugin-directory-api-v2.md must document "${token}"`);
+  }
+
+  // OpenAPI info.description must not claim schema-v3-only binding
+  assert.doesNotMatch(
+    spec.info.description,
+    /bound to a schema-v3 plugin descriptor/i,
+    "OpenAPI info.description must not claim releases are bound only to schema-v3",
+  );
+  assert.match(spec.info.description, /Java schema v3[–-]v5/i);
+  assert.match(spec.info.description, /Python schema v2[–-]v5/i);
+});
+
+test("canonical permission taxonomy matches lib/permissions/permission-ids.txt", () => {
+  const rawIds = readFileSync(
+    path.join(process.cwd(), "lib", "permissions", "permission-ids.txt"),
+    "utf8",
+  );
+  const filePermissionIds = rawIds
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0 && !line.startsWith("#"));
+  const taxonomyIds = Object.keys(PERMISSION_TAXONOMY);
+
+  assert.equal(
+    filePermissionIds.length,
+    60,
+    "Expected 60 canonical SDK permissions in permission-ids.txt",
+  );
+  assert.equal(
+    taxonomyIds.length,
+    filePermissionIds.length,
+    "PERMISSION_TAXONOMY count must match lib/permissions/permission-ids.txt",
+  );
+  assert.deepEqual(
+    [...taxonomyIds].sort(),
+    [...filePermissionIds].sort(),
+    "PERMISSION_TAXONOMY keys must match lib/permissions/permission-ids.txt",
+  );
 });
 
 test("lib/i18n/submit-wizard.ts and lib/i18n/submission-errors.ts wizard copy aligns with publish-contract.json across all 4 locales", () => {

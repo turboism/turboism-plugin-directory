@@ -3,7 +3,7 @@
   "info": {
     "title": "Turboism Plugin Directory API",
     "version": "2.0.0",
-    "description": "Plugin Directory v2 contract. Every catalog release is bound to a schema-v3 plugin descriptor; category and ordered tags are release-owned. The signed complete catalog is installation authority and dynamic search is discovery-only."
+    "description": "Plugin Directory v2 contract. Every catalog release is bound to an admitted plugin descriptor (Java schema v3–v5 or Python schema v2–v5); category and ordered tags are release-owned. The signed complete catalog is installation authority and dynamic search is discovery-only."
   },
   "servers": [
     {

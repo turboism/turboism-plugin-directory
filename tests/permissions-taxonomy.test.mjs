@@ -5,6 +5,11 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { comparePluginReleases } from "../lib/directory-view.mjs";
+import { validateParsedCatalog } from "../lib/catalog-v2/catalog.mjs";
+import { validateAndNormalizePythonManifest } from "../lib/catalog-v2/python-manifest.mjs";
+import { OWNERSHIP_FORMAT, OWNERSHIP_SCHEMA_VERSION } from "../lib/submissions/ownership.mjs";
+import { runSubmissionPreflight } from "../lib/submissions/preflight.mjs";
+import { makeCatalog, makePlugin, makeRelease, makeZip } from "./catalog-v2/fixtures.mjs";
 import {
   CANONICAL_PERMISSION_IDS,
   PERMISSION_FILE_READ,
@@ -68,15 +73,18 @@ test("submission scanners and capability-scoring share canonical system permissi
   }
 });
 
-test("all 55 canonical SDK permission IDs and live catalog IDs are classified in taxonomy and localized in ko, en, zh, and ja", () => {
+test("all canonical SDK permission IDs and live catalog IDs are classified in taxonomy and localized in ko, en, zh, and ja", () => {
   const snapshotPath = path.join(REPO_ROOT, "lib/permissions/permission-ids.txt");
   const snapshotIds = parsePermissionIdsText(readFileSync(snapshotPath, "utf8"), snapshotPath);
-  assert.equal(
-    snapshotIds.length,
-    55,
-    `expected 55 canonical SDK permission IDs, got ${snapshotIds.length}`,
+  assert.ok(
+    snapshotIds.length >= 60,
+    `expected at least 60 canonical SDK permission IDs, got ${snapshotIds.length}`,
   );
-  assert.equal(CANONICAL_PERMISSION_IDS.length, 55);
+  assert.equal(
+    CANONICAL_PERMISSION_IDS.length,
+    snapshotIds.length,
+    `expected taxonomy count (${CANONICAL_PERMISSION_IDS.length}) to match snapshot count (${snapshotIds.length})`,
+  );
 
   const titlesSource = readFileSync(path.join(REPO_ROOT, "lib/permissions/titles.mjs"), "utf8");
   const localeTitlesByLocale = extractLocalePermissionTitles(titlesSource);
@@ -321,4 +329,281 @@ test("classifyReleaseDiffPermissions marks added, removed, unchanged, and newly 
       ["turboism.ui.dialog.contribute", "added", "editor_ui"],
     ],
   );
+});
+
+const NEW_CUBISM_PERMISSIONS = Object.freeze([
+  "turboism.cubism.history.intercept",
+  "turboism.cubism.clipboard.intercept",
+  "turboism.cubism.texture-atlas.intercept",
+  "turboism.cubism.export.observe",
+  "turboism.cubism.export.intercept",
+]);
+
+test("newly synced Cubism intercept and export permissions are known, classified as model_data/cubism, and localized", () => {
+  const titlesSource = readFileSync(path.join(REPO_ROOT, "lib/permissions/titles.mjs"), "utf8");
+  const localeTitlesByLocale = extractLocalePermissionTitles(titlesSource);
+
+  for (const id of NEW_CUBISM_PERMISSIONS) {
+    assert.equal(isKnownPermissionId(id), true, `expected ${id} to be known`);
+    assert.deepEqual(classifyPermission(id), {
+      id,
+      riskTier: PERMISSION_RISK_TIERS.MODEL_DATA,
+      isSystem: false,
+      known: true,
+      namespaceKey: "cubism",
+    });
+    for (const locale of REQUIRED_LOCALES) {
+      const title = localeTitlesByLocale[locale].get(id);
+      assert.ok(
+        typeof title === "string" && title.length > 0,
+        `expected localized title in "${locale}" for ${id}`,
+      );
+    }
+  }
+});
+
+test("Python plugin.json validation accepts new Cubism permissions in v2 shorthand and v3-5 object formats while rejecting unknown IDs", () => {
+  const basePythonDescriptor = {
+    id: "com.example.cubism-intercept-py",
+    name: "Cubism Intercept Helper",
+    version: "1.0.0",
+    description: "Uses new Cubism intercept and export permissions.",
+    language: "py",
+    entry: "main.py",
+    turboismApi: "[0.70.0,1.0.0)",
+    environment: { requiresCubism: true },
+    authors: [{ name: "Example Author" }],
+  };
+
+  // v2 string shorthand
+  const v2Result = validateAndNormalizePythonManifest({
+    ...basePythonDescriptor,
+    schemaVersion: 2,
+    permissions: [...NEW_CUBISM_PERMISSIONS],
+  });
+  assert.equal(v2Result.ok, true);
+  assert.deepEqual(v2Result.issues, []);
+  assert.deepEqual(
+    v2Result.normalized.permissions.map((perm) => perm.id),
+    [...NEW_CUBISM_PERMISSIONS],
+  );
+
+  // v3-5 object permissions
+  const v3Result = validateAndNormalizePythonManifest({
+    ...basePythonDescriptor,
+    format: "turboism.plugin.meta",
+    schemaVersion: 3,
+    license: "MIT",
+    category: "modeling",
+    tags: ["cubism"],
+    permissions: NEW_CUBISM_PERMISSIONS.map((id) => ({
+      id,
+      scope: "application",
+      reason: `Need ${id} for editor workflow integration.`,
+    })),
+  });
+  assert.equal(v3Result.ok, true, JSON.stringify(v3Result.issues));
+  assert.deepEqual(v3Result.issues, []);
+  assert.deepEqual(
+    v3Result.normalized.permissions.map((perm) => perm.id),
+    [...NEW_CUBISM_PERMISSIONS],
+  );
+
+  // Misspelled/unknown permission must still be rejected
+  const invalidV2 = validateAndNormalizePythonManifest({
+    ...basePythonDescriptor,
+    schemaVersion: 2,
+    permissions: ["turboism.cubism.history.intercpet"],
+  });
+  assert.ok(
+    invalidV2.issues.some((issue) => /unknown permission id/i.test(issue.message)),
+    `expected unknown permission error, got: ${JSON.stringify(invalidV2.issues)}`,
+  );
+
+  const invalidV3 = validateAndNormalizePythonManifest({
+    ...basePythonDescriptor,
+    schemaVersion: 3,
+    permissions: [
+      {
+        id: "turboism.cubism.clipboard.unknown",
+        scope: "application",
+        reason: "Invalid permission test.",
+      },
+    ],
+  });
+  assert.ok(
+    invalidV3.issues.some((issue) => /unknown permission id/i.test(issue.message)),
+    `expected unknown permission error, got: ${JSON.stringify(invalidV3.issues)}`,
+  );
+});
+
+test("Java submission preflight accepts new Cubism permissions and rejects unknown IDs", () => {
+  const makeJavaJar = (permissions) => {
+    const descriptor = {
+      format: "turboism.plugin.meta",
+      schemaVersion: 3,
+      id: "com.acme.cubism-intercept",
+      version: "1.0.0",
+      name: "Cubism Intercept Plugin",
+      summary: "Intercepts Cubism history, clipboard, texture-atlas, and export operations.",
+      license: "MIT",
+      turboismApi: "[0.70.0,1.0.0)",
+      category: "modeling",
+      tags: ["cubism", "intercept"],
+      environment: { requiresCubism: true, ui: "swing" },
+      entrypoints: ["com.acme.cubismintercept.CubismInterceptPlugin"],
+      authors: [{ name: "Acme" }],
+      permissions,
+      dependencies: [],
+    };
+    return makeZip([
+      { name: "META-INF/MANIFEST.MF", data: "Manifest-Version: 1.0\r\n\r\n" },
+      { name: "META-INF/turboism/plugin.json", data: JSON.stringify(descriptor) },
+      {
+        name: "META-INF/turboism/cubism-versions.json",
+        data: JSON.stringify({
+          format: "turboism.plugin-cubism-versions/v1",
+          plugin: descriptor.id,
+          supportedVersions: ["5.3.00", "5.3.02"],
+        }),
+      },
+      {
+        name: "META-INF/turboism/readme/README.md",
+        data: "# Cubism Intercept Plugin\n\nDocumentation.\n",
+      },
+    ]);
+  };
+
+  const baseCatalog = {
+    format: "turboism.plugin.catalog",
+    schemaVersion: 2,
+    catalogVersion: 1,
+    publishedAt: "2026-09-01T00:00:00Z",
+    plugins: [],
+  };
+  const baseOwnership = {
+    format: OWNERSHIP_FORMAT,
+    schemaVersion: OWNERSHIP_SCHEMA_VERSION,
+    claims: {},
+  };
+
+  const validPermissions = NEW_CUBISM_PERMISSIONS.map((id) => ({
+    id,
+    scope: "application",
+    reason: `Use ${id} hook.`,
+  }));
+  const sharedPreflightInput = {
+    slug: "cubism-intercept",
+    assetFileName: "cubism-intercept-1.0.0.jar",
+    artifactUrl:
+      "https://github.com/acme/cubism-intercept/releases/download/v1.0.0/cubism-intercept-1.0.0.jar",
+    releaseUrl: "https://github.com/acme/cubism-intercept/releases/tag/v1.0.0",
+    sourceRevision: "a".repeat(40),
+    publishedAt: "2026-09-10T10:00:00Z",
+    submitter: { githubId: 12345, login: "acme-dev" },
+    repository: {
+      id: 67890,
+      url: "https://github.com/acme/cubism-intercept",
+      releaseTag: "v1.0.0",
+    },
+    catalog: baseCatalog,
+    ownership: baseOwnership,
+  };
+  const validResult = runSubmissionPreflight({
+    ...sharedPreflightInput,
+    jarPathOrBytes: makeJavaJar(validPermissions),
+  });
+  assert.equal(
+    validResult.ok,
+    true,
+    `expected Java preflight to accept new permissions, got errors: ${JSON.stringify(validResult.errors)}`,
+  );
+
+  const invalidResult = runSubmissionPreflight({
+    ...sharedPreflightInput,
+    jarPathOrBytes: makeJavaJar([
+      {
+        id: "turboism.cubism.texture-atlas.intercpet",
+        scope: "application",
+        reason: "Misspelled permission.",
+      },
+    ]),
+  });
+  assert.equal(invalidResult.ok, false);
+  assert.ok(
+    invalidResult.errors.some((issue) => /unknown permission id/i.test(issue.message)),
+    `expected unknown permission error, got: ${JSON.stringify(invalidResult.errors)}`,
+  );
+});
+
+test("Catalog v2 validation accepts new Cubism permissions and rejects unknown IDs", () => {
+  const validCatalog = makeCatalog({
+    plugins: [
+      makePlugin({
+        id: "dev.turboism.plugin.intercept-test",
+        slug: "intercept-test",
+        releases: [
+          makeRelease({
+            permissions: NEW_CUBISM_PERMISSIONS.map((id) => ({
+              id,
+              scope: "application",
+              reason: `Validate ${id}.`,
+            })),
+          }),
+        ],
+      }),
+    ],
+  });
+  const validResult = validateParsedCatalog(validCatalog);
+  assert.equal(validResult.ok, true, JSON.stringify(validResult.errors));
+
+  const invalidCatalog = structuredClone(validCatalog);
+  invalidCatalog.plugins[0].releases[0].permissions = [
+    {
+      id: "turboism.cubism.export.unknown",
+      scope: "application",
+      reason: "Invalid permission.",
+    },
+  ];
+  const invalidResult = validateParsedCatalog(invalidCatalog);
+  assert.equal(invalidResult.ok, false);
+  assert.ok(
+    invalidResult.errors.some((issue) => /unknown permission id/i.test(issue.message)),
+    `expected unknown permission error, got: ${JSON.stringify(invalidResult.errors)}`,
+  );
+});
+
+test("upstream permission drift workflow is configured and sync-permissions --upstream detects missing IDs", () => {
+  const workflowPath = path.join(REPO_ROOT, ".github/workflows/check-upstream-permissions.yml");
+  const workflow = readFileSync(workflowPath, "utf8");
+  assert.match(workflow, /schedule:/);
+  assert.match(workflow, /workflow_dispatch:/);
+  assert.match(workflow, /repository:\s*turboism\/Turboism/);
+  assert.match(workflow, /node scripts\/sync-permissions\.mjs --upstream\s+/);
+
+  const scriptPath = path.join(REPO_ROOT, "scripts/sync-permissions.mjs");
+  const snapshotPath = path.join(REPO_ROOT, "lib/permissions/permission-ids.txt");
+  const snapshotText = readFileSync(snapshotPath, "utf8");
+  const tempDir = mkdtempSync(path.join(os.tmpdir(), "turboism-perm-upstream-drift-"));
+
+  try {
+    const simulatedLocalSnapshot = path.join(tempDir, "local-missing-one.txt");
+    writeFileSync(
+      simulatedLocalSnapshot,
+      snapshotText.replace("turboism.cubism.history.intercept\n", ""),
+      "utf8",
+    );
+    const driftResult = spawnSync(
+      process.execPath,
+      [scriptPath, "--upstream", snapshotPath, "--snapshot", simulatedLocalSnapshot],
+      { encoding: "utf8" },
+    );
+    assert.notEqual(driftResult.status, 0);
+    assert.match(
+      driftResult.stderr,
+      /Local snapshot is missing 1 upstream SDK permission\(s\): turboism\.cubism\.history\.intercept/,
+    );
+  } finally {
+    rmSync(tempDir, { recursive: true, force: true });
+  }
 });

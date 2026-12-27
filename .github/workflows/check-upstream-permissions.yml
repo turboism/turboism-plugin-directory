@@ -1,0 +1,61 @@
+name: Check Upstream SDK Permissions
+
+on:
+  schedule:
+    - cron: "0 6 * * *"
+  workflow_dispatch:
+    inputs:
+      upstream_ref:
+        description: "Git ref in turboism/Turboism to compare against"
+        required: false
+        default: "main"
+        type: string
+  workflow_call:
+    inputs:
+      upstream_ref:
+        description: "Git ref in turboism/Turboism to compare against"
+        required: false
+        default: "main"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-upstream-permissions-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check-upstream-permissions:
+    name: Compare canonical permissions with upstream Turboism SDK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out plugin directory
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Check out upstream Turboism permission vocabulary
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.0.2
+        with:
+          repository: turboism/Turboism
+          ref: ${{ inputs.upstream_ref || 'main' }}
+          path: upstream-turboism
+          fetch-depth: 1
+          sparse-checkout: sdk/src/main/resources/dev/turboism/sdk/permission/permission-ids.txt
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Set up Node 22
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.1.0
+        with:
+          node-version: "22"
+
+      - name: Verify permission vocabulary alignment with upstream SDK
+        run: |
+          set -euo pipefail
+          if ! node scripts/sync-permissions.mjs --upstream upstream-turboism; then
+            echo "::error::Canonical permission vocabulary drifted from turboism/Turboism. Sync with: npm run sync:permissions -- --upstream ../Turboism (then update lib/permissions/taxonomy.mjs and lib/permissions/titles.mjs)."
+            exit 1
+          fi

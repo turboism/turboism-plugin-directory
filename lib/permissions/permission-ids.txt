@@ -37,8 +37,13 @@ turboism.cubism.mesh.read
 turboism.cubism.mesh.automesh.contribute
 turboism.cubism.model.observe
 turboism.cubism.model.intercept
+turboism.cubism.history.intercept
+turboism.cubism.clipboard.intercept
+turboism.cubism.texture-atlas.intercept
 turboism.cubism.backup.observe
 turboism.cubism.backup.intercept
+turboism.cubism.export.observe
+turboism.cubism.export.intercept
 turboism.cubism.selection.observe
 turboism.ui.scene-table.observe
 turboism.cubism.log.observe

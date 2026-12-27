@@ -1,7 +1,7 @@
 "use client";
 
 import { AlertCircle, LogIn, RotateCcw } from "lucide-react";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import { useLanguage, type AuthCopy } from "@/components/language-provider";
 import { StatusBanner } from "@/components/ui/status-banner";
 import {
@@ -34,6 +34,7 @@ export interface OAuthErrorBannerProps {
   returnPath: string;
   session: AuthSessionState | null;
   onOpenSignInModal: (trigger: HTMLButtonElement | null) => void;
+  returnFocusRef?: RefObject<HTMLElement | null>;
 }
 
 function resolveLocalizedOAuthErrorMessage(
@@ -136,6 +137,7 @@ export function OAuthErrorBanner({
   returnPath,
   session,
   onOpenSignInModal,
+  returnFocusRef,
 }: OAuthErrorBannerProps) {
   const { copy } = useLanguage();
   const snapshot = useSyncExternalStore(
@@ -185,6 +187,7 @@ export function OAuthErrorBanner({
         tone="error"
         onDismiss={() => setDismissed(true)}
         dismissLabel={copy.auth.oauthErrorDismiss}
+        returnFocusRef={returnFocusRef}
         data-oauth-error={activeError.code}
       >
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">

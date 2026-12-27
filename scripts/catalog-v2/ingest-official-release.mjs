@@ -2153,64 +2153,6 @@ async function mainVerifyProduction(argv) {
 }
 
 // ---------------------------------------------------------------------------
-// migrate-artifact-urls: produce the next signed-generation input with combined release URLs
-// ---------------------------------------------------------------------------
-
-export async function mainMigrateArtifactUrls(argv) {
-  const flags = parseFlags(argv, { strings: ["catalog", "target-tag", "repo", "out", "version"] });
-  const catalogPath = requireFlag(flags, "catalog");
-  const targetTag = flags["target-tag"] ?? "plugins-0.67.0";
-  const repo = flags["repo"] ?? DEFAULT_PUBLIC_REPO;
-  const targetVersion = flags["version"] ?? "0.67.0";
-  const outPath = flags["out"] ?? catalogPath;
-  const [owner, repository] = repo.split("/");
-
-  const sourceBytes = readBoundedFile(catalogPath, 5 * 1024 * 1024, "source catalog");
-  const validated = validateCatalogBytes(sourceBytes);
-  if (!validated.ok) {
-    fail(`source catalog is not a valid v2 catalog: ${validated.errors[0]?.message}`);
-  }
-  const current = validated.catalog;
-  const migratedPlugins = structuredClone(current.plugins);
-  let migratedCount = 0;
-
-  for (const plugin of migratedPlugins) {
-    for (const release of plugin.releases) {
-      if (targetVersion === null || release.version === targetVersion) {
-        const expectedReleaseUrl = `https://github.com/${owner}/${repository}/releases/tag/${targetTag}`;
-        const expectedArtifactUrl = `https://github.com/${owner}/${repository}/releases/download/${targetTag}/${release.artifact.fileName}`;
-        if (release.releaseUrl !== expectedReleaseUrl || release.artifact.url !== expectedArtifactUrl) {
-          release.releaseUrl = expectedReleaseUrl;
-          release.artifact.url = expectedArtifactUrl;
-          migratedCount++;
-        }
-      }
-    }
-  }
-
-  if (migratedCount === 0) {
-    console.log("migrate-artifact-urls: no entries required URL migration");
-    return;
-  }
-
-  const now = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
-  const publishedAt = [current.publishedAt, now].sort().at(-1);
-  const bumpedCatalog = {
-    ...current,
-    catalogVersion: current.catalogVersion + 1,
-    publishedAt,
-    plugins: migratedPlugins,
-  };
-  const canonicalBytes = Buffer.from(stringifyCanonical(bumpedCatalog, "catalog"), "utf8");
-  const check = validateCatalogBytes(canonicalBytes);
-  if (!check.ok) {
-    fail(`migrated catalog failed validation: ${check.errors[0]?.message}`);
-  }
-  writeFileAtomic(outPath, canonicalBytes);
-  console.log(`migrate-artifact-urls: migrated ${migratedCount} release URL(s) to ${targetTag}; catalogVersion ${current.catalogVersion} -> ${bumpedCatalog.catalogVersion}; wrote ${outPath}`);
-}
-
-// ---------------------------------------------------------------------------
 // CLI dispatch
 // ---------------------------------------------------------------------------
 
@@ -2229,8 +2171,6 @@ subcommands:
   ingest           --catalog <file> --bundle <file> --releases <file> [--out <file>]
   hydrate          --catalog <file> [--bundle <file>] --dir <dir> --manifest-out <file>
                    [--asset-base <url>]
-  migrate-artifact-urls --catalog <file> [--target-tag <tag>] [--repo <owner/repo>]
-                        [--version <version>] [--out <file>]
   verify-production --base-url <provider-origin> --keys <allowlist.json>
                     [--max-redirects <0..5>]`;
 
@@ -2255,9 +2195,6 @@ async function main() {
         break;
       case "hydrate":
         await mainHydrate(args);
-        break;
-      case "migrate-artifact-urls":
-        await mainMigrateArtifactUrls(args);
         break;
       case "verify-production":
         await mainVerifyProduction(args);

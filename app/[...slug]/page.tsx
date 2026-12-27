@@ -11,7 +11,11 @@ import {
   getThirdPartyOwnerSlugParams,
 } from "@/lib/directory";
 import { loadFrameworkChannelHeads } from "@/lib/framework-channels.mjs";
-import { loadPluginMetrics, prefetchPluginMetrics } from "@/lib/storage/neon-store.mjs";
+import {
+  loadPluginMetrics,
+  prefetchPluginMedia,
+  prefetchPluginMetrics,
+} from "@/lib/storage/neon-store.mjs";
 import { resolvePluginPublicRoutePath } from "@/lib/submissions/slug-namespace.mjs";
 import {
   BASE_PATH,
@@ -103,6 +107,7 @@ export async function generateMetadata({
 export default async function PluginDetailPage({ params }: { params: Promise<PluginRouteParams> }) {
   const frameworkChannelsPromise = loadFrameworkChannelHeads();
   prefetchPluginMetrics();
+  prefetchPluginMedia();
   const { slug } = await params;
   const segments = Array.isArray(slug) ? slug : [];
   const detail = await resolveDetail(segments);

@@ -164,6 +164,8 @@ export function loadPluginMediaBlob(
   options?: NeonStoreOptions,
 ): Promise<LoadedMediaBlob | null>;
 
+export function prefetchPluginMedia(options?: NeonStoreOptions): void;
+
 export function loadPluginMedia(
   pluginId: string,
   options?: NeonStoreOptions,

@@ -39,7 +39,43 @@ export function fetchGitHubStars(options?: {
   endpoints?: readonly string[];
   timeoutMs?: number;
 }): Promise<number | null>;
+export interface GitHubStarLabels {
+  githubLabel?: string;
+  githubTitle?: string;
+  githubStarSingular?: string;
+  githubStarPlural?: string;
+  githubStarsTitle?: string;
+}
+
+export interface FormattedGitHubStarCopy {
+  formatted: string;
+  exact: string;
+  suffix: string;
+  title: string;
+}
+
+export interface AttachGitHubStarsOptions extends LoadGitHubStarsOptions {
+  locale?: string;
+  labels?: GitHubStarLabels;
+  labelsByLocale?: Record<string, GitHubStarLabels>;
+  getLocale?: (link: Element) => string | null | undefined;
+}
+
+export const DEFAULT_GITHUB_STAR_LABELS: Required<GitHubStarLabels>;
+
 export function loadGitHubStars(options?: LoadGitHubStarsOptions): Promise<number | null>;
-export function applyGitHubStarsToLink(link: Element, count: number): void;
-export function attachGitHubStars(root: Element, options?: LoadGitHubStarsOptions): () => void;
-export function githubStarsStaticScript(): string;
+export function formatGitHubStarCopy(
+  count: number | null,
+  labels?: GitHubStarLabels,
+  locale?: string,
+): FormattedGitHubStarCopy;
+export function applyGitHubStarsToLink(
+  link: Element,
+  count: number,
+  labels?: GitHubStarLabels,
+  locale?: string,
+): void;
+export function attachGitHubStars(root: Element, options?: AttachGitHubStarsOptions): () => void;
+export function githubStarsStaticScript(
+  labelsByLocale?: Record<string, GitHubStarLabels> | null,
+): string;

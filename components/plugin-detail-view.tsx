@@ -355,6 +355,8 @@ export function PluginDetailView({
     });
   }, [plugin.id]);
   const [protocolHintVisible, setProtocolHintVisible] = useState(false);
+  const protocolLinkRef = useRef<HTMLAnchorElement | null>(null);
+  const likeButtonRef = useRef<HTMLButtonElement | null>(null);
   const protocolUri = useMemo(() => buildTurboismPluginUri(plugin.id), [plugin.id]);
 
   const handleDetailToggleLike = useCallback(async () => {
@@ -646,6 +648,7 @@ export function PluginDetailView({
           </a>
           {protocolUri && (
             <a
+              ref={protocolLinkRef}
               href={protocolUri}
               onClick={() => setProtocolHintVisible(true)}
               className="inline-flex items-center gap-2 rounded-full border border-[var(--tb-border)] bg-white text-[var(--tb-ink)] px-5 py-2.5 text-sm font-medium hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)] transition-colors"
@@ -707,6 +710,7 @@ export function PluginDetailView({
             </span>
           </span>
           <PluginLikeButton
+            ref={likeButtonRef}
             actionLabel={copy.likePluginLabel.replace("{name}", localized.name)}
             formattedLikes={formattedLikes}
             liked={liked}
@@ -716,59 +720,49 @@ export function PluginDetailView({
           />
         </div>
         {protocolUri && protocolHintVisible && (
-          <div
-            role="status"
-            aria-live="polite"
-            className="mb-6 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--tb-border)] bg-[var(--tb-soft)]/70 px-4 py-2.5 text-xs text-[var(--tb-ink)]"
-          >
-            <span>{copy.openInTurboismHint}</span>
-            <div className="flex items-center gap-3 shrink-0">
+          <StatusBanner
+            tone="info"
+            density="compact"
+            onDismiss={() => setProtocolHintVisible(false)}
+            dismissLabel={copy.dismissProtocolHint}
+            returnFocusRef={protocolLinkRef}
+            className="mb-6 rounded-xl px-4 py-2.5"
+            actions={
               <a
                 href={buildTurboismHomeUrl(language)}
                 target="_blank"
                 rel="noreferrer"
-                className="font-semibold text-[var(--tb-violet)] underline underline-offset-2 hover:text-[var(--tb-deep)]"
+                className="tb-focus-ring rounded-sm font-semibold text-[var(--tb-violet)] underline underline-offset-2 hover:text-[var(--tb-deep)]"
               >
                 {copy.installTurboismLink}
               </a>
-              <button
-                type="button"
-                onClick={() => setProtocolHintVisible(false)}
-                aria-label={copy.dismissHint}
-                className="rounded p-0.5 text-[var(--tb-muted)] hover:bg-white hover:text-[var(--tb-ink)] cursor-pointer"
-              >
-                <X size={14} />
-              </button>
-            </div>
-          </div>
+            }
+          >
+            <span>{copy.openInTurboismHint}</span>
+          </StatusBanner>
         )}
         {!protocolHintVisible && <div className="mb-4" aria-hidden="true" />}
         {likeError && (
-          <div
-            role="status"
-            aria-live="polite"
-            className="-mt-4 mb-8 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs text-rose-800"
-          >
-            <span>{copy.likeToggleFailed}</span>
-            <div className="flex items-center gap-2 shrink-0">
+          <StatusBanner
+            tone="error"
+            density="compact"
+            onDismiss={() => setLikeError(false)}
+            dismissLabel={copy.dismissLikeError}
+            returnFocusRef={likeButtonRef}
+            className="-mt-4 mb-8 rounded-xl px-4 py-2.5"
+            actions={
               <button
                 type="button"
                 onClick={() => void handleDetailToggleLike()}
                 disabled={liking}
-                className="font-semibold underline underline-offset-2 hover:text-rose-950 cursor-pointer disabled:opacity-60"
+                className="tb-focus-ring rounded-sm font-semibold underline underline-offset-2 hover:text-rose-950 cursor-pointer disabled:opacity-60"
               >
                 {copy.retryAction}
               </button>
-              <button
-                type="button"
-                onClick={() => setLikeError(false)}
-                aria-label={copy.dismissHint}
-                className="rounded p-0.5 text-rose-700 hover:bg-rose-100 hover:text-rose-950 cursor-pointer"
-              >
-                <X size={14} />
-              </button>
-            </div>
-          </div>
+            }
+          >
+            <span>{copy.likeToggleFailed}</span>
+          </StatusBanner>
         )}
 
         {compareOpen && releaseDiff && activeRelease && recommendedRelease && (

@@ -34,15 +34,18 @@ A client MUST NOT install a JAR using only data returned by the dynamic discover
 
 ### Non-goals
 
-- Uploading JARs to this service.
-- User accounts, ratings, download counts, recommendations, or self-service publication.
+The read-only signed catalog API v2 contract itself does not cover:
+
+- Unreviewed direct artifact publishing or bypassing the curated PR and signing pipeline.
 - Arbitrary repository federation.
 - Dependency resolution by the service.
 - Silent installation or automatic updates.
 - `.tplugin` assets.
 - V1 compatibility, downgrade, cache conversion, or dual-protocol clients.
 
-JARs are hosted on an approved public release host. The initial approved host is GitHub Releases.
+Companion web and API endpoints on the same deployment — such as the curated submission wizard (`/plugins/submit`), chunked staging upload (`/api/submissions/upload-chunk`), GitHub OAuth session handling (`/api/auth/session`), plugin media upload (`/api/media/upload`), and download/like telemetry (`/api/v2/metrics`) — operate alongside this contract and never bypass signed catalog verification for client installations.
+
+Published artifacts are hosted on an approved public release host (initially GitHub Releases, including immutable directory-hosted releases staged by the submission workflow).
 
 ## 3. Endpoints and representations
 
@@ -52,13 +55,21 @@ JARs are hosted on an approved public release host. The initial approved host is
 | `GET` / `HEAD` | `/api/v2/catalog.json.sig` | Detached-signature envelope      | Authoritative verifier input               |
 | `GET` / `HEAD` | `/api/v2/plugins`          | Filtered and paginated discovery | Display/discovery only                     |
 
-All endpoints:
+All three catalog and discovery endpoints above:
 
 - MUST use HTTPS in production;
 - MUST be anonymously readable;
 - MUST return UTF-8 JSON;
 - MUST emit `ETag` and honor `If-None-Match` with `304 Not Modified`;
 - MUST reject unsupported methods rather than mutate state.
+
+### Companion telemetry endpoint
+
+| Method            | Path              | Purpose                                   | Trust use                  |
+| ----------------- | ----------------- | ----------------------------------------- | -------------------------- |
+| `GET` / `OPTIONS` | `/api/v2/metrics` | Public download and like metrics snapshot | Display and telemetry only |
+
+`GET /api/v2/metrics` returns aggregated download and like counts (and, when an authenticated session cookie, `X-Turboism-Client-Id` header, or visitor cookie is present, actor-specific liked plugin IDs) as UTF-8 `application/json`. It uses short-lived cache headers (`public, s-maxage=30, stale-while-revalidate=60`, `Vary: Cookie, X-Turboism-Client-Id`) rather than catalog `ETag` revalidation and is strictly display/telemetry data, never installation authority.
 
 Catalog clients send:
 
@@ -251,6 +262,7 @@ Permissions normalize omitted descriptor scope to `application`; catalog reasons
 | `turboismApi`   |         one | unset          | strict version                                       |
 | `cubismVersion` |         one | unset          | exact Editor release                                 |
 | `platform`      |    repeated | all            | currently windows-x64                                |
+| `runtime`       |    repeated | all            | java / python                                        |
 | `locale`        |         one | en             | en / zh-Hans / zh-Hant / ja / ko                     |
 | `sort`          |         one | published-desc | published-desc / updated-desc / name-asc / name-desc |
 | `page`          |         one | 1              | integer >= 1                                         |
@@ -263,7 +275,7 @@ The service normalizes text with Unicode NFKC and locale-independent lowercase. 
 Release selection is deterministic:
 
 1. start with active releases;
-2. apply channel, Turboism API, exact Cubism Editor release, platform, category, and tag filters;
+2. apply channel, Turboism API, exact Cubism Editor release, platform, runtime, category, and tag filters;
 3. apply `q` to plugin ID/slug/localized name/summary and to each candidate release's category/tags;
 4. select the highest matching strict version;
 5. filter and sort plugins before pagination.

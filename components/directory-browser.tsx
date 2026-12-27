@@ -1427,6 +1427,8 @@ function PluginCard({
   const formattedLikes = formatMetricCount(metric.likes);
   const protocolUri = buildTurboismPluginUri(plugin.id);
   const [protocolHintVisible, setProtocolHintVisible] = useState(false);
+  const protocolLinkRef = useRef<HTMLAnchorElement | null>(null);
+  const likeButtonRef = useRef<HTMLButtonElement | null>(null);
 
   return (
     <article
@@ -1535,6 +1537,7 @@ function PluginCard({
             </span>
           </span>
           <PluginLikeButton
+            ref={likeButtonRef}
             actionLabel={copy.likePluginLabel.replace("{name}", localized.name)}
             formattedLikes={formattedLikes}
             liked={liked}
@@ -1556,6 +1559,7 @@ function PluginCard({
           </a>
           {protocolUri && (
             <a
+              ref={protocolLinkRef}
               href={protocolUri}
               onClick={() => setProtocolHintVisible(true)}
               className="inline-flex items-center gap-1 rounded-full border border-[var(--tb-border)] bg-white text-[var(--tb-ink)] px-3 py-1.5 text-xs font-medium hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)] transition-colors whitespace-nowrap shrink-0"
@@ -1567,58 +1571,48 @@ function PluginCard({
         </div>
       </div>
       {protocolUri && protocolHintVisible && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--tb-border)] bg-[var(--tb-soft)]/70 px-3 py-2 text-[11px] text-[var(--tb-ink)]"
-        >
-          <span>{copy.openInTurboismHint}</span>
-          <div className="flex items-center gap-2 shrink-0">
+        <StatusBanner
+          tone="info"
+          density="compact"
+          onDismiss={() => setProtocolHintVisible(false)}
+          dismissLabel={copy.dismissProtocolHint}
+          returnFocusRef={protocolLinkRef}
+          className="mt-3 text-[11px]"
+          actions={
             <a
               href={buildTurboismHomeUrl(language)}
               target="_blank"
               rel="noreferrer"
-              className="font-semibold text-[var(--tb-violet)] underline underline-offset-2 hover:text-[var(--tb-deep)]"
+              className="tb-focus-ring rounded-sm font-semibold text-[var(--tb-violet)] underline underline-offset-2 hover:text-[var(--tb-deep)]"
             >
               {copy.installTurboismLink}
             </a>
-            <button
-              type="button"
-              onClick={() => setProtocolHintVisible(false)}
-              aria-label={copy.dismissHint}
-              className="rounded p-0.5 text-[var(--tb-muted)] hover:bg-white hover:text-[var(--tb-ink)] cursor-pointer"
-            >
-              <X size={12} aria-hidden="true" />
-            </button>
-          </div>
-        </div>
+          }
+        >
+          <span>{copy.openInTurboismHint}</span>
+        </StatusBanner>
       )}
       {likeError && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="mt-3 flex items-center justify-between gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800"
-        >
-          <span>{copy.likeToggleFailed}</span>
-          <div className="flex items-center gap-1.5 shrink-0">
+        <StatusBanner
+          tone="error"
+          density="compact"
+          onDismiss={() => onDismissLikeError?.(plugin.id)}
+          dismissLabel={copy.dismissLikeError}
+          returnFocusRef={likeButtonRef}
+          className="mt-3"
+          actions={
             <button
               type="button"
               onClick={() => onToggleLike?.(plugin.id)}
               disabled={liking}
-              className="font-semibold underline underline-offset-2 hover:text-rose-950 cursor-pointer disabled:opacity-60"
+              className="tb-focus-ring rounded-sm font-semibold underline underline-offset-2 hover:text-rose-950 cursor-pointer disabled:opacity-60"
             >
               {copy.retryAction}
             </button>
-            <button
-              type="button"
-              onClick={() => onDismissLikeError?.(plugin.id)}
-              aria-label={copy.dismissHint}
-              className="rounded p-0.5 text-rose-700 hover:bg-rose-100 hover:text-rose-950 cursor-pointer"
-            >
-              <X size={13} />
-            </button>
-          </div>
-        </div>
+          }
+        >
+          <span>{copy.likeToggleFailed}</span>
+        </StatusBanner>
       )}
     </article>
   );

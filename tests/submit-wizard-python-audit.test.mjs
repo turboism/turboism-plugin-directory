@@ -179,6 +179,12 @@ function loadStep2PreflightAndSubmit(getActiveCopy, getActiveLocale, i18nModules
         MAX_TOTAL_UPLOAD_BYTES: 128 * 1024 * 1024,
       };
     }
+    if (id === "@/lib/submissions/submit-wizard-state") {
+      return {
+        createInitialSubmitWizardState: () => ({}),
+        submitWizardReducer: (s) => s,
+      };
+    }
     if (id === "@/lib/submissions/chunk-constants.mjs") {
       return {
         CHUNK_BYTE_SIZE: 1024,

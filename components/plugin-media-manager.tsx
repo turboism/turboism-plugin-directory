@@ -55,6 +55,11 @@ export function PluginMediaManager({
   const [coverDragOver, setCoverDragOver] = useState(false);
   const [shotsDragOver, setShotsDragOver] = useState(false);
   const [draggingShotIndex, setDraggingShotIndex] = useState<number | null>(null);
+  const [failedImageUrls, setFailedImageUrls] = useState<Record<string, true>>({});
+
+  const markImageFailed = (url: string) => {
+    setFailedImageUrls((prev) => (prev[url] ? prev : { ...prev, [url]: true }));
+  };
 
   const coverInputRef = useRef<HTMLInputElement | null>(null);
   const shotsInputRef = useRef<HTMLInputElement | null>(null);
@@ -281,13 +286,21 @@ export function PluginMediaManager({
         {value.cover ? (
           <div className="space-y-2 rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] p-3">
             <div className="aspect-video w-full max-w-sm overflow-hidden rounded-lg border border-[var(--tb-border)] bg-white">
-              <img
-                src={value.cover.url}
-                alt={value.cover.altText || mediaCopy.coverHeading}
-                width={value.cover.width}
-                height={value.cover.height}
-                className="h-full w-full object-cover"
-              />
+              {failedImageUrls[value.cover.url] ? (
+                <div className="flex h-full w-full flex-col items-center justify-center gap-1 bg-[var(--tb-soft)]/40 px-3 text-center text-[11px] text-[var(--tb-muted)]">
+                  <ImagePlus size={18} className="text-[var(--tb-muted)]" aria-hidden="true" />
+                  <span className="truncate max-w-full font-mono">{value.cover.mediaId}</span>
+                </div>
+              ) : (
+                <img
+                  src={value.cover.url}
+                  alt={value.cover.altText || mediaCopy.coverHeading}
+                  width={value.cover.width || undefined}
+                  height={value.cover.height || undefined}
+                  onError={() => markImageFailed(value.cover!.url)}
+                  className="h-full w-full object-cover"
+                />
+              )}
             </div>
             <input
               type="text"
@@ -396,13 +409,20 @@ export function PluginMediaManager({
                     aria-hidden="true"
                   />
                   <div className="h-14 w-24 overflow-hidden rounded-lg border border-[var(--tb-border)] bg-white">
-                    <img
-                      src={shot.url}
-                      alt={shot.altText || `Screenshot ${idx + 1}`}
-                      width={shot.width}
-                      height={shot.height}
-                      className="h-full w-full object-cover"
-                    />
+                    {failedImageUrls[shot.url] ? (
+                      <div className="flex h-full w-full items-center justify-center bg-[var(--tb-soft)]/40 text-[var(--tb-muted)]">
+                        <ImagePlus size={14} aria-hidden="true" />
+                      </div>
+                    ) : (
+                      <img
+                        src={shot.url}
+                        alt={shot.altText || `Screenshot ${idx + 1}`}
+                        width={shot.width || undefined}
+                        height={shot.height || undefined}
+                        onError={() => markImageFailed(shot.url)}
+                        className="h-full w-full object-cover"
+                      />
+                    )}
                   </div>
                 </div>
 

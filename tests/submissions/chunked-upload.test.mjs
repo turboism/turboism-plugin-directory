@@ -1066,6 +1066,11 @@ test("overrides draft persistence: saves/restores text-only metadata fields, cle
       ja: "日本語の概要",
       ko: "한국어 요약",
     },
+    mediaManifest: {
+      cover: null,
+      screenshots: [],
+    },
+    changelogInput: "",
   };
 
   saveSubmitOverridesDraft(sampleDraft, { storage });

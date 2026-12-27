@@ -12,6 +12,38 @@ test("shared two-color focus utility is defined in app/globals.css without editi
   assert.doesNotMatch(globalsCss, /outline-transparent/);
 });
 
+test("search field defines native two-color and forced-colors focus outline and clear button adopts tb-focus-ring", () => {
+  const globalsCss = read("app/globals.css");
+  const browser = read("components/directory-browser.tsx");
+
+  assert.doesNotMatch(globalsCss, /\.tb-search-field\s+input:focus\s*\{/);
+  assert.match(
+    globalsCss,
+    /\.tb-search-field:focus-within\s*\{[^}]*outline:\s*2px solid var\(--tb-violet\);[^}]*outline-offset:\s*2px;[^}]*box-shadow:\s*0 0 0 2px var\(--tb-paper\);/s,
+  );
+  assert.match(
+    globalsCss,
+    /\.tb-search-field:focus-within\s*>\s*input:focus-visible\s*\{\s*outline:\s*none;\s*\}/,
+  );
+  assert.match(
+    globalsCss,
+    /@media\s*\(forced-colors:\s*active\)\s*\{[\s\S]*?\.tb-search-field:focus-within\s*\{[^}]*outline:\s*2px solid Highlight;[^}]*outline-offset:\s*2px;/,
+  );
+  assert.doesNotMatch(globalsCss, /outline-transparent/);
+
+  assert.doesNotMatch(browser, /focus-within:ring-\[var\(--tb-violet\)\]\/10/);
+
+  const searchFieldMatch = browser.match(/<label className="tb-search-field[\s\S]*?<\/label>/);
+  assert.ok(searchFieldMatch, "Expected .tb-search-field <label> block in directory-browser.tsx");
+  const searchField = searchFieldMatch[0];
+  assert.doesNotMatch(searchField, /\boutline-none\b/);
+  assert.match(
+    searchField,
+    /onClick=\{clearSearchQuery\}[\s\S]*?className="[^"]*tb-focus-ring[^"]*"/,
+  );
+  assert.doesNotMatch(searchField, /focus-visible:outline-none/);
+});
+
 test("StatusBanner, LiveRegion, and IconButton primitives satisfy WCAG 2.2 ARIA and target size contracts", () => {
   const statusBanner = read("components/ui/status-banner.tsx");
   assert.match(statusBanner, /tone === "error" \? "alert" : "status"/);

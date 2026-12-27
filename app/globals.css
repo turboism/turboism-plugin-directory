@@ -22,9 +22,31 @@
   box-shadow: 0 0 0 2px var(--tb-paper);
 }
 
-/* The search pill renders its own focus state, so the input must not draw a second box. */
-.tb-search-field input:focus {
+/* The search pill renders a unified focus outline, avoiding a duplicate box on the inner input. */
+.tb-search-field:focus-within {
+  outline: 2px solid var(--tb-violet);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--tb-paper);
+}
+
+.tb-search-field:focus-within:has(> button:focus-visible) {
   outline: none;
+  box-shadow: none;
+}
+
+.tb-search-field:focus-within > input:focus-visible {
+  outline: none;
+}
+
+@media (forced-colors: active) {
+  .tb-search-field:focus-within {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+
+  .tb-search-field:focus-within:has(> button:focus-visible) {
+    outline: none;
+  }
 }
 
 .tb-directory-main > section {

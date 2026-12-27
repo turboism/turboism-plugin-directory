@@ -43,7 +43,7 @@ The read-only signed catalog API v2 contract itself does not cover:
 - `.tplugin` assets.
 - V1 compatibility, downgrade, cache conversion, or dual-protocol clients.
 
-Companion web and API endpoints on the same deployment — such as the curated submission wizard (`/plugins/submit`), chunked staging upload (`/api/submissions/upload-chunk`), GitHub OAuth session handling (`/api/auth/session`), plugin media upload (`/api/media/upload`), and download/like telemetry (`/api/v2/metrics`) — operate alongside this contract and never bypass signed catalog verification for client installations.
+Companion web and API endpoints on the same deployment — such as the curated submission wizard (`/plugins/submit`), chunked staging upload (`/api/submissions/upload-chunk`), GitHub/Discord/Google OAuth sign-in and session handling (`/api/auth/github/*`, `/api/auth/discord/*`, `/api/auth/google/*`, `/api/auth/session`, `/api/auth/logout`), plugin media upload (`/api/media/upload`), versioned plugin reviews and author replies (`/api/v2/reviews`, `/api/v2/reviews/reply`), and download/like/rating telemetry (`/api/v2/metrics`, `/api/v2/metrics/download`, `/api/v2/metrics/like`) — operate alongside this contract and never bypass signed catalog verification for client installations.
 
 Published artifacts are hosted on an approved public release host (initially GitHub Releases, including immutable directory-hosted releases staged by the submission workflow).
 
@@ -63,13 +63,21 @@ All three catalog and discovery endpoints above:
 - MUST emit `ETag` and honor `If-None-Match` with `304 Not Modified`;
 - MUST reject unsupported methods rather than mutate state.
 
-### Companion telemetry endpoint
+### Companion telemetry, review, and authentication endpoints
 
-| Method            | Path              | Purpose                                   | Trust use                  |
-| ----------------- | ----------------- | ----------------------------------------- | -------------------------- |
-| `GET` / `OPTIONS` | `/api/v2/metrics` | Public download and like metrics snapshot | Display and telemetry only |
+| Method                                        | Path                       | Purpose                                                     | Trust use                  |
+| --------------------------------------------- | -------------------------- | ----------------------------------------------------------- | -------------------------- |
+| `GET` / `OPTIONS`                             | `/api/v2/metrics`          | Public download, like, and rating aggregation snapshot      | Display and telemetry only |
+| `POST` / `OPTIONS`                            | `/api/v2/metrics/download` | Record a plugin download telemetry event                    | Telemetry only             |
+| `POST` / `OPTIONS`                            | `/api/v2/metrics/like`     | Toggle actor-specific plugin like state                     | Display and telemetry only |
+| `GET` / `POST` / `PUT` / `DELETE` / `OPTIONS` | `/api/v2/reviews`          | List, create/update, and delete 1–5 star versioned reviews  | Community feedback only    |
+| `POST` / `PUT` / `DELETE` / `OPTIONS`         | `/api/v2/reviews/reply`    | Create/update and delete verified author replies to reviews | Community feedback only    |
 
-`GET /api/v2/metrics` returns aggregated download and like counts (and, when an authenticated session cookie, `X-Turboism-Client-Id` header, or visitor cookie is present, actor-specific liked plugin IDs) as UTF-8 `application/json`. It uses short-lived cache headers (`public, s-maxage=30, stale-while-revalidate=60`, `Vary: Cookie, X-Turboism-Client-Id`) rather than catalog `ETag` revalidation and is strictly display/telemetry data, never installation authority.
+`GET /api/v2/metrics` returns per-plugin aggregated download counts, like counts, and rating aggregates (`ratingCount`, `ratingSum`, and `ratingAverage`) — and, when an authenticated session cookie, `X-Turboism-Client-Id` header, or visitor cookie is present, actor-specific liked plugin IDs — as UTF-8 `application/json`. It uses short-lived cache headers (`public, s-maxage=30, stale-while-revalidate=60`, `Vary: Cookie, X-Turboism-Client-Id`) rather than catalog `ETag` revalidation and is strictly display/telemetry data, never installation authority.
+
+`POST /api/v2/metrics/download` increments plugin download telemetry, and `POST /api/v2/metrics/like` toggles the caller's like state for a catalog plugin. `/api/v2/reviews` supports reading paginated plugin reviews (`GET`) and authenticated creating/updating (`POST`/`PUT`) or deleting (`DELETE`) 1–5 star versioned reviews, while `/api/v2/reviews/reply` lets verified plugin owners post, edit (`POST`/`PUT`), or remove (`DELETE`) official author replies.
+
+Authenticated companion operations (submissions, dashboard edits, media uploads, reviews, and likes) use OAuth session routes under `/api/auth/github/*`, `/api/auth/discord/*`, and `/api/auth/google/*` (each providing `login` and `callback` endpoints), along with `/api/auth/session` and `/api/auth/logout`. GitHub sign-in is required for GitHub Release imports and repository ownership verification.
 
 Catalog clients send:
 

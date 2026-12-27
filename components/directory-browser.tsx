@@ -31,6 +31,7 @@ import {
   trackPluginDownload,
 } from "@/lib/metrics/client";
 import { AUTH_SESSION_SYNCED_EVENT, getLastKnownAuthenticated } from "@/lib/auth/client";
+import { OFFICIAL_CATEGORIES } from "@/lib/catalog-v2/categories.mjs";
 import {
   buildPluginDetailHref,
   collectAvailableCubismVersions,
@@ -127,6 +128,18 @@ function normalizeTurboismApiParam(rawVersion: string | null): string | null {
   if (!rawVersion) return null;
   const trimmed = rawVersion.trim();
   return RE_STRICT_SEMVER.test(trimmed) ? trimmed : null;
+}
+
+function normalizeTagParams(rawTags: readonly string[]): string[] {
+  const seen = new Set<string>();
+  const normalized: string[] = [];
+  for (const raw of rawTags) {
+    const trimmed = raw.trim();
+    if (!trimmed || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    normalized.push(trimmed);
+  }
+  return normalized;
 }
 
 export function DirectoryBrowser({
@@ -295,7 +308,7 @@ export function DirectoryBrowser({
   const authorParam = searchParams.get("author") || null;
   const licenseParam = searchParams.get("license") || null;
   const categoryParam = searchParams.get("category") || null;
-  const tagParam = searchParams.get("tag") || null;
+  const tagParams = useMemo(() => normalizeTagParams(searchParams.getAll("tag")), [searchParams]);
   const trustParam = normalizeTrustParam(searchParams.get("trust"));
   const runtimeParam = normalizeRuntimeParam(searchParams.get("runtime"));
   const cubismParam = normalizeCubismMinorParam(searchParams.get("cubism"));
@@ -364,7 +377,7 @@ export function DirectoryBrowser({
     window.history.pushState(null, "", qs ? `${pathname}?${qs}` : pathname);
   };
 
-  const updateParams = (updates: Record<string, string | null>) => {
+  const updateParams = (updates: Record<string, string | readonly string[] | null>) => {
     const params = new URLSearchParams(searchParams.toString());
     const trimmed = query.trim();
     if (trimmed) {
@@ -373,7 +386,16 @@ export function DirectoryBrowser({
       params.delete("q");
     }
     for (const [key, value] of Object.entries(updates)) {
-      if (value) {
+      if (Array.isArray(value)) {
+        params.delete(key);
+        const seen = new Set<string>();
+        for (const item of value) {
+          const trimmedItem = item.trim();
+          if (!trimmedItem || seen.has(trimmedItem)) continue;
+          seen.add(trimmedItem);
+          params.append(key, trimmedItem);
+        }
+      } else if (typeof value === "string" && value) {
         params.set(key, value);
       } else {
         params.delete(key);
@@ -384,7 +406,7 @@ export function DirectoryBrowser({
     pushQueryParams(params);
   };
 
-  const updateParam = (key: string, value: string | null) => {
+  const updateParam = (key: string, value: string | readonly string[] | null) => {
     updateParams({ [key]: value });
   };
 
@@ -417,7 +439,8 @@ export function DirectoryBrowser({
   };
 
   const selectedCategory = categoryParam;
-  const selectedTag = tagParam;
+  const selectedTags = tagParams;
+  const selectedTagSet = useMemo(() => new Set(selectedTags), [selectedTags]);
   const selectedAuthor = authorParam;
   const selectedLicense = licenseParam;
   const selectedTrust = trustParam;
@@ -451,12 +474,46 @@ export function DirectoryBrowser({
   }, [availableCubismVersions, selectedCubismVersion]);
 
   const categoryCounts = useMemo(() => collectCategoryCounts(plugins), [plugins]);
+  const categoryBarItems = useMemo(() => {
+    const countByCategory = new Map(categoryCounts.map(({ category, count }) => [category, count]));
+    const items: Array<{ category: string; count: number }> = OFFICIAL_CATEGORIES.map(
+      (category) => ({
+        category,
+        count: countByCategory.get(category) ?? 0,
+      }),
+    );
+    const officialSet = new Set<string>(OFFICIAL_CATEGORIES);
+    for (const entry of categoryCounts) {
+      if (!officialSet.has(entry.category)) {
+        items.push(entry);
+      }
+    }
+    return items;
+  }, [categoryCounts]);
   const tagCounts = useMemo(() => collectTagCounts(plugins), [plugins]);
   const visibleTagCounts = useMemo(() => {
     const needle = tagSearch.normalize("NFKC").trim().toLowerCase();
     if (!needle) return tagCounts;
     return tagCounts.filter((item) => item.tag.toLowerCase().includes(needle));
   }, [tagCounts, tagSearch]);
+
+  const toggleCategory = (category: string) => {
+    updateParam("category", selectedCategory === category ? null : category);
+  };
+
+  const toggleTag = (tag: string) => {
+    const trimmed = tag.trim();
+    if (!trimmed) return;
+    const nextTags = selectedTagSet.has(trimmed)
+      ? selectedTags.filter((item) => item !== trimmed)
+      : [...selectedTags, trimmed];
+    updateParam("tag", nextTags.length > 0 ? nextTags : null);
+  };
+
+  const removeTag = (tag: string) => {
+    const nextTags = selectedTags.filter((item) => item !== tag);
+    updateParam("tag", nextTags.length > 0 ? nextTags : null);
+  };
 
   const handleTurboismApiInputChange = (rawValue: string) => {
     setTurboismApiInput(rawValue);
@@ -480,7 +537,7 @@ export function DirectoryBrowser({
       JSON.stringify([
         selectedSort,
         trimmedQuery,
-        selectedTag,
+        selectedTags,
         selectedCategory,
         selectedAuthor,
         selectedLicense,
@@ -493,7 +550,7 @@ export function DirectoryBrowser({
     [
       selectedSort,
       trimmedQuery,
-      selectedTag,
+      selectedTags,
       selectedCategory,
       selectedAuthor,
       selectedLicense,
@@ -518,7 +575,7 @@ export function DirectoryBrowser({
       filterPlugins(
         plugins,
         query,
-        selectedTag,
+        selectedTags,
         selectedCategory,
         catalogLocale,
         selectedAuthor,
@@ -534,7 +591,7 @@ export function DirectoryBrowser({
     [
       plugins,
       query,
-      selectedTag,
+      selectedTags,
       selectedCategory,
       catalogLocale,
       selectedAuthor,
@@ -566,24 +623,24 @@ export function DirectoryBrowser({
     return params.toString();
   }, [searchParams, trimmedQuery]);
 
-  const activeFacetCount = [
-    selectedTrust,
-    selectedRuntime,
-    selectedCubism,
-    selectedCubismVersion,
-    selectedTurboismApi,
-    selectedCategory,
-    selectedTag,
-    selectedAuthor,
-    selectedLicense,
-  ].filter(Boolean).length;
+  const activeFacetCount =
+    [
+      selectedTrust,
+      selectedRuntime,
+      selectedCubism,
+      selectedCubismVersion,
+      selectedTurboismApi,
+      selectedCategory,
+      selectedAuthor,
+      selectedLicense,
+    ].filter(Boolean).length + selectedTags.length;
 
   const hasActiveFilters = Boolean(
     trimmedQuery ||
     selectedAuthor ||
     selectedLicense ||
     selectedCategory ||
-    selectedTag ||
+    selectedTags.length > 0 ||
     selectedTrust ||
     selectedRuntime ||
     selectedCubism ||
@@ -1036,13 +1093,13 @@ export function DirectoryBrowser({
                         <p className="text-xs text-[var(--tb-muted)] py-2">{copy.noMatchingTags}</p>
                       ) : (
                         visibleTagCounts.map(({ tag, count }) => {
-                          const active = selectedTag === tag;
+                          const active = selectedTagSet.has(tag);
                           return (
                             <button
                               key={tag}
                               type="button"
                               aria-pressed={active}
-                              onClick={() => updateParam("tag", active ? null : tag)}
+                              onClick={() => toggleTag(tag)}
                               className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full font-mono text-[11px] border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tb-violet)]/50 cursor-pointer ${
                                 active
                                   ? "bg-[var(--tb-soft)] border-[var(--tb-violet)] text-[var(--tb-violet)] font-semibold"
@@ -1084,6 +1141,61 @@ export function DirectoryBrowser({
             {copy.report}
             <ArrowUpRight size={16} />
           </a>
+        </div>
+      </div>
+
+      <div className="mb-5 -mx-1 px-1 overflow-x-auto">
+        <div
+          role="group"
+          aria-label={copy.categoriesLabel}
+          className="flex items-center gap-2 flex-nowrap md:flex-wrap py-1"
+        >
+          <button
+            type="button"
+            aria-pressed={selectedCategory === null}
+            onClick={() => updateParam("category", null)}
+            className={`tb-focus-ring inline-flex items-center gap-1.5 min-h-8 px-3.5 py-1 rounded-full text-xs border whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+              selectedCategory === null
+                ? "bg-[var(--tb-soft)] border-[var(--tb-violet)] text-[var(--tb-violet)] font-semibold shadow-xs"
+                : "bg-white border-[var(--tb-border)] text-[var(--tb-ink)] hover:border-[var(--tb-violet)]/60 hover:text-[var(--tb-violet)]"
+            }`}
+          >
+            <span>{copy.allCategories}</span>
+            <span
+              className={`font-mono text-[11px] ${
+                selectedCategory === null
+                  ? "text-[var(--tb-muted-on-soft)]"
+                  : "text-[var(--tb-muted)]"
+              }`}
+            >
+              {plugins.length}
+            </span>
+          </button>
+          {categoryBarItems.map(({ category, count }) => {
+            const active = selectedCategory === category;
+            return (
+              <button
+                key={category}
+                type="button"
+                aria-pressed={active}
+                onClick={() => toggleCategory(category)}
+                className={`tb-focus-ring inline-flex items-center gap-1.5 min-h-8 px-3.5 py-1 rounded-full text-xs border whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                  active
+                    ? "bg-[var(--tb-soft)] border-[var(--tb-violet)] text-[var(--tb-violet)] font-semibold shadow-xs"
+                    : "bg-white border-[var(--tb-border)] text-[var(--tb-ink)] hover:border-[var(--tb-violet)]/60 hover:text-[var(--tb-violet)]"
+                }`}
+              >
+                <span>{copy.categoryNames[category] ?? category}</span>
+                <span
+                  className={`font-mono text-[11px] ${
+                    active ? "text-[var(--tb-muted-on-soft)]" : "text-[var(--tb-muted)]"
+                  }`}
+                >
+                  {count}
+                </span>
+              </button>
+            );
+          })}
         </div>
       </div>
 
@@ -1221,20 +1333,26 @@ export function DirectoryBrowser({
                 </IconButton>
               </span>
             )}
-            {selectedTag && (
-              <span className="inline-flex items-center gap-1 pl-3 pr-1 py-0.5 rounded-full text-xs font-medium bg-[var(--tb-soft)] text-[var(--tb-violet)] border border-[var(--tb-violet)]/40">
+            {selectedTags.map((tag) => (
+              <span
+                key={tag}
+                className="inline-flex items-center gap-1 pl-3 pr-1 py-0.5 rounded-full text-xs font-medium bg-[var(--tb-soft)] text-[var(--tb-violet)] border border-[var(--tb-violet)]/40"
+              >
                 <span>
-                  {copy.tagFilterLabel}: {selectedTag}
+                  {copy.tagFilterLabel}: {tag}
                 </span>
                 <IconButton
-                  onClick={() => updateParam("tag", null)}
-                  aria-label={copy.removeFilterLabel.replace("{filter}", copy.tagFilterLabel)}
+                  onClick={() => removeTag(tag)}
+                  aria-label={copy.removeFilterLabel.replace(
+                    "{filter}",
+                    `${copy.tagFilterLabel}: ${tag}`,
+                  )}
                   className="text-[var(--tb-violet)] hover:text-[var(--tb-deep)] hover:bg-white/60"
                 >
                   <X size={12} aria-hidden="true" />
                 </IconButton>
               </span>
-            )}
+            ))}
           </div>
           <button
             type="button"
@@ -1251,7 +1369,7 @@ export function DirectoryBrowser({
         {sortedPlugins.length === 0 ? (
           <EmptyDirectory
             query={query}
-            selectedTag={selectedTag}
+            selectedTags={selectedTags}
             selectedCategory={selectedCategory}
             selectedTrust={selectedTrust}
             selectedRuntime={selectedRuntime}
@@ -1277,6 +1395,10 @@ export function DirectoryBrowser({
                 liked={likedIds.has(plugin.id)}
                 liking={togglingLikeId === plugin.id}
                 likeError={Boolean(likeErrorById[plugin.id])}
+                selectedCategory={selectedCategory}
+                selectedTagSet={selectedTagSet}
+                onSelectCategory={toggleCategory}
+                onToggleTag={toggleTag}
                 onDownload={handleTrackDownload}
                 onToggleLike={handleToggleLike}
                 onDismissLikeError={handleDismissLikeError}
@@ -1312,7 +1434,7 @@ export function DirectoryBrowser({
 
 function EmptyDirectory({
   query,
-  selectedTag,
+  selectedTags,
   selectedCategory,
   selectedTrust,
   selectedRuntime,
@@ -1324,7 +1446,7 @@ function EmptyDirectory({
   onReset,
 }: {
   query: string;
-  selectedTag: string | null;
+  selectedTags: readonly string[];
   selectedCategory: string | null;
   selectedTrust: PluginTrust | null;
   selectedRuntime: PluginRuntime | null;
@@ -1338,7 +1460,7 @@ function EmptyDirectory({
   const { copy } = useLanguage();
   const hasFilter = Boolean(
     query.trim() ||
-    selectedTag ||
+    selectedTags.length > 0 ||
     selectedCategory ||
     selectedTrust ||
     selectedRuntime ||
@@ -1393,6 +1515,10 @@ function PluginCard({
   liked = false,
   liking = false,
   likeError = false,
+  selectedCategory = null,
+  selectedTagSet,
+  onSelectCategory,
+  onToggleTag,
   onDownload,
   onToggleLike,
   onDismissLikeError,
@@ -1404,6 +1530,10 @@ function PluginCard({
   liked?: boolean;
   liking?: boolean;
   likeError?: boolean;
+  selectedCategory?: string | null;
+  selectedTagSet?: ReadonlySet<string>;
+  onSelectCategory?: (category: string) => void;
+  onToggleTag?: (tag: string) => void;
   onDownload?: (pluginId: string) => void;
   onToggleLike?: (pluginId: string) => void;
   onDismissLikeError?: (pluginId: string) => void;
@@ -1495,9 +1625,18 @@ function PluginCard({
         >
           {pluginRuntime === "python" ? copy.runtimePython : copy.runtimeJava}
         </span>
-        <span className="whitespace-nowrap font-mono text-xs font-semibold uppercase tracking-wider text-[var(--tb-muted)]">
+        <button
+          type="button"
+          aria-pressed={selectedCategory === plugin.category}
+          onClick={() => onSelectCategory?.(plugin.category)}
+          className={`tb-focus-ring whitespace-nowrap rounded px-1.5 py-0.5 font-mono text-xs font-semibold uppercase tracking-wider transition-colors cursor-pointer ${
+            selectedCategory === plugin.category
+              ? "bg-[var(--tb-soft)] text-[var(--tb-violet)]"
+              : "text-[var(--tb-muted)] hover:bg-[var(--tb-soft)]/70 hover:text-[var(--tb-violet)]"
+          }`}
+        >
           {categoryLabel}
-        </span>
+        </button>
       </div>
 
       <h2 className="text-xl font-bold text-[var(--tb-ink)] group-hover:text-[var(--tb-violet)] transition-colors mb-1.5 leading-snug">
@@ -1517,14 +1656,24 @@ function PluginCard({
       </p>
 
       <div className="flex flex-wrap gap-1.5 mb-6">
-        {plugin.tags.slice(0, 3).map((tag) => (
-          <span
-            className="px-2 py-0.5 rounded text-[11px] font-medium bg-[var(--tb-soft)] text-[var(--tb-ink)] border border-[var(--tb-border)]"
-            key={tag}
-          >
-            {tag}
-          </span>
-        ))}
+        {plugin.tags.slice(0, 3).map((tag) => {
+          const active = selectedTagSet?.has(tag) ?? false;
+          return (
+            <button
+              type="button"
+              key={tag}
+              aria-pressed={active}
+              onClick={() => onToggleTag?.(tag)}
+              className={`tb-focus-ring px-2 py-0.5 rounded text-[11px] font-medium border transition-colors cursor-pointer ${
+                active
+                  ? "bg-[var(--tb-soft)] text-[var(--tb-violet)] border-[var(--tb-violet)] font-semibold"
+                  : "bg-[var(--tb-soft)] text-[var(--tb-ink)] border-[var(--tb-border)] hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)]"
+              }`}
+            >
+              {tag}
+            </button>
+          );
+        })}
       </div>
 
       <div className="pt-4 border-t border-[var(--tb-border)] flex flex-wrap items-center justify-between gap-2">

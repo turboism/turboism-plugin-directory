@@ -297,7 +297,7 @@ export function filterPlugins<
 >(
   entries: readonly T[],
   query: string,
-  selectedTag?: string | null,
+  selectedTag?: string | readonly string[] | null,
   selectedCategory?: string | null,
   locale?: string,
   selectedAuthor?: string | null,

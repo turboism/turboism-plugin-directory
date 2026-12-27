@@ -172,6 +172,24 @@ test("populated signed generation projects latest active releases, 5 locales wit
       ["webdav-backup"],
     );
     assert.deepEqual(
+      filterPlugins(all, "", ["mcp", "automation"], null, "en").map((p) => p.slug),
+      ["mcp"],
+    );
+    assert.deepEqual(
+      filterPlugins(all, "", ["mcp", "backup"], null, "en").map((p) => p.slug),
+      [],
+    );
+    assert.deepEqual(
+      filterPlugins(all, "", [" backup ", "backup", "", "webdav"], "workflow", "en").map(
+        (p) => p.slug,
+      ),
+      ["webdav-backup"],
+    );
+    assert.deepEqual(
+      filterPlugins(all, "mcp", ["mcp", "agent"], "integration", "en").map((p) => p.slug),
+      ["mcp"],
+    );
+    assert.deepEqual(
       filterPlugins(all, "", null, "integration", "en").map((p) => p.slug),
       ["mcp"],
     );

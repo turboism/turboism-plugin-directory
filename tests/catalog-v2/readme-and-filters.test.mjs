@@ -580,6 +580,102 @@ test("filterPlugins filters by author, license, category, tag, and search query"
   assert.equal(noMatch.length, 0);
 });
 
+test("filterPlugins supports multi-tag intersection, normalization, and single-tag backward compatibility", () => {
+  const samplePlugins = [
+    {
+      id: "plugin.history",
+      slug: "history-panel",
+      name: "History Panel",
+      summary: "History panel summary",
+      trust: "official",
+      author: "Turboism Contributors",
+      license: "Project License",
+      category: "workflow",
+      tags: ["history", "navigation", "panel"],
+      latestVersion: "0.67.0",
+      cubismVersions: [],
+      localizations: {},
+    },
+    {
+      id: "plugin.navigator",
+      slug: "scene-navigator",
+      name: "Scene Navigator",
+      summary: "Quick scene navigation",
+      trust: "official",
+      author: "Turboism Contributors",
+      license: "Apache-2.0",
+      category: "workflow",
+      tags: ["navigation", "scene"],
+      latestVersion: "0.67.0",
+      cubismVersions: [],
+      localizations: {},
+    },
+    {
+      id: "plugin.mesh-history",
+      slug: "mesh-history",
+      name: "Mesh History",
+      summary: "Modeling history helper",
+      trust: "reviewed-third-party",
+      author: "Alice Developer",
+      license: "MIT",
+      category: "modeling",
+      tags: ["history", "navigation", "mesh"],
+      latestVersion: "1.0.0",
+      cubismVersions: [],
+      localizations: {},
+    },
+  ];
+
+  // Single-tag string remains backward compatible
+  assert.deepEqual(
+    filterPlugins(samplePlugins, "", "history", null, "en").map((p) => p.id),
+    ["plugin.history", "plugin.mesh-history"],
+  );
+
+  // Multi-tag intersection hit
+  assert.deepEqual(
+    filterPlugins(samplePlugins, "", ["history", "navigation"], null, "en").map((p) => p.id),
+    ["plugin.history", "plugin.mesh-history"],
+  );
+  assert.deepEqual(
+    filterPlugins(samplePlugins, "", ["history", "navigation", "panel"], null, "en").map(
+      (p) => p.id,
+    ),
+    ["plugin.history"],
+  );
+
+  // Multi-tag intersection miss
+  assert.deepEqual(
+    filterPlugins(samplePlugins, "", ["history", "scene"], null, "en").map((p) => p.id),
+    [],
+  );
+
+  // Duplicate and blank tags are deduplicated and ignored
+  assert.deepEqual(
+    filterPlugins(samplePlugins, "", [" history ", "history", "", "   ", "panel"], null, "en").map(
+      (p) => p.id,
+    ),
+    ["plugin.history"],
+  );
+
+  // Empty or whitespace-only tag inputs apply no tag filter
+  assert.equal(filterPlugins(samplePlugins, "", [], null, "en").length, 3);
+  assert.equal(filterPlugins(samplePlugins, "", ["", "   "], null, "en").length, 3);
+  assert.equal(filterPlugins(samplePlugins, "", "   ", null, "en").length, 3);
+
+  // Multi-tag combined with selectedCategory and search query
+  assert.deepEqual(
+    filterPlugins(samplePlugins, "", ["history", "navigation"], "modeling", "en").map((p) => p.id),
+    ["plugin.mesh-history"],
+  );
+  assert.deepEqual(
+    filterPlugins(samplePlugins, "panel", ["history", "navigation"], "workflow", "en").map(
+      (p) => p.id,
+    ),
+    ["plugin.history"],
+  );
+});
+
 test("loadPluginReadmes loads extracted generation 2 readmes from disk", () => {
   const readmes = loadPluginReadmes("dev.turboism.plugin.historypanel", "0.67.0");
   assert.ok(readmes.en, "en README must be present on disk");
@@ -1252,6 +1348,17 @@ test("buildPluginDetailHref and buildDirectoryReturnHref preserve allowed query 
   assert.equal(
     buildDirectoryReturnHref("?sort=likes&cubism=5.3&unknown=drop"),
     "/?sort=likes&cubism=5.3",
+  );
+
+  // Multiple deduplicated tag parameters survive detail-to-directory round-trips
+  const multiTagDetailHref = buildPluginDetailHref(
+    "/zhidian-automesh",
+    "category=modeling&tag=mesh&tag=brush&tag=mesh&tag=",
+  );
+  const parsedMultiTag = new URL(`https://example.com${multiTagDetailHref}`);
+  assert.equal(
+    buildDirectoryReturnHref(parsedMultiTag.searchParams.get("from")),
+    "/?category=modeling&tag=mesh&tag=brush",
   );
 });
 

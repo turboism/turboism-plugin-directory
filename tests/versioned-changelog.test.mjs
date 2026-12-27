@@ -14,6 +14,11 @@ import {
   writeGenerationChangelogs,
 } from "../lib/catalog-v2/changelog.mjs";
 import {
+  MAX_README_CACHE_ENTRIES,
+  loadPluginReadmes,
+  resetPluginReadmeCacheForTest,
+} from "../lib/catalog-v2/readme.mjs";
+import {
   buildChangelogCacheKey,
   changelogLocaleOf,
   loadVersionedChangelog,
@@ -253,6 +258,18 @@ test("loadPluginChangelogs skips catalog.json, falls back from missing Neon gene
     });
     assert.equal(spy.mock.callCount(), 0, "fallback hit in cache must not re-read changelog files");
 
+    // 5b. Invalid generationId (e.g. traversal attempt) also safely falls back to current.
+    spy.mock.resetCalls();
+    const invalidGenFallback = loadPluginChangelogs("dev.turboism.plugin.demo", "1.0.0", {
+      dir,
+      generationId: "../00000001",
+    });
+    assert.deepEqual(invalidGenFallback, {
+      en: "## 1.0.0\n- Demo EN Gen 1\n",
+      zh: "## 1.0.0\n- Demo ZH Gen 1\n",
+    });
+    assert.equal(spy.mock.callCount(), 0);
+
     // 6. Switching current pointer to generation 00000002 is isolated by generationId cache key.
     const gen2ChangelogDir = path.join(
       dir,
@@ -291,13 +308,16 @@ test("loadPluginChangelogs skips catalog.json, falls back from missing Neon gene
   }
 });
 
-test("loadPluginChangelogs evicts least-recently-used entries when exceeding MAX_CHANGELOG_CACHE_ENTRIES", (t) => {
+test("loadPluginChangelogs evicts least-recently-used entries when exceeding MAX_CHANGELOG_CACHE_ENTRIES and isolates cache from READMEs", (t) => {
   const dir = mkdtempSync(path.join(tmpdir(), "catalog-v2-changelog-lru-"));
   resetPluginChangelogCacheForTest();
+  resetPluginReadmeCacheForTest();
   try {
-    const genDir = path.join(dir, "generations", "00000001", "changelogs");
-    mkdirSync(genDir, { recursive: true });
+    mkdirSync(path.join(dir, "generations", "00000001", "changelogs"), { recursive: true });
+    mkdirSync(path.join(dir, "generations", "00000001", "readmes"), { recursive: true });
     writeFileSync(path.join(dir, "current"), "00000001", "utf8");
+
+    assert.equal(MAX_CHANGELOG_CACHE_ENTRIES, 256);
 
     // Populate MAX_CHANGELOG_CACHE_ENTRIES distinct entries (p0 .. p255).
     for (let i = 0; i < MAX_CHANGELOG_CACHE_ENTRIES; i += 1) {
@@ -346,8 +366,27 @@ test("loadPluginChangelogs evicts least-recently-used entries when exceeding MAX
       generationId: "00000001",
     });
     assert.equal(spy.mock.callCount(), 0, "recent entry must remain cached");
+
+    // Flood the README cache beyond its cap and verify the CHANGELOG cache is unaffected.
+    for (let i = 0; i <= MAX_README_CACHE_ENTRIES + 10; i += 1) {
+      loadPluginReadmes(`dev.turboism.plugin.r${i}`, "1.0.0", {
+        dir,
+        generationId: "00000001",
+      });
+    }
+    spy.mock.resetCalls();
+    loadPluginChangelogs("dev.turboism.plugin.p3", "1.0.0", {
+      dir,
+      generationId: "00000001",
+    });
+    assert.equal(
+      spy.mock.callCount(),
+      0,
+      "README cache traffic must not evict CHANGELOG cache entries",
+    );
   } finally {
     resetPluginChangelogCacheForTest();
+    resetPluginReadmeCacheForTest();
     rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -391,6 +430,10 @@ test("loadPluginChangelogs safely rejects invalid inputs and path traversal atte
       {},
     );
     assert.deepEqual(loadPluginChangelogs("../..", "1.0.0", { dir, generationId: "00000001" }), {});
+    assert.deepEqual(
+      loadPluginChangelogs("../readmes", "1.0.0", { dir, generationId: "00000001" }),
+      {},
+    );
     assert.deepEqual(loadPluginChangelogs(".", ".", { dir, generationId: "00000001" }), {});
 
     assert.equal(
@@ -606,11 +649,13 @@ test("useVersionedChangelog, PluginDetailView, SubmitWizard, and i18n satisfy UI
   assert.ok(mockReleases[0].body.length > 0);
 
   const hook = read("components/use-versioned-changelog.ts");
-  assert.match(hook, /new AbortController\(\)/);
-  assert.match(hook, /requestSeqRef/);
-  assert.match(hook, /new Map/);
-  assert.match(hook, /retryNonce/);
-  assert.match(hook, /notFound/);
+  assert.match(hook, /useVersionedDoc\(/);
+  const sharedHook = read("components/use-versioned-doc.ts");
+  assert.match(sharedHook, /new AbortController\(\)/);
+  assert.match(sharedHook, /requestSeqRef/);
+  assert.match(sharedHook, /new Map/);
+  assert.match(sharedHook, /retryNonce/);
+  assert.match(sharedHook, /notFound/);
 
   const detailView = read("components/plugin-detail-view.tsx");
   assert.match(detailView, /useVersionedChangelog\(/);

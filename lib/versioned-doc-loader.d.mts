@@ -1,0 +1,39 @@
+export type DocLocale = "en" | "zh" | "ja" | "ko";
+
+export declare function docLocaleOf(catalogLocale: string): DocLocale;
+
+export declare function buildVersionedDocCacheKey(
+  basePath: string,
+  version: string,
+  locale: DocLocale,
+): string;
+
+export declare function isAbortError(error: unknown, signal?: AbortSignal): boolean;
+
+export interface LoadVersionedDocOptions {
+  basePath: string;
+  version: string;
+  locale: string;
+  localeFiles: Record<DocLocale, string>;
+  signal?: AbortSignal;
+  cachedEnglish?: string | null;
+  fetchImpl?: typeof fetch;
+}
+
+export type LoadVersionedDocResult =
+  | {
+      ok: true;
+      aborted: false;
+      docs: Record<string, string>;
+      resolvedLocale: DocLocale;
+      englishContent: string | null;
+    }
+  | {
+      ok: false;
+      aborted: boolean;
+      notFound: boolean;
+    };
+
+export declare function loadVersionedDoc(
+  options: LoadVersionedDocOptions,
+): Promise<LoadVersionedDocResult>;

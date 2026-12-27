@@ -1,11 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  buildReadmeCacheKey,
-  loadVersionedReadme,
-  readmeLocaleOf,
-} from "@/lib/versioned-readme-loader.mjs";
+import { useVersionedDoc } from "@/components/use-versioned-doc";
+import { README_LOCALE_FILES } from "@/lib/versioned-readme-loader.mjs";
 
 export type VersionedReadmeStatus = "idle" | "loading" | "ready" | "error";
 
@@ -38,110 +34,20 @@ export function useVersionedReadme({
   readmeBasePath,
   initialReadmes,
 }: UseVersionedReadmeOptions): UseVersionedReadmeResult {
-  const [cache, setCache] = useState<Map<string, Record<string, string>>>(() => new Map());
-  const [retryNonce, setRetryNonce] = useState(0);
-  const [failedRequestKey, setFailedRequestKey] = useState<string | null>(null);
-  const requestSeqRef = useRef(0);
-
-  const isRecommended = selectedVersion === recommendedVersion;
-  const targetLocale = readmeLocaleOf(catalogLocale);
-  const cacheKey = readmeBasePath
-    ? buildReadmeCacheKey(readmeBasePath, selectedVersion, targetLocale)
-    : "";
-  const englishCacheKey = readmeBasePath
-    ? buildReadmeCacheKey(readmeBasePath, selectedVersion, "en")
-    : "";
-  const requestKey = `${cacheKey}::${retryNonce}`;
-
-  const cachedReadmes = cacheKey ? cache.get(cacheKey) : undefined;
-  const cachedEnglish = englishCacheKey ? (cache.get(englishCacheKey)?.en ?? null) : null;
-  const isCached = cachedReadmes !== undefined;
-
-  useEffect(() => {
-    if (isRecommended || !readmeBasePath || isCached) {
-      return;
-    }
-
-    const seq = ++requestSeqRef.current;
-    const controller = new AbortController();
-
-    void loadVersionedReadme({
-      readmeBasePath,
-      version: selectedVersion,
-      locale: targetLocale,
-      signal: controller.signal,
-      cachedEnglish,
-    }).then((result) => {
-      if (controller.signal.aborted || requestSeqRef.current !== seq) {
-        return;
-      }
-
-      if (result.ok) {
-        setCache((prev) => {
-          const next = new Map(prev);
-          next.set(cacheKey, result.readmes);
-          if (result.englishContent !== null) {
-            next.set(englishCacheKey, { en: result.englishContent });
-          }
-          return next;
-        });
-        setFailedRequestKey((prev) => (prev === requestKey ? null : prev));
-        return;
-      }
-
-      if (!result.aborted) {
-        setFailedRequestKey(requestKey);
-      }
-    });
-
-    return () => {
-      controller.abort();
-    };
-  }, [
-    isRecommended,
-    readmeBasePath,
-    isCached,
+  const { status, docs, retry } = useVersionedDoc({
     selectedVersion,
-    targetLocale,
-    cacheKey,
-    englishCacheKey,
-    cachedEnglish,
-    retryNonce,
-    requestKey,
-  ]);
-
-  const retry = useCallback(() => {
-    setFailedRequestKey(null);
-    setRetryNonce((nonce) => nonce + 1);
-  }, []);
-
-  if (isRecommended || !readmeBasePath) {
-    return {
-      status: "idle",
-      readmes: initialReadmes,
-      retry,
-    };
-  }
-
-  if (cachedReadmes) {
-    return {
-      status: "ready",
-      readmes: cachedReadmes,
-      retry,
-    };
-  }
-
-  if (failedRequestKey === requestKey) {
-    return {
-      status: "error",
-      readmes: {},
-      retry,
-    };
-  }
+    recommendedVersion,
+    catalogLocale,
+    basePath: readmeBasePath,
+    localeFiles: README_LOCALE_FILES,
+    initialDocs: initialReadmes,
+    trackNotFound: false,
+    fallbackInitialWhenIdle: true,
+  });
 
   return {
-    status: "loading",
-    readmes: {},
+    status: status === "not_found" ? "error" : status,
+    readmes: docs,
     retry,
   };
 }

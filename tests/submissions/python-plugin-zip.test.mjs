@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { generateKeyPairSync, randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { makeZip } from "../catalog-v2/fixtures.mjs";
 import { SESSION_COOKIE_NAME, sealSession } from "../../lib/auth/session.mjs";
@@ -1968,8 +1969,37 @@ test("publish-contract.json stays consistent with catalog.mjs, preflight.mjs, an
   assert.equal(python.maxUncompressedBytes, 128 * 1024 * 1024);
   assert.equal(python.maxEntries, 2048);
   assert.equal(python.maxDescriptorBytes, 64 * 1024);
+  assert.equal(python.maxCubismVersions, 100);
+  assert.equal(python.maxCompressionRatio, 100);
+  assert.deepEqual(python.disallowedArchiveExtensions, [".pyc", ".pyo", ".whl", ".egg"]);
+  assert.deepEqual(python.nativeExtensionSuffixes, [".so", ".pyd", ".dll", ".dylib"]);
+  assert.equal(python.cubismSidecarFallbackPath, "META-INF/turboism/cubism-versions.json");
   assert.deepEqual(python.admittedSchemaVersions, [2, 3, 4, 5]);
   assert.deepEqual(python.allowedLanguages, ["py", "python"]);
+
+  const preflightSource = readFileSync(
+    new URL("../../lib/submissions/preflight.mjs", import.meta.url),
+    "utf8",
+  );
+  assert.match(
+    preflightSource,
+    /const\s+MAX_CUBISM_VERSIONS\s*=\s*PYTHON_ARTIFACT_CONTRACT\.maxCubismVersions\b/,
+  );
+  assert.match(
+    preflightSource,
+    /const\s+MAX_COMPRESSION_RATIO\s*=\s*PYTHON_ARTIFACT_CONTRACT\.maxCompressionRatio\b/,
+  );
+  assert.match(
+    preflightSource,
+    /const\s+CUBISM_SIDECAR_ENTRY\s*=\s*PYTHON_ARTIFACT_CONTRACT\.cubismSidecarFallbackPath\b/,
+  );
+  assert.match(preflightSource, /PYTHON_ARTIFACT_CONTRACT\.disallowedArchiveExtensions\.map\(/);
+
+  const astScanSource = readFileSync(
+    new URL("../../lib/submissions/python-ast-scan.mjs", import.meta.url),
+    "utf8",
+  );
+  assert.match(astScanSource, /publishContract\.artifacts\.python\.nativeExtensionSuffixes/);
 });
 
 test("Python archive normalizer returns passthrough-zip for clean root ZIP and repacked-zip for wrapped ZIP or directory", async () => {

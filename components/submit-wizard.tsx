@@ -314,6 +314,9 @@ export function SubmitWizard() {
   const preflightRunIdRef = useRef(0);
   const activeChunkFingerprintRef = useRef<ChunkSessionFingerprint | null>(null);
   const draftHydratedRef = useRef(false);
+  const [changelogLocaleOverride, setChangelogLocaleOverride] =
+    useState<PublisherSummaryLocale | null>(null);
+  const changelogLocale: PublisherSummaryLocale = changelogLocaleOverride ?? language;
 
   const autoLoadedRepoRef = useRef<string>("");
   const step1ContainerRef = useRef<HTMLDivElement | null>(null);
@@ -688,7 +691,7 @@ export function SubmitWizard() {
             })),
           }
         : undefined,
-      changelogs: trimmedChangelog.length > 0 ? { en: trimmedChangelog } : undefined,
+      changelogs: trimmedChangelog.length > 0 ? { [changelogLocale]: trimmedChangelog } : undefined,
     };
   };
 
@@ -1638,6 +1641,8 @@ export function SubmitWizard() {
                       disabled={preflightLoading}
                       changelogInput={changelogInput}
                       onChangelogChange={setChangelogInput}
+                      changelogLocale={changelogLocale}
+                      onChangelogLocaleChange={setChangelogLocaleOverride}
                       changelogPrefilledFromRelease={false}
                     />
 
@@ -1920,6 +1925,8 @@ export function SubmitWizard() {
                             disabled={preflightLoading}
                             changelogInput={changelogInput}
                             onChangelogChange={setChangelogInput}
+                            changelogLocale={changelogLocale}
+                            onChangelogLocaleChange={setChangelogLocaleOverride}
                             changelogPrefilledFromRelease={changelogPrefilledFromRelease}
                           />
 
@@ -2102,7 +2109,136 @@ export function UploadProgressPanel({
   );
 }
 
-function renderSimpleMarkdownPreview(markdown: string) {
+function parseSafeHttpUrl(rawUrl: string): string | null {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+      return parsed.href;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function renderInlineMarkdown(text: string, allowLinks = true): React.ReactNode[] {
+  const nodes: React.ReactNode[] = [];
+  let buffer = "";
+  let i = 0;
+  let keyIdx = 0;
+
+  const flushBuffer = () => {
+    if (buffer.length > 0) {
+      nodes.push(buffer);
+      buffer = "";
+    }
+  };
+
+  while (i < text.length) {
+    if (text[i] === "`") {
+      const end = text.indexOf("`", i + 1);
+      if (end > i + 1) {
+        flushBuffer();
+        nodes.push(
+          <code
+            key={`c-${keyIdx++}`}
+            className="rounded bg-[var(--tb-soft)] px-1 py-0.5 font-mono text-[12px] text-[var(--tb-ink)]"
+          >
+            {text.slice(i + 1, end)}
+          </code>,
+        );
+        i = end + 1;
+        continue;
+      }
+    }
+
+    if (allowLinks && text[i] === "[") {
+      const closeBracket = text.indexOf("]", i + 1);
+      if (closeBracket > i + 1 && text[closeBracket + 1] === "(") {
+        const closeParen = text.indexOf(")", closeBracket + 2);
+        if (closeParen > closeBracket + 2) {
+          const label = text.slice(i + 1, closeBracket);
+          const rawUrl = text.slice(closeBracket + 2, closeParen).trim();
+          const safeHref = parseSafeHttpUrl(rawUrl);
+          if (safeHref) {
+            flushBuffer();
+            nodes.push(
+              <a
+                key={`a-${keyIdx++}`}
+                href={safeHref}
+                target="_blank"
+                rel="noreferrer"
+                className="text-[var(--tb-violet)] underline underline-offset-2 hover:text-[var(--tb-deep)]"
+              >
+                {renderInlineMarkdown(label, false)}
+              </a>,
+            );
+            i = closeParen + 1;
+            continue;
+          }
+          buffer += text.slice(i, closeParen + 1);
+          i = closeParen + 1;
+          continue;
+        }
+      }
+    }
+
+    if (text.startsWith("**", i)) {
+      const end = text.indexOf("**", i + 2);
+      if (end > i + 2) {
+        flushBuffer();
+        nodes.push(
+          <strong key={`b-${keyIdx++}`} className="font-semibold">
+            {renderInlineMarkdown(text.slice(i + 2, end), allowLinks)}
+          </strong>,
+        );
+        i = end + 2;
+        continue;
+      }
+    }
+
+    if (text[i] === "*" && !text.startsWith("**", i)) {
+      const end = text.indexOf("*", i + 1);
+      if (end > i + 1 && text[i + 1] !== " " && text[end - 1] !== " ") {
+        flushBuffer();
+        nodes.push(
+          <em key={`em-${keyIdx++}`}>
+            {renderInlineMarkdown(text.slice(i + 1, end), allowLinks)}
+          </em>,
+        );
+        i = end + 1;
+        continue;
+      }
+    }
+
+    if (text[i] === "_" && (i === 0 || !/[A-Za-z0-9_]/.test(text[i - 1]))) {
+      const end = text.indexOf("_", i + 1);
+      if (
+        end > i + 1 &&
+        text[i + 1] !== " " &&
+        text[end - 1] !== " " &&
+        (end + 1 === text.length || !/[A-Za-z0-9_]/.test(text[end + 1]))
+      ) {
+        flushBuffer();
+        nodes.push(
+          <em key={`em-${keyIdx++}`}>
+            {renderInlineMarkdown(text.slice(i + 1, end), allowLinks)}
+          </em>,
+        );
+        i = end + 1;
+        continue;
+      }
+    }
+
+    buffer += text[i];
+    i += 1;
+  }
+
+  flushBuffer();
+  return nodes;
+}
+
+export function renderSimpleMarkdownPreview(markdown: string) {
   const lines = markdown.replace(/\r\n/g, "\n").split("\n");
   const blocks: React.ReactNode[] = [];
   let listItems: string[] = [];
@@ -2112,7 +2248,7 @@ function renderSimpleMarkdownPreview(markdown: string) {
     blocks.push(
       <ul key={`ul-${keyBase}`} className="list-disc pl-5 my-1.5 space-y-0.5 text-sm">
         {listItems.map((item, idx) => (
-          <li key={idx}>{item}</li>
+          <li key={idx}>{renderInlineMarkdown(item)}</li>
         ))}
       </ul>,
     );
@@ -2144,14 +2280,14 @@ function renderSimpleMarkdownPreview(markdown: string) {
               : "text-sm font-semibold text-[var(--tb-ink)] mt-2.5 mb-1"
           }
         >
-          {text}
+          {renderInlineMarkdown(text)}
         </p>,
       );
       return;
     }
     blocks.push(
       <p key={`p-${idx}`} className="text-sm text-[var(--tb-ink)] my-1.5 leading-relaxed">
-        {trimmed}
+        {renderInlineMarkdown(trimmed)}
       </p>,
     );
   });
@@ -2189,6 +2325,8 @@ export function OptionalOverridesPanel({
   disabled = false,
   changelogInput = "",
   onChangelogChange,
+  changelogLocale = "en",
+  onChangelogLocaleChange,
   changelogPrefilledFromRelease = false,
 }: {
   categoryNames: Copy["categoryNames"];
@@ -2222,6 +2360,8 @@ export function OptionalOverridesPanel({
   disabled?: boolean;
   changelogInput?: string;
   onChangelogChange?: (val: string) => void;
+  changelogLocale?: PublisherSummaryLocale;
+  onChangelogLocaleChange?: (locale: PublisherSummaryLocale) => void;
   changelogPrefilledFromRelease?: boolean;
 }) {
   const [changelogTab, setChangelogTab] = useState<"edit" | "preview">("edit");
@@ -2428,7 +2568,25 @@ export function OptionalOverridesPanel({
             >
               {submitCopy.changelogFieldLabel}
             </label>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {onChangelogLocaleChange && (
+                <select
+                  id="submit-changelog-locale"
+                  aria-label={submitCopy.changelogFieldLabel}
+                  value={changelogLocale}
+                  disabled={disabled}
+                  onChange={(event) =>
+                    onChangelogLocaleChange(event.target.value as PublisherSummaryLocale)
+                  }
+                  className="tb-focus-ring rounded-lg border border-[var(--tb-border)] bg-white px-2 py-0.5 text-[11px] font-medium text-[var(--tb-ink)] focus:border-[var(--tb-violet)] disabled:opacity-50"
+                >
+                  {PUBLISHER_SUMMARY_LOCALES.map((loc) => (
+                    <option key={loc} value={loc}>
+                      {sharedCopy.summaryLocaleLabels[loc]}
+                    </option>
+                  ))}
+                </select>
+              )}
               <span
                 className={`font-mono text-[11px] ${
                   changelogBytes > 64 * 1024

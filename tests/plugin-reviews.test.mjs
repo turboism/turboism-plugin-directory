@@ -1,0 +1,647 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+import { SESSION_COOKIE_NAME, sealSession } from "../lib/auth/session.mjs";
+import { sortPlugins } from "../lib/directory-view.mjs";
+import { handleGetPluginMetrics, handleRecordPluginDownload } from "../lib/metrics/http.mjs";
+import {
+  MAX_REVIEW_BODY_LENGTH,
+  handleDeletePluginReview,
+  handleDeletePluginReviewReply,
+  handleGetPluginReviews,
+  handleReviewsOptions,
+  handleUpsertPluginReview,
+  handleUpsertPluginReviewReply,
+  resetReviewRateLimitForTest,
+} from "../lib/reviews/http.mjs";
+import {
+  deletePluginReview,
+  deletePluginReviewReply,
+  loadPluginMetrics,
+  loadPluginMetricsMap,
+  loadPluginOwnerGithubId,
+  loadPluginReviewsPage,
+  resetMemoryMetricsForTest,
+  resetMemoryReviewsForTest,
+  resetNeonSnapshotCacheForTest,
+  upsertPluginReview,
+  upsertPluginReviewReply,
+} from "../lib/storage/neon-store.mjs";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const REPO_ROOT = path.resolve(__dirname, "..");
+
+const TEST_SESSION_SECRET = "test-reviews-session-secret-0123456789abcdef";
+
+function buildSessionCookie(payload, secret = TEST_SESSION_SECRET) {
+  const token = sealSession(
+    {
+      githubId: payload.githubId,
+      login: payload.login,
+      name: payload.name ?? payload.login,
+      avatarUrl: payload.avatarUrl ?? "",
+      provider: payload.provider ?? "github",
+    },
+    secret,
+  );
+  return `${SESSION_COOKIE_NAME}=${token}`;
+}
+
+function makeRequest(url, { method = "GET", cookie = "", headers = {}, body } = {}) {
+  const reqHeaders = new Headers(headers);
+  if (cookie) reqHeaders.set("cookie", cookie);
+  if (body !== undefined && !reqHeaders.has("content-type")) {
+    reqHeaders.set("content-type", "application/json");
+  }
+  return new Request(url, {
+    method,
+    headers: reqHeaders,
+    body: body === undefined ? undefined : typeof body === "string" ? body : JSON.stringify(body),
+  });
+}
+
+test("memory store supports review CRUD, filtering, histogram, maintainer replies, and atomic metric aggregates", async () => {
+  resetMemoryMetricsForTest();
+  resetMemoryReviewsForTest();
+
+  const pluginId = "com.example.mesh-tools";
+
+  // Initial empty state
+  const emptyPage = await loadPluginReviewsPage({ pluginId, env: {} });
+  assert.equal(emptyPage.summary.ratingCount, 0);
+  assert.equal(emptyPage.summary.ratingSum, 0);
+  assert.equal(emptyPage.summary.ratingAverage, null);
+  assert.deepEqual(emptyPage.summary.histogram, { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 });
+  assert.deepEqual(emptyPage.reviews, []);
+
+  // Insert first review (5 stars)
+  const first = await upsertPluginReview({
+    pluginId,
+    authorKey: "u:github:101",
+    authorGithubId: 101,
+    authorProvider: "github",
+    authorLogin: "alice",
+    authorName: "Alice",
+    authorAvatarUrl: "https://avatars.example/alice.png",
+    rating: 5,
+    body: "Works great on Cubism 5.3!",
+    pluginVersion: "1.2.0",
+    cubismVersion: "5.3.0",
+    env: {},
+  });
+  assert.equal(first.review.edited, false);
+  assert.equal(first.review.rating, 5);
+  assert.equal(first.summary.ratingCount, 1);
+  assert.equal(first.summary.ratingSum, 5);
+  assert.equal(first.summary.ratingAverage, 5);
+
+  // Update same user's review (5 -> 3 stars) keeps ratingCount=1 and updates ratingSum=3
+  const updated = await upsertPluginReview({
+    pluginId,
+    authorKey: "u:github:101",
+    authorGithubId: 101,
+    authorProvider: "github",
+    authorLogin: "alice",
+    authorName: "Alice",
+    rating: 3,
+    body: "Adjusted after more testing.",
+    pluginVersion: "1.2.1",
+    cubismVersion: "5.3.0",
+    env: {},
+  });
+  assert.equal(updated.review.reviewId, first.review.reviewId);
+  assert.equal(updated.review.rating, 3);
+  assert.equal(updated.summary.ratingCount, 1);
+  assert.equal(updated.summary.ratingSum, 3);
+  assert.equal(updated.summary.ratingAverage, 3);
+
+  // Second user adds 4-star review on different version
+  const second = await upsertPluginReview({
+    pluginId,
+    authorKey: "u:discord:101",
+    authorGithubId: 101,
+    authorProvider: "discord",
+    authorLogin: "bob_dc",
+    authorName: "Bob",
+    rating: 4,
+    body: "Solid helper.",
+    pluginVersion: "1.1.0",
+    cubismVersion: "5.2.0",
+    env: {},
+  });
+  assert.equal(second.review.edited, false);
+  assert.equal(second.summary.ratingCount, 2);
+  assert.equal(second.summary.ratingSum, 7);
+  assert.equal(second.summary.ratingAverage, 3.5);
+
+  // Verify plugin_metrics reflects the aggregated ratings
+  const metric = await loadPluginMetrics(pluginId, { env: {} });
+  assert.equal(metric.ratingCount, 2);
+  assert.equal(metric.ratingSum, 7);
+  assert.equal(metric.ratingAverage, 3.5);
+
+  // Maintainer reply upsert & update
+  const replyResult = await upsertPluginReviewReply({
+    pluginId,
+    reviewId: second.review.reviewId,
+    authorGithubId: 9001,
+    authorLogin: "maintainer",
+    authorName: "Plugin Maintainer",
+    body: "Thanks for trying 1.1.0!",
+    env: {},
+  });
+  assert.equal(replyResult.body, "Thanks for trying 1.1.0!");
+
+  const replyUpdate = await upsertPluginReviewReply({
+    pluginId,
+    reviewId: second.review.reviewId,
+    authorGithubId: 9001,
+    authorLogin: "maintainer",
+    authorName: "Plugin Maintainer",
+    body: "Updated reply: 1.2.1 fixes the minor lag.",
+    env: {},
+  });
+  assert.equal(replyUpdate.body, "Updated reply: 1.2.1 fixes the minor lag.");
+
+  // Filtering, sorting, pagination, ownReview
+  const pageAll = await loadPluginReviewsPage({
+    pluginId,
+    sort: "rating-desc",
+    viewerAuthorKey: "u:github:101",
+    env: {},
+  });
+  assert.equal(pageAll.pagination.totalItems, 2);
+  assert.equal(pageAll.reviews[0].rating, 4);
+  assert.equal(pageAll.reviews[0].reply?.body, "Updated reply: 1.2.1 fixes the minor lag.");
+  assert.equal(pageAll.reviews[1].rating, 3);
+  assert.equal(pageAll.ownReview?.reviewId, first.review.reviewId);
+  assert.deepEqual(pageAll.summary.histogram, { 1: 0, 2: 0, 3: 1, 4: 1, 5: 0 });
+  assert.deepEqual(pageAll.summary.availablePluginVersions, ["1.2.1", "1.1.0"]);
+  assert.deepEqual(pageAll.summary.availableCubismVersions, ["5.3.0", "5.2.0"]);
+
+  const filteredByVersion = await loadPluginReviewsPage({
+    pluginId,
+    pluginVersion: "1.1.0",
+    cubismVersion: "5.2.0",
+    rating: 4,
+    env: {},
+  });
+  assert.equal(filteredByVersion.pagination.totalItems, 1);
+  assert.equal(filteredByVersion.reviews[0].reviewId, second.review.reviewId);
+
+  // Pagination
+  const paged1 = await loadPluginReviewsPage({
+    pluginId,
+    page: 1,
+    pageSize: 1,
+    sort: "rating-asc",
+    env: {},
+  });
+  assert.equal(paged1.pagination.totalItems, 2);
+  assert.equal(paged1.pagination.totalPages, 2);
+  assert.equal(paged1.reviews.length, 1);
+  assert.equal(paged1.reviews[0].rating, 3);
+
+  // Delete reply
+  const delReply = await deletePluginReviewReply({
+    pluginId,
+    reviewId: second.review.reviewId,
+    env: {},
+  });
+  assert.equal(delReply.deleted, true);
+
+  // Delete reviews and verify metrics return to 0 / null
+  const del1 = await deletePluginReview({ pluginId, authorKey: "u:github:101", env: {} });
+  assert.equal(del1.deleted, true);
+  assert.equal(del1.summary.ratingCount, 1);
+  assert.equal(del1.summary.ratingSum, 4);
+  assert.equal(del1.summary.ratingAverage, 4);
+
+  const del2 = await deletePluginReview({ pluginId, authorKey: "u:discord:101", env: {} });
+  assert.equal(del2.deleted, true);
+  assert.equal(del2.summary.ratingCount, 0);
+  assert.equal(del2.summary.ratingSum, 0);
+  assert.equal(del2.summary.ratingAverage, null);
+
+  const finalMetric = await loadPluginMetrics(pluginId, { env: {} });
+  assert.equal(finalMetric.ratingCount, 0);
+  assert.equal(finalMetric.ratingAverage, null);
+});
+
+test("Neon SQL path auto-recovers from 42703 missing rating columns and queries owner github id", async () => {
+  resetNeonSnapshotCacheForTest();
+  let metricsSelectAttempts = 0;
+  let alterCount = 0;
+  const mockSql = {
+    async query(statement, params = []) {
+      const sql = String(statement).trim();
+      if (sql.startsWith("ALTER TABLE plugin_metrics")) {
+        alterCount += 1;
+        return [];
+      }
+      if (
+        sql.startsWith(
+          "SELECT plugin_id, downloads, likes, rating_count, rating_sum FROM plugin_metrics",
+        )
+      ) {
+        metricsSelectAttempts += 1;
+        if (metricsSelectAttempts === 1) {
+          const err = new Error('column "rating_count" does not exist');
+          err.code = "42703";
+          throw err;
+        }
+        return [
+          {
+            plugin_id: "com.acme.alpha",
+            downloads: "12",
+            likes: "3",
+            rating_count: "2",
+            rating_sum: "9",
+          },
+        ];
+      }
+      if (sql.startsWith("SELECT owner_github_id FROM plugin_visibility WHERE plugin_id = $1")) {
+        if (params[0] === "com.acme.alpha") {
+          return [{ owner_github_id: "777" }];
+        }
+        return [];
+      }
+      return [];
+    },
+  };
+
+  const env = { DATABASE_URL: "postgres://user:pass@ep-reviews-42703.neon.tech/neondb" };
+  const map = await loadPluginMetricsMap({ env, sqlImpl: mockSql });
+  assert.equal(metricsSelectAttempts, 2);
+  assert.equal(alterCount, 2);
+  assert.deepEqual(map["com.acme.alpha"], {
+    downloads: 12,
+    likes: 3,
+    ratingCount: 2,
+    ratingSum: 9,
+    ratingAverage: 4.5,
+  });
+
+  const ownerId = await loadPluginOwnerGithubId("com.acme.alpha", { env, sqlImpl: mockSql });
+  assert.equal(ownerId, 777);
+  const missingOwner = await loadPluginOwnerGithubId("com.acme.unknown", { env, sqlImpl: mockSql });
+  assert.equal(missingOwner, null);
+});
+
+test("HTTP review endpoints enforce OAuth auth, validation, rate limits, maintainer authorization, and metrics compatibility", async () => {
+  resetMemoryMetricsForTest();
+  resetMemoryReviewsForTest();
+  resetReviewRateLimitForTest();
+
+  const env = { AUTH_SESSION_SECRET: TEST_SESSION_SECRET };
+  const thirdPartyPlugin = { id: "com.acme.third-party", trust: "reviewed-third-party" };
+  const officialPlugin = { id: "com.turboism.official", trust: "official" };
+  const lookupPlugin = async (id) => {
+    if (id === thirdPartyPlugin.id) return thirdPartyPlugin;
+    if (id === officialPlugin.id) return officialPlugin;
+    return null;
+  };
+
+  // OPTIONS preflight
+  const optRes = handleReviewsOptions();
+  assert.equal(optRes.status, 204);
+
+  // Unauthenticated POST is rejected with 401 even if X-Turboism-Client-Id is passed
+  const unauthRes = await handleUpsertPluginReview(
+    makeRequest("https://plugins.turboism.org/api/v2/reviews", {
+      method: "POST",
+      headers: { "X-Turboism-Client-Id": "desktop-anon-client-1234567890" },
+      body: { pluginId: thirdPartyPlugin.id, rating: 5, pluginVersion: "1.0.0", body: "Great!" },
+    }),
+    { env, lookupPlugin },
+  );
+  assert.equal(unauthRes.status, 401);
+
+  // Invalid rating & oversized body return 400
+  const aliceCookie = buildSessionCookie({
+    githubId: 501,
+    login: "alice",
+    name: "Alice",
+    provider: "github",
+  });
+  const badRatingRes = await handleUpsertPluginReview(
+    makeRequest("https://plugins.turboism.org/api/v2/reviews", {
+      method: "POST",
+      cookie: aliceCookie,
+      body: { pluginId: thirdPartyPlugin.id, rating: 6, pluginVersion: "1.0.0" },
+    }),
+    { env, lookupPlugin },
+  );
+  assert.equal(badRatingRes.status, 400);
+
+  const longBodyRes = await handleUpsertPluginReview(
+    makeRequest("https://plugins.turboism.org/api/v2/reviews", {
+      method: "POST",
+      cookie: aliceCookie,
+      body: {
+        pluginId: thirdPartyPlugin.id,
+        rating: 4,
+        pluginVersion: "1.0.0",
+        body: "a".repeat(MAX_REVIEW_BODY_LENGTH + 1),
+      },
+    }),
+    { env, lookupPlugin },
+  );
+  assert.equal(longBodyRes.status, 400);
+
+  // Oversized JSON payload (> 16 KiB) returns 413
+  const hugePayloadRes = await handleUpsertPluginReview(
+    makeRequest("https://plugins.turboism.org/api/v2/reviews", {
+      method: "POST",
+      cookie: aliceCookie,
+      body: JSON.stringify({
+        pluginId: thirdPartyPlugin.id,
+        rating: 5,
+        pluginVersion: "1.0.0",
+        body: "x".repeat(20 * 1024),
+      }),
+    }),
+    { env, lookupPlugin },
+  );
+  assert.equal(hugePayloadRes.status, 413);
+
+  // GitHub user creates a 5-star review
+  const createRes = await handleUpsertPluginReview(
+    makeRequest("https://plugins.turboism.org/api/v2/reviews", {
+      method: "POST",
+      cookie: aliceCookie,
+      body: {
+        pluginId: thirdPartyPlugin.id,
+        rating: 5,
+        pluginVersion: "1.0.0",
+        cubismVersion: "5.3.0",
+        body: "Clean UI & fast!",
+      },
+    }),
+    { env, lookupPlugin },
+  );
+  assert.equal(createRes.status, 200);
+  const createdJson = await createRes.json();
+  assert.equal(createdJson.review.rating, 5);
+  assert.equal(createdJson.summary.ratingCount, 1);
+  assert.equal(createdJson.summary.ratingAverage, 5);
+
+  // Discord user with same numeric ID (501) gets distinct authorKey and does NOT overwrite GitHub user's review
+  const discordCookie = buildSessionCookie({
+    githubId: 501,
+    login: "bob_dc",
+    name: "Bob",
+    provider: "discord",
+  });
+  const discordRes = await handleUpsertPluginReview(
+    makeRequest("https://plugins.turboism.org/api/v2/reviews", {
+      method: "POST",
+      cookie: discordCookie,
+      body: {
+        pluginId: thirdPartyPlugin.id,
+        rating: 3,
+        pluginVersion: "1.0.0",
+        body: "Good, needs undo support.",
+      },
+    }),
+    { env, lookupPlugin },
+  );
+  assert.equal(discordRes.status, 200);
+  const discordJson = await discordRes.json();
+  assert.equal(discordJson.summary.ratingCount, 2);
+  assert.equal(discordJson.summary.ratingAverage, 4);
+
+  // GET /api/v2/metrics preserves downloads/likes and exposes rating aggregates
+  await handleRecordPluginDownload(
+    makeRequest("https://plugins.turboism.org/api/v2/metrics/download", {
+      method: "POST",
+      body: { pluginId: thirdPartyPlugin.id },
+    }),
+    { env },
+  );
+  const metricsRes = await handleGetPluginMetrics(
+    makeRequest(`https://plugins.turboism.org/api/v2/metrics?pluginId=${thirdPartyPlugin.id}`),
+    { env },
+  );
+  assert.equal(metricsRes.status, 200);
+  const metricsJson = await metricsRes.json();
+  assert.deepEqual(metricsJson.metrics[thirdPartyPlugin.id], {
+    downloads: 1,
+    likes: 0,
+    ratingCount: 2,
+    ratingSum: 8,
+    ratingAverage: 4,
+  });
+
+  // Maintainer reply: non-maintainer gets 403
+  const forbiddenReplyRes = await handleUpsertPluginReviewReply(
+    makeRequest("https://plugins.turboism.org/api/v2/reviews/reply", {
+      method: "POST",
+      cookie: aliceCookie,
+      body: {
+        pluginId: thirdPartyPlugin.id,
+        reviewId: createdJson.review.reviewId,
+        body: "Not the owner",
+      },
+    }),
+    { env, lookupPlugin },
+  );
+  assert.equal(forbiddenReplyRes.status, 403);
+
+  // Maintainer reply: Discord user cannot reply even if numeric ID matches
+  const discordReplyRes = await handleUpsertPluginReviewReply(
+    makeRequest("https://plugins.turboism.org/api/v2/reviews/reply", {
+      method: "POST",
+      cookie: discordCookie,
+      body: {
+        pluginId: officialPlugin.id,
+        reviewId: createdJson.review.reviewId,
+        body: "Discord spoof attempt",
+      },
+    }),
+    {
+      env: { ...env, OFFICIAL_PLUGIN_MAINTAINER_GITHUB_IDS: "501" },
+      lookupPlugin,
+    },
+  );
+  assert.equal(discordReplyRes.status, 403);
+
+  // Official plugin maintainer allowlist (by login & ID) succeeds
+  const officialReviewRes = await handleUpsertPluginReview(
+    makeRequest("https://plugins.turboism.org/api/v2/reviews", {
+      method: "POST",
+      cookie: aliceCookie,
+      body: {
+        pluginId: officialPlugin.id,
+        rating: 4,
+        pluginVersion: "2.0.0",
+        body: "Official plugin review",
+      },
+    }),
+    { env, lookupPlugin },
+  );
+  assert.equal(officialReviewRes.status, 200);
+  const officialReviewJson = await officialReviewRes.json();
+
+  const officialMaintainerCookie = buildSessionCookie({
+    githubId: 9001,
+    login: "turboism-core",
+    name: "Turboism Core",
+    provider: "github",
+  });
+  const officialEnv = { ...env, OFFICIAL_PLUGIN_MAINTAINER_LOGINS: "turboism-core" };
+
+  // GET /api/v2/reviews reports viewer.canReply: true for official maintainer and false for regular user
+  const getAsMaintainer = await handleGetPluginReviews(
+    makeRequest(`https://plugins.turboism.org/api/v2/reviews?pluginId=${officialPlugin.id}`, {
+      cookie: officialMaintainerCookie,
+    }),
+    { env: officialEnv, lookupPlugin },
+  );
+  assert.equal(getAsMaintainer.status, 200);
+  assert.equal((await getAsMaintainer.json()).viewer.canReply, true);
+
+  const getAsRegular = await handleGetPluginReviews(
+    makeRequest(`https://plugins.turboism.org/api/v2/reviews?pluginId=${officialPlugin.id}`, {
+      cookie: aliceCookie,
+    }),
+    { env: officialEnv, lookupPlugin },
+  );
+  assert.equal(getAsRegular.status, 200);
+  const regularJson = await getAsRegular.json();
+  assert.equal(regularJson.viewer.canReply, false);
+  assert.equal(regularJson.viewer.ownReview?.reviewId, officialReviewJson.review.reviewId);
+
+  // Official maintainer posts reply (200) and deletes reply (200)
+  const replyOk = await handleUpsertPluginReviewReply(
+    makeRequest("https://plugins.turboism.org/api/v2/reviews/reply", {
+      method: "POST",
+      cookie: officialMaintainerCookie,
+      body: {
+        pluginId: officialPlugin.id,
+        reviewId: officialReviewJson.review.reviewId,
+        body: "Thanks for the feedback! Undo support is planned.",
+      },
+    }),
+    { env: officialEnv, lookupPlugin },
+  );
+  assert.equal(replyOk.status, 200);
+  const replyOkJson = await replyOk.json();
+  assert.equal(replyOkJson.reply.authorLogin, "turboism-core");
+
+  const delReplyOk = await handleDeletePluginReviewReply(
+    makeRequest(
+      `https://plugins.turboism.org/api/v2/reviews/reply?pluginId=${officialPlugin.id}&reviewId=${officialReviewJson.review.reviewId}`,
+      { method: "DELETE", cookie: officialMaintainerCookie },
+    ),
+    { env: officialEnv, lookupPlugin },
+  );
+  assert.equal(delReplyOk.status, 200);
+  assert.equal((await delReplyOk.json()).deleted, true);
+
+  // Rate limit triggers 429 with Retry-After header
+  resetReviewRateLimitForTest();
+  const rlOpts = {
+    env,
+    lookupPlugin,
+    rateLimitMaxWrites: 2,
+    rateLimitWindowMs: 60_000,
+    nowMs: 1_000_000,
+  };
+  const r1 = await handleUpsertPluginReview(
+    makeRequest("https://plugins.turboism.org/api/v2/reviews", {
+      method: "POST",
+      cookie: aliceCookie,
+      body: { pluginId: thirdPartyPlugin.id, rating: 5, pluginVersion: "1.0.0" },
+    }),
+    rlOpts,
+  );
+  const r2 = await handleUpsertPluginReview(
+    makeRequest("https://plugins.turboism.org/api/v2/reviews", {
+      method: "POST",
+      cookie: aliceCookie,
+      body: { pluginId: thirdPartyPlugin.id, rating: 4, pluginVersion: "1.0.0" },
+    }),
+    rlOpts,
+  );
+  const r3 = await handleUpsertPluginReview(
+    makeRequest("https://plugins.turboism.org/api/v2/reviews", {
+      method: "POST",
+      cookie: aliceCookie,
+      body: { pluginId: thirdPartyPlugin.id, rating: 3, pluginVersion: "1.0.0" },
+    }),
+    rlOpts,
+  );
+  assert.equal(r1.status, 200);
+  assert.equal(r2.status, 200);
+  assert.equal(r3.status, 429);
+  assert.ok(Number(r3.headers.get("Retry-After")) >= 1);
+
+  // Delete own review succeeds after rate limit reset
+  resetReviewRateLimitForTest();
+  const delOwn = await handleDeletePluginReview(
+    makeRequest(`https://plugins.turboism.org/api/v2/reviews?pluginId=${thirdPartyPlugin.id}`, {
+      method: "DELETE",
+      cookie: aliceCookie,
+    }),
+    { env, lookupPlugin },
+  );
+  assert.equal(delOwn.status, 200);
+  const delOwnJson = await delOwn.json();
+  assert.equal(delOwnJson.deleted, true);
+  assert.equal(delOwnJson.summary.ratingCount, 1);
+});
+
+test("sortPlugins supports rating-desc and rating-asc with unrated plugins stably placed last", () => {
+  const plugins = [
+    {
+      id: "p.unrated-a",
+      name: "Unrated Alpha",
+      latestVersion: { publishedAt: "2026-01-01T00:00:00Z" },
+    },
+    { id: "p.low", name: "Low Rated", latestVersion: { publishedAt: "2026-01-02T00:00:00Z" } },
+    { id: "p.high-few", name: "High Few", latestVersion: { publishedAt: "2026-01-03T00:00:00Z" } },
+    {
+      id: "p.high-many",
+      name: "High Many",
+      latestVersion: { publishedAt: "2026-01-04T00:00:00Z" },
+    },
+    {
+      id: "p.unrated-b",
+      name: "Unrated Beta",
+      latestVersion: { publishedAt: "2026-01-05T00:00:00Z" },
+    },
+  ];
+  const metricsMap = {
+    "p.low": { downloads: 50, likes: 1, ratingCount: 2, ratingSum: 5, ratingAverage: 2.5 },
+    "p.high-few": { downloads: 10, likes: 2, ratingCount: 1, ratingSum: 5, ratingAverage: 5 },
+    "p.high-many": { downloads: 20, likes: 3, ratingCount: 4, ratingSum: 20, ratingAverage: 5 },
+    "p.unrated-a": { downloads: 100, likes: 10, ratingCount: 0, ratingSum: 0, ratingAverage: null },
+  };
+
+  const desc = sortPlugins(plugins, "rating-desc", { metricsById: metricsMap }).map((p) => p.id);
+  assert.deepEqual(desc, ["p.high-many", "p.high-few", "p.low", "p.unrated-a", "p.unrated-b"]);
+
+  const asc = sortPlugins(plugins, "rating-asc", { metricsById: metricsMap }).map((p) => p.id);
+  assert.deepEqual(asc, ["p.low", "p.high-many", "p.high-few", "p.unrated-a", "p.unrated-b"]);
+});
+
+test("reviews i18n defines all four locales and reviews component renders plain text only", () => {
+  const i18nSource = readFileSync(path.join(REPO_ROOT, "lib/i18n/plugin-reviews.ts"), "utf8");
+  for (const locale of ["en:", "zh:", "ja:", "ko:"]) {
+    assert.ok(
+      i18nSource.includes(locale),
+      `Expected locale ${locale} in lib/i18n/plugin-reviews.ts`,
+    );
+  }
+
+  const componentSource = readFileSync(
+    path.join(REPO_ROOT, "components/plugin-reviews-section.tsx"),
+    "utf8",
+  );
+  assert.equal(componentSource.includes("dangerouslySetInnerHTML"), false);
+  assert.equal(componentSource.includes("sanitize-html"), false);
+  assert.equal(componentSource.includes("marked"), false);
+});

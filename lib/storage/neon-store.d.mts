@@ -58,6 +58,9 @@ export function loadNeonSignedCatalog(
 export interface PluginMetricCounts {
   downloads: number;
   likes: number;
+  ratingCount: number;
+  ratingSum: number;
+  ratingAverage: number | null;
 }
 
 export function resetNeonSnapshotCacheForTest(): void;
@@ -183,3 +186,123 @@ export function savePluginMediaManifest(params: {
   env?: Record<string, string | undefined>;
   sqlImpl?: NeonStoreOptions["sqlImpl"];
 }): Promise<{ changed: boolean; media: PluginMediaManifest }>;
+
+export interface PluginReviewReplyRecord {
+  reviewId: string;
+  pluginId: string;
+  authorGithubId: number;
+  authorLogin: string;
+  authorName: string;
+  authorAvatarUrl: string;
+  body: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PluginReviewRecord {
+  reviewId: string;
+  pluginId: string;
+  authorProvider: "github" | "discord" | "google";
+  authorLogin: string;
+  authorName: string;
+  authorAvatarUrl: string;
+  rating: number;
+  body: string;
+  pluginVersion: string;
+  cubismVersion: string | null;
+  createdAt: string;
+  updatedAt: string;
+  edited: boolean;
+  reply: PluginReviewReplyRecord | null;
+}
+
+export interface PluginReviewSummary {
+  ratingCount: number;
+  ratingSum: number;
+  ratingAverage: number | null;
+  histogram: Record<1 | 2 | 3 | 4 | 5, number>;
+  availablePluginVersions: string[];
+  availableCubismVersions: string[];
+}
+
+export interface PluginReviewsPageResult {
+  summary: PluginReviewSummary;
+  reviews: PluginReviewRecord[];
+  ownReview: PluginReviewRecord | null;
+  pagination: {
+    page: number;
+    pageSize: number;
+    totalItems: number;
+    totalPages: number;
+  };
+}
+
+export function resetMemoryReviewsForTest(): void;
+
+export function loadPluginOwnerGithubId(
+  pluginId: string,
+  options?: NeonStoreOptions,
+): Promise<number | null>;
+
+export function loadPluginReviewsPage(params: {
+  pluginId: string;
+  page?: number;
+  pageSize?: number;
+  sort?: "newest" | "rating-desc" | "rating-asc";
+  rating?: number | null;
+  pluginVersion?: string | null;
+  cubismVersion?: string | null;
+  viewerAuthorKey?: string | null;
+  env?: Record<string, string | undefined>;
+  sqlImpl?: NeonStoreOptions["sqlImpl"];
+}): Promise<PluginReviewsPageResult>;
+
+export function upsertPluginReview(params: {
+  pluginId: string;
+  authorKey: string;
+  authorGithubId: number;
+  authorProvider?: "github" | "discord" | "google";
+  authorLogin: string;
+  authorName?: string;
+  authorAvatarUrl?: string;
+  rating: number;
+  body?: string;
+  pluginVersion: string;
+  cubismVersion?: string | null;
+  env?: Record<string, string | undefined>;
+  sqlImpl?: NeonStoreOptions["sqlImpl"];
+}): Promise<{
+  review: PluginReviewRecord;
+  summary: PluginReviewSummary;
+  metrics: PluginMetricCounts;
+}>;
+
+export function deletePluginReview(params: {
+  pluginId: string;
+  authorKey: string;
+  env?: Record<string, string | undefined>;
+  sqlImpl?: NeonStoreOptions["sqlImpl"];
+}): Promise<{
+  deleted: boolean;
+  summary: PluginReviewSummary;
+  metrics: PluginMetricCounts;
+}>;
+
+export function upsertPluginReviewReply(params: {
+  pluginId: string;
+  reviewId: string;
+  authorGithubId: number;
+  authorLogin: string;
+  authorName?: string;
+  authorAvatarUrl?: string;
+  body: string;
+  env?: Record<string, string | undefined>;
+  sqlImpl?: NeonStoreOptions["sqlImpl"];
+}): Promise<PluginReviewReplyRecord>;
+
+export function deletePluginReviewReply(params: {
+  pluginId: string;
+  reviewId: string;
+  env?: Record<string, string | undefined>;
+  sqlImpl?: NeonStoreOptions["sqlImpl"];
+}): Promise<{ deleted: boolean }>;

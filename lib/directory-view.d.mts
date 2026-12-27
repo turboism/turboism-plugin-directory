@@ -11,11 +11,13 @@ export type DirectorySortOption =
   | "published-desc"
   | "downloads-desc"
   | "likes-desc"
+  | "rating-desc"
   | "name-asc"
   | "name-desc"
   | "published-asc"
   | "downloads-asc"
-  | "likes-asc";
+  | "likes-asc"
+  | "rating-asc";
 
 export const CATALOG_LOCALES: readonly CatalogLocale[];
 export const DIRECTORY_SORT_OPTIONS: readonly DirectorySortOption[];
@@ -33,7 +35,18 @@ export interface FilterPluginsOptions {
 }
 
 export interface SortPluginsOptions {
-  metricsById?: Readonly<Record<string, { downloads?: number; likes?: number }>>;
+  metricsById?: Readonly<
+    Record<
+      string,
+      {
+        downloads?: number;
+        likes?: number;
+        ratingCount?: number;
+        ratingSum?: number;
+        ratingAverage?: number | null;
+      }
+    >
+  >;
   locale?: string;
 }
 

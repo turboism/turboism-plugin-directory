@@ -113,6 +113,10 @@ export type Copy = {
   sortFieldPublished: string;
   sortFieldDownloads: string;
   sortFieldLikes: string;
+  sortFieldRating: string;
+  ratingBadgeLabel: string;
+  ratingNoReviews: string;
+  jumpToReviewsLabel: string;
   sortFieldName: string;
   cubismVersionFilterLabel: string;
   allCubismVersions: string;
@@ -286,6 +290,10 @@ const copy: Record<Language, Copy> = {
     sortFieldPublished: "최신 릴리스",
     sortFieldDownloads: "다운로드 수",
     sortFieldLikes: "좋아요 수",
+    sortFieldRating: "평점",
+    ratingBadgeLabel: "5점 만점 중 {rating}점 ({count}개 리뷰)",
+    ratingNoReviews: "리뷰 없음",
+    jumpToReviewsLabel: "평점 및 리뷰로 이동",
     sortFieldName: "이름",
     cubismVersionFilterLabel: "Cubism 버전",
     allCubismVersions: "모든 Cubism 버전",
@@ -532,6 +540,10 @@ const copy: Record<Language, Copy> = {
     sortFieldPublished: "Newest release",
     sortFieldDownloads: "Downloads",
     sortFieldLikes: "Likes",
+    sortFieldRating: "Rating",
+    ratingBadgeLabel: "{rating} out of 5 stars ({count} reviews)",
+    ratingNoReviews: "No reviews",
+    jumpToReviewsLabel: "Jump to ratings and reviews",
     sortFieldName: "Name",
     cubismVersionFilterLabel: "Cubism version",
     allCubismVersions: "All Cubism versions",
@@ -779,6 +791,10 @@ const copy: Record<Language, Copy> = {
     sortFieldPublished: "最新发布",
     sortFieldDownloads: "下载量",
     sortFieldLikes: "点赞数",
+    sortFieldRating: "综合评分",
+    ratingBadgeLabel: "{rating} / 5 星（{count} 条评价）",
+    ratingNoReviews: "暂无评分",
+    jumpToReviewsLabel: "跳转到评分与评价",
     sortFieldName: "名称",
     cubismVersionFilterLabel: "Cubism 版本",
     allCubismVersions: "全部 Cubism 版本",
@@ -1015,6 +1031,10 @@ const copy: Record<Language, Copy> = {
     sortFieldPublished: "最新リリース",
     sortFieldDownloads: "ダウンロード数",
     sortFieldLikes: "いいね数",
+    sortFieldRating: "評価",
+    ratingBadgeLabel: "5点満点中 {rating}（{count}件のレビュー）",
+    ratingNoReviews: "レビューなし",
+    jumpToReviewsLabel: "評価とレビューへ移動",
     sortFieldName: "名前",
     cubismVersionFilterLabel: "Cubism バージョン",
     allCubismVersions: "すべての Cubism バージョン",

@@ -1545,7 +1545,13 @@ test("plugin metrics endpoints track downloads and toggle likes across web and d
     );
     assert.equal(getMetrics.status, 200);
     const metricsJson = await getMetrics.json();
-    assert.deepEqual(metricsJson.metrics["com.acme.mesh-helper"], { downloads: 2, likes: 1 });
+    assert.deepEqual(metricsJson.metrics["com.acme.mesh-helper"], {
+      downloads: 2,
+      likes: 1,
+      ratingCount: 0,
+      ratingSum: 0,
+      ratingAverage: null,
+    });
     assert.deepEqual(metricsJson.likedIds, ["com.acme.mesh-helper"]);
 
     const unlike = await handleTogglePluginLike(
@@ -1582,14 +1588,23 @@ test("loadPluginMetrics queries a single plugin_id row in Neon and reads memory 
     assert.deepEqual(await loadPluginMetrics("", { sqlImpl: guardSql }), {
       downloads: 0,
       likes: 0,
+      ratingCount: 0,
+      ratingSum: 0,
+      ratingAverage: null,
     });
     assert.deepEqual(await loadPluginMetrics("   ", { sqlImpl: guardSql }), {
       downloads: 0,
       likes: 0,
+      ratingCount: 0,
+      ratingSum: 0,
+      ratingAverage: null,
     });
     assert.deepEqual(await loadPluginMetrics(null, { sqlImpl: guardSql }), {
       downloads: 0,
       likes: 0,
+      ratingCount: 0,
+      ratingSum: 0,
+      ratingAverage: null,
     });
     assert.equal(sqlCalls, 0);
 
@@ -1597,6 +1612,9 @@ test("loadPluginMetrics queries a single plugin_id row in Neon and reads memory 
     assert.deepEqual(await loadPluginMetrics("com.acme.missing", { env: {} }), {
       downloads: 0,
       likes: 0,
+      ratingCount: 0,
+      ratingSum: 0,
+      ratingAverage: null,
     });
     assert.deepEqual(await loadPluginMetricsMap({ env: {} }), {});
 
@@ -1605,16 +1623,28 @@ test("loadPluginMetrics queries a single plugin_id row in Neon and reads memory 
     await togglePluginLike({ pluginId: "com.acme.mesh-helper", actorKey: "u:1", env: {} });
 
     const memMetric = await loadPluginMetrics("com.acme.mesh-helper", { env: {} });
-    assert.deepEqual(memMetric, { downloads: 2, likes: 1 });
+    assert.deepEqual(memMetric, {
+      downloads: 2,
+      likes: 1,
+      ratingCount: 0,
+      ratingSum: 0,
+      ratingAverage: null,
+    });
     // Returned object must be a copy so caller mutation cannot corrupt memoryMetrics.
     memMetric.downloads = 999;
     assert.deepEqual(await loadPluginMetrics("com.acme.mesh-helper", { env: {} }), {
       downloads: 2,
       likes: 1,
+      ratingCount: 0,
+      ratingSum: 0,
+      ratingAverage: null,
     });
     assert.deepEqual(await loadPluginMetrics("com.acme.other", { env: {} }), {
       downloads: 0,
       likes: 0,
+      ratingCount: 0,
+      ratingSum: 0,
+      ratingAverage: null,
     });
     assert.deepEqual(Object.keys(await loadPluginMetricsMap({ env: {} })), [
       "com.acme.mesh-helper",
@@ -1638,7 +1668,11 @@ test("loadPluginMetrics queries a single plugin_id row in Neon and reads memory 
         ) {
           return [];
         }
-        if (sql.startsWith("SELECT downloads, likes FROM plugin_metrics WHERE plugin_id = $1")) {
+        if (
+          sql.startsWith(
+            "SELECT downloads, likes, rating_count, rating_sum FROM plugin_metrics WHERE plugin_id = $1",
+          )
+        ) {
           metricQueries.push({ sql, params });
           const row = metricRows.get(params[0]);
           return row ? [row] : [];
@@ -1651,13 +1685,25 @@ test("loadPluginMetrics queries a single plugin_id row in Neon and reads memory 
       env: { DATABASE_URL: "postgres://mock@localhost/test" },
       sqlImpl: mockSql,
     });
-    assert.deepEqual(existing, { downloads: 42, likes: 7 });
+    assert.deepEqual(existing, {
+      downloads: 42,
+      likes: 7,
+      ratingCount: 0,
+      ratingSum: 0,
+      ratingAverage: null,
+    });
 
     const missing = await loadPluginMetrics("com.acme.does-not-exist", {
       env: { DATABASE_URL: "postgres://mock@localhost/test" },
       sqlImpl: mockSql,
     });
-    assert.deepEqual(missing, { downloads: 0, likes: 0 });
+    assert.deepEqual(missing, {
+      downloads: 0,
+      likes: 0,
+      ratingCount: 0,
+      ratingSum: 0,
+      ratingAverage: null,
+    });
 
     assert.equal(metricQueries.length, 2);
     assert.deepEqual(metricQueries[0].params, ["com.acme.mesh-helper"]);
@@ -1786,12 +1832,20 @@ test("detail page caches primitive-argument lookups per request and queries sing
           queryCounts.catalogSnapshots += 1;
           return snapshotRow ? [snapshotRow] : [];
         }
-        if (sql.startsWith("SELECT downloads, likes FROM plugin_metrics WHERE plugin_id = $1")) {
+        if (
+          sql.startsWith(
+            "SELECT downloads, likes, rating_count, rating_sum FROM plugin_metrics WHERE plugin_id = $1",
+          )
+        ) {
           queryCounts.pluginMetricsSingle += 1;
           const row = metricsRows.get(params[0]);
           return row ? [row] : [];
         }
-        if (sql.startsWith("SELECT plugin_id, downloads, likes FROM plugin_metrics")) {
+        if (
+          sql.startsWith(
+            "SELECT plugin_id, downloads, likes, rating_count, rating_sum FROM plugin_metrics",
+          )
+        ) {
           queryCounts.pluginMetricsFullScan += 1;
           return [...metricsRows.entries()].map(([plugin_id, counts]) => ({
             plugin_id,
@@ -1854,7 +1908,13 @@ test("detail page caches primitive-argument lookups per request and queries sing
     assert.strictEqual(metadataDetail, pageDetail);
 
     const metric = await loadPluginMetrics(pageDetail.plugin.id, neonOptions);
-    assert.deepEqual(metric, { downloads: 15, likes: 4 });
+    assert.deepEqual(metric, {
+      downloads: 15,
+      likes: 4,
+      ratingCount: 0,
+      ratingSum: 0,
+      ratingAverage: null,
+    });
 
     assert.equal(queryCounts.catalogSnapshots, 1);
     assert.equal(queryCounts.pluginVisibility, 1);

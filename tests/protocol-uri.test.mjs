@@ -129,6 +129,7 @@ function loadPluginDetailView(getActiveCopy, getActiveLang, transformSource = (s
       return {
         fetchPluginMetrics: async () => ({ metrics: {}, likedIds: [] }),
         formatMetricCount: (count) => String(count),
+        formatRatingAverage: (avg) => (typeof avg === "number" ? avg.toFixed(1) : "0.0"),
         togglePluginLikeRequest: async () => null,
         trackPluginDownload: async () => null,
       };
@@ -162,6 +163,11 @@ function loadPluginDetailView(getActiveCopy, getActiveLang, transformSource = (s
     if (id === "@/components/plugin-media-gallery") {
       return {
         PluginMediaGallery: () => null,
+      };
+    }
+    if (id === "@/components/plugin-reviews-section") {
+      return {
+        PluginReviewsSection: () => null,
       };
     }
     if (id === "@/lib/permissions/taxonomy.mjs") {

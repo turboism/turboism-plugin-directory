@@ -12,6 +12,7 @@ import {
   PlusCircle,
   Search,
   SlidersHorizontal,
+  Star,
   X,
 } from "lucide-react";
 import { Popover } from "@base-ui/react/popover";
@@ -26,6 +27,7 @@ import {
   type PluginMetricCounts,
   fetchPluginMetrics,
   formatMetricCount,
+  formatRatingAverage,
   hasClientLikeIdentity,
   togglePluginLikeRequest,
   trackPluginDownload,
@@ -84,7 +86,7 @@ function normalizeRuntimeParam(rawRuntime: string | null): PluginRuntime | null 
 
 const SORT_FIELD_BY_OPTION: Record<
   DirectorySortOption,
-  "published" | "downloads" | "likes" | "name"
+  "published" | "downloads" | "likes" | "rating" | "name"
 > = {
   "published-desc": "published",
   "published-asc": "published",
@@ -92,6 +94,8 @@ const SORT_FIELD_BY_OPTION: Record<
   "downloads-asc": "downloads",
   "likes-desc": "likes",
   "likes-asc": "likes",
+  "rating-desc": "rating",
+  "rating-asc": "rating",
   "name-asc": "name",
   "name-desc": "name",
 };
@@ -103,6 +107,8 @@ const SORT_DIRECTION_BY_OPTION: Record<DirectorySortOption, "asc" | "desc"> = {
   "downloads-asc": "asc",
   "likes-desc": "desc",
   "likes-asc": "asc",
+  "rating-desc": "desc",
+  "rating-asc": "asc",
   "name-asc": "asc",
   "name-desc": "desc",
 };
@@ -212,7 +218,14 @@ export function DirectoryBrowser({
     });
     void trackPluginDownload(pluginId).then((updated) => {
       if (!updated) return;
-      setMetricsById((prev) => ({ ...prev, [pluginId]: updated }));
+      setMetricsById((prev) => ({
+        ...prev,
+        [pluginId]: {
+          ...prev[pluginId],
+          downloads: updated.downloads,
+          likes: updated.likes,
+        },
+      }));
     });
   }, []);
 
@@ -264,7 +277,11 @@ export function DirectoryBrowser({
           });
           setMetricsById((prev) => ({
             ...prev,
-            [pluginId]: { downloads: updated.downloads, likes: updated.likes },
+            [pluginId]: {
+              ...prev[pluginId],
+              downloads: updated.downloads,
+              likes: updated.likes,
+            },
           }));
         } else {
           setLikedIds((prev) => {
@@ -432,6 +449,7 @@ export function DirectoryBrowser({
     { value: "published", label: copy.sortFieldPublished },
     { value: "downloads", label: copy.sortFieldDownloads },
     { value: "likes", label: copy.sortFieldLikes },
+    { value: "rating", label: copy.sortFieldRating },
     { value: "name", label: copy.sortFieldName },
   ] as const;
   const applySort = (field: string, direction: "asc" | "desc") => {
@@ -1545,6 +1563,24 @@ function PluginCard({
             variant="card"
             onClick={() => onToggleLike?.(plugin.id)}
           />
+          {(metric.ratingCount ?? 0) > 0 && typeof metric.ratingAverage === "number" && (
+            <span className="inline-flex items-center gap-1 text-amber-700">
+              <Star
+                size={13}
+                className="shrink-0 fill-amber-400 text-amber-500"
+                aria-hidden="true"
+              />
+              <span aria-hidden="true">
+                {formatRatingAverage(metric.ratingAverage)} (
+                {formatMetricCount(metric.ratingCount ?? 0)})
+              </span>
+              <span className="sr-only">
+                {copy.ratingBadgeLabel
+                  .replace("{rating}", formatRatingAverage(metric.ratingAverage))
+                  .replace("{count}", String(metric.ratingCount ?? 0))}
+              </span>
+            </span>
+          )}
         </div>
         <div className="flex flex-wrap items-center justify-end gap-1.5">
           <a

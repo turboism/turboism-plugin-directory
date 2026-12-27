@@ -3,6 +3,9 @@ import { withBasePath } from "@/lib/base-path.mjs";
 export interface PluginMetricCounts {
   downloads: number;
   likes: number;
+  ratingCount?: number;
+  ratingSum?: number;
+  ratingAverage?: number | null;
 }
 
 export interface PluginMetricsResponse {
@@ -60,6 +63,14 @@ export function formatMetricCount(value: number): string {
     return `${(safe / THOUSAND_THRESHOLD).toFixed(COMPACT_DECIMALS).replace(/\.0$/, "")}k`;
   }
   return String(safe);
+}
+
+/** Formats an average 1-5 star rating to one decimal place (for example 4.8). */
+export function formatRatingAverage(value: number | null | undefined): string {
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
+    return "0.0";
+  }
+  return value.toFixed(1);
 }
 
 /** Fetches live aggregate plugin counts and caller-liked plugin IDs. */

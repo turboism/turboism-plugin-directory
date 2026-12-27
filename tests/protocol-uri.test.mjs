@@ -6,6 +6,8 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import ts from "typescript";
 import {
+  SECURITY_ADVISORY_URL,
+  buildPluginReportUrl,
   comparePluginReleases,
   formatFrameworkRequirement,
   formatPluginVersionLabel,
@@ -135,6 +137,8 @@ function loadPluginDetailView(getActiveCopy, getActiveLang, transformSource = (s
     }
     if (id === "@/lib/directory-view.mjs") {
       return {
+        SECURITY_ADVISORY_URL,
+        buildPluginReportUrl,
         comparePluginReleases,
         formatFrameworkRequirement,
         formatPluginVersionLabel,
@@ -225,6 +229,12 @@ function loadPluginDetailView(getActiveCopy, getActiveLang, transformSource = (s
     }
     if (id === "@/lib/protocol-uri") {
       return { buildTurboismPluginUri };
+    }
+    if (id === "@/lib/seo") {
+      return {
+        SITE_ORIGIN: "https://turboism.dev",
+        BASE_PATH: "/plugins",
+      };
     }
     return require(id);
   };

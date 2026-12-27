@@ -15,6 +15,7 @@ import {
   Copy,
   Download,
   FileText,
+  Flag,
   Loader2,
   RotateCcw,
   ShieldAlert,
@@ -30,7 +31,9 @@ import {
   trackPluginDownload,
 } from "@/lib/metrics/client";
 import {
+  SECURITY_ADVISORY_URL,
   buildDirectoryReturnHref,
+  buildPluginReportUrl,
   comparePluginReleases,
   formatFrameworkRequirement,
   formatPluginVersionLabel,
@@ -70,6 +73,7 @@ import {
   selectLocalizedReadme,
 } from "@/lib/readme-renderer";
 import { buildTurboismPluginUri } from "@/lib/protocol-uri";
+import { BASE_PATH, SITE_ORIGIN } from "@/lib/seo";
 
 async function copyTextToClipboard(text: string): Promise<boolean> {
   if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
@@ -269,6 +273,7 @@ function BackToDirectoryLink({ label }: { label: string }) {
 
 export function PluginDetailView({
   plugin,
+  canonicalPath,
   readmes = {},
   changelogs = {},
   frameworkChannels = {},
@@ -279,6 +284,7 @@ export function PluginDetailView({
   initialMetric = { downloads: 0, likes: 0 },
 }: {
   plugin: PluginEntry;
+  canonicalPath?: string;
   readmes?: Record<string, string>;
   changelogs?: Record<string, string>;
   frameworkChannels?: FrameworkChannelHeads;
@@ -415,6 +421,28 @@ export function PluginDetailView({
     downloadUrl: activeDownloadUrl,
   });
   const activeSha256 = activeRelease?.sha256 ?? plugin.sha256;
+  const pluginCanonicalUrl = useMemo(() => {
+    const trimmed = typeof canonicalPath === "string" ? canonicalPath.trim() : "";
+    if (trimmed.startsWith("https://")) return trimmed;
+    const path = trimmed
+      ? trimmed.startsWith("/")
+        ? trimmed
+        : `/${trimmed}`
+      : `${BASE_PATH}/${plugin.slug}`;
+    return `${SITE_ORIGIN}${path}`;
+  }, [canonicalPath, plugin.slug]);
+  const pluginReportUrl = useMemo(
+    () =>
+      buildPluginReportUrl({
+        pluginId: plugin.id,
+        pluginSlug: plugin.slug,
+        pluginName: plugin.name,
+        pluginUrl: pluginCanonicalUrl,
+        version: activeVersion,
+        sha256: activeSha256,
+      }),
+    [plugin.id, plugin.slug, plugin.name, pluginCanonicalUrl, activeVersion, activeSha256],
+  );
   const activePermissions = useMemo(
     () => activeRelease?.permissions ?? plugin.permissions,
     [activeRelease?.permissions, plugin.permissions],
@@ -1441,6 +1469,38 @@ export function PluginDetailView({
               ) : (
                 <span className="text-[var(--tb-ink)] font-medium">{copy.noneValue}</span>
               )}
+            </dd>
+          </div>
+          <div className="col-span-1 md:col-span-2 pt-4 border-t border-[var(--tb-border)]/70">
+            <dt className="text-xs font-mono font-bold text-[var(--tb-muted)] uppercase tracking-widest mb-2">
+              {copy.reportAndSecurityLabel}
+            </dt>
+            <dd className="space-y-2">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <a
+                  href={pluginReportUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="tb-focus-ring inline-flex items-center gap-1.5 rounded-lg border border-[var(--tb-border)] bg-white px-3 py-1.5 text-sm font-medium text-[var(--tb-ink)] transition-colors hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)]"
+                >
+                  <Flag size={15} aria-hidden="true" />
+                  <span>{copy.reportThisPlugin}</span>
+                  <ArrowUpRight size={15} aria-hidden="true" />
+                </a>
+                <a
+                  href={SECURITY_ADVISORY_URL}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="tb-focus-ring inline-flex items-center gap-1.5 rounded-lg border border-amber-300/90 bg-amber-50/70 px-3 py-1.5 text-sm font-medium text-amber-950 transition-colors hover:border-amber-500 hover:bg-amber-100/80"
+                >
+                  <ShieldAlert size={15} aria-hidden="true" />
+                  <span>{copy.reportSecurityPrivately}</span>
+                  <ArrowUpRight size={15} aria-hidden="true" />
+                </a>
+              </div>
+              <p className="text-xs text-[var(--tb-muted)] leading-relaxed">
+                {copy.reportTriageHint}
+              </p>
             </dd>
           </div>
         </dl>

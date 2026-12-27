@@ -133,6 +133,10 @@ export type Copy = {
   openProjectHomepage: string;
   supportLabel: string;
   supportChannel: string;
+  reportAndSecurityLabel: string;
+  reportThisPlugin: string;
+  reportSecurityPrivately: string;
+  reportTriageHint: string;
   noneValue: string;
   hotReloadLabel: string;
   requiresPythonLabel: string;
@@ -306,6 +310,11 @@ const copy: Record<Language, Copy> = {
     openProjectHomepage: "홈페이지 열기",
     supportLabel: "지원",
     supportChannel: "지원 채널",
+    reportAndSecurityLabel: "신고 및 보안",
+    reportThisPlugin: "이 플러그인 신고",
+    reportSecurityPrivately: "보안 문제 비공개 제보",
+    reportTriageHint:
+      "다운로드 오류, 메타데이터 불일치 또는 정책 위반은 디렉터리 신고를, 악성 코드 의심이나 보안 취약점은 비공개 보안 권고를 이용해 주세요.",
     noneValue: "없음",
     hotReloadLabel: "핫 업데이트",
     requiresPythonLabel: "Python 버전 요구사항",
@@ -552,6 +561,11 @@ const copy: Record<Language, Copy> = {
     openProjectHomepage: "Visit homepage",
     supportLabel: "Support",
     supportChannel: "Support channel",
+    reportAndSecurityLabel: "Report & security",
+    reportThisPlugin: "Report this plugin",
+    reportSecurityPrivately: "Report security issue privately",
+    reportTriageHint:
+      "Use the directory report for broken downloads, inaccurate metadata, or policy issues. Use private security advisories for suspected malicious code or vulnerabilities.",
     noneValue: "None",
     hotReloadLabel: "Hot update",
     requiresPythonLabel: "Python requirement",
@@ -799,6 +813,11 @@ const copy: Record<Language, Copy> = {
     openProjectHomepage: "访问项目主页",
     supportLabel: "支持渠道",
     supportChannel: "问题与支持",
+    reportAndSecurityLabel: "举报与安全",
+    reportThisPlugin: "举报此插件",
+    reportSecurityPrivately: "私密上报安全问题",
+    reportTriageHint:
+      "失效下载、元数据错误或合规问题请提交目录举报；疑似恶意代码或安全漏洞请通过私密安全公告上报。",
     noneValue: "无",
     hotReloadLabel: "热更新",
     requiresPythonLabel: "Python 版本要求",
@@ -1035,6 +1054,11 @@ const copy: Record<Language, Copy> = {
     openProjectHomepage: "ホームページを開く",
     supportLabel: "サポート",
     supportChannel: "サポートチャンネル",
+    reportAndSecurityLabel: "報告とセキュリティ",
+    reportThisPlugin: "このプラグインを報告",
+    reportSecurityPrivately: "セキュリティ問題を非公開で報告",
+    reportTriageHint:
+      "ダウンロード不良やメタデータ誤りなどはディレクトリ報告へ、悪意のあるコードや脆弱性の疑いは非公開のセキュリティアドバイザリから報告してください。",
     noneValue: "なし",
     hotReloadLabel: "ホットアップデート",
     requiresPythonLabel: "Python バージョン要件",

@@ -33,13 +33,6 @@ import {
   uploadTarget,
   usageError,
 } from "../../scripts/catalog-v2/lib/http-guards.mjs";
-import {
-  allowedRequestHosts as migrateAllowedRequestHosts,
-  downloadTarget as migrateDownloadTarget,
-  fetchBounded as migrateFetchBounded,
-  parseFlags as migrateParseFlags,
-  requireFlag as migrateRequireFlag,
-} from "../../scripts/catalog-v2/migrate-combined-release.mjs";
 import { stringifyCanonical } from "../../lib/catalog-v2/catalog.mjs";
 import {
   OWNERSHIP_FORMAT,
@@ -497,15 +490,4 @@ test("http-guards: fetchBounded uses injectable fetch transport and cancels body
       error.exited === true && /download failed: 503 Service Unavailable/.test(error.message),
   );
   assert.equal(errMock.wasCancelled(), true);
-});
-
-test("migrate-combined-release re-exports preserve signatures and behavior", () => {
-  assert.equal(migrateParseFlags, parseFlags);
-  assert.equal(migrateRequireFlag, requireFlag);
-  assert.equal(migrateAllowedRequestHosts, allowedRequestHosts);
-  assert.equal(
-    migrateDownloadTarget("http://127.0.0.1:8080/a.jar", "http://127.0.0.1:8080"),
-    "http://127.0.0.1:8080/a.jar",
-  );
-  assert.equal(typeof migrateFetchBounded, "function");
 });

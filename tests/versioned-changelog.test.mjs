@@ -1,9 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs, { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import ts from "typescript";
 import {
   CHANGELOG_LOCALE_FILES,
   MAX_CHANGELOG_BYTES,
@@ -709,4 +713,232 @@ test("useVersionedChangelog, PluginDetailView, SubmitWizard, and i18n satisfy UI
   // Ensure Catalog v2 schema (KEY_ORDER.release) has NOT been expanded with changelog fields
   const catalogSrc = read("lib/catalog-v2/catalog.mjs");
   assert.doesNotMatch(catalogSrc, /changelog/);
+
+  // Ensure not_found does not render a retry button in detail view or version history row
+  assert.doesNotMatch(
+    detailView,
+    /status\s*===\s*"error"\s*\|\|\s*status\s*===\s*"not_found"/,
+    "VersionHistoryChangelogRow must not render retry button on not_found",
+  );
+  assert.doesNotMatch(
+    detailView,
+    /changelogStatus\s*===\s*"error"\s*\|\|\s*changelogStatus\s*===\s*"not_found"/,
+    "Main changelog section must not render retry button on not_found",
+  );
+  assert.match(
+    detailView,
+    /changelogStatus === "loading" \|\|\s*changelogStatus === "error" \|\|\s*Boolean\(activeChangelogHtml\) \|\|\s*Boolean\(activeReleaseUrl\)/,
+    "Main changelog section must hide when empty and no release URL exists",
+  );
+
+  // Ensure submit wizard uses dynamic changelogLocale instead of hardcoded en and avoids dangerouslySetInnerHTML
+  const submitWizardSrc = read("components/submit-wizard.tsx");
+  assert.doesNotMatch(
+    submitWizardSrc,
+    /changelogs:\s*trimmedChangelog\.length\s*>\s*0\s*\?\s*\{\s*en:\s*trimmedChangelog\s*\}/,
+    "SubmitWizard must not hardcode changelogs locale to en",
+  );
+  assert.match(
+    submitWizardSrc,
+    /\{\s*\[changelogLocale\]:\s*trimmedChangelog\s*\}/,
+    "SubmitWizard must submit changelog under dynamic changelogLocale",
+  );
+  const previewHelperStart = submitWizardSrc.indexOf("function parseSafeHttpUrl");
+  const previewHelperEnd = submitWizardSrc.indexOf("export function OptionalOverridesPanel");
+  assert.ok(previewHelperStart !== -1 && previewHelperEnd > previewHelperStart);
+  assert.doesNotMatch(
+    submitWizardSrc.slice(previewHelperStart, previewHelperEnd),
+    /dangerouslySetInnerHTML/,
+    "SubmitWizard inline Markdown preview must render pure React nodes without dangerouslySetInnerHTML",
+  );
+});
+
+const requireFromTest = createRequire(import.meta.url);
+
+function loadSubmitWizardForChangelogTest() {
+  const transpile = (relPath, customRequire) => {
+    const source = read(relPath);
+    const transpiled = ts.transpileModule(source, {
+      compilerOptions: {
+        module: ts.ModuleKind.CommonJS,
+        jsx: ts.JsxEmit.ReactJSX,
+        target: ts.ScriptTarget.ES2020,
+        esModuleInterop: true,
+      },
+    }).outputText;
+    const moduleObj = { exports: {} };
+    new Function("require", "module", "exports", transpiled)(
+      customRequire ?? requireFromTest,
+      moduleObj,
+      moduleObj.exports,
+    );
+    return moduleObj.exports;
+  };
+
+  const submitWizardI18n = transpile("lib/i18n/submit-wizard.ts");
+  const publisherSharedI18n = transpile("lib/i18n/publisher-shared.ts");
+  const submissionErrorsI18n = transpile("lib/i18n/submission-errors.ts");
+  const IconStub = () => React.createElement("span", { "data-icon": "true" });
+  const lucideProxy = new Proxy({}, { get: () => IconStub });
+
+  const wizardModule = transpile("components/submit-wizard.tsx", (id) => {
+    if (id === "react") return React;
+    if (id === "react/jsx-runtime") return requireFromTest("react/jsx-runtime");
+    if (id === "next/link") {
+      return {
+        __esModule: true,
+        default: ({ href, children, ...props }) =>
+          React.createElement("a", { href, ...props }, children),
+      };
+    }
+    if (id === "next/navigation") return { useSearchParams: () => new URLSearchParams() };
+    if (id === "lucide-react") return lucideProxy;
+    if (id === "@/components/plugin-directory-shared") {
+      return { trustBadgeClassName: () => "trust-badge" };
+    }
+    if (id === "@/components/language-provider") {
+      return {
+        useLanguage: () => ({
+          copy: { categoryNames: {} },
+          language: "zh",
+          catalogLocale: "zh",
+          setLanguage: () => {},
+        }),
+      };
+    }
+    if (id === "@/lib/i18n/submit-wizard") return submitWizardI18n;
+    if (id === "@/lib/i18n/publisher-shared") return publisherSharedI18n;
+    if (id === "@/lib/i18n/submission-errors") return submissionErrorsI18n;
+    if (id === "@/components/permission-list") {
+      return { PermissionRiskSummaryStrip: () => null, PermissionTieredList: () => null };
+    }
+    if (id === "@/components/plugin-media-manager") return { PluginMediaManager: () => null };
+    if (id === "@/lib/media/media-manifest.mjs") {
+      return { emptyPluginMediaManifest: () => ({ cover: null, screenshots: [] }) };
+    }
+    if (id === "@/components/publisher-sign-in-gate") return { PublisherSignInGate: () => null };
+    if (id === "@/components/use-publisher-auth-session") {
+      return { usePublisherAuthSession: () => ({ session: null, loading: false, error: null }) };
+    }
+    if (id === "@/components/ui/status-banner") {
+      return {
+        StatusBanner: ({ children }) => React.createElement("div", null, children),
+      };
+    }
+    if (id === "@/lib/auth/client") {
+      return {
+        PUBLISHER_SUMMARY_LOCALES: ["zh", "en", "ja", "ko"],
+        formatByteSize: (n) => `${n} B`,
+        resolveSubmissionErrorMessage: (m) => m,
+      };
+    }
+    if (id === "@/lib/base-path.mjs") return { withBasePath: (p) => p };
+    if (id === "@/lib/catalog-v2/categories.mjs") {
+      return { OFFICIAL_CATEGORIES: ["workflow", "development"] };
+    }
+    if (id === "@/lib/directory-view.mjs") return { resolveLocalizedPlugin: (p) => p };
+    if (id === "@/lib/permissions/taxonomy.mjs") return { summarizePermissionRisks: () => ({}) };
+    if (id === "@/lib/submissions/slug-namespace.mjs") {
+      return { resolvePluginPublicRoutePath: (s) => `/plugins/${s}` };
+    }
+    if (id === "@/lib/submissions/client-chunk-packer") {
+      return {
+        CHUNK_BYTE_SIZE: 1024,
+        CHUNK_UPLOAD_CONCURRENCY: 2,
+        CHUNK_UPLOAD_THRESHOLD_BYTES: 1024 * 1024,
+        MAX_TOTAL_UPLOAD_BYTES: 128 * 1024 * 1024,
+      };
+    }
+    if (id === "@/lib/submissions/submit-wizard-state") {
+      return {};
+    }
+    return requireFromTest(id);
+  });
+
+  return {
+    ...wizardModule,
+    submitWizardI18n,
+    publisherSharedI18n,
+  };
+}
+
+test("renderSimpleMarkdownPreview renders inline bold, italic, code, safe links and rejects unsafe URLs", () => {
+  const { renderSimpleMarkdownPreview } = loadSubmitWizardForChangelogTest();
+
+  const md = [
+    "## Release **v2.0** (`beta`)",
+    "- Added **bold**, *italic*, _underscore_, and `inline_code`",
+    "- Read [Docs](https://example.com/docs) and [HTTP](http://example.org/notes)",
+    "- Blocked [XSS](javascript:alert(1)) and [Data](data:text/html,<script>alert(1)</script>)",
+    "Keep snake_case_name and **unclosed bold and `unclosed code as plain text.",
+    "Code protects `**literal**` markers.",
+  ].join("\n");
+
+  const html = renderToStaticMarkup(
+    React.createElement("div", null, renderSimpleMarkdownPreview(md)),
+  );
+
+  assert.match(html, /<strong[^>]*>v2\.0<\/strong>/);
+  assert.match(html, /<code[^>]*>beta<\/code>/);
+  assert.match(html, /<strong[^>]*>bold<\/strong>/);
+  assert.match(html, /<em>italic<\/em>/);
+  assert.match(html, /<em>underscore<\/em>/);
+  assert.match(html, /<code[^>]*>inline_code<\/code>/);
+  assert.match(
+    html,
+    /<a href="https:\/\/example\.com\/docs" target="_blank" rel="noreferrer"[^>]*>Docs<\/a>/,
+  );
+  assert.match(
+    html,
+    /<a href="http:\/\/example\.org\/notes" target="_blank" rel="noreferrer"[^>]*>HTTP<\/a>/,
+  );
+
+  assert.doesNotMatch(html, /href="javascript:/i);
+  assert.doesNotMatch(html, /href="data:/i);
+  assert.ok(html.includes("[XSS](javascript:alert(1))"));
+  assert.ok(html.includes("snake_case_name"));
+  assert.ok(html.includes("**unclosed bold"));
+  assert.match(html, /<code[^>]*>\*\*literal\*\*<\/code>/);
+});
+
+test("OptionalOverridesPanel renders changelog locale selector with all supported locales", () => {
+  const { OptionalOverridesPanel, submitWizardI18n, publisherSharedI18n } =
+    loadSubmitWizardForChangelogTest();
+  const submitCopy = submitWizardI18n.getSubmitWizardCopy("zh");
+  const sharedCopy = publisherSharedI18n.getPublisherSharedCopy("zh");
+
+  const html = renderToStaticMarkup(
+    React.createElement(OptionalOverridesPanel, {
+      categoryNames: {},
+      submitCopy,
+      sharedCopy,
+      showClassificationFields: false,
+      slugOverride: "",
+      onSlugChange: () => {},
+      categoryOverride: "",
+      onCategoryChange: () => {},
+      tagsInput: "",
+      onTagsInputChange: () => {},
+      authorOverride: "",
+      onAuthorChange: () => {},
+      homepageUrl: "",
+      onHomepageUrlChange: () => {},
+      supportUrl: "",
+      onSupportUrlChange: () => {},
+      summaryOverrides: { en: "", zh: "", ja: "", ko: "" },
+      onSummaryOverridesChange: () => {},
+      mediaManifest: { cover: null, screenshots: [] },
+      onMediaManifestChange: () => {},
+      changelogInput: "## 1.0.0\n- 修复问题",
+      onChangelogChange: () => {},
+      changelogLocale: "zh",
+      onChangelogLocaleChange: () => {},
+    }),
+  );
+
+  assert.ok(html.includes('id="submit-changelog-locale"'));
+  assert.match(html, /<option value="zh" selected="">中文<\/option>/);
+  assert.match(html, /<option value="en">英文<\/option>/);
+  assert.match(html, /<option value="ja">日文<\/option>/);
+  assert.match(html, /<option value="ko">韩文<\/option>/);
 });

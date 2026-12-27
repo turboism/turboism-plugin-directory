@@ -230,7 +230,7 @@ function VersionHistoryChangelogRow({
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--tb-muted)]">
             <span>{status === "error" ? copy.changelogLoadFailed : copy.changelogUnavailable}</span>
             <div className="flex flex-wrap items-center gap-3">
-              {(status === "error" || status === "not_found") && (
+              {status === "error" && (
                 <button
                   type="button"
                   onClick={retry}
@@ -1216,89 +1216,103 @@ export function PluginDetailView({
           </ol>
         </section>
 
-        <section
-          id="plugin-changelog-section"
-          aria-labelledby="plugin-changelog-heading"
-          className="mb-8 rounded-xl border border-[var(--tb-border)] bg-white p-5"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <FileText size={16} className="text-[var(--tb-violet)] shrink-0" aria-hidden="true" />
-              <h2
-                id="plugin-changelog-heading"
-                className="text-xs font-mono font-bold uppercase tracking-widest text-[var(--tb-ink)]"
-              >
-                {copy.changelogTitle}
-              </h2>
-              <span className="rounded-full bg-[var(--tb-soft)] px-2 py-0.5 font-mono text-[11px] font-semibold text-[var(--tb-violet)]">
-                v{activeVersion}
-              </span>
-            </div>
-            {activeReleaseUrl && (activeChangelogHtml || changelogStatus === "loading") && (
-              <a
-                href={activeReleaseUrl}
-                target="_blank"
-                rel="noreferrer"
-                aria-label={copy.viewReleaseNotesForVersion.replace("{version}", activeVersion)}
-                className="tb-focus-ring inline-flex items-center gap-1 rounded-sm text-xs font-medium text-[var(--tb-violet)] hover:text-[var(--tb-deep)] hover:underline transition-colors"
-              >
-                <span>{copy.viewReleaseNotes}</span>
-                <ArrowUpRight size={14} aria-hidden="true" />
-              </a>
-            )}
-          </div>
-          {changelogStatus === "loading" ? (
-            <div className="space-y-2.5" aria-busy="true">
-              <StatusBanner tone="loading">
-                <Loader2
-                  size={14}
-                  className="animate-spin shrink-0 text-[var(--tb-violet)]"
+        {(changelogStatus === "loading" ||
+          changelogStatus === "error" ||
+          Boolean(activeChangelogHtml) ||
+          Boolean(activeReleaseUrl)) && (
+          <section
+            id="plugin-changelog-section"
+            aria-labelledby="plugin-changelog-heading"
+            className="mb-8 rounded-xl border border-[var(--tb-border)] bg-white p-5"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <FileText
+                  size={16}
+                  className="text-[var(--tb-violet)] shrink-0"
                   aria-hidden="true"
                 />
-                <span>{copy.changelogLoading}</span>
-              </StatusBanner>
-              <div className="space-y-2" aria-hidden="true">
-                <div className="h-4 w-3/4 rounded bg-[var(--tb-soft)] animate-pulse" />
-                <div className="h-4 w-1/2 rounded bg-[var(--tb-soft)] animate-pulse" />
+                <h2
+                  id="plugin-changelog-heading"
+                  className="text-xs font-mono font-bold uppercase tracking-widest text-[var(--tb-ink)]"
+                >
+                  {copy.changelogTitle}
+                </h2>
+                <span className="rounded-full bg-[var(--tb-soft)] px-2 py-0.5 font-mono text-[11px] font-semibold text-[var(--tb-violet)]">
+                  v{activeVersion}
+                </span>
               </div>
+              {activeReleaseUrl && (activeChangelogHtml || changelogStatus === "loading") && (
+                <a
+                  href={activeReleaseUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  aria-label={copy.viewReleaseNotesForVersion.replace("{version}", activeVersion)}
+                  className="tb-focus-ring inline-flex items-center gap-1 rounded-sm text-xs font-medium text-[var(--tb-violet)] hover:text-[var(--tb-deep)] hover:underline transition-colors"
+                >
+                  <span>{copy.viewReleaseNotes}</span>
+                  <ArrowUpRight size={14} aria-hidden="true" />
+                </a>
+              )}
             </div>
-          ) : activeChangelogHtml ? (
-            <div
-              className={COMPACT_CHANGELOG_PROSE_CLASS}
-              dangerouslySetInnerHTML={{ __html: activeChangelogHtml }}
-            />
-          ) : (
-            <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-[var(--tb-muted)]">
-              <span>
-                {changelogStatus === "error" ? copy.changelogLoadFailed : copy.changelogUnavailable}
-              </span>
-              <div className="flex flex-wrap items-center gap-3 shrink-0">
-                {(changelogStatus === "error" || changelogStatus === "not_found") && (
-                  <button
-                    type="button"
-                    onClick={retryChangelog}
-                    className="tb-focus-ring inline-flex items-center gap-1.5 rounded-lg border border-[var(--tb-border)] bg-[var(--tb-paper)] px-3 py-1.5 text-xs font-semibold text-[var(--tb-ink)] hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)] transition-colors cursor-pointer"
-                  >
-                    <RotateCcw size={13} aria-hidden="true" />
-                    <span>{copy.retryAction}</span>
-                  </button>
-                )}
-                {activeReleaseUrl && (
-                  <a
-                    href={activeReleaseUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    aria-label={copy.viewReleaseNotesForVersion.replace("{version}", activeVersion)}
-                    className="tb-focus-ring inline-flex items-center gap-1.5 rounded-lg border border-[var(--tb-violet)]/30 bg-[var(--tb-soft)]/70 px-3 py-1.5 text-xs font-semibold text-[var(--tb-violet)] hover:bg-[var(--tb-soft)] transition-colors"
-                  >
-                    <span>{copy.viewReleaseNotes}</span>
-                    <ArrowUpRight size={13} aria-hidden="true" />
-                  </a>
-                )}
+            {changelogStatus === "loading" ? (
+              <div className="space-y-2.5" aria-busy="true">
+                <StatusBanner tone="loading">
+                  <Loader2
+                    size={14}
+                    className="animate-spin shrink-0 text-[var(--tb-violet)]"
+                    aria-hidden="true"
+                  />
+                  <span>{copy.changelogLoading}</span>
+                </StatusBanner>
+                <div className="space-y-2" aria-hidden="true">
+                  <div className="h-4 w-3/4 rounded bg-[var(--tb-soft)] animate-pulse" />
+                  <div className="h-4 w-1/2 rounded bg-[var(--tb-soft)] animate-pulse" />
+                </div>
               </div>
-            </div>
-          )}
-        </section>
+            ) : activeChangelogHtml ? (
+              <div
+                className={COMPACT_CHANGELOG_PROSE_CLASS}
+                dangerouslySetInnerHTML={{ __html: activeChangelogHtml }}
+              />
+            ) : (
+              <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-[var(--tb-muted)]">
+                <span>
+                  {changelogStatus === "error"
+                    ? copy.changelogLoadFailed
+                    : copy.changelogUnavailable}
+                </span>
+                <div className="flex flex-wrap items-center gap-3 shrink-0">
+                  {changelogStatus === "error" && (
+                    <button
+                      type="button"
+                      onClick={retryChangelog}
+                      className="tb-focus-ring inline-flex items-center gap-1.5 rounded-lg border border-[var(--tb-border)] bg-[var(--tb-paper)] px-3 py-1.5 text-xs font-semibold text-[var(--tb-ink)] hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)] transition-colors cursor-pointer"
+                    >
+                      <RotateCcw size={13} aria-hidden="true" />
+                      <span>{copy.retryAction}</span>
+                    </button>
+                  )}
+                  {activeReleaseUrl && (
+                    <a
+                      href={activeReleaseUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      aria-label={copy.viewReleaseNotesForVersion.replace(
+                        "{version}",
+                        activeVersion,
+                      )}
+                      className="tb-focus-ring inline-flex items-center gap-1.5 rounded-lg border border-[var(--tb-violet)]/30 bg-[var(--tb-soft)]/70 px-3 py-1.5 text-xs font-semibold text-[var(--tb-violet)] hover:bg-[var(--tb-soft)] transition-colors"
+                    >
+                      <span>{copy.viewReleaseNotes}</span>
+                      <ArrowUpRight size={13} aria-hidden="true" />
+                    </a>
+                  )}
+                </div>
+              </div>
+            )}
+          </section>
+        )}
 
         {!isOfficial && (
           <div

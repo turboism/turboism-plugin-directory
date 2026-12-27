@@ -621,21 +621,21 @@ export function DirectoryBrowser({
         </a>
       </div>
       <div className="relative z-30 flex flex-col sm:flex-row items-stretch sm:items-center gap-3 mb-4">
-        <label className="tb-search-field flex items-center gap-3 w-full flex-1 h-11 px-4 rounded-full border border-[var(--tb-border)] bg-white shadow-sm focus-within:border-[var(--tb-violet)] focus-within:ring-4 focus-within:ring-[var(--tb-violet)]/10 transition-all">
+        <label className="tb-search-field flex items-center gap-3 w-full flex-1 h-11 px-4 rounded-full border border-[var(--tb-border)] bg-white shadow-sm focus-within:border-[var(--tb-violet)] transition-all">
           <Search size={18} className="text-[var(--tb-muted)] shrink-0" />
           <span className="sr-only">{copy.search}</span>
           <input
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder={copy.search}
-            className="flex-1 min-w-0 bg-transparent border-0 outline-none text-sm text-[var(--tb-ink)] placeholder:text-[var(--tb-muted)] font-medium"
+            className="flex-1 min-w-0 bg-transparent border-0 text-sm text-[var(--tb-ink)] placeholder:text-[var(--tb-muted)] font-medium"
           />
           {query && (
             <button
               type="button"
               onClick={clearSearchQuery}
               aria-label={copy.clearSearch}
-              className="inline-flex items-center justify-center h-8 w-8 text-[var(--tb-muted)] hover:text-[var(--tb-ink)] hover:bg-[var(--tb-soft)]/70 transition-colors rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tb-violet)]/50 cursor-pointer shrink-0"
+              className="tb-focus-ring inline-flex items-center justify-center h-8 w-8 text-[var(--tb-muted)] hover:text-[var(--tb-ink)] hover:bg-[var(--tb-soft)]/70 transition-colors rounded-full cursor-pointer shrink-0"
             >
               <X size={16} />
             </button>

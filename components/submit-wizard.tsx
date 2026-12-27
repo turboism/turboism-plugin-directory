@@ -26,6 +26,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useReducer,
   useRef,
   useState,
 } from "react";
@@ -39,7 +40,7 @@ import { PublisherSignInGate } from "@/components/publisher-sign-in-gate";
 import { usePublisherAuthSession } from "@/components/use-publisher-auth-session";
 import { StatusBanner } from "@/components/ui/status-banner";
 import { PluginMediaManager } from "@/components/plugin-media-manager";
-import { createEmptyMediaManifest, type PluginMediaManifest } from "@/lib/media/media-manifest.mjs";
+import { type PluginMediaItem, type PluginMediaManifest } from "@/lib/media/media-manifest.mjs";
 import {
   PUBLISHER_SUMMARY_LOCALES,
   type EligibleRepositoryRelease,
@@ -62,7 +63,6 @@ import {
   CHUNK_BYTE_SIZE,
   CHUNK_UPLOAD_CONCURRENCY,
   CHUNK_UPLOAD_THRESHOLD_BYTES,
-  EMPTY_SUBMIT_OVERRIDES_DRAFT,
   MAX_TOTAL_UPLOAD_BYTES,
   type ChunkSessionFingerprint,
   clearChunkSession,
@@ -81,23 +81,22 @@ import {
   uploadChunksConcurrently,
 } from "@/lib/submissions/client-chunk-packer";
 import type { ChunkedUploadDescriptor } from "@/lib/submissions/chunk-staging.d.mts";
+import {
+  createInitialSubmitWizardState,
+  submitWizardReducer,
+  type SubmissionMode,
+  type UploadProgressState,
+} from "@/lib/submissions/submit-wizard-state";
 
-type SubmissionMode = "upload" | "github";
+export type { UploadProgressState };
 
-type SelectedUploadTarget =
-  | {
-      kind: "archive";
-      file: File;
-      displayName: string;
-      totalBytes: number;
-    }
-  | {
-      kind: "directory";
-      folderName: string;
-      entries: Array<{ file: File; relativePath: string }>;
-      displayName: string;
-      totalBytes: number;
-    };
+export function useSubmitWizardState(options: {
+  initialMode: SubmissionMode;
+  initialRepoInput: string;
+  initialSlugOverride: string;
+}) {
+  return useReducer(submitWizardReducer, options, createInitialSubmitWizardState);
+}
 
 interface WebKitFileEntry {
   isFile: boolean;
@@ -193,20 +192,6 @@ function readManifestReleaseSummary(release: Record<string, unknown>): ManifestR
   };
 }
 
-export interface UploadProgressState {
-  phase: "packing" | "uploading" | "verifying";
-  totalBytes: number;
-  uploadedBytes: number;
-  completedChunks: number;
-  totalChunks: number;
-  resumedChunks: number;
-  retryingInfo?: {
-    chunkNumber: number;
-    attempt: number;
-    maxRetries: number;
-  } | null;
-}
-
 function computeUploadProgressPercent(progress: UploadProgressState): number {
   if (progress.phase === "verifying") return 100;
   if (progress.phase === "packing") return 5;
@@ -252,7 +237,62 @@ export function SubmitWizard() {
       ? "github"
       : "upload";
 
-  const [mode, setMode] = useState<SubmissionMode>(initialMode);
+  const [state, dispatch] = useSubmitWizardState({
+    initialMode,
+    initialRepoInput: repoQueryParam,
+    initialSlugOverride: slugQueryParam,
+  });
+
+  const {
+    mode,
+    step,
+    repos,
+    reposLoading,
+    reposError,
+    repoInput,
+    releasesLoading,
+    releasesError,
+    releasesData,
+    selectedTag,
+    selectedAssetName,
+    uploadTarget,
+    stagedChunkedUpload,
+    uploadProgressText,
+    uploadProgress,
+    uploadCancelledNotice,
+    uploadStatusAnnouncement,
+    dragActive,
+    draft,
+    draftRestored,
+    draftClearedNotice,
+    changelogPrefilledFromRelease,
+    preflightLoading,
+    preflightError,
+    preflightResult,
+    activeReadmeLocale,
+    acknowledged,
+    submittingPr,
+    submitError,
+    submitResult,
+  } = state;
+
+  const {
+    slugOverride,
+    categoryOverride,
+    tagsInput,
+    authorOverride,
+    homepageUrl,
+    supportUrl,
+    summaryOverrides,
+    mediaManifest,
+    changelogInput,
+  } = draft;
+
+  const setMode = useCallback(
+    (nextMode: SubmissionMode) => dispatch({ type: "SET_MODE", mode: nextMode }),
+    [dispatch],
+  );
+
   const { session, loading: sessionLoading } = usePublisherAuthSession({
     onSession: (next) => {
       if (next.authenticated && (next.user?.provider ?? "github") !== "github") {
@@ -268,72 +308,12 @@ export function SubmitWizard() {
     session?.authenticated && (session.user?.provider ?? "github") === "github",
   );
 
-  const [repos, setRepos] = useState<PublicRepositorySummary[]>([]);
-  const [reposLoading, setReposLoading] = useState(false);
-  const [reposError, setReposError] = useState<string | null>(null);
-
-  const [repoInput, setRepoInput] = useState(repoQueryParam);
-  const [releasesLoading, setReleasesLoading] = useState(false);
-  const [releasesError, setReleasesError] = useState<{ code?: string; message: string } | null>(
-    null,
-  );
-  const [releasesData, setReleasesData] = useState<ReleasesLookupResponse | null>(null);
-
-  const [selectedTag, setSelectedTag] = useState("");
-  const [selectedAssetName, setSelectedAssetName] = useState("");
-
-  // Direct Upload state
-  const [uploadTarget, setUploadTarget] = useState<SelectedUploadTarget | null>(null);
-  const [stagedChunkedUpload, setStagedChunkedUpload] = useState<ChunkedUploadDescriptor | null>(
-    null,
-  );
-  const [uploadProgressText, setUploadProgressText] = useState<string | null>(null);
-  const [uploadProgress, setUploadProgress] = useState<UploadProgressState | null>(null);
-  const [uploadCancelledNotice, setUploadCancelledNotice] = useState(false);
-  const [uploadStatusAnnouncement, setUploadStatusAnnouncement] = useState("");
-  const [dragActive, setDragActive] = useState(false);
   const archiveInputRef = useRef<HTMLInputElement | null>(null);
   const folderInputRef = useRef<HTMLInputElement | null>(null);
   const preflightAbortRef = useRef<AbortController | null>(null);
   const preflightRunIdRef = useRef(0);
   const activeChunkFingerprintRef = useRef<ChunkSessionFingerprint | null>(null);
-
-  // Shared optional overrides (persisted in catalog & local draft!)
-  const [slugOverride, setSlugOverride] = useState(slugQueryParam);
-  const [categoryOverride, setCategoryOverride] = useState("");
-  const [tagsInput, setTagsInput] = useState("");
-  const [authorOverride, setAuthorOverride] = useState("");
-  const [homepageUrl, setHomepageUrl] = useState("");
-  const [supportUrl, setSupportUrl] = useState("");
-  const [summaryOverrides, setSummaryOverrides] = useState<Record<PublisherSummaryLocale, string>>({
-    en: "",
-    zh: "",
-    ja: "",
-    ko: "",
-  });
-  const [draftRestored, setDraftRestored] = useState(false);
-  const [draftClearedNotice, setDraftClearedNotice] = useState(false);
   const draftHydratedRef = useRef(false);
-  const [mediaManifest, setMediaManifest] = useState<PluginMediaManifest>(
-    createEmptyMediaManifest(),
-  );
-  const [changelogInput, setChangelogInput] = useState("");
-  const [changelogPrefilledFromRelease, setChangelogPrefilledFromRelease] = useState(false);
-
-  const [step, setStep] = useState<1 | 2>(1);
-  const [preflightLoading, setPreflightLoading] = useState(false);
-  const [preflightError, setPreflightError] = useState<{
-    code?: string;
-    message: string;
-    issues: PreflightIssue[];
-  } | null>(null);
-  const [preflightResult, setPreflightResult] = useState<PreflightSuccessResponse | null>(null);
-
-  const [activeReadmeLocale, setActiveReadmeLocale] = useState<string>("en");
-  const [acknowledged, setAcknowledged] = useState(false);
-  const [submittingPr, setSubmittingPr] = useState(false);
-  const [submitError, setSubmitError] = useState<{ code?: string; message: string } | null>(null);
-  const [submitResult, setSubmitResult] = useState<SubmitPrSuccessResponse | null>(null);
 
   const autoLoadedRepoRef = useRef<string>("");
   const step1ContainerRef = useRef<HTMLDivElement | null>(null);
@@ -343,6 +323,42 @@ export function SubmitWizard() {
   const githubTabRef = useRef<HTMLButtonElement | null>(null);
   const prevStepRef = useRef<1 | 2>(1);
   const prevHasSubmitResultRef = useRef(false);
+
+  const setSlugOverride = useCallback(
+    (value: string) => dispatch({ type: "SET_DRAFT_FIELD", field: "slugOverride", value }),
+    [dispatch],
+  );
+  const setCategoryOverride = useCallback(
+    (value: string) => dispatch({ type: "SET_DRAFT_FIELD", field: "categoryOverride", value }),
+    [dispatch],
+  );
+  const setTagsInput = useCallback(
+    (value: string) => dispatch({ type: "SET_DRAFT_FIELD", field: "tagsInput", value }),
+    [dispatch],
+  );
+  const setAuthorOverride = useCallback(
+    (value: string) => dispatch({ type: "SET_DRAFT_FIELD", field: "authorOverride", value }),
+    [dispatch],
+  );
+  const setHomepageUrl = useCallback(
+    (value: string) => dispatch({ type: "SET_DRAFT_FIELD", field: "homepageUrl", value }),
+    [dispatch],
+  );
+  const setSupportUrl = useCallback(
+    (value: string) => dispatch({ type: "SET_DRAFT_FIELD", field: "supportUrl", value }),
+    [dispatch],
+  );
+  const setSummaryOverrides = useCallback<
+    React.Dispatch<React.SetStateAction<Record<PublisherSummaryLocale, string>>>
+  >((updater) => dispatch({ type: "SET_SUMMARY_OVERRIDES", updater }), [dispatch]);
+  const setMediaManifest = useCallback(
+    (next: PluginMediaManifest) => dispatch({ type: "SET_MEDIA_MANIFEST", mediaManifest: next }),
+    [dispatch],
+  );
+  const setChangelogInput = useCallback(
+    (value: string) => dispatch({ type: "SET_CHANGELOG_INPUT", value }),
+    [dispatch],
+  );
 
   useEffect(() => {
     if (prevStepRef.current === step) return;
@@ -373,79 +389,29 @@ export function SubmitWizard() {
       const saved = loadSubmitOverridesDraft();
       draftHydratedRef.current = true;
       if (!saved) return;
-      if (!slugQueryParam && saved.slugOverride) {
-        setSlugOverride(saved.slugOverride);
-      }
-      if (saved.categoryOverride) setCategoryOverride(saved.categoryOverride);
-      if (saved.tagsInput) setTagsInput(saved.tagsInput);
-      if (saved.authorOverride) setAuthorOverride(saved.authorOverride);
-      if (saved.homepageUrl) setHomepageUrl(saved.homepageUrl);
-      if (saved.supportUrl) setSupportUrl(saved.supportUrl);
-      setSummaryOverrides(saved.summaryOverrides);
-      setDraftRestored(true);
+      dispatch({
+        type: "HYDRATE_DRAFT",
+        draft: saved,
+        preserveSlugOverride: Boolean(slugQueryParam),
+      });
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [slugQueryParam]);
+  }, [slugQueryParam, dispatch]);
 
   useEffect(() => {
     if (!draftHydratedRef.current) return;
     const timer = window.setTimeout(() => {
-      saveSubmitOverridesDraft({
-        slugOverride,
-        categoryOverride,
-        tagsInput,
-        authorOverride,
-        homepageUrl,
-        supportUrl,
-        summaryOverrides,
-      });
+      saveSubmitOverridesDraft(draft);
     }, 300);
     return () => window.clearTimeout(timer);
-  }, [
-    slugOverride,
-    categoryOverride,
-    tagsInput,
-    authorOverride,
-    homepageUrl,
-    supportUrl,
-    summaryOverrides,
-  ]);
+  }, [draft]);
 
-  const hasDraftContent = useMemo(
-    () =>
-      hasSubmitOverridesDraftContent({
-        slugOverride,
-        categoryOverride,
-        tagsInput,
-        authorOverride,
-        homepageUrl,
-        supportUrl,
-        summaryOverrides,
-      }),
-    [
-      slugOverride,
-      categoryOverride,
-      tagsInput,
-      authorOverride,
-      homepageUrl,
-      supportUrl,
-      summaryOverrides,
-    ],
-  );
+  const hasDraftContent = useMemo(() => hasSubmitOverridesDraftContent(draft), [draft]);
 
   const handleClearDraft = useCallback(() => {
     clearSubmitOverridesDraft();
-    setSlugOverride(EMPTY_SUBMIT_OVERRIDES_DRAFT.slugOverride);
-    setCategoryOverride(EMPTY_SUBMIT_OVERRIDES_DRAFT.categoryOverride);
-    setTagsInput(EMPTY_SUBMIT_OVERRIDES_DRAFT.tagsInput);
-    setAuthorOverride(EMPTY_SUBMIT_OVERRIDES_DRAFT.authorOverride);
-    setHomepageUrl(EMPTY_SUBMIT_OVERRIDES_DRAFT.homepageUrl);
-    setSupportUrl(EMPTY_SUBMIT_OVERRIDES_DRAFT.supportUrl);
-    setSummaryOverrides({ ...EMPTY_SUBMIT_OVERRIDES_DRAFT.summaryOverrides });
-    setDraftRestored(false);
-    setDraftClearedNotice(true);
-    setUploadStatusAnnouncement(submitCopy.draftClearedNotice);
-  }, [submitCopy.draftClearedNotice]);
+    dispatch({ type: "CLEAR_DRAFT", announcement: submitCopy.draftClearedNotice });
+  }, [submitCopy.draftClearedNotice, dispatch]);
 
   const handleCancelPreflight = useCallback(() => {
     preflightAbortRef.current?.abort(new DOMException("Upload cancelled by user", "AbortError"));
@@ -470,8 +436,7 @@ export function SubmitWizard() {
     if (nextIndex === null) return;
     event.preventDefault();
     const nextMode = enabledModes[nextIndex];
-    setMode(nextMode);
-    setPreflightError(null);
+    dispatch({ type: "SET_MODE", mode: nextMode, clearPreflightError: true });
     if (nextMode === "upload") {
       uploadTabRef.current?.focus();
     } else {
@@ -492,8 +457,7 @@ export function SubmitWizard() {
   }, [step, mode, session?.authenticated]);
 
   const loadUserRepositories = useCallback(async () => {
-    setReposLoading(true);
-    setReposError(null);
+    dispatch({ type: "SET_REPOS_LOADING", loading: true, clearError: true });
     try {
       const response = await fetch(withBasePath("/api/submissions/repos"), {
         method: "GET",
@@ -502,35 +466,31 @@ export function SubmitWizard() {
       });
       if (!response.ok) {
         const errPayload = (await response.json().catch(() => ({}))) as SubmissionApiErrorPayload;
-        setReposError(
-          resolveSubmissionErrorMessage(
+        dispatch({
+          type: "SET_REPOS_ERROR",
+          error: resolveSubmissionErrorMessage(
             submissionErrors,
             errPayload.error?.code,
             errPayload.error?.message,
           ),
-        );
+        });
         return;
       }
       const data = (await response.json()) as { repositories?: PublicRepositorySummary[] };
-      setRepos(Array.isArray(data.repositories) ? data.repositories : []);
+      dispatch({
+        type: "SET_REPOS_SUCCESS",
+        repos: Array.isArray(data.repositories) ? data.repositories : [],
+      });
     } catch {
-      setReposError(submissionErrors.unknown);
-    } finally {
-      setReposLoading(false);
+      dispatch({ type: "SET_REPOS_ERROR", error: submissionErrors.unknown });
     }
-  }, [submissionErrors]);
+  }, [submissionErrors, dispatch]);
 
   const loadReleasesForRepo = useCallback(
     async (targetRepo: string) => {
       const trimmed = targetRepo.trim();
       if (!trimmed) return;
-      setReleasesLoading(true);
-      setReleasesError(null);
-      setReleasesData(null);
-      setPreflightError(null);
-      setPreflightResult(null);
-      setSubmitResult(null);
-      setStep(1);
+      dispatch({ type: "LOAD_RELEASES_START" });
 
       try {
         const response = await fetch(
@@ -544,43 +504,26 @@ export function SubmitWizard() {
         if (!response.ok) {
           const errPayload = (await response.json().catch(() => ({}))) as SubmissionApiErrorPayload;
           const code = errPayload.error?.code;
-          setReleasesError({
-            code,
-            message: resolveSubmissionErrorMessage(
-              submissionErrors,
+          dispatch({
+            type: "LOAD_RELEASES_ERROR",
+            error: {
               code,
-              errPayload.error?.message,
-            ),
+              message: resolveSubmissionErrorMessage(
+                submissionErrors,
+                code,
+                errPayload.error?.message,
+              ),
+            },
           });
           return;
         }
         const data = (await response.json()) as ReleasesLookupResponse;
-        setReleasesData(data);
-        if (data.catalogedPlugin?.slug) {
-          setSlugOverride(data.catalogedPlugin.slug);
-        } else {
-          setSlugOverride("");
-        }
-        const firstRelease = data.releases[0];
-        if (firstRelease) {
-          setSelectedTag(firstRelease.tagName);
-          setSelectedAssetName(firstRelease.assets[0]?.name ?? "");
-          const releaseBody = typeof firstRelease.body === "string" ? firstRelease.body : "";
-          setChangelogInput(releaseBody);
-          setChangelogPrefilledFromRelease(releaseBody.trim().length > 0);
-        } else {
-          setSelectedTag("");
-          setSelectedAssetName("");
-          setChangelogInput("");
-          setChangelogPrefilledFromRelease(false);
-        }
+        dispatch({ type: "LOAD_RELEASES_SUCCESS", data });
       } catch {
-        setReleasesError({ message: submissionErrors.unknown });
-      } finally {
-        setReleasesLoading(false);
+        dispatch({ type: "LOAD_RELEASES_ERROR", error: { message: submissionErrors.unknown } });
       }
     },
-    [submissionErrors],
+    [submissionErrors, dispatch],
   );
 
   useEffect(() => {
@@ -597,12 +540,12 @@ export function SubmitWizard() {
     if (autoLoadedRepoRef.current === repoQueryParam) return;
     autoLoadedRepoRef.current = repoQueryParam;
     const timer = window.setTimeout(() => {
-      setMode("github");
-      setRepoInput(repoQueryParam);
+      dispatch({ type: "SET_MODE", mode: "github" });
+      dispatch({ type: "SET_REPO_INPUT", repoInput: repoQueryParam });
       void loadReleasesForRepo(repoQueryParam);
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [session?.authenticated, isGitHubAccount, repoQueryParam, loadReleasesForRepo]);
+  }, [session?.authenticated, isGitHubAccount, repoQueryParam, loadReleasesForRepo, dispatch]);
 
   const selectedRelease: EligibleRepositoryRelease | null = useMemo(
     () => releasesData?.releases.find((item) => item.tagName === selectedTag) ?? null,
@@ -610,29 +553,23 @@ export function SubmitWizard() {
   );
 
   const handleReleaseChange = (nextTag: string) => {
-    setSelectedTag(nextTag);
-    const matched = releasesData?.releases.find((item) => item.tagName === nextTag);
-    setSelectedAssetName(matched?.assets[0]?.name ?? "");
-    const releaseBody = typeof matched?.body === "string" ? matched.body : "";
-    setChangelogInput(releaseBody);
-    setChangelogPrefilledFromRelease(releaseBody.trim().length > 0);
-    setPreflightError(null);
+    dispatch({ type: "SELECT_RELEASE", tagName: nextTag });
   };
 
   const handleArchiveFileSelected = (fileList: FileList | null) => {
     if (preflightLoading) return;
     if (!fileList || fileList.length === 0) return;
     const file = fileList[0];
-    setStagedChunkedUpload(null);
     activeChunkFingerprintRef.current = null;
-    setUploadCancelledNotice(false);
-    setUploadTarget({
-      kind: "archive",
-      file,
-      displayName: file.name,
-      totalBytes: file.size,
+    dispatch({
+      type: "SET_UPLOAD_TARGET",
+      target: {
+        kind: "archive",
+        file,
+        displayName: file.name,
+        totalBytes: file.size,
+      },
     });
-    setPreflightError(null);
   };
 
   const handleFolderSelected = (fileList: FileList | null) => {
@@ -650,25 +587,23 @@ export function SubmitWizard() {
       entries.push({ file: f, relativePath: rel });
       totalBytes += f.size;
     }
-    setStagedChunkedUpload(null);
     activeChunkFingerprintRef.current = null;
-    setUploadCancelledNotice(false);
-    setUploadTarget({
-      kind: "directory",
-      folderName,
-      entries,
-      displayName: `${folderName}/ (${entries.length})`,
-      totalBytes,
+    dispatch({
+      type: "SET_UPLOAD_TARGET",
+      target: {
+        kind: "directory",
+        folderName,
+        entries,
+        displayName: `${folderName}/ (${entries.length})`,
+        totalBytes,
+      },
     });
-    setPreflightError(null);
   };
 
   const handleDropZoneDrop = async (event: React.DragEvent<HTMLDivElement>) => {
     event.preventDefault();
-    setDragActive(false);
+    dispatch({ type: "SET_DRAG_ACTIVE", active: false });
     if (preflightLoading) return;
-    setPreflightError(null);
-    setUploadCancelledNotice(false);
 
     const items = event.dataTransfer.items;
     if (items && items.length > 0) {
@@ -680,13 +615,16 @@ export function SubmitWizard() {
         const dirEntries = await readAllWebKitDirectoryEntries(entry, entry.name);
         if (dirEntries.length > 0) {
           const totalBytes = dirEntries.reduce((acc, cur) => acc + cur.file.size, 0);
-          setStagedChunkedUpload(null);
-          setUploadTarget({
-            kind: "directory",
-            folderName: entry.name,
-            entries: dirEntries,
-            displayName: `${entry.name}/ (${dirEntries.length})`,
-            totalBytes,
+          activeChunkFingerprintRef.current = null;
+          dispatch({
+            type: "SET_UPLOAD_TARGET",
+            target: {
+              kind: "directory",
+              folderName: entry.name,
+              entries: dirEntries,
+              displayName: `${entry.name}/ (${dirEntries.length})`,
+              totalBytes,
+            },
           });
           return;
         }
@@ -702,13 +640,16 @@ export function SubmitWizard() {
         relativePath: f.name,
       }));
       const totalBytes = entries.reduce((acc, cur) => acc + cur.file.size, 0);
-      setStagedChunkedUpload(null);
-      setUploadTarget({
-        kind: "directory",
-        folderName: "plugin",
-        entries,
-        displayName: `plugin/ (${entries.length})`,
-        totalBytes,
+      activeChunkFingerprintRef.current = null;
+      dispatch({
+        type: "SET_UPLOAD_TARGET",
+        target: {
+          kind: "directory",
+          folderName: "plugin",
+          entries,
+          displayName: `plugin/ (${entries.length})`,
+          totalBytes,
+        },
       });
     }
   };
@@ -766,17 +707,20 @@ export function SubmitWizard() {
     if (mode === "upload" && uploadTarget) {
       // Reuse already-staged HMAC chunk receipts during Step 2 (Submit PR) so large files are never uploaded twice!
       if (options?.reuseStagedChunks && !options?.forceFreshChunkUpload && stagedChunkedUpload) {
-        setUploadProgress({
-          phase: "verifying",
-          totalBytes: stagedChunkedUpload.totalSize,
-          uploadedBytes: stagedChunkedUpload.totalSize,
-          completedChunks: stagedChunkedUpload.receipts.length,
-          totalChunks: stagedChunkedUpload.receipts.length,
-          resumedChunks: stagedChunkedUpload.receipts.length,
-          retryingInfo: null,
+        dispatch({
+          type: "SET_UPLOAD_PROGRESS",
+          progress: {
+            phase: "verifying",
+            totalBytes: stagedChunkedUpload.totalSize,
+            uploadedBytes: stagedChunkedUpload.totalSize,
+            completedChunks: stagedChunkedUpload.receipts.length,
+            totalChunks: stagedChunkedUpload.receipts.length,
+            resumedChunks: stagedChunkedUpload.receipts.length,
+            retryingInfo: null,
+          },
+          text: submitCopy.verifyingChunksProgress,
+          announcement: submitCopy.verifyingChunksProgress,
         });
-        setUploadProgressText(submitCopy.verifyingChunksProgress);
-        setUploadStatusAnnouncement(submitCopy.verifyingChunksProgress);
         return {
           init: {
             method: "POST",
@@ -798,17 +742,20 @@ export function SubmitWizard() {
       let archiveBytes: Uint8Array;
 
       if (uploadTarget.kind === "directory") {
-        setUploadProgressText(submitCopy.packingDirectoryProgress);
-        setUploadProgress({
-          phase: "packing",
-          totalBytes: uploadTarget.totalBytes,
-          uploadedBytes: 0,
-          completedChunks: 0,
-          totalChunks: 0,
-          resumedChunks: 0,
-          retryingInfo: null,
+        dispatch({
+          type: "SET_UPLOAD_PROGRESS",
+          progress: {
+            phase: "packing",
+            totalBytes: uploadTarget.totalBytes,
+            uploadedBytes: 0,
+            completedChunks: 0,
+            totalChunks: 0,
+            resumedChunks: 0,
+            retryingInfo: null,
+          },
+          text: submitCopy.packingDirectoryProgress,
+          announcement: submitCopy.packingDirectoryProgress,
         });
-        setUploadStatusAnnouncement(submitCopy.packingDirectoryProgress);
         const packed = await packDirectoryEntriesToZipBytes(uploadTarget.entries, { signal });
         archiveFileName = `${uploadTarget.folderName || "plugin"}.zip`;
         archiveBytes = packed.zipBytes;
@@ -828,19 +775,22 @@ export function SubmitWizard() {
 
       // Fast single-request path when <= 3 MiB (well beneath Vercel's 4.5 MB request body limit)
       if (archiveBytes.byteLength <= CHUNK_UPLOAD_THRESHOLD_BYTES) {
-        setStagedChunkedUpload(null);
+        dispatch({ type: "SET_STAGED_CHUNKED_UPLOAD", descriptor: null });
         activeChunkFingerprintRef.current = null;
-        setUploadProgressText(submitCopy.runningPreflight);
-        setUploadProgress({
-          phase: "verifying",
-          totalBytes: archiveBytes.byteLength,
-          uploadedBytes: archiveBytes.byteLength,
-          completedChunks: 1,
-          totalChunks: 1,
-          resumedChunks: 0,
-          retryingInfo: null,
+        dispatch({
+          type: "SET_UPLOAD_PROGRESS",
+          progress: {
+            phase: "verifying",
+            totalBytes: archiveBytes.byteLength,
+            uploadedBytes: archiveBytes.byteLength,
+            completedChunks: 1,
+            totalChunks: 1,
+            resumedChunks: 0,
+            retryingInfo: null,
+          },
+          text: submitCopy.runningPreflight,
+          announcement: submitCopy.runningPreflight,
         });
-        setUploadStatusAnnouncement(submitCopy.runningPreflight);
         const formData = new FormData();
         formData.set(
           "payload",
@@ -898,21 +848,23 @@ export function SubmitWizard() {
       const initialProgressLabel = submitCopy.uploadingChunksProgress
         .replace("{current}", String(resumedCount))
         .replace("{total}", String(slices.length));
-      setUploadProgressText(initialProgressLabel);
-      setUploadProgress({
-        phase: "uploading",
-        totalBytes: archiveBytes.byteLength,
-        uploadedBytes,
-        completedChunks: resumedCount,
-        totalChunks: slices.length,
-        resumedChunks: resumedCount,
-        retryingInfo: null,
+      dispatch({
+        type: "SET_UPLOAD_PROGRESS",
+        progress: {
+          phase: "uploading",
+          totalBytes: archiveBytes.byteLength,
+          uploadedBytes,
+          completedChunks: resumedCount,
+          totalChunks: slices.length,
+          resumedChunks: resumedCount,
+          retryingInfo: null,
+        },
+        text: initialProgressLabel,
+        announcement:
+          resumedCount > 0
+            ? submitCopy.uploadProgressResumedNotice.replace("{count}", String(resumedCount))
+            : initialProgressLabel,
       });
-      setUploadStatusAnnouncement(
-        resumedCount > 0
-          ? submitCopy.uploadProgressResumedNotice.replace("{count}", String(resumedCount))
-          : initialProgressLabel,
-      );
 
       const receipts = await uploadChunksConcurrently({
         slices,
@@ -970,34 +922,37 @@ export function SubmitWizard() {
         onChunkComplete: (completed, total, chunkIndex, receipt) => {
           saveChunkSessionReceipt(fingerprint, { uploadId, chunkIndex, receipt });
           uploadedBytes += slices[chunkIndex]?.byteLength ?? 0;
-          setUploadProgressText(
-            submitCopy.uploadingChunksProgress
+          dispatch({
+            type: "SET_UPLOAD_PROGRESS",
+            text: submitCopy.uploadingChunksProgress
               .replace("{current}", String(completed))
               .replace("{total}", String(total)),
-          );
-          setUploadProgress((prev) => ({
-            phase: "uploading",
-            totalBytes: archiveBytes.byteLength,
-            uploadedBytes: Math.min(archiveBytes.byteLength, uploadedBytes),
-            completedChunks: completed,
-            totalChunks: total,
-            resumedChunks: prev?.resumedChunks ?? resumedCount,
-            retryingInfo: null,
-          }));
+            progress: (prev) => ({
+              phase: "uploading",
+              totalBytes: archiveBytes.byteLength,
+              uploadedBytes: Math.min(archiveBytes.byteLength, uploadedBytes),
+              completedChunks: completed,
+              totalChunks: total,
+              resumedChunks: prev?.resumedChunks ?? resumedCount,
+              retryingInfo: null,
+            }),
+          });
         },
         onChunkRetry: ({ chunkIndex, attempt, maxRetries }) => {
-          setUploadProgress((prev) =>
-            prev
-              ? {
-                  ...prev,
-                  retryingInfo: {
-                    chunkNumber: chunkIndex + 1,
-                    attempt,
-                    maxRetries,
-                  },
-                }
-              : prev,
-          );
+          dispatch({
+            type: "SET_UPLOAD_PROGRESS",
+            progress: (prev) =>
+              prev
+                ? {
+                    ...prev,
+                    retryingInfo: {
+                      chunkNumber: chunkIndex + 1,
+                      attempt,
+                      maxRetries,
+                    },
+                  }
+                : prev,
+          });
         },
       });
 
@@ -1007,18 +962,21 @@ export function SubmitWizard() {
         totalSha256,
         receipts,
       };
-      setStagedChunkedUpload(descriptor);
-      setUploadProgressText(submitCopy.verifyingChunksProgress);
-      setUploadProgress({
-        phase: "verifying",
-        totalBytes: archiveBytes.byteLength,
-        uploadedBytes: archiveBytes.byteLength,
-        completedChunks: slices.length,
-        totalChunks: slices.length,
-        resumedChunks: resumedCount,
-        retryingInfo: null,
+      dispatch({ type: "SET_STAGED_CHUNKED_UPLOAD", descriptor });
+      dispatch({
+        type: "SET_UPLOAD_PROGRESS",
+        progress: {
+          phase: "verifying",
+          totalBytes: archiveBytes.byteLength,
+          uploadedBytes: archiveBytes.byteLength,
+          completedChunks: slices.length,
+          totalChunks: slices.length,
+          resumedChunks: resumedCount,
+          retryingInfo: null,
+        },
+        text: submitCopy.verifyingChunksProgress,
+        announcement: submitCopy.verifyingChunksProgress,
       });
-      setUploadStatusAnnouncement(submitCopy.verifyingChunksProgress);
 
       return {
         init: {
@@ -1037,16 +995,19 @@ export function SubmitWizard() {
       };
     }
 
-    setUploadProgress({
-      phase: "verifying",
-      totalBytes: 0,
-      uploadedBytes: 0,
-      completedChunks: 0,
-      totalChunks: 0,
-      resumedChunks: 0,
-      retryingInfo: null,
+    dispatch({
+      type: "SET_UPLOAD_PROGRESS",
+      progress: {
+        phase: "verifying",
+        totalBytes: 0,
+        uploadedBytes: 0,
+        completedChunks: 0,
+        totalChunks: 0,
+        resumedChunks: 0,
+        retryingInfo: null,
+      },
+      announcement: submitCopy.runningPreflight,
     });
-    setUploadStatusAnnouncement(submitCopy.runningPreflight);
 
     return {
       init: {
@@ -1076,14 +1037,9 @@ export function SubmitWizard() {
     const controller = new AbortController();
     preflightAbortRef.current = controller;
 
-    setPreflightLoading(true);
-    setUploadProgressText(null);
-    setUploadProgress(null);
-    setUploadCancelledNotice(false);
-    setPreflightError(null);
-    setSubmitError(null);
-    setSubmitResult(null);
-    setAcknowledged(false);
+    dispatch({ type: "PREFLIGHT_START" });
+
+    let finishAction: Parameters<typeof dispatch>[0] = { type: "PREFLIGHT_FINISH" };
 
     const runAttempt = async (forceFreshChunkUpload: boolean): Promise<void> => {
       const prepared = await prepareRequestInitForMode({
@@ -1104,7 +1060,7 @@ export function SubmitWizard() {
       if (!response.ok || !("ok" in payload) || !payload.ok) {
         const errObj = "error" in payload ? payload.error : undefined;
         if (errObj?.code === "invalid_chunk_receipt") {
-          setStagedChunkedUpload(null);
+          dispatch({ type: "SET_STAGED_CHUNKED_UPLOAD", descriptor: null });
           if (prepared.chunkFingerprint) {
             clearChunkSession(prepared.chunkFingerprint);
           }
@@ -1113,24 +1069,29 @@ export function SubmitWizard() {
             return;
           }
         }
-        setPreflightError({
-          code: errObj?.code,
-          message: resolveSubmissionErrorMessage(submissionErrors, errObj?.code, errObj?.message),
-          issues: Array.isArray(errObj?.details?.issues) ? errObj.details.issues : [],
-        });
+        finishAction = {
+          type: "PREFLIGHT_FINISH",
+          error: {
+            code: errObj?.code,
+            message: resolveSubmissionErrorMessage(submissionErrors, errObj?.code, errObj?.message),
+            issues: Array.isArray(errObj?.details?.issues) ? errObj.details.issues : [],
+          },
+        };
         return;
       }
 
-      setPreflightResult(payload);
       const availableLocales = Object.keys(payload.preview.readmesHtml);
-      if (availableLocales.includes(language)) {
-        setActiveReadmeLocale(language);
-      } else if (availableLocales.includes("en")) {
-        setActiveReadmeLocale("en");
-      } else if (availableLocales[0]) {
-        setActiveReadmeLocale(availableLocales[0]);
-      }
-      setStep(2);
+      const nextReadmeLocale = availableLocales.includes(language)
+        ? language
+        : availableLocales.includes("en")
+          ? "en"
+          : (availableLocales[0] ?? activeReadmeLocale);
+
+      finishAction = {
+        type: "PREFLIGHT_FINISH",
+        result: payload,
+        activeReadmeLocale: nextReadmeLocale,
+      };
     };
 
     try {
@@ -1140,44 +1101,53 @@ export function SubmitWizard() {
         return;
       }
       if (isAbortError(error) || controller.signal.aborted) {
-        setUploadCancelledNotice(true);
-        setUploadStatusAnnouncement(submitCopy.uploadCancelledNotice);
-        return;
-      }
-      const errWithCode = error as Error & { apiCode?: string };
-      if (errWithCode?.message === "PACKAGE_TOO_LARGE") {
-        setPreflightError({
-          code: "package_too_large",
-          message: resolveSubmissionErrorMessage(submissionErrors, "package_too_large"),
-          issues: [],
-        });
-      } else if (errWithCode?.apiCode) {
-        setPreflightError({
-          code: errWithCode.apiCode,
-          message: resolveSubmissionErrorMessage(
-            submissionErrors,
-            errWithCode.apiCode,
-            errWithCode.message,
-          ),
-          issues: [],
-        });
+        finishAction = {
+          type: "PREFLIGHT_FINISH",
+          cancelled: true,
+          announcement: submitCopy.uploadCancelledNotice,
+        };
       } else {
-        setPreflightError({ message: submissionErrors.unknown, issues: [] });
+        const errWithCode = error as Error & { apiCode?: string };
+        if (errWithCode?.message === "PACKAGE_TOO_LARGE") {
+          finishAction = {
+            type: "PREFLIGHT_FINISH",
+            error: {
+              code: "package_too_large",
+              message: resolveSubmissionErrorMessage(submissionErrors, "package_too_large"),
+              issues: [],
+            },
+          };
+        } else if (errWithCode?.apiCode) {
+          finishAction = {
+            type: "PREFLIGHT_FINISH",
+            error: {
+              code: errWithCode.apiCode,
+              message: resolveSubmissionErrorMessage(
+                submissionErrors,
+                errWithCode.apiCode,
+                errWithCode.message,
+              ),
+              issues: [],
+            },
+          };
+        } else {
+          finishAction = {
+            type: "PREFLIGHT_FINISH",
+            error: { message: submissionErrors.unknown, issues: [] },
+          };
+        }
       }
     } finally {
       if (preflightRunIdRef.current === runId) {
         preflightAbortRef.current = null;
-        setPreflightLoading(false);
-        setUploadProgressText(null);
-        setUploadProgress(null);
+        dispatch(finishAction);
       }
     }
   };
 
   const clearPersistedStateAfterSubmitSuccess = () => {
     clearSubmitOverridesDraft();
-    setDraftRestored(false);
-    setDraftClearedNotice(false);
+    dispatch({ type: "CLEAR_DRAFT_NOTICES" });
     if (activeChunkFingerprintRef.current) {
       clearChunkSession(activeChunkFingerprintRef.current);
       activeChunkFingerprintRef.current = null;
@@ -1187,8 +1157,7 @@ export function SubmitWizard() {
   const handleSubmitPr = async () => {
     if (!acknowledged || !preflightResult) return;
 
-    setSubmittingPr(true);
-    setSubmitError(null);
+    dispatch({ type: "SUBMIT_PR_START" });
 
     try {
       const prepared = await prepareRequestInitForMode({ reuseStagedChunks: true });
@@ -1199,49 +1168,51 @@ export function SubmitWizard() {
       if (!response.ok || !("ok" in payload) || !payload.ok) {
         const errObj = "error" in payload ? payload.error : undefined;
         if (errObj?.code === "invalid_chunk_receipt") {
-          setStagedChunkedUpload(null);
+          dispatch({ type: "SET_STAGED_CHUNKED_UPLOAD", descriptor: null });
           if (prepared.chunkFingerprint) {
             clearChunkSession(prepared.chunkFingerprint);
           }
         }
-        if (errObj?.code === "slug_collision" && !slugOverride.trim()) {
-          setSlugOverride(preflightResult.preview.card.slug);
-        }
-        setSubmitError({
-          code: errObj?.code,
-          message: resolveSubmissionErrorMessage(submissionErrors, errObj?.code, errObj?.message),
+        dispatch({
+          type: "SUBMIT_PR_ERROR",
+          error: {
+            code: errObj?.code,
+            message: resolveSubmissionErrorMessage(submissionErrors, errObj?.code, errObj?.message),
+          },
+          fallbackSlugOverride:
+            errObj?.code === "slug_collision" ? preflightResult.preview.card.slug : undefined,
         });
         return;
       }
 
       clearPersistedStateAfterSubmitSuccess();
-      setSubmitResult(payload);
+      dispatch({ type: "SUBMIT_PR_SUCCESS", result: payload });
     } catch (error) {
       const errWithCode = error as Error & { apiCode?: string };
       if (errWithCode?.apiCode) {
-        setSubmitError({
-          code: errWithCode.apiCode,
-          message: resolveSubmissionErrorMessage(
-            submissionErrors,
-            errWithCode.apiCode,
-            errWithCode.message,
-          ),
+        dispatch({
+          type: "SUBMIT_PR_ERROR",
+          error: {
+            code: errWithCode.apiCode,
+            message: resolveSubmissionErrorMessage(
+              submissionErrors,
+              errWithCode.apiCode,
+              errWithCode.message,
+            ),
+          },
         });
       } else {
-        setSubmitError({ message: submissionErrors.unknown });
+        dispatch({ type: "SUBMIT_PR_ERROR", error: { message: submissionErrors.unknown } });
       }
     } finally {
-      setSubmittingPr(false);
-      setUploadProgressText(null);
-      setUploadProgress(null);
+      dispatch({ type: "SUBMIT_PR_FINISH" });
     }
   };
 
   const handleRetryAfterSlugCollision = async () => {
     if (!acknowledged || !preflightResult || !slugOverride.trim()) return;
 
-    setSubmittingPr(true);
-    setSubmitError(null);
+    dispatch({ type: "SUBMIT_PR_START" });
 
     try {
       const preflightPrepared = await prepareRequestInitForMode({ reuseStagedChunks: true });
@@ -1255,19 +1226,22 @@ export function SubmitWizard() {
       if (!preflightResponse.ok || !("ok" in preflightPayload) || !preflightPayload.ok) {
         const errObj = "error" in preflightPayload ? preflightPayload.error : undefined;
         if (errObj?.code === "invalid_chunk_receipt") {
-          setStagedChunkedUpload(null);
+          dispatch({ type: "SET_STAGED_CHUNKED_UPLOAD", descriptor: null });
           if (preflightPrepared.chunkFingerprint) {
             clearChunkSession(preflightPrepared.chunkFingerprint);
           }
         }
-        setSubmitError({
-          code: errObj?.code,
-          message: resolveSubmissionErrorMessage(submissionErrors, errObj?.code, errObj?.message),
+        dispatch({
+          type: "SUBMIT_PR_ERROR",
+          error: {
+            code: errObj?.code,
+            message: resolveSubmissionErrorMessage(submissionErrors, errObj?.code, errObj?.message),
+          },
         });
         return;
       }
 
-      setPreflightResult(preflightPayload);
+      dispatch({ type: "SET_PREFLIGHT_RESULT", result: preflightPayload });
 
       const submitPrepared = await prepareRequestInitForMode({ reuseStagedChunks: true });
       const submitResponse = await fetch(
@@ -1280,62 +1254,51 @@ export function SubmitWizard() {
       if (!submitResponse.ok || !("ok" in submitPayload) || !submitPayload.ok) {
         const errObj = "error" in submitPayload ? submitPayload.error : undefined;
         if (errObj?.code === "invalid_chunk_receipt") {
-          setStagedChunkedUpload(null);
+          dispatch({ type: "SET_STAGED_CHUNKED_UPLOAD", descriptor: null });
           if (submitPrepared.chunkFingerprint) {
             clearChunkSession(submitPrepared.chunkFingerprint);
           }
         }
-        setSubmitError({
-          code: errObj?.code,
-          message: resolveSubmissionErrorMessage(submissionErrors, errObj?.code, errObj?.message),
+        dispatch({
+          type: "SUBMIT_PR_ERROR",
+          error: {
+            code: errObj?.code,
+            message: resolveSubmissionErrorMessage(submissionErrors, errObj?.code, errObj?.message),
+          },
         });
         return;
       }
 
       clearPersistedStateAfterSubmitSuccess();
-      setSubmitResult(submitPayload);
+      dispatch({ type: "SUBMIT_PR_SUCCESS", result: submitPayload });
     } catch (error) {
       const errWithCode = error as Error & { apiCode?: string };
       if (errWithCode?.apiCode) {
-        setSubmitError({
-          code: errWithCode.apiCode,
-          message: resolveSubmissionErrorMessage(
-            submissionErrors,
-            errWithCode.apiCode,
-            errWithCode.message,
-          ),
+        dispatch({
+          type: "SUBMIT_PR_ERROR",
+          error: {
+            code: errWithCode.apiCode,
+            message: resolveSubmissionErrorMessage(
+              submissionErrors,
+              errWithCode.apiCode,
+              errWithCode.message,
+            ),
+          },
         });
       } else {
-        setSubmitError({ message: submissionErrors.unknown });
+        dispatch({ type: "SUBMIT_PR_ERROR", error: { message: submissionErrors.unknown } });
       }
     } finally {
-      setSubmittingPr(false);
-      setUploadProgressText(null);
-      setUploadProgress(null);
+      dispatch({ type: "SUBMIT_PR_FINISH" });
     }
   };
 
   const resetWizardForAnother = () => {
-    setStep(1);
-    setStagedChunkedUpload(null);
+    clearSubmitOverridesDraft();
     activeChunkFingerprintRef.current = null;
-    setUploadProgressText(null);
-    setUploadProgress(null);
-    setUploadCancelledNotice(false);
-    setPreflightResult(null);
-    setPreflightError(null);
-    setSubmitResult(null);
-    setSubmitError(null);
-    setAcknowledged(false);
-    setSlugOverride(EMPTY_SUBMIT_OVERRIDES_DRAFT.slugOverride);
-    setCategoryOverride(EMPTY_SUBMIT_OVERRIDES_DRAFT.categoryOverride);
-    setTagsInput(EMPTY_SUBMIT_OVERRIDES_DRAFT.tagsInput);
-    setAuthorOverride(EMPTY_SUBMIT_OVERRIDES_DRAFT.authorOverride);
-    setHomepageUrl(EMPTY_SUBMIT_OVERRIDES_DRAFT.homepageUrl);
-    setSupportUrl(EMPTY_SUBMIT_OVERRIDES_DRAFT.supportUrl);
-    setSummaryOverrides({ ...EMPTY_SUBMIT_OVERRIDES_DRAFT.summaryOverrides });
-    setDraftRestored(false);
-    setDraftClearedNotice(false);
+    if (archiveInputRef.current) archiveInputRef.current.value = "";
+    if (folderInputRef.current) folderInputRef.current.value = "";
+    dispatch({ type: "RESET_FOR_ANOTHER" });
   };
 
   const returnPath = repoQueryParam
@@ -1458,8 +1421,7 @@ export function SubmitWizard() {
                     onKeyDown={handleModeTabKeyDown}
                     onClick={() => {
                       if (preflightLoading) return;
-                      setMode("upload");
-                      setPreflightError(null);
+                      dispatch({ type: "SET_MODE", mode: "upload", clearPreflightError: true });
                     }}
                     className={`tb-focus-ring flex flex-col items-start gap-1.5 rounded-2xl border p-4 text-left transition-all ${
                       preflightLoading
@@ -1494,8 +1456,7 @@ export function SubmitWizard() {
                     onKeyDown={handleModeTabKeyDown}
                     onClick={() => {
                       if (preflightLoading) return;
-                      setMode("github");
-                      setPreflightError(null);
+                      dispatch({ type: "SET_MODE", mode: "github", clearPreflightError: true });
                     }}
                     className={`tb-focus-ring flex flex-col items-start gap-1.5 rounded-2xl border p-4 text-left transition-all ${
                       preflightLoading || !isGitHubAccount
@@ -1546,12 +1507,12 @@ export function SubmitWizard() {
                       onDragOver={(event) => {
                         event.preventDefault();
                         if (preflightLoading) return;
-                        setDragActive(true);
+                        dispatch({ type: "SET_DRAG_ACTIVE", active: true });
                       }}
-                      onDragLeave={() => setDragActive(false)}
+                      onDragLeave={() => dispatch({ type: "SET_DRAG_ACTIVE", active: false })}
                       onDrop={(event) => {
                         event.preventDefault();
-                        setDragActive(false);
+                        dispatch({ type: "SET_DRAG_ACTIVE", active: false });
                         if (preflightLoading) return;
                         void handleDropZoneDrop(event);
                       }}
@@ -1635,10 +1596,8 @@ export function SubmitWizard() {
                           disabled={preflightLoading}
                           onClick={() => {
                             if (preflightLoading) return;
-                            setUploadTarget(null);
-                            setStagedChunkedUpload(null);
                             activeChunkFingerprintRef.current = null;
-                            setUploadCancelledNotice(false);
+                            dispatch({ type: "SET_UPLOAD_TARGET", target: null });
                             if (archiveInputRef.current) archiveInputRef.current.value = "";
                             if (folderInputRef.current) folderInputRef.current.value = "";
                           }}
@@ -1678,10 +1637,7 @@ export function SubmitWizard() {
                       onClearDraft={handleClearDraft}
                       disabled={preflightLoading}
                       changelogInput={changelogInput}
-                      onChangelogChange={(val) => {
-                        setChangelogInput(val);
-                        setChangelogPrefilledFromRelease(false);
-                      }}
+                      onChangelogChange={setChangelogInput}
                       changelogPrefilledFromRelease={false}
                     />
 
@@ -1770,7 +1726,7 @@ export function SubmitWizard() {
                           onChange={(event) => {
                             const val = event.target.value;
                             if (!val) return;
-                            setRepoInput(val);
+                            dispatch({ type: "SET_REPO_INPUT", repoInput: val });
                             void loadReleasesForRepo(val);
                           }}
                           disabled={reposLoading}
@@ -1804,7 +1760,9 @@ export function SubmitWizard() {
                             aria-invalid={Boolean(releasesError)}
                             aria-describedby={releasesError ? "submit-releases-error" : undefined}
                             value={repoInput}
-                            onChange={(event) => setRepoInput(event.target.value)}
+                            onChange={(event) =>
+                              dispatch({ type: "SET_REPO_INPUT", repoInput: event.target.value })
+                            }
                             placeholder={submitCopy.manualRepoPlaceholder}
                             className="tb-focus-ring flex-1 min-w-0 rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] px-3.5 py-2.5 text-sm font-mono text-[var(--tb-ink)] focus:border-[var(--tb-violet)]"
                           />
@@ -1915,7 +1873,12 @@ export function SubmitWizard() {
                                   preflightError ? "submit-preflight-error" : undefined
                                 }
                                 value={selectedAssetName}
-                                onChange={(event) => setSelectedAssetName(event.target.value)}
+                                onChange={(event) =>
+                                  dispatch({
+                                    type: "SET_SELECTED_ASSET_NAME",
+                                    assetName: event.target.value,
+                                  })
+                                }
                                 className="tb-focus-ring w-full rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] px-3.5 py-2.5 text-sm font-mono text-[var(--tb-ink)] focus:border-[var(--tb-violet)]"
                               >
                                 {(selectedRelease?.assets ?? []).map((asset) => (
@@ -1956,10 +1919,7 @@ export function SubmitWizard() {
                             onClearDraft={handleClearDraft}
                             disabled={preflightLoading}
                             changelogInput={changelogInput}
-                            onChangelogChange={(val) => {
-                              setChangelogInput(val);
-                              setChangelogPrefilledFromRelease(false);
-                            }}
+                            onChangelogChange={setChangelogInput}
                             changelogPrefilledFromRelease={changelogPrefilledFromRelease}
                           />
 
@@ -2013,17 +1973,22 @@ export function SubmitWizard() {
           {step === 2 && preflightResult && (
             <Step2PreflightAndSubmit
               preflightResult={preflightResult}
+              coverMedia={mediaManifest.cover}
               activeReadmeLocale={activeReadmeLocale}
-              onSelectReadmeLocale={setActiveReadmeLocale}
+              onSelectReadmeLocale={(locale) =>
+                dispatch({ type: "SET_ACTIVE_README_LOCALE", locale })
+              }
               acknowledged={acknowledged}
-              onToggleAcknowledged={setAcknowledged}
+              onToggleAcknowledged={(checked) =>
+                dispatch({ type: "SET_ACKNOWLEDGED", acknowledged: checked })
+              }
               submittingPr={submittingPr}
               submitError={submitError}
               submitResult={submitResult}
               slugOverride={slugOverride}
               onSlugChange={setSlugOverride}
               onRetryAfterSlugCollision={() => void handleRetryAfterSlugCollision()}
-              onBack={() => setStep(1)}
+              onBack={() => dispatch({ type: "SET_STEP", step: 1 })}
               onSubmit={() => void handleSubmitPr()}
               onReset={resetWizardForAnother}
               catalogLocale={catalogLocale}
@@ -2317,12 +2282,13 @@ export function OptionalOverridesPanel({
             id="submit-slug-override"
             type="text"
             maxLength={64}
+            disabled={disabled}
             value={slugOverride}
             onChange={(event) => onSlugChange(event.target.value)}
             placeholder={submitCopy.slugOverridePlaceholder}
             aria-invalid={slugError}
             aria-describedby={slugDescribedBy}
-            className={`tb-focus-ring w-full rounded-xl border px-3 py-2 text-sm font-mono text-[var(--tb-ink)] ${
+            className={`tb-focus-ring w-full rounded-xl border px-3 py-2 text-sm font-mono text-[var(--tb-ink)] disabled:opacity-60 disabled:cursor-not-allowed ${
               slugError
                 ? "border-rose-400 bg-rose-50/40 ring-2 ring-rose-200 focus:border-rose-500"
                 : "border-[var(--tb-border)] bg-white focus:border-[var(--tb-violet)]"
@@ -2345,10 +2311,11 @@ export function OptionalOverridesPanel({
           <input
             type="text"
             maxLength={120}
+            disabled={disabled}
             value={authorOverride}
             onChange={(event) => onAuthorChange(event.target.value)}
             placeholder={sharedCopy.authorOverridePlaceholder}
-            className="tb-focus-ring w-full rounded-xl border border-[var(--tb-border)] bg-white px-3 py-2 text-sm text-[var(--tb-ink)] focus:border-[var(--tb-violet)]"
+            className="tb-focus-ring w-full rounded-xl border border-[var(--tb-border)] bg-white px-3 py-2 text-sm text-[var(--tb-ink)] focus:border-[var(--tb-violet)] disabled:opacity-60 disabled:cursor-not-allowed"
           />
         </label>
 
@@ -2359,9 +2326,10 @@ export function OptionalOverridesPanel({
                 {sharedCopy.categorySelectLabel}
               </span>
               <select
+                disabled={disabled}
                 value={categoryOverride}
                 onChange={(event) => onCategoryChange(event.target.value)}
-                className="tb-focus-ring w-full rounded-xl border border-[var(--tb-border)] bg-white px-3 py-2 text-sm text-[var(--tb-ink)] focus:border-[var(--tb-violet)]"
+                className="tb-focus-ring w-full rounded-xl border border-[var(--tb-border)] bg-white px-3 py-2 text-sm text-[var(--tb-ink)] focus:border-[var(--tb-violet)] disabled:opacity-60 disabled:cursor-not-allowed"
               >
                 <option value="">{submitCopy.categoryFromManifestOption}</option>
                 {OFFICIAL_CATEGORIES.map((cat) => (
@@ -2378,10 +2346,11 @@ export function OptionalOverridesPanel({
               </span>
               <input
                 type="text"
+                disabled={disabled}
                 value={tagsInput}
                 onChange={(event) => onTagsInputChange(event.target.value)}
                 placeholder={sharedCopy.tagsInputPlaceholder}
-                className="tb-focus-ring w-full rounded-xl border border-[var(--tb-border)] bg-white px-3 py-2 text-sm font-mono text-[var(--tb-ink)] focus:border-[var(--tb-violet)]"
+                className="tb-focus-ring w-full rounded-xl border border-[var(--tb-border)] bg-white px-3 py-2 text-sm font-mono text-[var(--tb-ink)] focus:border-[var(--tb-violet)] disabled:opacity-60 disabled:cursor-not-allowed"
               />
             </label>
           </>
@@ -2393,10 +2362,11 @@ export function OptionalOverridesPanel({
           </span>
           <input
             type="url"
+            disabled={disabled}
             value={homepageUrl}
             onChange={(event) => onHomepageUrlChange(event.target.value)}
             placeholder={sharedCopy.homepageUrlPlaceholder}
-            className="tb-focus-ring w-full rounded-xl border border-[var(--tb-border)] bg-white px-3 py-2 text-sm font-mono text-[var(--tb-ink)] focus:border-[var(--tb-violet)]"
+            className="tb-focus-ring w-full rounded-xl border border-[var(--tb-border)] bg-white px-3 py-2 text-sm font-mono text-[var(--tb-ink)] focus:border-[var(--tb-violet)] disabled:opacity-60 disabled:cursor-not-allowed"
           />
         </label>
 
@@ -2406,15 +2376,16 @@ export function OptionalOverridesPanel({
           </span>
           <input
             type="url"
+            disabled={disabled}
             value={supportUrl}
             onChange={(event) => onSupportUrlChange(event.target.value)}
             placeholder="https://..."
-            className="tb-focus-ring w-full rounded-xl border border-[var(--tb-border)] bg-white px-3 py-2 text-sm font-mono text-[var(--tb-ink)] focus:border-[var(--tb-violet)]"
+            className="tb-focus-ring w-full rounded-xl border border-[var(--tb-border)] bg-white px-3 py-2 text-sm font-mono text-[var(--tb-ink)] focus:border-[var(--tb-violet)] disabled:opacity-60 disabled:cursor-not-allowed"
           />
         </label>
       </div>
 
-      <fieldset className="border-0 p-0 m-0">
+      <fieldset disabled={disabled} className="border-0 p-0 m-0">
         <legend className="block text-xs font-medium text-[var(--tb-ink)] mb-2.5">
           {sharedCopy.summaryOverridesLabel}
         </legend>
@@ -2427,6 +2398,7 @@ export function OptionalOverridesPanel({
               <input
                 type="text"
                 maxLength={500}
+                disabled={disabled}
                 value={summaryOverrides[loc]}
                 onChange={(event) =>
                   onSummaryOverridesChange((prev) => ({
@@ -2435,14 +2407,18 @@ export function OptionalOverridesPanel({
                   }))
                 }
                 placeholder={sharedCopy.summaryLocalePlaceholders[loc]}
-                className="tb-focus-ring flex-1 rounded-xl border border-[var(--tb-border)] bg-white px-3 py-2 text-sm text-[var(--tb-ink)] focus:border-[var(--tb-violet)]"
+                className="tb-focus-ring flex-1 rounded-xl border border-[var(--tb-border)] bg-white px-3 py-2 text-sm text-[var(--tb-ink)] focus:border-[var(--tb-violet)] disabled:opacity-60 disabled:cursor-not-allowed"
               />
             </label>
           ))}
         </div>
       </fieldset>
 
-      <PluginMediaManager value={mediaManifest} onChange={onMediaManifestChange} />
+      <PluginMediaManager
+        value={mediaManifest}
+        onChange={onMediaManifestChange}
+        disabled={disabled}
+      />
       {onChangelogChange && (
         <div className="space-y-2 pt-2 border-t border-[var(--tb-border)]">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2508,12 +2484,13 @@ export function OptionalOverridesPanel({
             <textarea
               id="submit-changelog-input"
               rows={5}
+              disabled={disabled}
               value={changelogInput}
               onChange={(event) => onChangelogChange(event.target.value)}
               placeholder={submitCopy.changelogPlaceholder}
               aria-describedby="submit-changelog-hint"
               aria-invalid={changelogBytes > 64 * 1024}
-              className={`tb-focus-ring w-full rounded-xl border bg-white px-3 py-2 text-sm font-mono text-[var(--tb-ink)] ${
+              className={`tb-focus-ring w-full rounded-xl border bg-white px-3 py-2 text-sm font-mono text-[var(--tb-ink)] disabled:opacity-60 disabled:cursor-not-allowed ${
                 changelogBytes > 64 * 1024
                   ? "border-rose-400 focus:border-rose-500"
                   : "border-[var(--tb-border)] focus:border-[var(--tb-violet)]"
@@ -2566,6 +2543,7 @@ function PreflightErrorAlert({
 
 export function Step2PreflightAndSubmit({
   preflightResult,
+  coverMedia = null,
   activeReadmeLocale,
   onSelectReadmeLocale,
   acknowledged,
@@ -2584,6 +2562,7 @@ export function Step2PreflightAndSubmit({
   submitSuccessHeadingRef,
 }: {
   preflightResult: PreflightSuccessResponse;
+  coverMedia?: PluginMediaItem | null;
   activeReadmeLocale: string;
   onSelectReadmeLocale: (locale: string) => void;
   acknowledged: boolean;
@@ -2604,6 +2583,8 @@ export function Step2PreflightAndSubmit({
   const { copy, language } = useLanguage();
   const submitCopy = getSubmitWizardCopy(language);
   const sharedCopy = getPublisherSharedCopy(language);
+  const [failedCoverUrl, setFailedCoverUrl] = useState<string | null>(null);
+  const showCoverImage = Boolean(coverMedia?.url) && failedCoverUrl !== coverMedia?.url;
   const { manifest, preview, isFirstClaim } = preflightResult;
   const isDirectUpload = manifest.submitter.verificationReason === "direct_package_upload";
   const releaseSummary = useMemo(
@@ -3134,6 +3115,21 @@ export function Step2PreflightAndSubmit({
                   {submitCopy.cardPreviewLabel}
                 </h3>
                 <article className="flex flex-col p-5 rounded-2xl border border-[var(--tb-border)] bg-[var(--tb-paper)]">
+                  {showCoverImage && coverMedia && (
+                    <div className="mb-4 block aspect-video w-full overflow-hidden rounded-xl border border-[var(--tb-border)] bg-white">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={coverMedia.url}
+                        alt={coverMedia.altText || localizedPreview.name}
+                        width={coverMedia.width || undefined}
+                        height={coverMedia.height || undefined}
+                        loading="lazy"
+                        decoding="async"
+                        onError={() => setFailedCoverUrl(coverMedia.url)}
+                        className="h-full w-full object-cover"
+                      />
+                    </div>
+                  )}
                   <div className="flex flex-wrap items-center gap-2 mb-3">
                     <span
                       className={`inline-flex items-center rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-semibold uppercase tracking-wider ${trustBadgeClassName("reviewed-third-party")}`}

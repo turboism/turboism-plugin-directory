@@ -149,6 +149,12 @@ function makeSubmitWizardExports(getActiveLocale) {
         MAX_TOTAL_UPLOAD_BYTES: 128 * 1024 * 1024,
       };
     }
+    if (id === "@/lib/submissions/submit-wizard-state") {
+      return {
+        createInitialSubmitWizardState: () => ({}),
+        submitWizardReducer: (s) => s,
+      };
+    }
     return require(id);
   });
 }

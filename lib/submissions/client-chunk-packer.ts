@@ -2,6 +2,14 @@
 // so multi-file dropped folders and >3 MiB archives can be filtered locally and uploaded
 // in <=3 MiB chunks well beneath Vercel Serverless Function's 4.5 MB request body cap.
 
+import {
+  buildMediaPublicUrl,
+  createEmptyMediaManifest,
+  normalizeMediaManifestInput,
+  type PluginMediaItem,
+  type PluginMediaManifest,
+} from "../media/media-manifest.mjs";
+
 export const CHUNK_UPLOAD_THRESHOLD_BYTES = 3 * 1024 * 1024; // 3 MiB
 export const CHUNK_BYTE_SIZE = 3 * 1024 * 1024; // 3 MiB per chunk
 export const MAX_TOTAL_UPLOAD_BYTES = 128 * 1024 * 1024; // 128 MiB raw archive cap (normalized artifact remains capped at 32 MiB)
@@ -13,6 +21,8 @@ export const DEFAULT_CHUNK_RETRY_BASE_DELAY_MS = 400;
 export const DEFAULT_CHUNK_RETRY_MAX_DELAY_MS = 4000;
 export const CHUNK_SESSION_STORAGE_KEY = "turboism:submit:chunk-sessions:v1";
 export const SUBMIT_OVERRIDES_DRAFT_STORAGE_KEY = "turboism:submit:overrides-draft:v1";
+export const SUBMIT_OVERRIDES_DRAFT_SCHEMA_VERSION = 2;
+export const MAX_DRAFT_CHANGELOG_BYTES = 64 * 1024; // 64 KiB UTF-8 cap matching server validation
 const MAX_STORED_CHUNK_SESSIONS = 8;
 
 const ZIP_LOCAL_SIG = 0x04034b50;
@@ -788,22 +798,51 @@ export interface SubmitOverridesDraft {
   homepageUrl: string;
   supportUrl: string;
   summaryOverrides: SubmitOverridesSummaryDraft;
+  mediaManifest: PluginMediaManifest;
+  changelogInput: string;
 }
 
-export const EMPTY_SUBMIT_OVERRIDES_DRAFT: SubmitOverridesDraft = {
-  slugOverride: "",
-  categoryOverride: "",
-  tagsInput: "",
-  authorOverride: "",
-  homepageUrl: "",
-  supportUrl: "",
-  summaryOverrides: {
-    en: "",
-    zh: "",
-    ja: "",
-    ko: "",
-  },
-};
+interface SerializedDraftMediaRef {
+  mediaId: string;
+  altText: string;
+}
+
+interface SerializedSubmitOverridesDraft {
+  schemaVersion: number;
+  slugOverride: string;
+  categoryOverride: string;
+  tagsInput: string;
+  authorOverride: string;
+  homepageUrl: string;
+  supportUrl: string;
+  summaryOverrides: SubmitOverridesSummaryDraft;
+  mediaManifest: {
+    cover: SerializedDraftMediaRef | null;
+    screenshots: SerializedDraftMediaRef[];
+  };
+  changelogInput: string;
+}
+
+export function createEmptySubmitOverridesDraft(): SubmitOverridesDraft {
+  return {
+    slugOverride: "",
+    categoryOverride: "",
+    tagsInput: "",
+    authorOverride: "",
+    homepageUrl: "",
+    supportUrl: "",
+    summaryOverrides: {
+      en: "",
+      zh: "",
+      ja: "",
+      ko: "",
+    },
+    mediaManifest: createEmptyMediaManifest(),
+    changelogInput: "",
+  };
+}
+
+export const EMPTY_SUBMIT_OVERRIDES_DRAFT: SubmitOverridesDraft = createEmptySubmitOverridesDraft();
 
 function getDefaultLocalStorage(): Storage | null {
   if (typeof window === "undefined") return null;
@@ -819,23 +858,113 @@ function asTrimmedDraftString(value: unknown, maxLength: number): string {
   return value.length > maxLength ? value.slice(0, maxLength) : value;
 }
 
-export function hasSubmitOverridesDraftContent(draft: SubmitOverridesDraft): boolean {
+/**
+ * Truncates a string so its UTF-8 byte length does not exceed `maxBytes`,
+ * without splitting multi-byte UTF-8 sequences.
+ */
+export function truncateUtf8ToMaxBytes(value: unknown, maxBytes: number): string {
+  if (typeof value !== "string" || value.length === 0 || maxBytes <= 0) return "";
+  const encoder = new TextEncoder();
+  const bytes = encoder.encode(value);
+  if (bytes.byteLength <= maxBytes) return value;
+  let end = maxBytes;
+  while (end > 0 && (bytes[end] & 0xc0) === 0x80) {
+    end -= 1;
+  }
+  return new TextDecoder().decode(bytes.subarray(0, end));
+}
+
+function toHydratedMediaItem(
+  ref: SerializedDraftMediaRef,
+  kind: "cover" | "screenshot",
+  sortOrder: number,
+): PluginMediaItem {
+  return {
+    mediaId: ref.mediaId,
+    url: buildMediaPublicUrl(ref.mediaId),
+    kind,
+    contentType: "",
+    width: 0,
+    height: 0,
+    sha256: "",
+    altText: ref.altText,
+    sortOrder,
+  };
+}
+
+/**
+ * Validates raw persisted media manifest references with `normalizeMediaManifestInput`
+ * and reconstructs public same-origin URLs via `buildMediaPublicUrl`.
+ * Corrupt or invalid media fragments are safely discarded to an empty manifest.
+ */
+export function hydrateDraftMediaManifest(rawMedia: unknown): PluginMediaManifest {
+  if (rawMedia === undefined || rawMedia === null) {
+    return createEmptyMediaManifest();
+  }
+  const normalized = normalizeMediaManifestInput(rawMedia);
+  if (!normalized.ok) {
+    return createEmptyMediaManifest();
+  }
+  return {
+    cover: normalized.value.cover ? toHydratedMediaItem(normalized.value.cover, "cover", 0) : null,
+    screenshots: normalized.value.screenshots.map((shot, idx) =>
+      toHydratedMediaItem(shot, "screenshot", idx),
+    ),
+  };
+}
+
+function serializeDraftMediaManifest(rawMedia: unknown): {
+  cover: SerializedDraftMediaRef | null;
+  screenshots: SerializedDraftMediaRef[];
+} {
+  if (rawMedia === undefined || rawMedia === null) {
+    return { cover: null, screenshots: [] };
+  }
+  const normalized = normalizeMediaManifestInput(rawMedia);
+  if (!normalized.ok) {
+    return { cover: null, screenshots: [] };
+  }
+  return {
+    cover: normalized.value.cover
+      ? { mediaId: normalized.value.cover.mediaId, altText: normalized.value.cover.altText }
+      : null,
+    screenshots: normalized.value.screenshots.map((shot) => ({
+      mediaId: shot.mediaId,
+      altText: shot.altText,
+    })),
+  };
+}
+
+export function hasSubmitOverridesDraftContent(
+  draft: Partial<SubmitOverridesDraft> | null | undefined,
+): boolean {
+  if (!draft) return false;
+  const summaries = draft.summaryOverrides;
+  const hasMedia =
+    Boolean(draft.mediaManifest?.cover) ||
+    (Array.isArray(draft.mediaManifest?.screenshots) && draft.mediaManifest.screenshots.length > 0);
+  const hasChangelog =
+    typeof draft.changelogInput === "string" && draft.changelogInput.trim().length > 0;
   return (
-    draft.slugOverride.trim().length > 0 ||
-    draft.categoryOverride.trim().length > 0 ||
-    draft.tagsInput.trim().length > 0 ||
-    draft.authorOverride.trim().length > 0 ||
-    draft.homepageUrl.trim().length > 0 ||
-    draft.supportUrl.trim().length > 0 ||
-    draft.summaryOverrides.en.trim().length > 0 ||
-    draft.summaryOverrides.zh.trim().length > 0 ||
-    draft.summaryOverrides.ja.trim().length > 0 ||
-    draft.summaryOverrides.ko.trim().length > 0
+    (typeof draft.slugOverride === "string" && draft.slugOverride.trim().length > 0) ||
+    (typeof draft.categoryOverride === "string" && draft.categoryOverride.trim().length > 0) ||
+    (typeof draft.tagsInput === "string" && draft.tagsInput.trim().length > 0) ||
+    (typeof draft.authorOverride === "string" && draft.authorOverride.trim().length > 0) ||
+    (typeof draft.homepageUrl === "string" && draft.homepageUrl.trim().length > 0) ||
+    (typeof draft.supportUrl === "string" && draft.supportUrl.trim().length > 0) ||
+    (typeof summaries?.en === "string" && summaries.en.trim().length > 0) ||
+    (typeof summaries?.zh === "string" && summaries.zh.trim().length > 0) ||
+    (typeof summaries?.ja === "string" && summaries.ja.trim().length > 0) ||
+    (typeof summaries?.ko === "string" && summaries.ko.trim().length > 0) ||
+    hasMedia ||
+    hasChangelog
   );
 }
 
 /**
- * Loads persisted text-only `OptionalOverridesPanel` draft fields from `localStorage`.
+ * Loads persisted `OptionalOverridesPanel` draft fields (text overrides, validated lightweight
+ * media references, and 64 KiB-capped changelog markdown) from `localStorage`.
+ * Backward-compatible with legacy v1 drafts containing only the 7 text fields.
  * Never reads or stores authentication credentials, tokens, or binary package payloads.
  */
 export function loadSubmitOverridesDraft(options?: {
@@ -870,6 +999,8 @@ export function loadSubmitOverridesDraft(options?: {
         ja: asTrimmedDraftString(rawSummaries.ja, 500),
         ko: asTrimmedDraftString(rawSummaries.ko, 500),
       },
+      mediaManifest: hydrateDraftMediaManifest(parsed.mediaManifest),
+      changelogInput: truncateUtf8ToMaxBytes(parsed.changelogInput, MAX_DRAFT_CHANGELOG_BYTES),
     };
     return hasSubmitOverridesDraftContent(draft) ? draft : null;
   } catch {
@@ -878,8 +1009,9 @@ export function loadSubmitOverridesDraft(options?: {
 }
 
 /**
- * Persists text-only `OptionalOverridesPanel` draft fields to `localStorage`,
- * or removes the key when all fields are empty.
+ * Persists `OptionalOverridesPanel` draft fields (text overrides, lightweight validated media
+ * references, and 64 KiB-capped changelog markdown) to `localStorage`, or removes the key
+ * when all fields are empty.
  */
 export function saveSubmitOverridesDraft(
   draft: SubmitOverridesDraft,
@@ -889,11 +1021,12 @@ export function saveSubmitOverridesDraft(
     options && "storage" in options ? (options.storage ?? null) : getDefaultLocalStorage();
   if (!storage) return;
   try {
-    if (!hasSubmitOverridesDraftContent(draft)) {
-      storage.removeItem(SUBMIT_OVERRIDES_DRAFT_STORAGE_KEY);
-      return;
-    }
-    const sanitized: SubmitOverridesDraft = {
+    const serializedMedia = serializeDraftMediaManifest(draft.mediaManifest);
+    const sanitizedChangelog = truncateUtf8ToMaxBytes(
+      draft.changelogInput,
+      MAX_DRAFT_CHANGELOG_BYTES,
+    );
+    const sanitizedDraft: SubmitOverridesDraft = {
       slugOverride: asTrimmedDraftString(draft.slugOverride, 64),
       categoryOverride: asTrimmedDraftString(draft.categoryOverride, 64),
       tagsInput: asTrimmedDraftString(draft.tagsInput, 512),
@@ -901,13 +1034,31 @@ export function saveSubmitOverridesDraft(
       homepageUrl: asTrimmedDraftString(draft.homepageUrl, 512),
       supportUrl: asTrimmedDraftString(draft.supportUrl, 512),
       summaryOverrides: {
-        en: asTrimmedDraftString(draft.summaryOverrides.en, 500),
-        zh: asTrimmedDraftString(draft.summaryOverrides.zh, 500),
-        ja: asTrimmedDraftString(draft.summaryOverrides.ja, 500),
-        ko: asTrimmedDraftString(draft.summaryOverrides.ko, 500),
+        en: asTrimmedDraftString(draft.summaryOverrides?.en, 500),
+        zh: asTrimmedDraftString(draft.summaryOverrides?.zh, 500),
+        ja: asTrimmedDraftString(draft.summaryOverrides?.ja, 500),
+        ko: asTrimmedDraftString(draft.summaryOverrides?.ko, 500),
       },
+      mediaManifest: hydrateDraftMediaManifest(serializedMedia),
+      changelogInput: sanitizedChangelog,
     };
-    storage.setItem(SUBMIT_OVERRIDES_DRAFT_STORAGE_KEY, JSON.stringify(sanitized));
+    if (!hasSubmitOverridesDraftContent(sanitizedDraft)) {
+      storage.removeItem(SUBMIT_OVERRIDES_DRAFT_STORAGE_KEY);
+      return;
+    }
+    const payload: SerializedSubmitOverridesDraft = {
+      schemaVersion: SUBMIT_OVERRIDES_DRAFT_SCHEMA_VERSION,
+      slugOverride: sanitizedDraft.slugOverride,
+      categoryOverride: sanitizedDraft.categoryOverride,
+      tagsInput: sanitizedDraft.tagsInput,
+      authorOverride: sanitizedDraft.authorOverride,
+      homepageUrl: sanitizedDraft.homepageUrl,
+      supportUrl: sanitizedDraft.supportUrl,
+      summaryOverrides: sanitizedDraft.summaryOverrides,
+      mediaManifest: serializedMedia,
+      changelogInput: sanitizedDraft.changelogInput,
+    };
+    storage.setItem(SUBMIT_OVERRIDES_DRAFT_STORAGE_KEY, JSON.stringify(payload));
   } catch {
     // Ignore quota / privacy-mode errors.
   }

@@ -144,11 +144,13 @@ test("loadVersionedReadme returns non-aborted failure when all candidate locales
 
 test("useVersionedReadme hook, PluginDetailView, and LanguageProvider satisfy UI and i18n contracts", () => {
   const hook = read("components/use-versioned-readme.ts");
-  assert.match(hook, /new AbortController\(\)/);
-  assert.match(hook, /requestSeqRef/);
-  assert.match(hook, /new Map/);
-  assert.match(hook, /retryNonce/);
+  assert.match(hook, /useVersionedDoc\(/);
   assert.match(hook, /"idle" \| "loading" \| "ready" \| "error"/);
+  const sharedHook = read("components/use-versioned-doc.ts");
+  assert.match(sharedHook, /new AbortController\(\)/);
+  assert.match(sharedHook, /requestSeqRef/);
+  assert.match(sharedHook, /new Map/);
+  assert.match(sharedHook, /retryNonce/);
 
   const detailView = read("components/plugin-detail-view.tsx");
   const shared = read("components/plugin-directory-shared.tsx");

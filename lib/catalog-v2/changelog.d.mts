@@ -1,6 +1,10 @@
 export const MAX_CHANGELOG_BYTES: number;
 
+export const MAX_CHANGELOG_CACHE_ENTRIES: number;
+
 export const CHANGELOG_LOCALE_FILES: Readonly<Record<"en" | "zh" | "ja" | "ko", string>>;
+
+export function resetPluginChangelogCacheForTest(): void;
 
 export interface ExtractedChangelogEntry {
   locale: string;

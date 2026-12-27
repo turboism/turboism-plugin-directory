@@ -57,6 +57,23 @@
   perspective: 1800px;
 }
 
+@keyframes tb-card-fade-up {
+  from {
+    opacity: 0;
+    translate: 0 14px;
+  }
+
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+
+.tb-plugin-card-enter {
+  animation: tb-card-fade-up 380ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation-delay: calc(var(--tb-card-index, 0) * 38ms);
+}
+
 .tb-plugin-card-3d {
   --rx: 0deg;
   --ry: 0deg;
@@ -102,6 +119,10 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .tb-plugin-card-enter {
+    animation: none;
+  }
+
   .tb-plugin-card-3d,
   .tb-plugin-card-sheen {
     transition: none;

@@ -76,6 +76,12 @@ export type Copy = {
   sourceFilterLabel: string;
   allSources: string;
   filteredResultsCount: string;
+  paginationNavLabel: string;
+  paginationPrevious: string;
+  paginationNext: string;
+  paginationPageLabel: string;
+  paginationPageStatus: string;
+  paginationRangeSummary: string;
   noMatchTitle: string;
   noMatchGuidance: string;
   emptyTitle: string;
@@ -254,6 +260,12 @@ const copy: Record<Language, Copy> = {
     sourceFilterLabel: "플러그인 출처",
     allSources: "전체 출처",
     filteredResultsCount: "{count}개의 플러그인 표시 중",
+    paginationNavLabel: "플러그인 목록 페이지 탐색",
+    paginationPrevious: "이전",
+    paginationNext: "다음",
+    paginationPageLabel: "{page}페이지",
+    paginationPageStatus: "{page} / {total}페이지",
+    paginationRangeSummary: "전체 {total}개 중 {start}–{end} 표시",
     noMatchTitle: "일치하는 플러그인이 없습니다.",
     noMatchGuidance: "다른 검색어를 입력하거나 필터를 해제해 보세요.",
     emptyTitle: "아직 등록된 플러그인이 없습니다.",
@@ -509,6 +521,12 @@ const copy: Record<Language, Copy> = {
     sourceFilterLabel: "Source",
     allSources: "All sources",
     filteredResultsCount: "Showing {count} plugins",
+    paginationNavLabel: "Plugin directory pagination",
+    paginationPrevious: "Previous",
+    paginationNext: "Next",
+    paginationPageLabel: "Page {page}",
+    paginationPageStatus: "Page {page} of {total}",
+    paginationRangeSummary: "Showing {start}–{end} of {total}",
     noMatchTitle: "No matching plugins.",
     noMatchGuidance: "Try another search or remove the filter.",
     emptyTitle: "No plugins listed yet.",
@@ -766,6 +784,12 @@ const copy: Record<Language, Copy> = {
     sourceFilterLabel: "插件来源",
     allSources: "全部来源",
     filteredResultsCount: "已显示 {count} 个插件",
+    paginationNavLabel: "插件目录分页导航",
+    paginationPrevious: "上一页",
+    paginationNext: "下一页",
+    paginationPageLabel: "第 {page} 页",
+    paginationPageStatus: "第 {page} / {total} 页",
+    paginationRangeSummary: "显示第 {start}–{end} 项，共 {total} 个插件",
     noMatchTitle: "没有匹配的插件。",
     noMatchGuidance: "请尝试其他关键词或清除筛选条件。",
     emptyTitle: "暂无已收录插件。",
@@ -1010,6 +1034,12 @@ const copy: Record<Language, Copy> = {
     sourceFilterLabel: "公開元",
     allSources: "すべて",
     filteredResultsCount: "{count} 件のプラグインを表示中",
+    paginationNavLabel: "プラグインディレクトリのページ移動",
+    paginationPrevious: "前へ",
+    paginationNext: "次へ",
+    paginationPageLabel: "{page}ページ",
+    paginationPageStatus: "{page} / {total} ページ",
+    paginationRangeSummary: "{total} 件中 {start}–{end} 件を表示",
     noMatchTitle: "一致するプラグインはありません。",
     noMatchGuidance: "別のキーワードを試すか、フィルターを解除してください。",
     emptyTitle: "掲載中のプラグインはまだありません。",

@@ -16,7 +16,7 @@ import {
   X,
 } from "lucide-react";
 import { Popover } from "@base-ui/react/popover";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
   DirectoryListingEntry,
   DirectorySortOption,
@@ -35,6 +35,7 @@ import {
 import { AUTH_SESSION_SYNCED_EVENT, getLastKnownAuthenticated } from "@/lib/auth/client";
 import { OFFICIAL_CATEGORIES } from "@/lib/catalog-v2/categories.mjs";
 import {
+  DIRECTORY_PAGE_SIZE,
   DIRECTORY_REPORT_URL,
   buildPluginDetailHref,
   collectAvailableCubismVersions,
@@ -43,7 +44,9 @@ import {
   collectTagCounts,
   filterPlugins,
   formatFrameworkRequirement,
+  normalizeDirectoryPage,
   normalizeDirectorySort,
+  paginateDirectoryItems,
   resolveLocalizedPlugin,
   sortPlugins,
 } from "@/lib/directory-view.mjs";
@@ -60,12 +63,19 @@ import {
 } from "@/components/plugin-directory-shared";
 import { IconButton } from "@/components/ui/icon-button";
 import { LiveRegion } from "@/components/ui/live-region";
+import { Pagination } from "@/components/ui/pagination";
 import { ResilientMediaImage } from "@/components/ui/resilient-media-image";
 import { StatusBanner } from "@/components/ui/status-banner";
 import { buildTurboismPluginUri } from "@/lib/protocol-uri";
 import { PLUGIN_CARD_MAX_TILT_DEG, applyTiltVariables, resetTiltVariables } from "@/lib/tilt-3d";
 
 const BUILD_PLUGIN_DOCS_PATH = "build-a-plugin/overview";
+const FIRST_PAGE = 1;
+const PAGE_QUERY_KEY = "page";
+const QUERY_DEBOUNCE_MS = 200;
+const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
+const HEADER_SCROLL_OFFSET_PX = 96;
+const CARD_STAGGER_INDEX_VAR = "--tb-card-index";
 
 function normalizeTrustParam(rawTrust: string | null): PluginTrust | null {
   if (rawTrust === "official" || rawTrust === "reviewed-third-party") {
@@ -332,9 +342,12 @@ export function DirectoryBrowser({
   const cubismVersionParam = normalizeCubismVersionParam(searchParams.get("cubismVersion"));
   const turboismApiParam = normalizeTurboismApiParam(searchParams.get("turboismApi"));
   const sortParam = normalizeSortParam(searchParams.get("sort"));
+  const rawPageParam = searchParams.get(PAGE_QUERY_KEY);
+  const pageParam = normalizeDirectoryPage(rawPageParam);
   const qParam = searchParams.get("q") || "";
 
   const [query, setQuery] = useState(qParam);
+  const [pendingSearchResetFromQ, setPendingSearchResetFromQ] = useState<string | null>(null);
   const [turboismApiInput, setTurboismApiInput] = useState(turboismApiParam ?? "");
   const [filterOpen, setFilterOpen] = useState(false);
   const [sortOpen, setSortOpen] = useState(false);
@@ -342,6 +355,7 @@ export function DirectoryBrowser({
   const prevQParamRef = useRef(qParam);
   const prevTurboismApiParamRef = useRef(turboismApiParam ?? "");
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const resultsTopRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (qParam !== prevQParamRef.current) {
@@ -367,6 +381,7 @@ export function DirectoryBrowser({
     } else {
       params.delete("q");
     }
+    params.delete(PAGE_QUERY_KEY);
     prevQParamRef.current = nextTrimmed;
     const qs = params.toString();
     const pathname = window.location.pathname;
@@ -380,7 +395,7 @@ export function DirectoryBrowser({
     }
     debounceTimerRef.current = setTimeout(() => {
       replaceQueryInUrl(trimmed);
-    }, 200);
+    }, QUERY_DEBOUNCE_MS);
     return () => {
       if (debounceTimerRef.current) {
         clearTimeout(debounceTimerRef.current);
@@ -402,6 +417,9 @@ export function DirectoryBrowser({
     } else {
       params.delete("q");
     }
+    if (!Object.hasOwn(updates, PAGE_QUERY_KEY)) {
+      params.delete(PAGE_QUERY_KEY);
+    }
     for (const [key, value] of Object.entries(updates)) {
       if (Array.isArray(value)) {
         params.delete(key);
@@ -419,6 +437,7 @@ export function DirectoryBrowser({
       }
     }
     prevQParamRef.current = params.get("q") || "";
+    setPendingSearchResetFromQ(null);
     setSortMetricsSnapshot(metricsByIdRef.current);
     pushQueryParams(params);
   };
@@ -433,6 +452,7 @@ export function DirectoryBrowser({
       debounceTimerRef.current = null;
     }
     setQuery("");
+    setPendingSearchResetFromQ(null);
     setSortMetricsSnapshot(metricsByIdRef.current);
     replaceQueryInUrl("");
   }, [replaceQueryInUrl]);
@@ -445,6 +465,7 @@ export function DirectoryBrowser({
     prevQParamRef.current = "";
     prevTurboismApiParamRef.current = "";
     setQuery("");
+    setPendingSearchResetFromQ(null);
     setTurboismApiInput("");
     setTagSearch("");
     setSortMetricsSnapshot(metricsByIdRef.current);
@@ -631,6 +652,96 @@ export function DirectoryBrowser({
     [filteredPlugins, selectedSort, sortMetricsSnapshot, catalogLocale],
   );
 
+  const committedQuery = qParam.trim();
+  const isPendingSearchReset =
+    pendingSearchResetFromQ !== null &&
+    pendingSearchResetFromQ === committedQuery &&
+    trimmedQuery !== committedQuery;
+  const requestedPage = isPendingSearchReset ? FIRST_PAGE : pageParam;
+
+  const paginated = useMemo(
+    () => paginateDirectoryItems(sortedPlugins, requestedPage, DIRECTORY_PAGE_SIZE),
+    [sortedPlugins, requestedPage],
+  );
+
+  // Normalizes invalid or out-of-range page query params in place without adding history entries.
+  useEffect(() => {
+    if (isPendingSearchReset || rawPageParam === null) return;
+    const canonicalPageParam = paginated.page > FIRST_PAGE ? String(paginated.page) : null;
+    if (rawPageParam === canonicalPageParam) return;
+    const params = new URLSearchParams(window.location.search);
+    if (canonicalPageParam) {
+      params.set(PAGE_QUERY_KEY, canonicalPageParam);
+    } else {
+      params.delete(PAGE_QUERY_KEY);
+    }
+    const qs = params.toString();
+    const pathname = window.location.pathname;
+    window.history.replaceState(null, "", qs ? `${pathname}?${qs}` : pathname);
+  }, [isPendingSearchReset, paginated.page, rawPageParam]);
+
+  const handlePageChange = useCallback(
+    (nextPage: number) => {
+      const clamped = Math.min(Math.max(FIRST_PAGE, nextPage), paginated.totalPages);
+      if (clamped === paginated.page) return;
+      const params = new URLSearchParams(searchParams.toString());
+      if (trimmedQuery) {
+        params.set("q", trimmedQuery);
+      } else {
+        params.delete("q");
+      }
+      if (clamped > FIRST_PAGE) {
+        params.set(PAGE_QUERY_KEY, String(clamped));
+      } else {
+        params.delete(PAGE_QUERY_KEY);
+      }
+      prevQParamRef.current = params.get("q") || "";
+      setPendingSearchResetFromQ(null);
+      pushQueryParams(params);
+
+      const target = resultsTopRef.current;
+      if (target) {
+        if (target.getBoundingClientRect().top < HEADER_SCROLL_OFFSET_PX) {
+          const prefersReducedMotion = window.matchMedia(REDUCED_MOTION_QUERY).matches;
+          target.scrollIntoView({
+            behavior: prefersReducedMotion ? "auto" : "smooth",
+            block: "start",
+          });
+        }
+        if (
+          (clamped === FIRST_PAGE || clamped === paginated.totalPages) &&
+          document.activeElement instanceof HTMLElement &&
+          document.activeElement.matches(":focus-visible")
+        ) {
+          target.focus({ preventScroll: true });
+        }
+      }
+    },
+    [paginated.page, paginated.totalPages, searchParams, trimmedQuery],
+  );
+
+  const paginationLabels = useMemo(
+    () => ({
+      navLabel: copy.paginationNavLabel,
+      previousPage: copy.paginationPrevious,
+      nextPage: copy.paginationNext,
+      pageLabel: copy.paginationPageLabel,
+      pageStatus: copy.paginationPageStatus,
+      rangeSummary: copy.paginationRangeSummary,
+    }),
+    [
+      copy.paginationNavLabel,
+      copy.paginationPrevious,
+      copy.paginationNext,
+      copy.paginationPageLabel,
+      copy.paginationPageStatus,
+      copy.paginationRangeSummary,
+    ],
+  );
+
+  // Re-triggers the staggered card entrance when pages or discrete facets change, without flickering during search typing.
+  const gridAnimationKey = `${paginated.page}:${selectedSort}:${selectedCategory ?? ""}:${selectedTrust ?? ""}:${selectedRuntime ?? ""}:${selectedCubism ?? ""}:${selectedCubismVersion ?? ""}:${selectedTurboismApi ?? ""}:${selectedAuthor ?? ""}:${selectedLicense ?? ""}:${selectedTags.join(",")}`;
+
   const currentDirectoryQuery = useMemo(() => {
     const params = new URLSearchParams(searchParams.toString());
     if (trimmedQuery) {
@@ -638,8 +749,13 @@ export function DirectoryBrowser({
     } else {
       params.delete("q");
     }
+    if (paginated.page > FIRST_PAGE) {
+      params.set(PAGE_QUERY_KEY, String(paginated.page));
+    } else {
+      params.delete(PAGE_QUERY_KEY);
+    }
     return params.toString();
-  }, [searchParams, trimmedQuery]);
+  }, [searchParams, trimmedQuery, paginated.page]);
 
   const activeFacetCount =
     [
@@ -671,7 +787,14 @@ export function DirectoryBrowser({
       ? hasAnyFilter
         ? copy.noMatchTitle
         : copy.emptyTitle
-      : copy.filteredResultsCount.replace("{count}", String(filteredPlugins.length));
+      : paginated.totalPages > FIRST_PAGE
+        ? `${copy.paginationRangeSummary
+            .replace("{start}", String(paginated.startItem))
+            .replace("{end}", String(paginated.endItem))
+            .replace("{total}", String(paginated.totalItems))} · ${copy.paginationPageStatus
+            .replace("{page}", String(paginated.page))
+            .replace("{total}", String(paginated.totalPages))}`
+        : copy.filteredResultsCount.replace("{count}", String(filteredPlugins.length));
 
   return (
     <section
@@ -701,7 +824,13 @@ export function DirectoryBrowser({
           <span className="sr-only">{copy.search}</span>
           <input
             value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            onChange={(event) => {
+              const nextValue = event.target.value;
+              setQuery(nextValue);
+              setPendingSearchResetFromQ(
+                nextValue.trim() !== committedQuery ? committedQuery : null,
+              );
+            }}
             placeholder={copy.search}
             className="flex-1 min-w-0 bg-transparent border-0 text-sm text-[var(--tb-ink)] placeholder:text-[var(--tb-muted)] font-medium"
           />
@@ -1162,59 +1291,74 @@ export function DirectoryBrowser({
         </div>
       </div>
 
-      <div className="mb-5 -mx-1 px-1 overflow-x-auto">
-        <div
-          role="group"
-          aria-label={copy.categoriesLabel}
-          className="flex items-center gap-2 flex-nowrap md:flex-wrap py-1"
-        >
-          <button
-            type="button"
-            aria-pressed={selectedCategory === null}
-            onClick={() => updateParam("category", null)}
-            className={`tb-focus-ring inline-flex items-center gap-1.5 min-h-8 px-3.5 py-1 rounded-full text-xs border whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-              selectedCategory === null
-                ? "bg-[var(--tb-soft)] border-[var(--tb-violet)] text-[var(--tb-violet)] font-semibold shadow-xs"
-                : "bg-white border-[var(--tb-border)] text-[var(--tb-ink)] hover:border-[var(--tb-violet)]/60 hover:text-[var(--tb-violet)]"
-            }`}
+      <div className="mb-5 flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between lg:gap-4">
+        <div className="-mx-1 px-1 overflow-x-auto min-w-0 flex-1">
+          <div
+            role="group"
+            aria-label={copy.categoriesLabel}
+            className="flex items-center gap-2 flex-nowrap md:flex-wrap py-1"
           >
-            <span>{copy.allCategories}</span>
-            <span
-              className={`font-mono text-[11px] ${
+            <button
+              type="button"
+              aria-pressed={selectedCategory === null}
+              onClick={() => updateParam("category", null)}
+              className={`tb-focus-ring inline-flex items-center gap-1.5 min-h-8 px-3.5 py-1 rounded-full text-xs border whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                 selectedCategory === null
-                  ? "text-[var(--tb-muted-on-soft)]"
-                  : "text-[var(--tb-muted)]"
+                  ? "bg-[var(--tb-soft)] border-[var(--tb-violet)] text-[var(--tb-violet)] font-semibold shadow-xs"
+                  : "bg-white border-[var(--tb-border)] text-[var(--tb-ink)] hover:border-[var(--tb-violet)]/60 hover:text-[var(--tb-violet)]"
               }`}
             >
-              {plugins.length}
-            </span>
-          </button>
-          {categoryBarItems.map(({ category, count }) => {
-            const active = selectedCategory === category;
-            return (
-              <button
-                key={category}
-                type="button"
-                aria-pressed={active}
-                onClick={() => toggleCategory(category)}
-                className={`tb-focus-ring inline-flex items-center gap-1.5 min-h-8 px-3.5 py-1 rounded-full text-xs border whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                  active
-                    ? "bg-[var(--tb-soft)] border-[var(--tb-violet)] text-[var(--tb-violet)] font-semibold shadow-xs"
-                    : "bg-white border-[var(--tb-border)] text-[var(--tb-ink)] hover:border-[var(--tb-violet)]/60 hover:text-[var(--tb-violet)]"
+              <span>{copy.allCategories}</span>
+              <span
+                className={`font-mono text-[11px] ${
+                  selectedCategory === null
+                    ? "text-[var(--tb-muted-on-soft)]"
+                    : "text-[var(--tb-muted)]"
                 }`}
               >
-                <span>{copy.categoryNames[category] ?? category}</span>
-                <span
-                  className={`font-mono text-[11px] ${
-                    active ? "text-[var(--tb-muted-on-soft)]" : "text-[var(--tb-muted)]"
+                {plugins.length}
+              </span>
+            </button>
+            {categoryBarItems.map(({ category, count }) => {
+              const active = selectedCategory === category;
+              return (
+                <button
+                  key={category}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => toggleCategory(category)}
+                  className={`tb-focus-ring inline-flex items-center gap-1.5 min-h-8 px-3.5 py-1 rounded-full text-xs border whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                    active
+                      ? "bg-[var(--tb-soft)] border-[var(--tb-violet)] text-[var(--tb-violet)] font-semibold shadow-xs"
+                      : "bg-white border-[var(--tb-border)] text-[var(--tb-ink)] hover:border-[var(--tb-violet)]/60 hover:text-[var(--tb-violet)]"
                   }`}
                 >
-                  {count}
-                </span>
-              </button>
-            );
-          })}
+                  <span>{copy.categoryNames[category] ?? category}</span>
+                  <span
+                    className={`font-mono text-[11px] ${
+                      active ? "text-[var(--tb-muted-on-soft)]" : "text-[var(--tb-muted)]"
+                    }`}
+                  >
+                    {count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         </div>
+        {paginated.totalPages > FIRST_PAGE && (
+          <Pagination
+            variant="compact"
+            currentPage={paginated.page}
+            totalPages={paginated.totalPages}
+            totalItems={paginated.totalItems}
+            startItem={paginated.startItem}
+            endItem={paginated.endItem}
+            onPageChange={handlePageChange}
+            labels={paginationLabels}
+            className="self-end lg:self-auto"
+          />
+        )}
       </div>
 
       {hasActiveFilters && (
@@ -1383,7 +1527,11 @@ export function DirectoryBrowser({
       )}
 
       <LiveRegion message={liveStatusMessage} />
-      <div className="min-h-[calc(100vh-20rem)]">
+      <div
+        ref={resultsTopRef}
+        tabIndex={-1}
+        className="tb-focus-ring scroll-mt-24 rounded-2xl min-h-[calc(100vh-20rem)]"
+      >
         {sortedPlugins.length === 0 ? (
           <EmptyDirectory
             query={query}
@@ -1399,30 +1547,45 @@ export function DirectoryBrowser({
             onReset={clearAllFilters}
           />
         ) : (
-          <div className="tb-plugin-grid-3d grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {sortedPlugins.map((plugin) => (
-              <PluginCard
-                key={plugin.id}
-                plugin={plugin}
-                detailHref={buildPluginDetailHref(
-                  plugin.routePath ?? `/${plugin.slug}`,
-                  currentDirectoryQuery,
-                )}
-                frameworkChannels={frameworkChannels}
-                metric={metricsById[plugin.id] ?? { downloads: 0, likes: 0 }}
-                liked={likedIds.has(plugin.id)}
-                liking={togglingLikeId === plugin.id}
-                likeError={Boolean(likeErrorById[plugin.id])}
-                selectedCategory={selectedCategory}
-                selectedTagSet={selectedTagSet}
-                onSelectCategory={toggleCategory}
-                onToggleTag={toggleTag}
-                onDownload={handleTrackDownload}
-                onToggleLike={handleToggleLike}
-                onDismissLikeError={handleDismissLikeError}
-              />
-            ))}
-          </div>
+          <>
+            <div
+              key={gridAnimationKey}
+              className="tb-plugin-grid-3d grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6"
+            >
+              {paginated.items.map((plugin, index) => (
+                <PluginCard
+                  key={plugin.id}
+                  plugin={plugin}
+                  cardIndex={index}
+                  detailHref={buildPluginDetailHref(
+                    plugin.routePath ?? `/${plugin.slug}`,
+                    currentDirectoryQuery,
+                  )}
+                  frameworkChannels={frameworkChannels}
+                  metric={metricsById[plugin.id] ?? { downloads: 0, likes: 0 }}
+                  liked={likedIds.has(plugin.id)}
+                  liking={togglingLikeId === plugin.id}
+                  likeError={Boolean(likeErrorById[plugin.id])}
+                  selectedCategory={selectedCategory}
+                  selectedTagSet={selectedTagSet}
+                  onSelectCategory={toggleCategory}
+                  onToggleTag={toggleTag}
+                  onDownload={handleTrackDownload}
+                  onToggleLike={handleToggleLike}
+                  onDismissLikeError={handleDismissLikeError}
+                />
+              ))}
+            </div>
+            <Pagination
+              currentPage={paginated.page}
+              totalPages={paginated.totalPages}
+              totalItems={paginated.totalItems}
+              startItem={paginated.startItem}
+              endItem={paginated.endItem}
+              onPageChange={handlePageChange}
+              labels={paginationLabels}
+            />
+          </>
         )}
       </div>
 
@@ -1527,6 +1690,7 @@ function EmptyDirectory({
 
 function PluginCard({
   plugin,
+  cardIndex = 0,
   detailHref,
   frameworkChannels,
   metric = { downloads: 0, likes: 0 },
@@ -1542,6 +1706,7 @@ function PluginCard({
   onDismissLikeError,
 }: {
   plugin: DirectoryListingEntry;
+  cardIndex?: number;
   detailHref: string;
   frameworkChannels: FrameworkChannelHeads;
   metric?: PluginMetricCounts;
@@ -1578,9 +1743,14 @@ function PluginCard({
   const protocolLinkRef = useRef<HTMLAnchorElement | null>(null);
   const likeButtonRef = useRef<HTMLButtonElement | null>(null);
 
+  const cardEntranceStyle = {
+    [CARD_STAGGER_INDEX_VAR]: cardIndex,
+  } as CSSProperties;
+
   return (
     <article
-      className="tb-plugin-card-3d group flex flex-col p-6 rounded-2xl border border-[var(--tb-border)] bg-white"
+      className="tb-plugin-card-enter tb-plugin-card-3d group flex flex-col p-6 rounded-2xl border border-[var(--tb-border)] bg-white"
+      style={cardEntranceStyle}
       onPointerMove={(event) =>
         applyTiltVariables(event.currentTarget, event, PLUGIN_CARD_MAX_TILT_DEG)
       }

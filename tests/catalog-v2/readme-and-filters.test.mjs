@@ -19,12 +19,16 @@ import {
   selectLocalizedReadme,
 } from "../../lib/readme-renderer.ts";
 import {
+  DIRECTORY_PAGE_SIZE,
   buildDirectoryReturnHref,
+  buildPaginationItems,
   buildPluginDetailHref,
   collectAvailableCubismVersions,
   collectCubismMinorCounts,
   filterPlugins,
+  normalizeDirectoryPage,
   normalizeDirectorySort,
+  paginateDirectoryItems,
   projectCatalogToDirectory,
   sortPlugins,
 } from "../../lib/directory-view.mjs";
@@ -1360,6 +1364,67 @@ test("buildPluginDetailHref and buildDirectoryReturnHref preserve allowed query 
     buildDirectoryReturnHref(parsedMultiTag.searchParams.get("from")),
     "/?category=modeling&tag=mesh&tag=brush",
   );
+
+  // Page parameter survives round-trips for page >= 2 while page=1 and invalid values are stripped
+  const pagedDetailHref = buildPluginDetailHref("/acp", "category=integration&page=3");
+  const parsedPaged = new URL(`https://example.com${pagedDetailHref}`);
+  assert.equal(
+    buildDirectoryReturnHref(parsedPaged.searchParams.get("from")),
+    "/?category=integration&page=3",
+  );
+  assert.equal(buildDirectoryReturnHref("page=1"), "/");
+  assert.equal(buildDirectoryReturnHref("page=0&sort=likes"), "/?sort=likes");
+  assert.equal(buildDirectoryReturnHref("page=abc&q=mesh"), "/?q=mesh");
+  assert.equal(buildDirectoryReturnHref("page=02&sort=likes"), "/?sort=likes");
+});
+
+test("normalizeDirectoryPage, paginateDirectoryItems, and buildPaginationItems enforce pagination boundaries", () => {
+  assert.equal(DIRECTORY_PAGE_SIZE, 12);
+  assert.equal(normalizeDirectoryPage(undefined), 1);
+  assert.equal(normalizeDirectoryPage(null), 1);
+  assert.equal(normalizeDirectoryPage(""), 1);
+  assert.equal(normalizeDirectoryPage("0"), 1);
+  assert.equal(normalizeDirectoryPage("-2"), 1);
+  assert.equal(normalizeDirectoryPage("02"), 1);
+  assert.equal(normalizeDirectoryPage("1.5"), 1);
+  assert.equal(normalizeDirectoryPage("abc"), 1);
+  assert.equal(normalizeDirectoryPage(Number.POSITIVE_INFINITY), 1);
+  assert.equal(normalizeDirectoryPage("3"), 3);
+  assert.equal(normalizeDirectoryPage(4), 4);
+
+  const items45 = Array.from({ length: 45 }, (_, index) => ({ id: `plugin-${index + 1}` }));
+  const page1 = paginateDirectoryItems(items45, 1);
+  assert.equal(page1.page, 1);
+  assert.equal(page1.totalPages, 4);
+  assert.equal(page1.totalItems, 45);
+  assert.equal(page1.items.length, 12);
+  assert.equal(page1.startItem, 1);
+  assert.equal(page1.endItem, 12);
+  assert.equal(page1.hasPrevious, false);
+  assert.equal(page1.hasNext, true);
+
+  const clampedLast = paginateDirectoryItems(items45, "99");
+  assert.equal(clampedLast.page, 4);
+  assert.equal(clampedLast.items.length, 9);
+  assert.equal(clampedLast.startItem, 37);
+  assert.equal(clampedLast.endItem, 45);
+  assert.equal(clampedLast.hasPrevious, true);
+  assert.equal(clampedLast.hasNext, false);
+
+  const empty = paginateDirectoryItems([], 3);
+  assert.equal(empty.page, 1);
+  assert.equal(empty.totalPages, 1);
+  assert.equal(empty.items.length, 0);
+  assert.equal(empty.startItem, 0);
+  assert.equal(empty.endItem, 0);
+  assert.equal(empty.hasPrevious, false);
+  assert.equal(empty.hasNext, false);
+
+  assert.deepEqual(buildPaginationItems(1, 4), [1, 2, 3, 4]);
+  assert.deepEqual(buildPaginationItems(4, 7), [1, 2, 3, 4, 5, 6, 7]);
+  assert.deepEqual(buildPaginationItems(1, 10), [1, 2, 3, 4, 5, "ellipsis", 10]);
+  assert.deepEqual(buildPaginationItems(5, 10), [1, "ellipsis", 4, 5, 6, "ellipsis", 10]);
+  assert.deepEqual(buildPaginationItems(8, 10), [1, "ellipsis", 6, 7, 8, 9, 10]);
 });
 
 test("loadPluginReadmes skips catalog.json, falls back from missing Neon generationId, caches hits with zero readFileSync, and returns shallow copies", (t) => {

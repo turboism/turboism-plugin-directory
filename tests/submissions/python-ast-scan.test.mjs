@@ -4,6 +4,7 @@ import { makeZip } from "../catalog-v2/fixtures.mjs";
 import { scanPythonSource, scanPythonZip } from "../../lib/submissions/python-ast-scan.mjs";
 import { finalizeCapabilityFindings } from "../../lib/submissions/capability-scoring.mjs";
 import { formatBytecodeAuditMarkdown } from "../../lib/submissions/bytecode-scan.mjs";
+import { evaluateAutoMergeEligibility } from "../../lib/submissions/github-client.mjs";
 import { runSubmissionPreflight } from "../../lib/submissions/preflight.mjs";
 import { OWNERSHIP_FORMAT, OWNERSHIP_SCHEMA_VERSION } from "../../lib/submissions/ownership.mjs";
 
@@ -718,4 +719,182 @@ test("Python AST scanner covers additional low-level aliases, operator.attrgette
   );
   assert.deepEqual(benign.findings, []);
   assert.equal(benign.riskLevel, "low");
+});
+
+test("Python AST scanner detects PEP 3131 NFKC Unicode obfuscated identifiers without false positives on benign CJK names", () => {
+  const obfuscatedCases = [
+    {
+      name: "fullwidth eval",
+      source: 'def enable():\n    return ｅｖａｌ("1 + 1")\n',
+      expectedSymbol: "eval",
+    },
+    {
+      name: "fullwidth __import__",
+      source: 'def enable():\n    return ＿＿ｉｍｐｏｒｔ＿＿("os")\n',
+      expectedSymbol: "__import__",
+    },
+    {
+      name: "astral mathematical bold eval",
+      source: 'def enable():\n    return 𝐞𝐯𝐚𝐥("1 + 1")\n',
+      expectedSymbol: "eval",
+    },
+    {
+      name: "mixed ASCII and fullwidth dunder",
+      source: 'def enable():\n    return __ｉｍｐｏｒｔ__("subprocess")\n',
+      expectedSymbol: "__import__",
+    },
+    {
+      name: "fullwidth import and os",
+      source: "ｉｍｐｏｒｔ ｏｓ\nｏｓ.path.join('a', 'b')\n",
+      expectedSymbol: "unicode os",
+    },
+  ];
+
+  for (const tc of obfuscatedCases) {
+    const report = scanPythonZip(makePythonZipWithSource(tc.source, []), []);
+    const eligibility = evaluateAutoMergeEligibility({ bytecodeAudit: report });
+    assert.equal(report.riskLevel, "high", `Expected high risk for ${tc.name}`);
+    assert.ok(
+      report.undeclaredCapabilities.includes("dynamic_loading_or_reflection"),
+      `Expected undeclared dynamic_loading_or_reflection for ${tc.name}, got ${JSON.stringify(report.undeclaredCapabilities)}`,
+    );
+    assert.ok(
+      report.findings.some((f) => f.symbol.includes(tc.expectedSymbol)),
+      `Expected symbol containing "${tc.expectedSymbol}" for ${tc.name}, got ${JSON.stringify(report.findings)}`,
+    );
+    assert.equal(eligibility.eligible, false, `Expected auto-merge blocked for ${tc.name}`);
+  }
+
+  // Benign Chinese and Japanese identifiers must not trigger false positives
+  const benignCjkSource = [
+    "def 计算结果(输入值):",
+    "    設定 = {'名前': 输入值}",
+    "    return 設定['名前']",
+  ].join("\n");
+  const benignReport = scanPythonZip(makePythonZipWithSource(benignCjkSource, []), []);
+  assert.equal(benignReport.riskLevel, "low");
+  assert.deepEqual(benignReport.findings, []);
+  assert.deepEqual(benignReport.undeclaredCapabilities, []);
+  assert.equal(evaluateAutoMergeEligibility({ bytecodeAudit: benignReport }).eligible, true);
+});
+
+test("Python AST scanner tracks variable assignment aliases, multi-hop chains, cycles, and conservative os method fallback", () => {
+  const aliasCases = [
+    {
+      name: "direct os variable alias",
+      source: 'import os\ndef enable():\n    ref = os\n    return ref.popen("echo marker")\n',
+      expectedCategory: "process_execution",
+    },
+    {
+      name: "multi-hop assignment alias",
+      source: 'import os\na = os\nb = a\nc = b\nc.system("id")\n',
+      expectedCategory: "process_execution",
+    },
+    {
+      name: "chained assignment alias",
+      source: 'import os\na = b = os\nb.popen("id")\n',
+      expectedCategory: "process_execution",
+    },
+    {
+      name: "direct member assignment alias",
+      source: 'import os\nfn = os.popen\nfn("id")\n',
+      expectedCategory: "process_execution",
+    },
+    {
+      name: "builtins variable alias",
+      source: 'import builtins\nb = builtins\nb.eval("1 + 1")\n',
+      expectedCategory: "dynamic_loading_or_reflection",
+    },
+    {
+      name: "unknown receiver calling OS_PROCESS_ATTRS when os is imported",
+      source: 'import os\ndef run(mod):\n    return mod.popen("id")\nrun(os)\n',
+      expectedCategory: "process_execution",
+    },
+  ];
+
+  for (const tc of aliasCases) {
+    const report = scanPythonZip(makePythonZipWithSource(tc.source, []), []);
+    const eligibility = evaluateAutoMergeEligibility({ bytecodeAudit: report });
+    assert.equal(report.riskLevel, "high", `Expected high risk for ${tc.name}`);
+    assert.ok(
+      report.undeclaredCapabilities.includes(tc.expectedCategory),
+      `Expected undeclared "${tc.expectedCategory}" for ${tc.name}, got ${JSON.stringify(report.undeclaredCapabilities)}`,
+    );
+    assert.equal(eligibility.eligible, false, `Expected auto-merge blocked for ${tc.name}`);
+  }
+
+  // Cyclic variable assignments must terminate cleanly without infinite recursion or false positives
+  const cyclicSource = "a = b\nb = a\nc = c\ndef ok():\n    return 42\n";
+  const cyclicReport = scanPythonZip(makePythonZipWithSource(cyclicSource, []), []);
+  assert.equal(cyclicReport.riskLevel, "low");
+  assert.deepEqual(cyclicReport.findings, []);
+  assert.equal(evaluateAutoMergeEligibility({ bytecodeAudit: cyclicReport }).eligible, true);
+});
+
+test("Python AST scanner detects literal and expression receiver reflection chains without flagging normal magic methods", () => {
+  const reflectionCases = [
+    'def enable():\n    return "".__class__.__mro__[1].__subclasses__()\n',
+    "def enable():\n    return ().__class__.__base__.__subclasses__()\n",
+    "def enable():\n    return [].__class__.__mro__\n",
+    "def enable():\n    return {}.__class__.__bases__\n",
+    "def enable():\n    return (1).__class__.__mro__\n",
+    "def enable():\n    return 1.0.__class__.__mro__\n",
+    "def enable(fn):\n    return fn.__globals__\n",
+  ];
+
+  for (const source of reflectionCases) {
+    const report = scanPythonZip(makePythonZipWithSource(source, []), []);
+    const eligibility = evaluateAutoMergeEligibility({ bytecodeAudit: report });
+    assert.equal(report.riskLevel, "high", `Expected high risk for:\n${source}`);
+    assert.ok(
+      report.undeclaredCapabilities.includes("dynamic_loading_or_reflection"),
+      `Expected undeclared dynamic_loading_or_reflection for:\n${source}`,
+    );
+    assert.equal(eligibility.eligible, false, `Expected auto-merge blocked for:\n${source}`);
+  }
+
+  // Normal magic method definitions must not trigger false positives
+  const benignMagicSource = [
+    "class Counter:",
+    "    def __init__(self, value):",
+    "        self.value = value",
+    "    def __str__(self):",
+    "        return str(self.value)",
+    "    def __repr__(self):",
+    "        return f'Counter({self.value})'",
+  ].join("\n");
+  const benignReport = scanPythonZip(makePythonZipWithSource(benignMagicSource, []), []);
+  assert.equal(benignReport.riskLevel, "low");
+  assert.deepEqual(benignReport.findings, []);
+  assert.equal(evaluateAutoMergeEligibility({ bytecodeAudit: benignReport }).eligible, true);
+});
+
+test("Python AST scanner and evaluateAutoMergeEligibility fail closed on excessive AST depth, missing audit, and end-to-end bypass vectors", () => {
+  // Excessive nesting depth must produce a high-risk undeclared finding rather than an empty pass
+  const deeplyNested = `${"(".repeat(140)}1${")".repeat(140)}\n`;
+  const deepReport = scanPythonZip(makePythonZipWithSource(deeplyNested, []), [
+    "turboism.host.unsafe",
+  ]);
+  assert.equal(deepReport.riskLevel, "high");
+  assert.ok(deepReport.undeclaredCapabilities.includes("dynamic_loading_or_reflection"));
+  assert.equal(evaluateAutoMergeEligibility({ bytecodeAudit: deepReport }).eligible, false);
+
+  // Missing bytecodeAudit must fail closed in evaluateAutoMergeEligibility
+  const missingEval = evaluateAutoMergeEligibility({});
+  assert.equal(missingEval.eligible, false);
+  assert.ok(missingEval.manualReviewReasons.some((r) => r.code === "missing_security_audit"));
+
+  // End-to-end verification of the three core bypass payloads
+  const cases = [
+    'def enable():\n    return ｅｖａｌ("1 + 1")',
+    'import os\ndef enable():\n    ref = os\n    return ref.popen("echo security-audit-marker")',
+    'def enable():\n    return "".__class__.__mro__[1].__subclasses__()',
+  ];
+  for (const source of cases) {
+    const report = scanPythonZip(makePythonZipWithSource(source, []), []);
+    const eligibility = evaluateAutoMergeEligibility({ bytecodeAudit: report });
+    assert.equal(report.riskLevel, "high");
+    assert.ok(report.undeclaredCapabilities.length > 0);
+    assert.equal(eligibility.eligible, false);
+  }
 });

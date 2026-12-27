@@ -7,19 +7,27 @@ import { neonConfig } from "@neondatabase/serverless";
 import { SESSION_COOKIE_NAME, sealSession } from "../../lib/auth/session.mjs";
 import {
   applyLocalVisibilityOverride,
+  getLivePluginDetail,
+  getLivePluginDetailByOwnerAndSlug,
   invalidateLiveOwnershipCache,
   loadLiveOwnershipClaims,
   resetLiveOwnershipStateForTest,
 } from "../../lib/directory.ts";
 import { handleGetPluginMetrics, handleTogglePluginLike } from "../../lib/metrics/http.mjs";
 import {
+  loadPluginMedia,
+  loadPluginMediaMap,
   loadPluginMetrics,
   loadPluginMetricsMap,
+  prefetchPluginMedia,
   prefetchPluginMetrics,
   recordPluginDownload,
+  resetMemoryMediaForTest,
   resetMemoryMetricsForTest,
+  resetNeonMediaCacheForTest,
   resetNeonMetricsCacheForTest,
   resetNeonSnapshotCacheForTest,
+  savePluginMediaManifest,
   togglePluginLike,
   updateNeonPluginVisibility,
 } from "../../lib/storage/neon-store.mjs";
@@ -47,12 +55,21 @@ function createNeonHarness(state, options = {}) {
   const counts = {
     visibilitySelects: 0,
     metricsMapSelects: 0,
+    mediaMapSelects: 0,
+    mediaSingleSelects: 0,
   };
 
   const executeSingleQuery = (rawSql, params = []) => {
     const sql = String(rawSql).trim();
 
-    if (sql.startsWith("CREATE TABLE") || sql.startsWith("CREATE INDEX")) {
+    if (
+      sql.startsWith("CREATE TABLE") ||
+      sql.startsWith("CREATE INDEX") ||
+      sql.startsWith("CREATE UNIQUE INDEX")
+    ) {
+      return sqlResult([], []);
+    }
+    if (sql.startsWith("SELECT generation_id, catalog_version")) {
       return sqlResult([], []);
     }
     if (sql.startsWith("INSERT INTO plugin_visibility")) {
@@ -120,9 +137,131 @@ function createNeonHarness(state, options = {}) {
         [[row.plugin_id, String(row.owner_github_id), row.hidden ? "t" : "f"]],
       );
     }
+    if (sql.startsWith("SELECT owner_github_id FROM plugin_visibility WHERE plugin_id = $1")) {
+      const row = state.visibility.get(params[0]);
+      if (!row) return sqlResult([], []);
+      return sqlResult(
+        [{ name: "owner_github_id", dataTypeID: 20 }],
+        [[String(row.owner_github_id)]],
+      );
+    }
     if (sql.startsWith("UPDATE plugin_visibility")) {
       const row = state.visibility.get(params[0]);
       if (row) row.hidden = params[1] === true || params[1] === "true";
+      return sqlResult([], []);
+    }
+    if (
+      sql.includes("FROM plugin_media") &&
+      !sql.includes("plugin_media_staging") &&
+      sql.startsWith("SELECT")
+    ) {
+      if (options.failMediaSelect) {
+        throw new Error("simulated plugin_media query failure");
+      }
+      const includeStorageKey = sql.includes("storage_key");
+      const isSingle = sql.includes("WHERE plugin_id = $1");
+      if (!includeStorageKey) {
+        if (isSingle) counts.mediaSingleSelects += 1;
+        else counts.mediaMapSelects += 1;
+      }
+      const allRows = Array.isArray(state.media) ? state.media : [];
+      const filtered = isSingle
+        ? allRows.filter((row) => row.plugin_id === String(params[0]))
+        : allRows;
+      const sorted = [...filtered].sort(
+        (a, b) =>
+          a.plugin_id.localeCompare(b.plugin_id) ||
+          a.kind.localeCompare(b.kind) ||
+          a.sort_order - b.sort_order,
+      );
+      const fields = [
+        { name: "media_id", dataTypeID: 25 },
+        { name: "plugin_id", dataTypeID: 25 },
+        { name: "kind", dataTypeID: 25 },
+        { name: "content_type", dataTypeID: 25 },
+        { name: "width", dataTypeID: 23 },
+        { name: "height", dataTypeID: 23 },
+        { name: "sha256", dataTypeID: 25 },
+        { name: "alt_text", dataTypeID: 25 },
+        ...(includeStorageKey ? [{ name: "storage_key", dataTypeID: 25 }] : []),
+        { name: "sort_order", dataTypeID: 23 },
+      ];
+      const rows = sorted.map((row) => [
+        row.media_id,
+        row.plugin_id,
+        row.kind,
+        row.content_type,
+        String(row.width),
+        String(row.height),
+        row.sha256,
+        row.alt_text,
+        ...(includeStorageKey ? [row.storage_key ?? `media/${row.sha256}.png`] : []),
+        String(row.sort_order),
+      ]);
+      return sqlResult(fields, rows);
+    }
+    if (sql.includes("FROM plugin_media_staging") && sql.startsWith("SELECT")) {
+      const rawIds = params[0];
+      const requestedIds = new Set(
+        Array.isArray(rawIds)
+          ? rawIds.map(String)
+          : typeof rawIds === "string"
+            ? rawIds
+                .replace(/^\{|\}$/g, "")
+                .split(",")
+                .map((s) => s.replace(/^"|"$/g, ""))
+                .filter(Boolean)
+            : [],
+      );
+      const ownerGithubId = Number(params[1]);
+      const staged = Array.isArray(state.mediaStaging) ? state.mediaStaging : [];
+      const matched = staged.filter(
+        (row) => requestedIds.has(row.media_id) && Number(row.owner_github_id) === ownerGithubId,
+      );
+      return sqlResult(
+        [
+          { name: "media_id", dataTypeID: 25 },
+          { name: "owner_github_id", dataTypeID: 20 },
+          { name: "plugin_id", dataTypeID: 25 },
+          { name: "content_type", dataTypeID: 25 },
+          { name: "width", dataTypeID: 23 },
+          { name: "height", dataTypeID: 23 },
+          { name: "sha256", dataTypeID: 25 },
+          { name: "storage_key", dataTypeID: 25 },
+        ],
+        matched.map((row) => [
+          row.media_id,
+          String(row.owner_github_id),
+          row.plugin_id ?? null,
+          row.content_type,
+          String(row.width),
+          String(row.height),
+          row.sha256,
+          row.storage_key,
+        ]),
+      );
+    }
+    if (sql.startsWith("DELETE FROM plugin_media WHERE plugin_id = $1")) {
+      const pluginId = String(params[0]);
+      if (Array.isArray(state.media)) {
+        state.media = state.media.filter((row) => row.plugin_id !== pluginId);
+      }
+      return sqlResult([], []);
+    }
+    if (sql.startsWith("INSERT INTO plugin_media")) {
+      if (!Array.isArray(state.media)) state.media = [];
+      state.media.push({
+        media_id: String(params[0]),
+        plugin_id: String(params[1]),
+        kind: String(params[2]),
+        content_type: String(params[3]),
+        width: Number(params[4]) || 0,
+        height: Number(params[5]) || 0,
+        sha256: String(params[6]),
+        alt_text: String(params[7] ?? ""),
+        storage_key: String(params[8]),
+        sort_order: Number(params[9]) || 0,
+      });
       return sqlResult([], []);
     }
     if (sql.startsWith("SELECT plugin_id, downloads, likes FROM plugin_metrics")) {
@@ -187,10 +326,13 @@ function createNeonHarness(state, options = {}) {
   };
 
   const fetchFn = async (_url, init) => {
+    const body = JSON.parse(init.body);
+    if (typeof options.beforeExecute === "function") {
+      await options.beforeExecute(body);
+    }
     if (options.delayMs) {
       await new Promise((resolve) => setTimeout(resolve, options.delayMs));
     }
-    const body = JSON.parse(init.body);
     if (Array.isArray(body.queries)) {
       const results = body.queries.map((entry) =>
         executeSingleQuery(entry.query, entry.params ?? []),
@@ -635,18 +777,20 @@ test("handleGetPluginMetrics separates public edge-cacheable anonymous responses
   }
 });
 
-test("PluginDetailPage starts loadFrameworkChannelHeads in parallel with resolveDetail", () => {
+test("PluginDetailPage starts loadFrameworkChannelHeads, prefetchPluginMetrics, and prefetchPluginMedia in parallel with resolveDetail", () => {
   const pageSource = readFileSync(path.join(process.cwd(), "app", "[...slug]", "page.tsx"), "utf8");
   const detailFnStart = pageSource.indexOf("export default async function PluginDetailPage");
   assert.ok(detailFnStart >= 0, "PluginDetailPage function must exist");
   const detailFnSource = pageSource.slice(detailFnStart);
   const channelsIdx = detailFnSource.indexOf("loadFrameworkChannelHeads()");
-  const prefetchIdx = detailFnSource.indexOf("prefetchPluginMetrics()");
+  const prefetchMetricsIdx = detailFnSource.indexOf("prefetchPluginMetrics()");
+  const prefetchMediaIdx = detailFnSource.indexOf("prefetchPluginMedia()");
   const resolveIdx = detailFnSource.indexOf("resolveDetail(segments)");
   const metricsIdx = detailFnSource.indexOf("loadPluginMetrics(plugin.id)");
 
   assert.ok(channelsIdx > 0, "loadFrameworkChannelHeads() must be called in PluginDetailPage");
-  assert.ok(prefetchIdx > 0, "prefetchPluginMetrics() must be called in PluginDetailPage");
+  assert.ok(prefetchMetricsIdx > 0, "prefetchPluginMetrics() must be called in PluginDetailPage");
+  assert.ok(prefetchMediaIdx > 0, "prefetchPluginMedia() must be called in PluginDetailPage");
   assert.ok(resolveIdx > 0, "resolveDetail(segments) must be called in PluginDetailPage");
   assert.ok(metricsIdx > 0, "loadPluginMetrics(plugin.id) must be called in PluginDetailPage");
   assert.ok(
@@ -654,7 +798,310 @@ test("PluginDetailPage starts loadFrameworkChannelHeads in parallel with resolve
     "loadFrameworkChannelHeads() must start before awaiting resolveDetail(segments)",
   );
   assert.ok(
-    prefetchIdx < resolveIdx,
+    prefetchMetricsIdx < resolveIdx,
     "prefetchPluginMetrics() must start before awaiting resolveDetail(segments)",
   );
+  assert.ok(
+    prefetchMediaIdx < resolveIdx,
+    "prefetchPluginMedia() must start before awaiting resolveDetail(segments)",
+  );
+});
+
+test("loadPluginMedia reuses shared Neon TTL cache, coalesces with loadPluginMediaMap and prefetchPluginMedia, and invalidates on writes", async () => {
+  resetMemoryMediaForTest();
+  resetNeonMediaCacheForTest();
+  const prevFetch = neonConfig.fetchFunction;
+  try {
+    const coverA = "med_aaaaaaaaaaaaaaaaaaaaaaaa";
+    const shotA = "med_bbbbbbbbbbbbbbbbbbbbbbbb";
+    const coverB = "med_cccccccccccccccccccccccc";
+    const nextCoverA = "med_dddddddddddddddddddddddd";
+    const state = {
+      visibility: new Map([
+        [
+          "com.acme.ttl-plugin",
+          {
+            plugin_id: "com.acme.ttl-plugin",
+            slug: "ttl-plugin",
+            owner_github_id: 42,
+            owner_login: "acme-dev",
+            repo_id: 1001,
+            repository: "https://github.com/acme-dev/ttl-plugin",
+            claimed_at: "2026-01-01T00:00:00Z",
+            hidden: false,
+          },
+        ],
+      ]),
+      metrics: new Map(),
+      likesByActor: new Map(),
+      media: [
+        {
+          media_id: coverA,
+          plugin_id: "com.acme.ttl-plugin",
+          kind: "cover",
+          content_type: "image/png",
+          width: 1280,
+          height: 720,
+          sha256: "a".repeat(64),
+          alt_text: "TTL cover",
+          storage_key: `media/${"a".repeat(64)}.png`,
+          sort_order: 0,
+        },
+        {
+          media_id: shotA,
+          plugin_id: "com.acme.ttl-plugin",
+          kind: "screenshot",
+          content_type: "image/png",
+          width: 1280,
+          height: 720,
+          sha256: "b".repeat(64),
+          alt_text: "TTL shot 1",
+          storage_key: `media/${"b".repeat(64)}.png`,
+          sort_order: 0,
+        },
+        {
+          media_id: coverB,
+          plugin_id: "com.acme.other-plugin",
+          kind: "cover",
+          content_type: "image/webp",
+          width: 800,
+          height: 450,
+          sha256: "c".repeat(64),
+          alt_text: "Other cover",
+          storage_key: `media/${"c".repeat(64)}.webp`,
+          sort_order: 0,
+        },
+      ],
+      mediaStaging: [
+        {
+          media_id: nextCoverA,
+          owner_github_id: 42,
+          plugin_id: "com.acme.ttl-plugin",
+          content_type: "image/png",
+          width: 1600,
+          height: 900,
+          sha256: "d".repeat(64),
+          storage_key: `media/${"d".repeat(64)}.png`,
+        },
+      ],
+    };
+    const harness = createNeonHarness(state, { delayMs: 15 });
+    neonConfig.fetchFunction = harness.fetchFn;
+
+    const envA = { DATABASE_URL: uniqueDatabaseUrl("media-cache-a") };
+    const envB = { DATABASE_URL: uniqueDatabaseUrl("media-cache-b") };
+
+    // Empty, whitespace, or non-string plugin IDs return empty manifest without querying Neon.
+    assert.deepEqual(await loadPluginMedia("", { env: envA }), { cover: null, screenshots: [] });
+    assert.deepEqual(await loadPluginMedia("   ", { env: envA }), { cover: null, screenshots: [] });
+    assert.deepEqual(await loadPluginMedia(null, { env: envA }), { cover: null, screenshots: [] });
+    assert.equal(harness.counts.mediaMapSelects, 0);
+    assert.equal(harness.counts.mediaSingleSelects, 0);
+
+    // Concurrent loadPluginMedia + loadPluginMediaMap coalesce into 1 Neon SQL query.
+    const [singleA, singleB, map1] = await Promise.all([
+      loadPluginMedia("com.acme.ttl-plugin", { env: envA }),
+      loadPluginMedia("com.acme.other-plugin", { env: envA }),
+      loadPluginMediaMap({ env: envA }),
+    ]);
+    assert.equal(harness.counts.mediaMapSelects, 1);
+    assert.equal(harness.counts.mediaSingleSelects, 0);
+    assert.equal(singleA.cover?.mediaId, coverA);
+    assert.equal(singleA.screenshots.length, 1);
+    assert.equal(singleA.screenshots[0].mediaId, shotA);
+    assert.equal(singleB.cover?.mediaId, coverB);
+    assert.equal(map1["com.acme.ttl-plugin"]?.cover?.mediaId, coverA);
+
+    // Caller mutation must not corrupt the shared cache, and subsequent/missing reads hit cache.
+    singleA.cover.altText = "mutated";
+    singleA.screenshots.push({ ...singleA.screenshots[0], mediaId: "med_mutated" });
+    const cachedAgain = await loadPluginMedia("com.acme.ttl-plugin", { env: envA });
+    assert.equal(cachedAgain.cover?.altText, "TTL cover");
+    assert.equal(cachedAgain.screenshots.length, 1);
+    assert.deepEqual(await loadPluginMedia("com.acme.missing", { env: envA }), {
+      cover: null,
+      screenshots: [],
+    });
+    assert.equal(harness.counts.mediaMapSelects, 1);
+
+    // savePluginMediaManifest invalidates cache immediately so next reads return updated manifest.
+    const saved = await savePluginMediaManifest({
+      pluginId: "com.acme.ttl-plugin",
+      ownerGithubId: 42,
+      media: {
+        cover: { mediaId: nextCoverA, altText: "Updated cover" },
+        screenshots: [],
+      },
+      env: envA,
+    });
+    assert.equal(saved.changed, true);
+
+    const afterWriteSingle = await loadPluginMedia("com.acme.ttl-plugin", { env: envA });
+    const afterWriteMap = await loadPluginMediaMap({ env: envA });
+    assert.equal(harness.counts.mediaMapSelects, 2);
+    assert.equal(afterWriteSingle.cover?.mediaId, nextCoverA);
+    assert.equal(afterWriteSingle.cover?.altText, "Updated cover");
+    assert.deepEqual(afterWriteSingle.screenshots, []);
+    assert.equal(afterWriteMap["com.acme.ttl-plugin"]?.cover?.mediaId, nextCoverA);
+
+    // prefetchPluginMedia warms envB in parallel so a subsequent loadPluginMedia coalesces into 1 query.
+    prefetchPluginMedia({ env: envB });
+    const prefetched = await loadPluginMedia("com.acme.ttl-plugin", { env: envB });
+    assert.equal(harness.counts.mediaMapSelects, 3);
+    assert.equal(prefetched.cover?.mediaId, nextCoverA);
+
+    // Injected sqlImpl bypasses the shared cache and uses the per-plugin query path.
+    let injectedSingleQueries = 0;
+    const injectedSql = {
+      async query(statement) {
+        if (String(statement).includes("FROM plugin_media")) {
+          injectedSingleQueries += 1;
+        }
+        return [];
+      },
+    };
+    await loadPluginMedia("com.acme.ttl-plugin", { env: envA, sqlImpl: injectedSql });
+    await loadPluginMedia("com.acme.ttl-plugin", { env: envA, sqlImpl: injectedSql });
+    assert.equal(injectedSingleQueries, 2);
+
+    // prefetchPluginMedia is a no-op when unconfigured or using injected sqlImpl.
+    let guardCalls = 0;
+    const guardSql = {
+      async query() {
+        guardCalls += 1;
+        return [];
+      },
+    };
+    prefetchPluginMedia({ env: {} });
+    prefetchPluginMedia({ env: envA, sqlImpl: guardSql });
+    assert.equal(guardCalls, 0);
+    assert.equal(harness.counts.mediaMapSelects, 3);
+
+    // prefetchPluginMedia silently swallows Neon errors without unhandled rejections.
+    let unhandledRejection = null;
+    const onUnhandled = (reason) => {
+      unhandledRejection = reason;
+    };
+    process.once("unhandledRejection", onUnhandled);
+    try {
+      const failingEnv = { DATABASE_URL: uniqueDatabaseUrl("media-prefetch-fail") };
+      neonConfig.fetchFunction = async () => {
+        throw new Error("simulated Neon media failure");
+      };
+      prefetchPluginMedia({ env: failingEnv });
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      assert.equal(unhandledRejection, null);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
+  } finally {
+    neonConfig.fetchFunction = prevFetch;
+    resetMemoryMediaForTest();
+    resetNeonMediaCacheForTest();
+  }
+});
+
+test("getLivePluginDetail and getLivePluginDetailByOwnerAndSlug fetch media concurrently with ownership and snapshot", async () => {
+  resetLiveOwnershipStateForTest();
+  resetNeonSnapshotCacheForTest();
+  resetNeonMediaCacheForTest();
+  const prevFetch = neonConfig.fetchFunction;
+  const fixture = setupTempCatalogDir();
+  try {
+    const coverId = "med_eeeeeeeeeeeeeeeeeeeeeeee";
+    const makeState = () => ({
+      visibility: new Map(),
+      metrics: new Map(),
+      likesByActor: new Map(),
+      media: [
+        {
+          media_id: coverId,
+          plugin_id: "com.acme.ttl-plugin",
+          kind: "cover",
+          content_type: "image/png",
+          width: 1280,
+          height: 720,
+          sha256: "e".repeat(64),
+          alt_text: "Concurrent cover",
+          storage_key: `media/${"e".repeat(64)}.png`,
+          sort_order: 0,
+        },
+      ],
+    });
+
+    const verifyConcurrentDetailLoad = async (label, loadFn) => {
+      resetLiveOwnershipStateForTest();
+      resetNeonSnapshotCacheForTest();
+      resetNeonMediaCacheForTest();
+      let mediaStartedBeforeVisibilityFinished = false;
+      let visibilityFinished = false;
+      let releaseVisibility;
+      const visibilityGate = new Promise((resolve) => {
+        releaseVisibility = resolve;
+      });
+      const safetyTimer = setTimeout(() => releaseVisibility(), 500);
+
+      const state = makeState();
+      const harness = createNeonHarness(state, {
+        beforeExecute: async (body) => {
+          const queries = Array.isArray(body.queries)
+            ? body.queries.map((q) => String(q.query))
+            : [String(body.query ?? "")];
+          if (queries.some((q) => q.includes("FROM plugin_visibility"))) {
+            await visibilityGate;
+            visibilityFinished = true;
+          } else if (
+            queries.some(
+              (q) => q.includes("FROM plugin_media") && !q.includes("plugin_media_staging"),
+            )
+          ) {
+            if (!visibilityFinished) {
+              mediaStartedBeforeVisibilityFinished = true;
+            }
+            releaseVisibility();
+          }
+        },
+      });
+      neonConfig.fetchFunction = harness.fetchFn;
+      const env = { DATABASE_URL: uniqueDatabaseUrl(label) };
+      try {
+        const detail = await loadFn({ ...fixture, env });
+        assert.ok(detail, `${label} must resolve plugin detail`);
+        assert.equal(detail.plugin.media?.cover?.mediaId, coverId);
+        assert.equal(
+          mediaStartedBeforeVisibilityFinished,
+          true,
+          `${label} must start plugin_media query concurrently before plugin_visibility finishes`,
+        );
+        assert.equal(harness.counts.mediaMapSelects, 1);
+        assert.equal(harness.counts.mediaSingleSelects, 0);
+      } finally {
+        clearTimeout(safetyTimer);
+      }
+    };
+
+    await verifyConcurrentDetailLoad("detail-by-slug", (storage) =>
+      getLivePluginDetail("ttl-plugin", storage),
+    );
+    await verifyConcurrentDetailLoad("detail-by-owner-slug", (storage) =>
+      getLivePluginDetailByOwnerAndSlug("acme-dev", "ttl-plugin", storage),
+    );
+
+    // Media query failures still degrade safely to empty media manifest.
+    resetLiveOwnershipStateForTest();
+    resetNeonSnapshotCacheForTest();
+    resetNeonMediaCacheForTest();
+    const failHarness = createNeonHarness(makeState(), { failMediaSelect: true });
+    neonConfig.fetchFunction = failHarness.fetchFn;
+    const failEnv = { DATABASE_URL: uniqueDatabaseUrl("detail-media-fail") };
+    const degraded = await getLivePluginDetail("ttl-plugin", { ...fixture, env: failEnv });
+    assert.ok(degraded);
+    assert.deepEqual(degraded.plugin.media, { cover: null, screenshots: [] });
+  } finally {
+    neonConfig.fetchFunction = prevFetch;
+    resetLiveOwnershipStateForTest();
+    resetNeonSnapshotCacheForTest();
+    resetNeonMediaCacheForTest();
+    rmSync(fixture.dir, { recursive: true, force: true });
+  }
 });

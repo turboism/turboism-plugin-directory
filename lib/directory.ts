@@ -61,7 +61,6 @@ import {
   isNeonStoreConfigured,
   loadNeonOwnershipClaims,
   loadNeonSignedCatalog,
-  loadPluginMedia,
   loadPluginMediaMap,
   resolveNeonConnectionString,
 } from "./storage/neon-store.mjs";
@@ -624,16 +623,16 @@ function buildPluginDetailWithClaims(
 /** Reads one plugin detail view using live ownership visibility state and media sidecar. */
 export async function getLivePluginDetail(slug: string, storage?: DirectoryStorageOptions) {
   const env = storage?.env ?? process.env;
-  const [claims, snapshot] = await Promise.all([
+  const [claims, snapshot, mediaMap] = await Promise.all([
     loadLiveOwnershipClaims(storage),
     loadLiveDirectorySnapshot(storage),
+    loadPluginMediaMap({ env }).catch((): Record<string, PluginMediaManifest> => ({})),
   ]);
   const detail = buildPluginDetailWithClaims(slug, claims, storage, snapshot);
   if (!detail) return undefined;
-  const media = await loadPluginMedia(detail.plugin.id, { env }).catch(() => ({
-    cover: null,
-    screenshots: [],
-  }));
+  const media = Object.hasOwn(mediaMap, detail.plugin.id)
+    ? mediaMap[detail.plugin.id]
+    : { cover: null, screenshots: [] };
   return {
     ...detail,
     plugin: {
@@ -704,9 +703,10 @@ export async function getLivePluginDetailByOwnerAndSlug(
   storage?: DirectoryStorageOptions,
 ) {
   const env = storage?.env ?? process.env;
-  const [claims, snapshot] = await Promise.all([
+  const [claims, snapshot, mediaMap] = await Promise.all([
     loadLiveOwnershipClaims(storage),
     loadLiveDirectorySnapshot(storage),
+    loadPluginMediaMap({ env }).catch((): Record<string, PluginMediaManifest> => ({})),
   ]);
   const detail = resolvePluginDetailByOwnerAndSlugWithClaims(
     owner,
@@ -716,10 +716,9 @@ export async function getLivePluginDetailByOwnerAndSlug(
     snapshot,
   );
   if (!detail) return undefined;
-  const media = await loadPluginMedia(detail.plugin.id, { env }).catch(() => ({
-    cover: null,
-    screenshots: [],
-  }));
+  const media = Object.hasOwn(mediaMap, detail.plugin.id)
+    ? mediaMap[detail.plugin.id]
+    : { cover: null, screenshots: [] };
   return {
     ...detail,
     plugin: {

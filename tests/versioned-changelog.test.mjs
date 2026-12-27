@@ -1,14 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import fs, { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import {
   CHANGELOG_LOCALE_FILES,
   MAX_CHANGELOG_BYTES,
+  MAX_CHANGELOG_CACHE_ENTRIES,
   extractJarChangelogs,
   loadPluginChangelogs,
+  resetPluginChangelogCacheForTest,
   writeGenerationChangelogs,
 } from "../lib/catalog-v2/changelog.mjs";
 import {
@@ -116,13 +118,14 @@ test("extractJarChangelogs extracts root and single-root-dir changelogs from Pyt
 
 test("writeGenerationChangelogs writes sidecar files, merges submission changelogs, and loadPluginChangelogs reads them", () => {
   const workDir = mkdtempSync(path.join(tmpdir(), "tb-changelog-gen-"));
+  resetPluginChangelogCacheForTest();
   try {
     const jarPath = path.join(workDir, "sample-1.0.0.jar");
     buildZipArchive(jarPath, [
       { name: "META-INF/turboism/changelog/CHANGELOG.md", content: "## 1.0.0\n- From JAR\n" },
     ]);
 
-    const genDir = path.join(workDir, "generations", "gen-1");
+    const genDir = path.join(workDir, "generations", "00000001");
     const manifest = writeGenerationChangelogs(
       genDir,
       { "com.example.sample@1.0.0": jarPath },
@@ -143,25 +146,261 @@ test("writeGenerationChangelogs writes sidecar files, merges submission changelo
 
     const loaded100 = loadPluginChangelogs("com.example.sample", "1.0.0", {
       dir: workDir,
-      generationId: "gen-1",
+      generationId: "00000001",
     });
     assert.equal(loaded100.en, "## 1.0.0\n- From JAR\n");
     assert.equal(loaded100.ko, "## 1.0.0\n- 제출 PR에서 추가됨\n");
 
     const loaded110 = loadPluginChangelogs("com.example.sample", "1.1.0", {
       dir: workDir,
-      generationId: "gen-1",
+      generationId: "00000001",
     });
     assert.equal(loaded110.en, "## 1.1.0\n- From submission manifest\n");
 
     const missing = loadPluginChangelogs("com.example.sample", "0.9.0", {
       dir: workDir,
-      generationId: "gen-1",
+      generationId: "00000001",
     });
     assert.deepEqual(missing, {});
     assert.equal(CHANGELOG_LOCALE_FILES.en, "CHANGELOG.md");
   } finally {
+    resetPluginChangelogCacheForTest();
     rmSync(workDir, { recursive: true, force: true });
+  }
+});
+
+test("loadPluginChangelogs skips catalog.json, falls back from missing Neon generationId, caches hits with zero readFileSync, and returns shallow copies", (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), "catalog-v2-changelog-cache-"));
+  resetPluginChangelogCacheForTest();
+  try {
+    const gen1ChangelogDir = path.join(
+      dir,
+      "generations",
+      "00000001",
+      "changelogs",
+      "dev.turboism.plugin.demo",
+      "1.0.0",
+    );
+    mkdirSync(gen1ChangelogDir, { recursive: true });
+    writeFileSync(
+      path.join(gen1ChangelogDir, "CHANGELOG.md"),
+      "## 1.0.0\n- Demo EN Gen 1\n",
+      "utf8",
+    );
+    writeFileSync(
+      path.join(gen1ChangelogDir, "CHANGELOG_zh.md"),
+      "## 1.0.0\n- Demo ZH Gen 1\n",
+      "utf8",
+    );
+    writeFileSync(path.join(dir, "current"), "00000001", "utf8");
+    // Deliberately omit catalog.json and catalog.json.sig to prove they are never read.
+
+    // 1. Direct generationId reads changelogs without requiring catalog.json.
+    const spy = t.mock.method(fs, "readFileSync");
+    const first = loadPluginChangelogs("dev.turboism.plugin.demo", "1.0.0", {
+      dir,
+      generationId: "00000001",
+    });
+    assert.deepEqual(first, {
+      en: "## 1.0.0\n- Demo EN Gen 1\n",
+      zh: "## 1.0.0\n- Demo ZH Gen 1\n",
+    });
+    assert.equal(spy.mock.callCount(), 4, "cold miss reads the 4 locale paths");
+
+    // 2. Mutating the returned object must not pollute the cache.
+    first.en = "MUTATED";
+    first.ko = "INJECTED";
+
+    // 3. Hot cache hit for the same generationId performs zero readFileSync calls.
+    spy.mock.resetCalls();
+    const second = loadPluginChangelogs("dev.turboism.plugin.demo", "1.0.0", {
+      dir,
+      generationId: "00000001",
+    });
+    assert.equal(spy.mock.callCount(), 0, "hot cache hit must not call readFileSync");
+    assert.deepEqual(second, {
+      en: "## 1.0.0\n- Demo EN Gen 1\n",
+      zh: "## 1.0.0\n- Demo ZH Gen 1\n",
+    });
+
+    // 4. Missing locale files still cache the empty object to avoid repeated ENOENT reads.
+    spy.mock.resetCalls();
+    const emptyFirst = loadPluginChangelogs("dev.turboism.plugin.absent", "1.0.0", {
+      dir,
+      generationId: "00000001",
+    });
+    assert.deepEqual(emptyFirst, {});
+    assert.equal(spy.mock.callCount(), 4, "cold miss on absent plugin probes 4 locale paths");
+
+    spy.mock.resetCalls();
+    const emptySecond = loadPluginChangelogs("dev.turboism.plugin.absent", "1.0.0", {
+      dir,
+      generationId: "00000001",
+    });
+    assert.deepEqual(emptySecond, {});
+    assert.equal(spy.mock.callCount(), 0, "cached empty result must not call readFileSync");
+
+    // 5. Missing Neon generationId (00000099 not on local disk) falls back to local current (00000001)
+    //    and reuses the cached changelogs without re-reading the 4 locale files.
+    spy.mock.resetCalls();
+    const neonFallback = loadPluginChangelogs("dev.turboism.plugin.demo", "1.0.0", {
+      dir,
+      generationId: "00000099",
+    });
+    assert.deepEqual(neonFallback, {
+      en: "## 1.0.0\n- Demo EN Gen 1\n",
+      zh: "## 1.0.0\n- Demo ZH Gen 1\n",
+    });
+    assert.equal(spy.mock.callCount(), 0, "fallback hit in cache must not re-read changelog files");
+
+    // 6. Switching current pointer to generation 00000002 is isolated by generationId cache key.
+    const gen2ChangelogDir = path.join(
+      dir,
+      "generations",
+      "00000002",
+      "changelogs",
+      "dev.turboism.plugin.demo",
+      "1.0.0",
+    );
+    mkdirSync(gen2ChangelogDir, { recursive: true });
+    writeFileSync(
+      path.join(gen2ChangelogDir, "CHANGELOG.md"),
+      "## 1.0.0\n- Demo EN Gen 2\n",
+      "utf8",
+    );
+    writeFileSync(path.join(dir, "current"), "00000002", "utf8");
+
+    const fromGen2 = loadPluginChangelogs("dev.turboism.plugin.demo", "1.0.0", { dir });
+    assert.deepEqual(fromGen2, { en: "## 1.0.0\n- Demo EN Gen 2\n" });
+
+    // 7. resetPluginChangelogCacheForTest invalidates cached content for rewritten files in same gen.
+    writeFileSync(
+      path.join(gen2ChangelogDir, "CHANGELOG.md"),
+      "## 1.0.0\n- Demo EN Gen 2 Updated\n",
+      "utf8",
+    );
+    resetPluginChangelogCacheForTest();
+    const afterReset = loadPluginChangelogs("dev.turboism.plugin.demo", "1.0.0", {
+      dir,
+      generationId: "00000002",
+    });
+    assert.deepEqual(afterReset, { en: "## 1.0.0\n- Demo EN Gen 2 Updated\n" });
+  } finally {
+    resetPluginChangelogCacheForTest();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("loadPluginChangelogs evicts least-recently-used entries when exceeding MAX_CHANGELOG_CACHE_ENTRIES", (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), "catalog-v2-changelog-lru-"));
+  resetPluginChangelogCacheForTest();
+  try {
+    const genDir = path.join(dir, "generations", "00000001", "changelogs");
+    mkdirSync(genDir, { recursive: true });
+    writeFileSync(path.join(dir, "current"), "00000001", "utf8");
+
+    // Populate MAX_CHANGELOG_CACHE_ENTRIES distinct entries (p0 .. p255).
+    for (let i = 0; i < MAX_CHANGELOG_CACHE_ENTRIES; i += 1) {
+      loadPluginChangelogs(`dev.turboism.plugin.p${i}`, "1.0.0", {
+        dir,
+        generationId: "00000001",
+      });
+    }
+
+    // Touch p0 so it becomes most-recently-used and p1 becomes least-recently-used.
+    loadPluginChangelogs("dev.turboism.plugin.p0", "1.0.0", {
+      dir,
+      generationId: "00000001",
+    });
+
+    // Insert one more entry to trigger LRU eviction (should evict p1, keeping p0).
+    loadPluginChangelogs(`dev.turboism.plugin.p${MAX_CHANGELOG_CACHE_ENTRIES}`, "1.0.0", {
+      dir,
+      generationId: "00000001",
+    });
+
+    const spy = t.mock.method(fs, "readFileSync");
+    // Entry p1 was evicted (least recently used), so re-reading it hits disk.
+    loadPluginChangelogs("dev.turboism.plugin.p1", "1.0.0", {
+      dir,
+      generationId: "00000001",
+    });
+    assert.equal(
+      spy.mock.callCount(),
+      4,
+      "evicted least-recently-used entry must re-read from disk",
+    );
+
+    // Entry p0 (recently accessed) must hit memory with zero readFileSync calls.
+    spy.mock.resetCalls();
+    loadPluginChangelogs("dev.turboism.plugin.p0", "1.0.0", {
+      dir,
+      generationId: "00000001",
+    });
+    assert.equal(spy.mock.callCount(), 0, "recently accessed entry must remain cached");
+
+    // Entry p3 (still in cache) must also hit memory with zero readFileSync calls.
+    spy.mock.resetCalls();
+    loadPluginChangelogs("dev.turboism.plugin.p3", "1.0.0", {
+      dir,
+      generationId: "00000001",
+    });
+    assert.equal(spy.mock.callCount(), 0, "recent entry must remain cached");
+  } finally {
+    resetPluginChangelogCacheForTest();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("loadPluginChangelogs safely rejects invalid inputs and path traversal attempts", (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), "catalog-v2-changelog-guard-"));
+  resetPluginChangelogCacheForTest();
+  try {
+    const genDir = path.join(dir, "generations", "00000001");
+    mkdirSync(path.join(genDir, "changelogs"), { recursive: true });
+    writeFileSync(path.join(dir, "current"), "00000001", "utf8");
+    // Place canary CHANGELOG.md outside the changelogs/ root to confirm it is never read.
+    writeFileSync(path.join(genDir, "CHANGELOG.md"), "SECRET OUTSIDE ROOT\n", "utf8");
+    writeFileSync(path.join(dir, "CHANGELOG.md"), "SECRET AT BASE\n", "utf8");
+
+    const spy = t.mock.method(fs, "readFileSync");
+
+    assert.deepEqual(loadPluginChangelogs("", "1.0.0", { dir, generationId: "00000001" }), {});
+    assert.deepEqual(
+      loadPluginChangelogs("dev.turboism.plugin.demo", "", { dir, generationId: "00000001" }),
+      {},
+    );
+    assert.deepEqual(
+      loadPluginChangelogs(/** @type {any} */ (null), "1.0.0", { dir, generationId: "00000001" }),
+      {},
+    );
+    assert.deepEqual(
+      loadPluginChangelogs("dev.turboism.plugin.demo", /** @type {any} */ (undefined), {
+        dir,
+        generationId: "00000001",
+      }),
+      {},
+    );
+    assert.deepEqual(loadPluginChangelogs("..", ".", { dir, generationId: "00000001" }), {});
+    assert.deepEqual(loadPluginChangelogs("..", "..", { dir, generationId: "00000001" }), {});
+    assert.deepEqual(
+      loadPluginChangelogs("dev.turboism.plugin.demo", "../../..", {
+        dir,
+        generationId: "00000001",
+      }),
+      {},
+    );
+    assert.deepEqual(loadPluginChangelogs("../..", "1.0.0", { dir, generationId: "00000001" }), {});
+    assert.deepEqual(loadPluginChangelogs(".", ".", { dir, generationId: "00000001" }), {});
+
+    assert.equal(
+      spy.mock.callCount(),
+      0,
+      "invalid and traversal inputs must not call readFileSync",
+    );
+  } finally {
+    resetPluginChangelogCacheForTest();
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 

@@ -336,3 +336,206 @@ test("auto-merge gate blocks ASCII namespace reflection and non-UTF-8 PEP 263 en
     !buildSubmissionPrPayload(utf8BenignManifest).labels.includes(LABEL_NEEDS_SECURITY_REVIEW),
   );
 });
+
+function buildSyntheticJavaClass({
+  thisClass = "com/example/javagate/GatePlugin",
+  superClass = "java/lang/Object",
+  methodRefs = [],
+} = {}) {
+  const cpEntries = [];
+  const addEntry = (buf) => {
+    cpEntries.push(buf);
+    return cpEntries.length;
+  };
+  const addUtf8 = (text) => {
+    const strBuf = Buffer.from(text, "utf8");
+    const header = Buffer.alloc(3);
+    header.writeUInt8(1, 0);
+    header.writeUInt16BE(strBuf.byteLength, 1);
+    return addEntry(Buffer.concat([header, strBuf]));
+  };
+  const addClass = (internalName) => {
+    const nameIdx = addUtf8(internalName);
+    const buf = Buffer.alloc(3);
+    buf.writeUInt8(7, 0);
+    buf.writeUInt16BE(nameIdx, 1);
+    return addEntry(buf);
+  };
+  const addNameAndType = (name, descriptor) => {
+    const nameIdx = addUtf8(name);
+    const descIdx = addUtf8(descriptor);
+    const buf = Buffer.alloc(5);
+    buf.writeUInt8(12, 0);
+    buf.writeUInt16BE(nameIdx, 1);
+    buf.writeUInt16BE(descIdx, 3);
+    return addEntry(buf);
+  };
+  const addMethodRef = (owner, name, descriptor) => {
+    const classIdx = addClass(owner);
+    const natIdx = addNameAndType(name, descriptor);
+    const buf = Buffer.alloc(5);
+    buf.writeUInt8(10, 0);
+    buf.writeUInt16BE(classIdx, 1);
+    buf.writeUInt16BE(natIdx, 3);
+    return addEntry(buf);
+  };
+
+  const thisClassIdx = addClass(thisClass);
+  const superClassIdx = addClass(superClass);
+  for (const ref of methodRefs) {
+    addMethodRef(ref.owner, ref.name, ref.descriptor ?? "()V");
+  }
+
+  const header = Buffer.alloc(10);
+  header.writeUInt32BE(0xcafebabe, 0);
+  header.writeUInt16BE(0, 4);
+  header.writeUInt16BE(65, 6);
+  header.writeUInt16BE(cpEntries.length + 1, 8);
+
+  const afterCp = Buffer.alloc(10);
+  afterCp.writeUInt16BE(0x0021, 0);
+  afterCp.writeUInt16BE(thisClassIdx, 2);
+  afterCp.writeUInt16BE(superClassIdx, 4);
+  afterCp.writeUInt16BE(0, 6);
+  afterCp.writeUInt16BE(0, 8);
+
+  const emptyCounts = Buffer.alloc(4); // methods_count = 0, attributes_count = 0
+  return Buffer.concat([header, ...cpEntries, afterCp, emptyCounts]);
+}
+
+function makeJavaManifest({ methodRefs = [], permissions = [] } = {}) {
+  const descriptor = {
+    format: "turboism.plugin.meta",
+    schemaVersion: 3,
+    id: "com.example.java-gate-test",
+    name: "Java Gate Test",
+    version: "1.0.0",
+    description: "Java plugin for auto-merge gate testing.",
+    entrypoints: ["com.example.javagate.GatePlugin"],
+    turboismApi: "[0.67.0,)",
+    authors: [{ name: "Gate Tester" }],
+    license: "MIT",
+    website: `https://github.com/${DIRECTORY_REPO}`,
+    resources: [],
+    dependencies: [],
+    permissions,
+    environment: { requiresCubism: false, ui: "none" },
+    lifecycle: { hotReload: true },
+    category: "workflow",
+    tags: ["gate", "test"],
+  };
+  const classBytes = buildSyntheticJavaClass({ methodRefs });
+  const jarBytes = makeZip([
+    { name: "META-INF/MANIFEST.MF", data: "Manifest-Version: 1.0\r\n\r\n" },
+    { name: "META-INF/turboism/plugin.json", data: JSON.stringify(descriptor) },
+    { name: "com/example/javagate/GatePlugin.class", data: classBytes },
+  ]);
+  const preflight = runSubmissionPreflight({
+    jarPathOrBytes: jarBytes,
+    slug: "java-gate-test",
+    assetFileName: "java-gate-test-1.0.0.jar",
+    artifactUrl: `https://github.com/${DIRECTORY_REPO}/releases/download/third-party-java-gate-test-v1.0.0/java-gate-test-1.0.0.jar`,
+    releaseUrl: `https://github.com/${DIRECTORY_REPO}/releases/tag/third-party-java-gate-test-v1.0.0`,
+    publishedAt: "2026-09-01T00:00:00Z",
+    sourceRevision: COMMIT_SHA,
+    submitter: {
+      githubId: 777102,
+      login: "java-gate-tester",
+      verificationReason: "direct_package_upload",
+    },
+    repository: {
+      id: 1309015710,
+      url: `https://github.com/${DIRECTORY_REPO}`,
+      releaseTag: "third-party-java-gate-test-v1.0.0",
+    },
+    catalog: {
+      format: "turboism.plugin.catalog",
+      schemaVersion: 2,
+      catalogVersion: 1,
+      publishedAt: "2026-09-01T00:00:00Z",
+      plugins: [],
+    },
+    ownership: {
+      format: OWNERSHIP_FORMAT,
+      schemaVersion: OWNERSHIP_SCHEMA_VERSION,
+      claims: {},
+    },
+  });
+  assert.equal(preflight.ok, true, JSON.stringify(preflight.errors));
+  return preflight.manifest;
+}
+
+test("evaluateAutoMergeEligibility blocks Java JARs with undeclared FileInputStream, FileReader, FileChannel, SocketChannel, DatagramSocket, and Desktop calls", () => {
+  const bypassManifest = makeJavaManifest({
+    permissions: [],
+    methodRefs: [
+      { owner: "java/io/FileInputStream", name: "<init>", descriptor: "(Ljava/lang/String;)V" },
+      { owner: "java/io/FileReader", name: "<init>", descriptor: "(Ljava/lang/String;)V" },
+      {
+        owner: "java/nio/channels/FileChannel",
+        name: "open",
+        descriptor: "()Ljava/nio/channels/FileChannel;",
+      },
+      {
+        owner: "java/nio/channels/SocketChannel",
+        name: "open",
+        descriptor: "()Ljava/nio/channels/SocketChannel;",
+      },
+      { owner: "java/net/DatagramSocket", name: "<init>", descriptor: "()V" },
+      { owner: "java/awt/Desktop", name: "open", descriptor: "(Ljava/io/File;)V" },
+    ],
+  });
+
+  const audit = bypassManifest.bytecodeAudit;
+  assert.ok(audit.undeclaredCapabilities.includes("filesystem_io"));
+  assert.ok(audit.undeclaredCapabilities.includes("network_io"));
+  assert.ok(audit.undeclaredCapabilities.includes("process_execution"));
+  assert.equal(audit.riskLevel, "high");
+
+  const eligibility = evaluateAutoMergeEligibility(bypassManifest);
+  assert.equal(eligibility.eligible, false);
+  assert.ok(eligibility.manualReviewReasons.some((r) => r.code === "undeclared_capabilities"));
+
+  const prPayload = buildSubmissionPrPayload(bypassManifest);
+  assert.equal(prPayload.autoMergeEligible, false);
+  assert.equal(prPayload.labels.includes(LABEL_NEEDS_SECURITY_REVIEW), true);
+});
+
+test("evaluateAutoMergeEligibility allows compliant Java JARs declaring matching file.read or network.fetch permissions", () => {
+  const readOnlyManifest = makeJavaManifest({
+    permissions: [{ id: "turboism.file.read", scope: "user", reason: "Read user presets." }],
+    methodRefs: [
+      { owner: "java/io/FileInputStream", name: "<init>", descriptor: "(Ljava/lang/String;)V" },
+      { owner: "java/io/FileReader", name: "<init>", descriptor: "(Ljava/lang/String;)V" },
+      { owner: "java/io/File", name: "listFiles", descriptor: "()[Ljava/io/File;" },
+    ],
+  });
+  assert.deepEqual(readOnlyManifest.bytecodeAudit.undeclaredCapabilities, []);
+  assert.equal(readOnlyManifest.bytecodeAudit.riskLevel, "medium");
+  assert.equal(evaluateAutoMergeEligibility(readOnlyManifest).eligible, true);
+  assert.equal(
+    buildSubmissionPrPayload(readOnlyManifest).labels.includes(LABEL_NEEDS_SECURITY_REVIEW),
+    false,
+  );
+
+  const networkManifest = makeJavaManifest({
+    permissions: [
+      { id: "turboism.network.fetch", scope: "user", reason: "Sync presets over NIO/UDP." },
+    ],
+    methodRefs: [
+      {
+        owner: "java/nio/channels/SocketChannel",
+        name: "open",
+        descriptor: "()Ljava/nio/channels/SocketChannel;",
+      },
+      { owner: "java/net/DatagramSocket", name: "<init>", descriptor: "()V" },
+    ],
+  });
+  assert.deepEqual(networkManifest.bytecodeAudit.undeclaredCapabilities, []);
+  assert.equal(networkManifest.bytecodeAudit.riskLevel, "medium");
+  assert.equal(evaluateAutoMergeEligibility(networkManifest).eligible, true);
+  assert.equal(
+    buildSubmissionPrPayload(networkManifest).labels.includes(LABEL_NEEDS_SECURITY_REVIEW),
+    false,
+  );
+});

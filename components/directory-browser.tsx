@@ -16,7 +16,15 @@ import {
   X,
 } from "lucide-react";
 import { Popover } from "@base-ui/react/popover";
-import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type {
   DirectoryListingEntry,
   DirectorySortOption,
@@ -41,7 +49,7 @@ import {
   collectAvailableCubismVersions,
   collectCategoryCounts,
   collectCubismMinorCounts,
-  collectTagCounts,
+  collectFacetTagCounts,
   filterPlugins,
   formatFrameworkRequirement,
   normalizeDirectoryPage,
@@ -345,6 +353,7 @@ export function DirectoryBrowser({
   const qParam = searchParams.get("q") || "";
 
   const [query, setQuery] = useState(qParam);
+  const deferredQuery = useDeferredValue(query);
   const [pendingSearchResetFromQ, setPendingSearchResetFromQ] = useState<string | null>(null);
   const [turboismApiInput, setTurboismApiInput] = useState(turboismApiParam ?? "");
   const [filterOpen, setFilterOpen] = useState(false);
@@ -510,7 +519,51 @@ export function DirectoryBrowser({
     return [selectedCubismVersion, ...availableCubismVersions];
   }, [availableCubismVersions, selectedCubismVersion]);
 
-  const categoryCounts = useMemo(() => collectCategoryCounts(plugins), [plugins]);
+  const categoryBasePlugins = useMemo(
+    () =>
+      filterPlugins(
+        plugins,
+        deferredQuery,
+        selectedTags,
+        null,
+        catalogLocale,
+        selectedAuthor,
+        selectedLicense,
+        selectedTrust,
+        selectedRuntime,
+        {
+          cubismVersion: selectedCubismVersion,
+          selectedCubism,
+          turboismApi: selectedTurboismApi,
+        },
+      ),
+    [
+      plugins,
+      deferredQuery,
+      selectedTags,
+      catalogLocale,
+      selectedAuthor,
+      selectedLicense,
+      selectedTrust,
+      selectedRuntime,
+      selectedCubism,
+      selectedCubismVersion,
+      selectedTurboismApi,
+    ],
+  );
+
+  const filteredPlugins = useMemo(
+    () =>
+      selectedCategory
+        ? categoryBasePlugins.filter((plugin) => plugin.category === selectedCategory)
+        : categoryBasePlugins,
+    [categoryBasePlugins, selectedCategory],
+  );
+
+  const categoryCounts = useMemo(
+    () => collectCategoryCounts(categoryBasePlugins),
+    [categoryBasePlugins],
+  );
   const categoryBarItems = useMemo(() => {
     const countByCategory = new Map(categoryCounts.map(({ category, count }) => [category, count]));
     const items: Array<{ category: string; count: number }> = OFFICIAL_CATEGORIES.map(
@@ -519,15 +572,27 @@ export function DirectoryBrowser({
         count: countByCategory.get(category) ?? 0,
       }),
     );
-    const officialSet = new Set<string>(OFFICIAL_CATEGORIES);
+    const seen = new Set<string>(OFFICIAL_CATEGORIES);
     for (const entry of categoryCounts) {
-      if (!officialSet.has(entry.category)) {
+      if (!seen.has(entry.category)) {
+        seen.add(entry.category);
         items.push(entry);
       }
     }
+    if (selectedCategory && !seen.has(selectedCategory)) {
+      items.push({ category: selectedCategory, count: 0 });
+    }
     return items;
-  }, [categoryCounts]);
-  const tagCounts = useMemo(() => collectTagCounts(plugins), [plugins]);
+  }, [categoryCounts, selectedCategory]);
+
+  const tagCounts = useMemo(
+    () => collectFacetTagCounts(plugins, filteredPlugins, selectedTags),
+    [plugins, filteredPlugins, selectedTags],
+  );
+  const availableTagCount = useMemo(
+    () => tagCounts.reduce((acc, item) => acc + (item.count > 0 ? 1 : 0), 0),
+    [tagCounts],
+  );
   const visibleTagCounts = useMemo(() => {
     const needle = tagSearch.normalize("NFKC").trim().toLowerCase();
     if (!needle) return tagCounts;
@@ -606,40 +671,6 @@ export function DirectoryBrowser({
       setSortMetricsSnapshot(metricsByIdRef.current);
     }
   }, [filterSortKey]);
-
-  const filteredPlugins = useMemo(
-    () =>
-      filterPlugins(
-        plugins,
-        query,
-        selectedTags,
-        selectedCategory,
-        catalogLocale,
-        selectedAuthor,
-        selectedLicense,
-        selectedTrust,
-        selectedRuntime,
-        {
-          cubismVersion: selectedCubismVersion,
-          selectedCubism,
-          turboismApi: selectedTurboismApi,
-        },
-      ),
-    [
-      plugins,
-      query,
-      selectedTags,
-      selectedCategory,
-      catalogLocale,
-      selectedAuthor,
-      selectedLicense,
-      selectedTrust,
-      selectedRuntime,
-      selectedCubism,
-      selectedCubismVersion,
-      selectedTurboismApi,
-    ],
-  );
 
   const sortedPlugins = useMemo(
     () =>
@@ -762,7 +793,6 @@ export function DirectoryBrowser({
       selectedCubism,
       selectedCubismVersion,
       selectedTurboismApi,
-      selectedCategory,
       selectedAuthor,
       selectedLicense,
     ].filter(Boolean).length + selectedTags.length;
@@ -1166,49 +1196,19 @@ export function DirectoryBrowser({
                     </div>
                   </div>
 
-                  {categoryCounts.length > 0 && (
-                    <div className="mb-5">
-                      <div className="font-mono text-[11px] font-bold uppercase tracking-wider text-[var(--tb-muted)] mb-2.5">
-                        {copy.categoryLabel}
-                      </div>
-                      <div
-                        role="group"
-                        aria-label={copy.categoriesLabel}
-                        className="grid grid-cols-2 gap-2"
-                      >
-                        {categoryCounts.map(({ category, count }) => {
-                          const active = selectedCategory === category;
-                          return (
-                            <button
-                              key={category}
-                              type="button"
-                              aria-pressed={active}
-                              onClick={() => updateParam("category", active ? null : category)}
-                              className={`flex items-center justify-between gap-2 px-3 py-1.5 rounded-full text-xs border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tb-violet)]/50 cursor-pointer ${
-                                active
-                                  ? "bg-[var(--tb-soft)] border-[var(--tb-violet)] text-[var(--tb-violet)] font-semibold"
-                                  : "bg-white border-[var(--tb-border)] text-[var(--tb-ink)] hover:border-[var(--tb-violet)]/60"
-                              }`}
-                            >
-                              <span className="truncate">
-                                {copy.categoryNames[category] ?? category}
-                              </span>
-                              <span className="font-mono text-[11px] text-[var(--tb-muted)] shrink-0">
-                                {count}
-                              </span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-
                   <div className="mb-4">
-                    <div className="flex items-center justify-between mb-2">
+                    <div className="flex items-center justify-between gap-2 mb-1">
                       <span className="font-mono text-[11px] font-bold uppercase tracking-wider text-[var(--tb-muted)]">
-                        {copy.tagsSectionLabel} ({tagCounts.length})
+                        {copy.tagsSectionLabel} (
+                        {availableTagCount === tagCounts.length
+                          ? tagCounts.length
+                          : `${availableTagCount}/${tagCounts.length}`}
+                        )
                       </span>
                     </div>
+                    <p className="text-[11px] text-[var(--tb-muted)] mb-2">
+                      {copy.tagsMatchAllHint}
+                    </p>
                     <div className="relative mb-2.5">
                       <input
                         type="text"
@@ -1239,16 +1239,20 @@ export function DirectoryBrowser({
                       ) : (
                         visibleTagCounts.map(({ tag, count }) => {
                           const active = selectedTagSet.has(tag);
+                          const disabled = count === 0 && !active;
                           return (
                             <button
                               key={tag}
                               type="button"
                               aria-pressed={active}
+                              disabled={disabled}
                               onClick={() => toggleTag(tag)}
-                              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full font-mono text-[11px] border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tb-violet)]/50 cursor-pointer ${
+                              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full font-mono text-[11px] border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tb-violet)]/50 ${
                                 active
-                                  ? "bg-[var(--tb-soft)] border-[var(--tb-violet)] text-[var(--tb-violet)] font-semibold"
-                                  : "bg-white border-[var(--tb-border)] text-[var(--tb-muted)] hover:border-[var(--tb-violet)]/60 hover:text-[var(--tb-ink)]"
+                                  ? "bg-[var(--tb-soft)] border-[var(--tb-violet)] text-[var(--tb-violet)] font-semibold cursor-pointer"
+                                  : disabled
+                                    ? "bg-[var(--tb-paper)] border-[var(--tb-border)]/70 text-[var(--tb-muted)] opacity-50 cursor-not-allowed"
+                                    : "bg-white border-[var(--tb-border)] text-[var(--tb-muted)] hover:border-[var(--tb-violet)]/60 hover:text-[var(--tb-ink)] cursor-pointer"
                               }`}
                             >
                               <span>{tag}</span>
@@ -1314,21 +1318,25 @@ export function DirectoryBrowser({
                     : "text-[var(--tb-muted)]"
                 }`}
               >
-                {plugins.length}
+                {categoryBasePlugins.length}
               </span>
             </button>
             {categoryBarItems.map(({ category, count }) => {
               const active = selectedCategory === category;
+              const disabled = count === 0 && !active;
               return (
                 <button
                   key={category}
                   type="button"
                   aria-pressed={active}
+                  disabled={disabled}
                   onClick={() => toggleCategory(category)}
-                  className={`tb-focus-ring inline-flex items-center gap-1.5 min-h-8 px-3.5 py-1 rounded-full text-xs border whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                  className={`tb-focus-ring inline-flex items-center gap-1.5 min-h-8 px-3.5 py-1 rounded-full text-xs border whitespace-nowrap shrink-0 transition-colors ${
                     active
-                      ? "bg-[var(--tb-soft)] border-[var(--tb-violet)] text-[var(--tb-violet)] font-semibold shadow-xs"
-                      : "bg-white border-[var(--tb-border)] text-[var(--tb-ink)] hover:border-[var(--tb-violet)]/60 hover:text-[var(--tb-violet)]"
+                      ? "bg-[var(--tb-soft)] border-[var(--tb-violet)] text-[var(--tb-violet)] font-semibold shadow-xs cursor-pointer"
+                      : disabled
+                        ? "bg-[var(--tb-paper)] border-[var(--tb-border)]/70 text-[var(--tb-muted)] opacity-55 cursor-not-allowed"
+                        : "bg-white border-[var(--tb-border)] text-[var(--tb-ink)] hover:border-[var(--tb-violet)]/60 hover:text-[var(--tb-violet)] cursor-pointer"
                   }`}
                 >
                   <span>{copy.categoryNames[category] ?? category}</span>

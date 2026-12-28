@@ -1,6 +1,7 @@
 import fs, { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { performance } from "node:perf_hooks";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -24,12 +25,15 @@ import {
   buildPaginationItems,
   buildPluginDetailHref,
   collectAvailableCubismVersions,
+  collectCategoryCounts,
   collectCubismMinorCounts,
+  collectFacetTagCounts,
   filterPlugins,
   normalizeDirectoryPage,
   normalizeDirectorySort,
   paginateDirectoryItems,
   projectCatalogToDirectory,
+  resolveLocalizedPlugin,
   sortPlugins,
 } from "../../lib/directory-view.mjs";
 import { validateCatalogBytes } from "../../lib/catalog-v2/catalog.mjs";
@@ -678,6 +682,265 @@ test("filterPlugins supports multi-tag intersection, normalization, and single-t
     ),
     ["plugin.history"],
   );
+});
+
+test("collectFacetTagCounts computes exact cross-facet intersection counts and orders selected, positive, and zero-count tags", () => {
+  const samplePlugins = [
+    {
+      id: "plugin.history",
+      slug: "history-panel",
+      name: "History Panel",
+      summary: "History panel summary",
+      trust: "official",
+      runtime: "java",
+      author: "Turboism Contributors",
+      license: "Project License",
+      category: "workflow",
+      tags: ["history", "navigation", "panel"],
+      latestVersion: "0.67.0",
+      cubismVersions: ["5.0.00"],
+      localizations: {},
+    },
+    {
+      id: "plugin.navigator",
+      slug: "scene-navigator",
+      name: "Scene Navigator",
+      summary: "Quick scene navigation",
+      trust: "official",
+      runtime: "java",
+      author: "Turboism Contributors",
+      license: "Apache-2.0",
+      category: "workflow",
+      tags: ["navigation", "scene"],
+      latestVersion: "0.67.0",
+      cubismVersions: ["5.0.00"],
+      localizations: {},
+    },
+    {
+      id: "plugin.mesh-history",
+      slug: "mesh-history",
+      name: "Mesh History",
+      summary: "Modeling history helper",
+      trust: "reviewed-third-party",
+      runtime: "python",
+      author: "Alice Developer",
+      license: "MIT",
+      category: "modeling",
+      tags: ["history", "navigation", "mesh"],
+      latestVersion: "1.0.0",
+      cubismVersions: ["5.1.00"],
+      localizations: {},
+    },
+  ];
+
+  // 1. Category-filtered facet tag counts match clicking any unselected tag exactly.
+  const workflowPlugins = filterPlugins(samplePlugins, "", [], "workflow", "en");
+  const workflowTagCounts = collectFacetTagCounts(samplePlugins, workflowPlugins, []);
+  assert.deepEqual(workflowTagCounts, [
+    { tag: "navigation", count: 2 },
+    { tag: "history", count: 1 },
+    { tag: "panel", count: 1 },
+    { tag: "scene", count: 1 },
+    { tag: "mesh", count: 0 },
+  ]);
+  for (const { tag, count } of workflowTagCounts) {
+    assert.equal(
+      filterPlugins(samplePlugins, "", [tag], "workflow", "en").length,
+      count,
+      `Displayed count for tag "${tag}" under workflow category must match filteredPlugins.length`,
+    );
+  }
+
+  // 2. Category + selected tag + search query combination: selected tag is first,
+  //    positive-count unselected tags follow, and 0-count tags are sorted at the end.
+  const selectedTags = ["history"];
+  const filteredWithTag = filterPlugins(samplePlugins, "", selectedTags, "workflow", "en");
+  const facetCountsWithTag = collectFacetTagCounts(samplePlugins, filteredWithTag, selectedTags);
+  assert.deepEqual(facetCountsWithTag, [
+    { tag: "history", count: 1 },
+    { tag: "navigation", count: 1 },
+    { tag: "panel", count: 1 },
+    { tag: "mesh", count: 0 },
+    { tag: "scene", count: 0 },
+  ]);
+  for (const { tag, count } of facetCountsWithTag) {
+    if (selectedTags.includes(tag)) continue;
+    assert.equal(
+      filterPlugins(samplePlugins, "", [...selectedTags, tag], "workflow", "en").length,
+      count,
+      `Displayed count for unselected tag "${tag}" must match intersection length`,
+    );
+  }
+
+  // 3. Search query + runtime narrows facet tag counts accurately.
+  const pythonQueryPlugins = filterPlugins(
+    samplePlugins,
+    "modeling",
+    [],
+    null,
+    "en",
+    null,
+    null,
+    null,
+    "python",
+  );
+  const pythonFacetCounts = collectFacetTagCounts(samplePlugins, pythonQueryPlugins, []);
+  for (const { tag, count } of pythonFacetCounts) {
+    assert.equal(
+      filterPlugins(samplePlugins, "modeling", [tag], null, "en", null, null, null, "python")
+        .length,
+      count,
+    );
+  }
+
+  // 4. Deep-linked disjoint or unknown selected tags remain preserved at the front with count 0.
+  const emptyFiltered = filterPlugins(samplePlugins, "", ["history", "scene"], null, "en");
+  assert.equal(emptyFiltered.length, 0);
+  const disjointCounts = collectFacetTagCounts(samplePlugins, emptyFiltered, [
+    "scene",
+    "history",
+    "unknown-tag",
+  ]);
+  assert.deepEqual(
+    disjointCounts.slice(0, 3),
+    [
+      { tag: "history", count: 0 },
+      { tag: "scene", count: 0 },
+      { tag: "unknown-tag", count: 0 },
+    ],
+    "Selected tags must stay at the front even when intersection count is 0",
+  );
+  assert.equal(
+    disjointCounts.slice(3).every((item) => item.count === 0),
+    true,
+  );
+});
+
+test("categoryBasePlugins (selectedCategory = null) produces accurate cross-facet category counts and totals", () => {
+  const samplePlugins = [
+    {
+      id: "plugin.history",
+      slug: "history-panel",
+      name: "History Panel",
+      summary: "History panel summary",
+      trust: "official",
+      runtime: "java",
+      author: "Turboism Contributors",
+      license: "Project License",
+      category: "workflow",
+      tags: ["history", "navigation"],
+      latestVersion: "0.67.0",
+      cubismVersions: [],
+      localizations: {},
+    },
+    {
+      id: "plugin.navigator",
+      slug: "scene-navigator",
+      name: "Scene Navigator",
+      summary: "Quick scene navigation",
+      trust: "official",
+      runtime: "java",
+      author: "Turboism Contributors",
+      license: "Apache-2.0",
+      category: "workflow",
+      tags: ["navigation", "scene"],
+      latestVersion: "0.67.0",
+      cubismVersions: [],
+      localizations: {},
+    },
+    {
+      id: "plugin.mesh-history",
+      slug: "mesh-history",
+      name: "Mesh History",
+      summary: "Modeling history helper",
+      trust: "reviewed-third-party",
+      runtime: "python",
+      author: "Alice Developer",
+      license: "MIT",
+      category: "modeling",
+      tags: ["history", "navigation", "mesh"],
+      latestVersion: "1.0.0",
+      cubismVersions: [],
+      localizations: {},
+    },
+  ];
+
+  // With tag "history" active, categoryBasePlugins ignores selectedCategory so both workflow and modeling counts stay visible.
+  const categoryBase = filterPlugins(samplePlugins, "", ["history"], null, "en");
+  assert.equal(categoryBase.length, 2);
+  assert.deepEqual(collectCategoryCounts(categoryBase), [
+    { category: "modeling", count: 1 },
+    { category: "workflow", count: 1 },
+  ]);
+
+  // Adding runtime "python" narrows categoryBasePlugins to modeling only.
+  const pythonCategoryBase = filterPlugins(
+    samplePlugins,
+    "",
+    ["history"],
+    null,
+    "en",
+    null,
+    null,
+    null,
+    "python",
+  );
+  assert.equal(pythonCategoryBase.length, 1);
+  assert.deepEqual(collectCategoryCounts(pythonCategoryBase), [{ category: "modeling", count: 1 }]);
+});
+
+test("DirectoryBrowser enforces single category entry, popover-only badge count, dynamic facet counts, and 4-locale tagsMatchAllHint", () => {
+  const browserSource = fs.readFileSync(
+    path.join(process.cwd(), "components", "directory-browser.tsx"),
+    "utf8",
+  );
+  const langSource = fs.readFileSync(
+    path.join(process.cwd(), "components", "language-provider.tsx"),
+    "utf8",
+  );
+
+  // tagsMatchAllHint is declared in Copy and populated in ko, en, zh, ja
+  const hintMatches = langSource.match(/\btagsMatchAllHint:/g) ?? [];
+  assert.equal(hintMatches.length, 5, "Expected tagsMatchAllHint in Copy plus all 4 locales");
+
+  // DirectoryBrowser uses collectFacetTagCounts and renders tagsMatchAllHint
+  assert.match(
+    browserSource,
+    /collectFacetTagCounts\(plugins,\s*filteredPlugins,\s*selectedTags\)/,
+  );
+  assert.match(browserSource, /copy\.tagsMatchAllHint/);
+
+  // activeFacetCount excludes selectedCategory while hasActiveFilters keeps it
+  const activeFacetMatch = browserSource.match(/const activeFacetCount =([\s\S]*?);/);
+  assert.ok(activeFacetMatch, "Expected activeFacetCount definition");
+  assert.equal(
+    activeFacetMatch[1].includes("selectedCategory"),
+    false,
+    "activeFacetCount must exclude selectedCategory",
+  );
+  const hasActiveMatch = browserSource.match(/const hasActiveFilters =([\s\S]*?);/);
+  assert.ok(hasActiveMatch, "Expected hasActiveFilters definition");
+  assert.equal(
+    hasActiveMatch[1].includes("selectedCategory"),
+    true,
+    "hasActiveFilters must still include selectedCategory",
+  );
+
+  // Filter popover no longer contains duplicate category grid
+  const popoverMatch = browserSource.match(
+    /id="directory-filter-popover"[\s\S]*?<\/Popover\.Popup>/,
+  );
+  assert.ok(popoverMatch, "Expected #directory-filter-popover markup");
+  assert.equal(
+    popoverMatch[0].includes("copy.categoriesLabel"),
+    false,
+    "Filter popover must not render duplicate category group",
+  );
+
+  // Zero-count unselected categories and tags are disabled, while active items remain enabled
+  assert.match(browserSource, /const disabled = count === 0 && !active;/);
+  assert.match(browserSource, /disabled=\{disabled\}/);
+  assert.match(browserSource, /\{categoryBasePlugins\.length\}/);
 });
 
 test("loadPluginReadmes loads extracted generation 2 readmes from disk", () => {
@@ -1551,4 +1814,154 @@ test("loadPluginReadmes evicts least-recently-used entries when exceeding MAX_RE
     resetPluginReadmeCacheForTest();
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+function uncachedFilterByQuery(entries, query, locale = "en") {
+  const normalized = query.normalize("NFKC").trim().toLowerCase();
+  if (!normalized) return entries;
+  return entries.filter((plugin) => {
+    const localized = resolveLocalizedPlugin(plugin, locale);
+    const localizedTexts = Object.values(plugin.localizations ?? {}).flatMap((item) =>
+      item ? [item.name, item.summary] : [],
+    );
+    const candidates = [
+      plugin.id,
+      plugin.slug,
+      plugin.name,
+      plugin.summary,
+      localized.name,
+      localized.summary,
+      ...localizedTexts,
+      plugin.author,
+      plugin.category,
+      plugin.latestVersion,
+      ...(Array.isArray(plugin.tags) ? plugin.tags : []),
+      ...(Array.isArray(plugin.cubismVersions) ? plugin.cubismVersions : []),
+    ];
+    return candidates.some(
+      (text) =>
+        typeof text === "string" && text.normalize("NFKC").toLowerCase().includes(normalized),
+    );
+  });
+}
+
+test("filterPlugins search term cache matches uncached NFKC semantics across locales, full-width queries, and sparse plugin objects", (t) => {
+  const catalog = JSON.parse(
+    fs.readFileSync(path.join(process.cwd(), "catalog", "v2", "catalog.json"), "utf8"),
+  );
+  const snapshot = projectCatalogToDirectory(catalog);
+  const sparsePlugin = {
+    id: "dev.example.sparse",
+    slug: "sparse-plugin",
+    name: "Sparse Utility",
+    summary: null,
+    author: "Test Author",
+    category: "utility",
+    latestVersion: undefined,
+    localizations: null,
+    tags: undefined,
+    cubismVersions: null,
+  };
+  const syntheticMultilingual = {
+    id: "dev.example.multilingual",
+    slug: "multilingual-tool",
+    name: "Canvas Helper 2.0",
+    summary: "Half-width ｶﾀｶﾅ and ASCII helper",
+    author: "Studio",
+    category: "workflow",
+    latestVersion: "2.0.1",
+    tags: ["canvas", "helper"],
+    cubismVersions: ["5.2.00"],
+    localizations: {
+      en: { name: "Canvas Helper 2.0", summary: "Half-width ｶﾀｶﾅ and ASCII helper" },
+      "zh-Hans": { name: "画布助手", summary: "简体中文测试描述" },
+      "zh-Hant": { name: "畫布助手", summary: "繁體中文測試描述" },
+      ja: { name: "キャンバスヘルパー", summary: "日本語テスト説明" },
+      ko: { name: "캔버스 도우미", summary: "한국어 테스트 설명" },
+    },
+  };
+  const plugins = [...snapshot.plugins, sparsePlugin, syntheticMultilingual];
+  const locales = ["en", "ko", "zh-Hant", "zh-Hans", "ja", "zh-TW", "ja-JP"];
+  const queries = [
+    "",
+    "   ",
+    "history",
+    "ＨＩＳＴＯＲＹ",
+    "５．２",
+    "mesh",
+    "画布",
+    "畫布",
+    "キャンバス",
+    "캔버스",
+    "カタカナ",
+    "２．０",
+    "sparse",
+    "definitely-no-plugin-matches-this-query",
+  ];
+
+  // Run two full passes over the same plugin references to exercise both cold build and warm cache hits.
+  for (let round = 0; round < 2; round += 1) {
+    for (const locale of locales) {
+      for (const query of queries) {
+        const expected = uncachedFilterByQuery(plugins, query, locale).map((item) => item.id);
+        const actual = filterPlugins(plugins, query, null, null, locale).map((item) => item.id);
+        assert.deepEqual(
+          actual,
+          expected,
+          `Mismatch on round ${round}, locale=${locale}, query=${JSON.stringify(query)}`,
+        );
+      }
+    }
+  }
+
+  // On a warm (plugin, locale) cache hit, only the query string itself should call String.prototype.normalize.
+  const normalizeSpy = t.mock.method(String.prototype, "normalize");
+  const warmResult = filterPlugins(plugins, "ＨＩＳＴＯＲＹ", null, null, "zh-Hans");
+  assert.ok(warmResult.length > 0);
+  assert.equal(
+    normalizeSpy.mock.callCount(),
+    1,
+    "warm cache hit must normalize only the query string, not plugin candidate fields",
+  );
+});
+
+test("filterPlugins warmed search cache is significantly faster than uncached NFKC baseline on 2,000 plugins", () => {
+  const catalog = JSON.parse(
+    fs.readFileSync(path.join(process.cwd(), "catalog", "v2", "catalog.json"), "utf8"),
+  );
+  const templatePlugins = projectCatalogToDirectory(catalog).plugins;
+  assert.ok(templatePlugins.length > 0, "real catalog must contain template plugins");
+
+  const targetCount = 2000;
+  const expandedPlugins = Array.from({ length: targetCount }, (_, index) => {
+    const base = templatePlugins[index % templatePlugins.length];
+    return {
+      ...base,
+      id: `${base.id}.bench.${index}`,
+      slug: `${base.slug}-bench-${index}`,
+    };
+  });
+
+  // Warm the WeakMap cache once for all 2,000 plugin objects in the target locale.
+  filterPlugins(expandedPlugins, "warmup-no-match-query", null, null, "zh-Hans");
+
+  const benchmarkQueries = ["zzzz-nonexistent-query", "ＨＩＳＴＯＲＹ", "网格", "5.2", "turboism"];
+
+  const cachedStart = performance.now();
+  const cachedCounts = benchmarkQueries.map(
+    (q) => filterPlugins(expandedPlugins, q, null, null, "zh-Hans").length,
+  );
+  const cachedMs = performance.now() - cachedStart;
+
+  const uncachedStart = performance.now();
+  const uncachedCounts = benchmarkQueries.map(
+    (q) => uncachedFilterByQuery(expandedPlugins, q, "zh-Hans").length,
+  );
+  const uncachedMs = performance.now() - uncachedStart;
+
+  assert.deepEqual(cachedCounts, uncachedCounts);
+  assert.ok(
+    cachedMs * 3 < uncachedMs,
+    `Expected warmed filterPlugins (${cachedMs.toFixed(2)} ms) to be at least 3x faster than uncached baseline (${uncachedMs.toFixed(2)} ms)`,
+  );
 });

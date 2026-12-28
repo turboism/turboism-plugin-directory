@@ -280,6 +280,11 @@ export function collectCategoryCounts(
   entries: readonly Pick<PluginEntry, "category">[],
 ): CategoryCountEntry[];
 export function collectTagCounts(entries: readonly Pick<PluginEntry, "tags">[]): TagCountEntry[];
+export function collectFacetTagCounts(
+  allEntries: readonly Pick<PluginEntry, "tags">[],
+  filteredEntries: readonly Pick<PluginEntry, "tags">[],
+  selectedTag?: string | readonly string[] | null,
+): TagCountEntry[];
 export function comparePluginReleases(
   selectedRelease: PluginReleaseEntry,
   latestRelease: PluginReleaseEntry,

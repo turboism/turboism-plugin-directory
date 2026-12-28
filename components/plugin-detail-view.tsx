@@ -29,9 +29,11 @@ import {
   fetchPluginMetrics,
   formatMetricCount,
   formatRatingAverage,
+  hasClientLikeIdentity,
   togglePluginLikeRequest,
   trackPluginDownload,
 } from "@/lib/metrics/client";
+import { AUTH_SESSION_SYNCED_EVENT, getLastKnownAuthenticated } from "@/lib/auth/client";
 import {
   SECURITY_ADVISORY_URL,
   buildDirectoryReturnHref,
@@ -58,7 +60,6 @@ import {
   type FrameworkChannelHeads,
   PluginLikeButton,
   buildTurboismDocsUrl,
-  buildTurboismHomeUrl,
   formatCubismRange,
   isZipPluginArchive,
   runtimeBadgeClassName,
@@ -75,7 +76,6 @@ import {
   renderSafeReadmeMarkdown,
   selectLocalizedReadme,
 } from "@/lib/readme-renderer";
-import { buildTurboismPluginUri } from "@/lib/protocol-uri";
 import { BASE_PATH, SITE_ORIGIN } from "@/lib/seo";
 
 async function copyTextToClipboard(text: string): Promise<boolean> {
@@ -284,7 +284,7 @@ export function PluginDetailView({
   changelogBasePath,
   dependencyPlugins = {},
   verifiedOwnerLogin = null,
-  initialMetric = { downloads: 0, likes: 0 },
+  initialMetric,
 }: {
   plugin: PluginEntry;
   canonicalPath?: string;
@@ -322,8 +322,51 @@ export function PluginDetailView({
     Record<string, boolean>
   >({});
   const permissionsToggleRef = useRef<HTMLButtonElement | null>(null);
-  const [metric, setMetric] = useState<PluginMetricCounts>(initialMetric);
-  const [liked, setLiked] = useState(false);
+  const hasInitialMetric = initialMetric !== undefined;
+  const defaultMetric = useMemo<PluginMetricCounts>(
+    () => initialMetric ?? { downloads: 0, likes: 0 },
+    [initialMetric],
+  );
+  const defaultMetricRef = useRef<PluginMetricCounts>(defaultMetric);
+  useEffect(() => {
+    defaultMetricRef.current = defaultMetric;
+  }, [defaultMetric]);
+  const [metricState, setMetricState] = useState<{
+    pluginId: string;
+    metric: PluginMetricCounts;
+    liked: boolean;
+  }>(() => ({
+    pluginId: plugin.id,
+    metric: defaultMetric,
+    liked: false,
+  }));
+  const metric = metricState.pluginId === plugin.id ? metricState.metric : defaultMetric;
+  const liked = metricState.pluginId === plugin.id ? metricState.liked : false;
+  const setMetric = useCallback(
+    (updater: PluginMetricCounts | ((prev: PluginMetricCounts) => PluginMetricCounts)) => {
+      setMetricState((prev) => {
+        const currentMetric = prev.pluginId === plugin.id ? prev.metric : defaultMetricRef.current;
+        const currentLiked = prev.pluginId === plugin.id ? prev.liked : false;
+        const nextMetric = typeof updater === "function" ? updater(currentMetric) : updater;
+        return { pluginId: plugin.id, metric: nextMetric, liked: currentLiked };
+      });
+    },
+    [plugin.id],
+  );
+  const setLiked = useCallback(
+    (updater: boolean | ((prev: boolean) => boolean)) => {
+      setMetricState((prev) => {
+        const currentMetric = prev.pluginId === plugin.id ? prev.metric : defaultMetricRef.current;
+        const currentLiked = prev.pluginId === plugin.id ? prev.liked : false;
+        const nextLiked = typeof updater === "function" ? updater(currentLiked) : updater;
+        if (prev.pluginId === plugin.id && prev.liked === nextLiked) {
+          return prev;
+        }
+        return { pluginId: plugin.id, metric: currentMetric, liked: nextLiked };
+      });
+    },
+    [plugin.id],
+  );
   const [liking, setLiking] = useState(false);
   const [likeError, setLikeError] = useState(false);
   const [copyFeedback, setCopyFeedback] = useState<{
@@ -342,20 +385,50 @@ export function PluginDetailView({
   }, []);
 
   useEffect(() => {
-    const controller = new AbortController();
-    void fetchPluginMetrics(controller.signal)
-      .then((payload) => {
-        if (controller.signal.aborted) return;
-        if (payload.metrics[plugin.id]) {
-          setMetric(payload.metrics[plugin.id]);
+    let activeController: AbortController | null = null;
+    let hasSynced = false;
+
+    const syncMetrics = () => {
+      activeController?.abort();
+      const controller = new AbortController();
+      activeController = controller;
+      hasSynced = true;
+      void fetchPluginMetrics(controller.signal, { pluginId: plugin.id })
+        .then((payload) => {
+          if (controller.signal.aborted) return;
+          if (payload.metrics[plugin.id]) {
+            setMetric(payload.metrics[plugin.id]);
+          }
+          setLiked(payload.likedIds.includes(plugin.id));
+        })
+        .catch(() => {
+          // Keep initial SSR metric when client refresh fails.
+        });
+    };
+
+    if (!hasInitialMetric || hasClientLikeIdentity() || getLastKnownAuthenticated()) {
+      syncMetrics();
+    }
+
+    const handleAuthSessionSync = (event: Event) => {
+      const authenticated = Boolean(
+        (event as CustomEvent<{ authenticated?: boolean }>).detail?.authenticated,
+      );
+      if (authenticated) {
+        if (!hasSynced) {
+          syncMetrics();
         }
-        setLiked(payload.likedIds.includes(plugin.id));
-      })
-      .catch(() => {
-        // Keep initial SSR metric when client refresh fails.
-      });
-    return () => controller.abort();
-  }, [plugin.id]);
+      } else if (!hasClientLikeIdentity()) {
+        setLiked(false);
+      }
+    };
+
+    window.addEventListener(AUTH_SESSION_SYNCED_EVENT, handleAuthSessionSync);
+    return () => {
+      activeController?.abort();
+      window.removeEventListener(AUTH_SESSION_SYNCED_EVENT, handleAuthSessionSync);
+    };
+  }, [hasInitialMetric, plugin.id, setLiked, setMetric]);
 
   const handleDetailDownload = useCallback(() => {
     setMetric((prev) => ({ ...prev, downloads: prev.downloads + 1 }));
@@ -369,10 +442,7 @@ export function PluginDetailView({
       }
     });
   }, [plugin.id, setMetric]);
-  const [protocolHintVisible, setProtocolHintVisible] = useState(false);
-  const protocolLinkRef = useRef<HTMLAnchorElement | null>(null);
   const likeButtonRef = useRef<HTMLButtonElement | null>(null);
-  const protocolUri = useMemo(() => buildTurboismPluginUri(plugin.id), [plugin.id]);
 
   const handleDetailToggleLike = useCallback(async () => {
     if (liking) return;
@@ -403,7 +473,7 @@ export function PluginDetailView({
     } finally {
       setLiking(false);
     }
-  }, [liked, liking, metric.likes, plugin.id]);
+  }, [liked, liking, metric.likes, plugin.id, setLiked, setMetric]);
 
   const activeRelease = useMemo(
     () => plugin.releases.find((release) => release.version === selectedVersion),
@@ -676,7 +746,7 @@ export function PluginDetailView({
           ))}
         </div>
 
-        <div className="flex flex-wrap items-center gap-3 mb-4">
+        <div className="flex flex-wrap items-center gap-3 mb-8">
           <a
             href={activeRelease?.downloadUrl ?? plugin.recommendedDownloadUrl}
             target="_blank"
@@ -687,17 +757,6 @@ export function PluginDetailView({
             <Download size={15} aria-hidden="true" />
             {isZipArchive ? copy.downloadZip : copy.downloadJar}
           </a>
-          {protocolUri && (
-            <a
-              ref={protocolLinkRef}
-              href={protocolUri}
-              onClick={() => setProtocolHintVisible(true)}
-              className="inline-flex items-center gap-2 rounded-full border border-[var(--tb-border)] bg-white text-[var(--tb-ink)] px-5 py-2.5 text-sm font-medium hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)] transition-colors"
-            >
-              <ArrowUpRight size={15} aria-hidden="true" />
-              {copy.openInTurboism}
-            </a>
-          )}
           {plugin.releases.length > 0 && (
             <div className="relative inline-flex items-center">
               <label htmlFor="plugin-version-selector" className="sr-only">
@@ -794,29 +853,6 @@ export function PluginDetailView({
             )}
           </a>
         </div>
-        {protocolUri && protocolHintVisible && (
-          <StatusBanner
-            tone="info"
-            density="compact"
-            onDismiss={() => setProtocolHintVisible(false)}
-            dismissLabel={copy.dismissProtocolHint}
-            returnFocusRef={protocolLinkRef}
-            className="mb-6 rounded-xl px-4 py-2.5"
-            actions={
-              <a
-                href={buildTurboismHomeUrl(language)}
-                target="_blank"
-                rel="noreferrer"
-                className="tb-focus-ring rounded-sm font-semibold text-[var(--tb-violet)] underline underline-offset-2 hover:text-[var(--tb-deep)]"
-              >
-                {copy.installTurboismLink}
-              </a>
-            }
-          >
-            <span>{copy.openInTurboismHint}</span>
-          </StatusBanner>
-        )}
-        {!protocolHintVisible && <div className="mb-4" aria-hidden="true" />}
         {likeError && (
           <StatusBanner
             tone="error"

@@ -74,8 +74,15 @@ export function formatRatingAverage(value: number | null | undefined): string {
 }
 
 /** Fetches live aggregate plugin counts and caller-liked plugin IDs. */
-export async function fetchPluginMetrics(signal?: AbortSignal): Promise<PluginMetricsResponse> {
-  const response = await fetch(withBasePath(METRICS_ENDPOINT), {
+export async function fetchPluginMetrics(
+  signal?: AbortSignal,
+  options?: { pluginId?: string },
+): Promise<PluginMetricsResponse> {
+  const trimmedPluginId = options?.pluginId?.trim();
+  const endpoint = trimmedPluginId
+    ? `${METRICS_ENDPOINT}?pluginId=${encodeURIComponent(trimmedPluginId)}`
+    : METRICS_ENDPOINT;
+  const response = await fetch(withBasePath(endpoint), {
     method: "GET",
     credentials: "same-origin",
     cache: "no-store",

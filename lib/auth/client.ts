@@ -4,6 +4,7 @@ import type { BytecodeAuditReport } from "@/lib/submissions/bytecode-scan.d.mts"
 import type { DevMockSimulatedPr } from "@/lib/submissions/dev-mock-fixtures.d.mts";
 import type {
   AuthorCatalogedPlugin,
+  AuthorDashboardSummary,
   AuthorSubmissionPrItem,
   AutoMergeManualReviewReason,
   EligibleRepositoryRelease,
@@ -157,6 +158,7 @@ export interface SubmissionsMineResponse {
   catalogedPlugins: AuthorCatalogedPlugin[];
   submissions: AuthorSubmissionPrItem[];
   prIntegrationConfigured: boolean;
+  summary?: AuthorDashboardSummary;
   user: SessionUser;
 }
 
@@ -276,6 +278,7 @@ export type {
   EligibleRepositoryRelease,
   PreflightIssue,
   AuthorCatalogedPlugin,
+  AuthorDashboardSummary,
   AuthorSubmissionPrItem,
 };
 

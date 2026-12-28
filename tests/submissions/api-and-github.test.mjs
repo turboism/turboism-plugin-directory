@@ -63,8 +63,11 @@ import {
   loadPluginMetricsMap,
   recordPluginDownload,
   resetMemoryMetricsForTest,
+  resetMemoryReviewsForTest,
   togglePluginLike,
   updateNeonPluginVisibility,
+  upsertPluginReview,
+  upsertPluginReviewReply,
 } from "../../lib/storage/neon-store.mjs";
 import {
   handleAuthGitHubCallback,
@@ -4164,4 +4167,248 @@ test("stageDirectUploadReleaseAsset fails closed when cross-author slug collisio
     0,
     "failed slug collision check must block release staging mutations",
   );
+});
+
+test("handleSubmissionsMine aggregates author-scoped metrics, weighted rating, and unreplied reviews", async () => {
+  resetMemoryMetricsForTest();
+  resetMemoryReviewsForTest();
+  const sessionToken = sealSession(TEST_USER, TEST_SESSION_SECRET);
+  const env = {
+    NODE_ENV: "production",
+    PUBLIC_APP_ORIGIN: PUBLIC_ORIGIN,
+    AUTH_SESSION_SECRET: TEST_SESSION_SECRET,
+  };
+
+  const pluginA = "com.acme.alpha";
+  const pluginB = "com.acme.beta";
+  const pluginOther = "com.other.secret";
+
+  const catalog = makeV2Catalog({
+    plugins: [
+      makeV2Plugin({
+        id: pluginA,
+        slug: "alpha",
+        name: "Alpha Tool",
+        trust: "reviewed-third-party",
+        releases: [makeV2Release({ version: "1.0.0" })],
+      }),
+      makeV2Plugin({
+        id: pluginB,
+        slug: "beta",
+        name: "Beta Tool",
+        trust: "reviewed-third-party",
+        releases: [makeV2Release({ version: "2.0.0" })],
+      }),
+      makeV2Plugin({
+        id: pluginOther,
+        slug: "secret",
+        name: "Other Author Plugin",
+        trust: "reviewed-third-party",
+        releases: [makeV2Release({ version: "1.0.0" })],
+      }),
+    ],
+  });
+  const ownership = {
+    format: OWNERSHIP_FORMAT,
+    schemaVersion: OWNERSHIP_SCHEMA_VERSION,
+    claims: {
+      [pluginA]: {
+        slug: "alpha",
+        ownerGithubId: TEST_USER.githubId,
+        ownerLogin: TEST_USER.login,
+        repoId: TEST_REPO_ID,
+        repository: TEST_REPO_URL,
+        claimedAt: TEST_PUBLISHED_AT,
+        hidden: false,
+      },
+      [pluginB]: {
+        slug: "beta",
+        ownerGithubId: TEST_USER.githubId,
+        ownerLogin: TEST_USER.login,
+        repoId: TEST_REPO_ID + 1,
+        repository: "https://github.com/acme/beta",
+        claimedAt: TEST_PUBLISHED_AT,
+        hidden: false,
+      },
+      [pluginOther]: {
+        slug: "secret",
+        ownerGithubId: TEST_USER.githubId + 999,
+        ownerLogin: "someone-else",
+        repoId: TEST_REPO_ID + 2,
+        repository: "https://github.com/someone-else/secret",
+        claimedAt: TEST_PUBLISHED_AT,
+        hidden: false,
+      },
+    },
+  };
+
+  // Seed downloads, likes, and reviews for author's plugins and another author's plugin.
+  await recordPluginDownload({ pluginId: pluginA, env });
+  await recordPluginDownload({ pluginId: pluginA, env });
+  await recordPluginDownload({ pluginId: pluginB, env });
+  await recordPluginDownload({ pluginId: pluginOther, env });
+  await togglePluginLike({ pluginId: pluginA, actorKey: "actor:1", env });
+  await togglePluginLike({ pluginId: pluginOther, actorKey: "actor:2", env });
+
+  const revA1 = await upsertPluginReview({
+    pluginId: pluginA,
+    authorKey: "u:github:1",
+    authorGithubId: 1,
+    authorLogin: "u1",
+    rating: 5,
+    body: "Awesome",
+    pluginVersion: "1.0.0",
+    env,
+  });
+  await upsertPluginReview({
+    pluginId: pluginA,
+    authorKey: "u:github:2",
+    authorGithubId: 2,
+    authorLogin: "u2",
+    rating: 3,
+    body: "Good",
+    pluginVersion: "1.0.0",
+    env,
+  });
+  await upsertPluginReviewReply({
+    pluginId: pluginA,
+    reviewId: revA1.review.reviewId,
+    authorGithubId: TEST_USER.githubId,
+    authorLogin: TEST_USER.login,
+    body: "Thanks!",
+    env,
+  });
+  await upsertPluginReview({
+    pluginId: pluginB,
+    authorKey: "u:github:3",
+    authorGithubId: 3,
+    authorLogin: "u3",
+    rating: 4,
+    body: "Nice",
+    pluginVersion: "2.0.0",
+    env,
+  });
+  await upsertPluginReview({
+    pluginId: pluginOther,
+    authorKey: "u:github:4",
+    authorGithubId: 4,
+    authorLogin: "u4",
+    rating: 1,
+    body: "Should never leak",
+    pluginVersion: "1.0.0",
+    env,
+  });
+
+  const res = await handleSubmissionsMine(
+    new Request(`${PUBLIC_ORIGIN}/plugins/api/submissions/mine`, {
+      headers: { cookie: `${SESSION_COOKIE_NAME}=${sessionToken}` },
+    }),
+    { env, catalog, ownership },
+  );
+  assert.equal(res.status, 200);
+  const json = await res.json();
+
+  assert.equal(json.catalogedPlugins.length, 2);
+  const alpha = json.catalogedPlugins.find((p) => p.pluginId === pluginA);
+  const beta = json.catalogedPlugins.find((p) => p.pluginId === pluginB);
+  assert.ok(alpha && beta);
+  assert.equal(
+    json.catalogedPlugins.some((p) => p.pluginId === pluginOther),
+    false,
+  );
+
+  assert.equal(alpha.downloads, 2);
+  assert.equal(alpha.likes, 1);
+  assert.equal(alpha.ratingCount, 2);
+  assert.equal(alpha.ratingAverage, 4);
+  assert.equal(alpha.unrepliedReviewCount, 1);
+  assert.equal(typeof alpha.latestReviewAt, "string");
+
+  assert.equal(beta.downloads, 1);
+  assert.equal(beta.likes, 0);
+  assert.equal(beta.ratingCount, 1);
+  assert.equal(beta.ratingAverage, 4);
+  assert.equal(beta.unrepliedReviewCount, 1);
+  assert.equal(typeof beta.latestReviewAt, "string");
+
+  // Weighted average across (5 + 3 + 4) / 3 = 4.0, excluding pluginOther's 1-star review & download.
+  assert.deepEqual(json.summary, {
+    totalDownloads: 3,
+    totalLikes: 1,
+    totalRatingCount: 3,
+    weightedRatingAverage: 4,
+    totalUnrepliedReviewCount: 2,
+    metricsAvailable: true,
+    reviewStatsAvailable: true,
+  });
+});
+
+test("handleSubmissionsMine degrades gracefully when metrics and review stats SQL queries fail", async () => {
+  const sessionToken = sealSession(TEST_USER, TEST_SESSION_SECRET);
+  const env = {
+    NODE_ENV: "production",
+    PUBLIC_APP_ORIGIN: PUBLIC_ORIGIN,
+    AUTH_SESSION_SECRET: TEST_SESSION_SECRET,
+  };
+  const pluginA = "com.acme.degrade";
+  const catalog = makeV2Catalog({
+    plugins: [
+      makeV2Plugin({
+        id: pluginA,
+        slug: "degrade",
+        name: "Degrade Test",
+        trust: "reviewed-third-party",
+        releases: [makeV2Release({ version: "1.0.0" })],
+      }),
+    ],
+  });
+  const ownership = {
+    format: OWNERSHIP_FORMAT,
+    schemaVersion: OWNERSHIP_SCHEMA_VERSION,
+    claims: {
+      [pluginA]: {
+        slug: "degrade",
+        ownerGithubId: TEST_USER.githubId,
+        ownerLogin: TEST_USER.login,
+        repoId: TEST_REPO_ID,
+        repository: TEST_REPO_URL,
+        claimedAt: TEST_PUBLISHED_AT,
+        hidden: false,
+      },
+    },
+  };
+
+  const failingSql = {
+    async query(statement) {
+      if (statement.includes("plugin_metrics") || statement.includes("plugin_reviews")) {
+        throw new Error("Simulated metrics/reviews DB outage");
+      }
+      return [];
+    },
+  };
+
+  const res = await handleSubmissionsMine(
+    new Request(`${PUBLIC_ORIGIN}/plugins/api/submissions/mine`, {
+      headers: { cookie: `${SESSION_COOKIE_NAME}=${sessionToken}` },
+    }),
+    { env, catalog, ownership, sqlImpl: failingSql },
+  );
+  assert.equal(res.status, 200);
+  const json = await res.json();
+  assert.equal(json.catalogedPlugins.length, 1);
+  assert.equal(json.catalogedPlugins[0].downloads, 0);
+  assert.equal(json.catalogedPlugins[0].likes, 0);
+  assert.equal(json.catalogedPlugins[0].ratingCount, 0);
+  assert.equal(json.catalogedPlugins[0].ratingAverage, null);
+  assert.equal(json.catalogedPlugins[0].unrepliedReviewCount, 0);
+  assert.equal(json.catalogedPlugins[0].latestReviewAt, null);
+  assert.deepEqual(json.summary, {
+    totalDownloads: 0,
+    totalLikes: 0,
+    totalRatingCount: 0,
+    weightedRatingAverage: null,
+    totalUnrepliedReviewCount: 0,
+    metricsAvailable: false,
+    reviewStatsAvailable: false,
+  });
 });

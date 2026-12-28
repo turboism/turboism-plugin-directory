@@ -77,3 +77,44 @@ test("lib/i18n/publisher-dashboard.ts defines all new hide confirmation and undo
     );
   }
 });
+
+test("PublisherDashboard renders top metrics summary bar, per-plugin metrics, and #plugin-reviews unreplied badge", () => {
+  const dashboard = read("components/publisher-dashboard.tsx");
+
+  assert.match(dashboard, /aria-label=\{dashboardCopy\.metricsSummaryHeading\}/);
+  assert.match(dashboard, /dashboardCopy\.summaryTotalDownloadsLabel/);
+  assert.match(dashboard, /dashboardCopy\.summaryTotalLikesLabel/);
+  assert.match(dashboard, /dashboardCopy\.summaryAverageRatingLabel/);
+  assert.match(dashboard, /dashboardCopy\.summaryUnrepliedReviewsLabel/);
+  assert.match(dashboard, /dashboardCopy\.metricNoRatingYet/);
+  assert.match(dashboard, /const reviewsHref = `\$\{publicHref\}#plugin-reviews`;/);
+  assert.match(dashboard, /!isHidden && reviewStatsAvailable && pluginUnrepliedCount > 0/);
+  assert.match(dashboard, /dashboardCopy\.unrepliedReviewsBadge/);
+});
+
+test("lib/i18n/publisher-dashboard.ts defines all metrics and unreplied review copy keys across all four locales", () => {
+  const dashboardI18n = read("lib/i18n/publisher-dashboard.ts");
+  for (const key of [
+    "metricsSummaryHeading",
+    "summaryTotalDownloadsLabel",
+    "summaryTotalLikesLabel",
+    "summaryAverageRatingLabel",
+    "summaryReviewsCountSuffix",
+    "summaryUnrepliedReviewsLabel",
+    "metricDownloadsLabel",
+    "metricLikesLabel",
+    "metricRatingLabel",
+    "metricNoRatingYet",
+    "metricUnavailablePlaceholder",
+    "unrepliedReviewsBadge",
+    "unrepliedReviewsJumpTitle",
+    "viewReviewsJumpTitle",
+  ]) {
+    const matches = dashboardI18n.match(new RegExp(`\\b${key}:`, "g")) ?? [];
+    assert.equal(
+      matches.length,
+      5,
+      `Expected ${key} in DashboardCopy type plus all 4 locales (ko, en, zh, ja), found ${matches.length}`,
+    );
+  }
+});

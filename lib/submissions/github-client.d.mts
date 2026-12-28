@@ -229,6 +229,22 @@ export interface AuthorCatalogedPlugin {
   releasesCount: number;
   hidden?: boolean;
   media?: PluginMediaManifest;
+  downloads?: number;
+  likes?: number;
+  ratingCount?: number;
+  ratingAverage?: number | null;
+  unrepliedReviewCount?: number;
+  latestReviewAt?: string | null;
+}
+
+export interface AuthorDashboardSummary {
+  totalDownloads: number;
+  totalLikes: number;
+  totalRatingCount: number;
+  weightedRatingAverage: number | null;
+  totalUnrepliedReviewCount: number;
+  metricsAvailable?: boolean;
+  reviewStatsAvailable?: boolean;
 }
 
 export interface AuthorSubmissionPrItem {

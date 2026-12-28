@@ -77,7 +77,7 @@ export function loadPluginMetricsMap(
 ): Promise<Record<string, PluginMetricCounts>>;
 export function loadActorLikedPluginIds(
   actorKey: string,
-  options?: NeonStoreOptions,
+  options?: NeonStoreOptions & { pluginId?: string },
 ): Promise<string[]>;
 export function recordPluginDownload(params: {
   pluginId: string;

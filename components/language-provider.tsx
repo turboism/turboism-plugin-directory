@@ -64,6 +64,7 @@ export type Copy = {
   writePluginDocsLink: string;
   tagsLabel: string;
   tagsSectionLabel: string;
+  tagsMatchAllHint: string;
   filterTagsPlaceholder: string;
   noMatchingTags: string;
   doneLabel: string;
@@ -98,13 +99,8 @@ export type Copy = {
   cubismIndependent: string;
   cubismAnyVersion: string;
   sha256Label: string;
-  openInTurboism: string;
-  openInTurboismHint: string;
-  dismissHint: string;
-  dismissProtocolHint: string;
   dismissLikeError: string;
   dismissVisibilityNotice: string;
-  installTurboismLink: string;
   downloadJar: string;
   downloadZip: string;
   runtimeFilterLabel: string;
@@ -248,6 +244,7 @@ const copy: Record<Language, Copy> = {
     writePluginDocsLink: "나만의 플러그인을 만드는 방법",
     tagsLabel: "플러그인 태그",
     tagsSectionLabel: "태그",
+    tagsMatchAllHint: "선택한 태그를 모두 포함",
     filterTagsPlaceholder: "태그 검색...",
     noMatchingTags: "일치하는 태그가 없습니다.",
     doneLabel: "완료",
@@ -284,14 +281,8 @@ const copy: Record<Language, Copy> = {
     cubismIndependent: "Cubism 버전 무관",
     cubismAnyVersion: "Cubism 버전 무관",
     sha256Label: "SHA-256",
-    openInTurboism: "Turboism에서 열기",
-    openInTurboismHint:
-      "데스크톱 프롬프트가 나타나지 않으면 Turboism을 먼저 설치하거나 아래의 수동 다운로드를 이용하세요.",
-    dismissHint: "닫기",
-    dismissProtocolHint: "Turboism에서 열기 안내 닫기",
     dismissLikeError: "좋아요 오류 알림 닫기",
     dismissVisibilityNotice: "공개 상태 알림 닫기",
-    installTurboismLink: "Turboism 설치",
     downloadJar: "JAR 다운로드",
     downloadZip: "ZIP 다운로드",
     runtimeFilterLabel: "런타임",
@@ -509,6 +500,7 @@ const copy: Record<Language, Copy> = {
     writePluginDocsLink: "How to write your own plugin?",
     tagsLabel: "Plugin tags",
     tagsSectionLabel: "Tags",
+    tagsMatchAllHint: "Matches all selected tags",
     filterTagsPlaceholder: "Filter tags...",
     noMatchingTags: "No matching tags.",
     doneLabel: "Done",
@@ -545,14 +537,8 @@ const copy: Record<Language, Copy> = {
     cubismIndependent: "Editor-independent",
     cubismAnyVersion: "Any Cubism version",
     sha256Label: "SHA-256",
-    openInTurboism: "Open in Turboism",
-    openInTurboismHint:
-      "If the desktop prompt does not appear, install Turboism first or use the manual download option.",
-    dismissHint: "Dismiss",
-    dismissProtocolHint: "Dismiss Open in Turboism hint",
     dismissLikeError: "Dismiss like error",
     dismissVisibilityNotice: "Dismiss visibility notice",
-    installTurboismLink: "Install Turboism",
     downloadJar: "Download JAR",
     downloadZip: "Download ZIP",
     runtimeFilterLabel: "Runtime",
@@ -772,6 +758,7 @@ const copy: Record<Language, Copy> = {
     writePluginDocsLink: "如何编写自己的插件？",
     tagsLabel: "插件标签",
     tagsSectionLabel: "标签",
+    tagsMatchAllHint: "同时满足全部已选标签",
     filterTagsPlaceholder: "筛选标签...",
     noMatchingTags: "没有匹配的标签。",
     doneLabel: "完成",
@@ -808,13 +795,8 @@ const copy: Record<Language, Copy> = {
     cubismIndependent: "不依赖特定 Cubism 版本",
     cubismAnyVersion: "不限 Cubism 版本",
     sha256Label: "SHA-256 校验和",
-    openInTurboism: "在 Turboism 中打开",
-    openInTurboismHint: "如果桌面端提示未弹出，请先安装 Turboism，或改用手动下载安装包。",
-    dismissHint: "关闭",
-    dismissProtocolHint: "关闭在 Turboism 中打开提示",
     dismissLikeError: "关闭点赞失败提示",
     dismissVisibilityNotice: "关闭可见性通知",
-    installTurboismLink: "安装 Turboism",
     downloadJar: "下载 JAR",
     downloadZip: "下载 ZIP",
     runtimeFilterLabel: "运行时",
@@ -1022,6 +1004,7 @@ const copy: Record<Language, Copy> = {
     writePluginDocsLink: "プラグインの作り方",
     tagsLabel: "プラグインタグ",
     tagsSectionLabel: "タグ",
+    tagsMatchAllHint: "選択したタグをすべて満たす",
     filterTagsPlaceholder: "タグを絞り込む...",
     noMatchingTags: "一致するタグがありません。",
     doneLabel: "完了",
@@ -1058,14 +1041,8 @@ const copy: Record<Language, Copy> = {
     cubismIndependent: "Cubism バージョン非依存",
     cubismAnyVersion: "Cubism バージョン不問",
     sha256Label: "SHA-256",
-    openInTurboism: "Turboism で開く",
-    openInTurboismHint:
-      "デスクトップアプリの確認ダイアログが表示されない場合は、Turboism をインストールするか手動ダウンロードをご利用ください。",
-    dismissHint: "閉じる",
-    dismissProtocolHint: "Turboism で開くヒントを閉じる",
     dismissLikeError: "いいねエラーを閉じる",
     dismissVisibilityNotice: "表示設定の通知を閉じる",
-    installTurboismLink: "Turboism をインストール",
     downloadJar: "JAR をダウンロード",
     downloadZip: "ZIP をダウンロード",
     runtimeFilterLabel: "ランタイム",

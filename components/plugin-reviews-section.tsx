@@ -8,16 +8,27 @@ import {
   ChevronRight,
   Loader2,
   MessageSquare,
+  RotateCw,
   ShieldCheck,
   Sparkles,
   Star,
   Trash2,
   User,
+  X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DiscordIcon, GitHubIcon, GoogleIcon } from "@/components/auth-provider-icons";
 import { useLanguage } from "@/components/language-provider";
 import { usePublisherAuthSession } from "@/components/use-publisher-auth-session";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { StatusBanner } from "@/components/ui/status-banner";
 import {
   buildDiscordLoginHref,
@@ -42,6 +53,14 @@ import {
   submitMaintainerReply,
   submitPluginReview,
 } from "@/lib/reviews/client";
+import {
+  type ReviewErrorDescriptor,
+  extractReviewErrorDescriptor,
+  getViewerIdentityKey,
+  resolveNextStarFromKey,
+  resolveReviewErrorMessage,
+  truncatePreviewText,
+} from "@/lib/reviews/ui-helpers.mjs";
 
 const MAX_BODY_CHARS = 2000;
 const PAGE_SIZE = 10;
@@ -97,6 +116,8 @@ export function PluginReviewsSection({
   const { session, loading: authLoading } = usePublisherAuthSession();
   const sessionKnown = session !== null;
   const sessionAuthenticated = Boolean(session?.authenticated);
+  const viewerIdentityKey = getViewerIdentityKey(session);
+  const defaultPluginVersion = selectedVersion || plugin.recommendedVersion || plugin.latestVersion;
 
   const [summary, setSummary] = useState<PluginReviewSummaryData>({
     ratingCount: initialRatingCount,
@@ -127,34 +148,87 @@ export function PluginReviewsSection({
   const [page, setPage] = useState(1);
 
   const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<ReviewErrorDescriptor | null>(null);
   const [refreshToken, setRefreshToken] = useState(0);
 
   // Review composer state
   const [formRating, setFormRating] = useState<number>(0);
   const [hoverRating, setHoverRating] = useState<number>(0);
-  const [formPluginVersion, setFormPluginVersion] = useState<string>(
-    selectedVersion || plugin.recommendedVersion || plugin.latestVersion,
-  );
+  const [formPluginVersion, setFormPluginVersion] = useState<string>(defaultPluginVersion);
   const [formCubismVersion, setFormCubismVersion] = useState<string>("");
   const [formBody, setFormBody] = useState<string>("");
-  const formInitializedFromOwnRef = useRef(false);
-  const resolvedAuthRef = useRef<boolean | null>(null);
-  const sessionKnownRef = useRef(false);
-  const lastFetchedViewerAuthRef = useRef<boolean | null>(null);
-  const authMismatchRefreshedRef = useRef(false);
-  const prevPluginIdRef = useRef(plugin.id);
   const [submitting, setSubmitting] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [formNotice, setFormNotice] = useState<string | null>(null);
-  const [formError, setFormError] = useState<string | null>(null);
+  const [formNoticeKind, setFormNoticeKind] = useState<"saved" | "deleted" | null>(null);
+  const [formError, setFormError] = useState<ReviewErrorDescriptor | null>(null);
+
+  // Delete confirmation dialog state
+  const [confirmDeleteReview, setConfirmDeleteReview] = useState(false);
+  const [deleteReviewError, setDeleteReviewError] = useState<ReviewErrorDescriptor | null>(null);
+  const [confirmDeleteReplyTarget, setConfirmDeleteReplyTarget] = useState<PluginReviewItem | null>(
+    null,
+  );
+  const [deletingReply, setDeletingReply] = useState(false);
+  const [deleteReplyError, setDeleteReplyError] = useState<ReviewErrorDescriptor | null>(null);
 
   // Maintainer reply editor state
   const [replyingReviewId, setReplyingReviewId] = useState<string | null>(null);
   const [replyDraft, setReplyDraft] = useState("");
   const [savingReply, setSavingReply] = useState(false);
-  const [replyNoticeById, setReplyNoticeById] = useState<Record<string, string>>({});
-  const [replyErrorById, setReplyErrorById] = useState<Record<string, string>>({});
+  const [replyNoticeKindById, setReplyNoticeKindById] = useState<
+    Record<string, "saved" | "deleted">
+  >({});
+  const [replyErrorById, setReplyErrorById] = useState<
+    Record<string, { action: "replySave" | "replyDelete"; error: ReviewErrorDescriptor }>
+  >({});
+
+  // Lifecycle & focus refs
+  const initializedFromOwnRef = useRef(false);
+  const settledViewerKeyRef = useRef<string | null | undefined>(undefined);
+  const resolvedAuthRef = useRef<boolean | null>(null);
+  const sessionKnownRef = useRef(false);
+  const lastFetchedViewerAuthRef = useRef<boolean | null>(null);
+  const authMismatchRefreshedRef = useRef(false);
+  const prevPluginIdRef = useRef(plugin.id);
+  const starButtonRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const deleteReviewTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const deleteReplyTriggerRef = useRef<HTMLButtonElement | null>(null);
+
+  const resetViewerScopedState = useCallback(() => {
+    initializedFromOwnRef.current = false;
+    setOwnReview(null);
+    setCanReply(false);
+    setFormRating(0);
+    setHoverRating(0);
+    setFormPluginVersion(defaultPluginVersion);
+    setFormCubismVersion("");
+    setFormBody("");
+    setFormNoticeKind(null);
+    setFormError(null);
+    setConfirmDeleteReview(false);
+    setDeleteReviewError(null);
+    setConfirmDeleteReplyTarget(null);
+    setDeleteReplyError(null);
+    setReplyingReviewId(null);
+    setReplyDraft("");
+    setReplyNoticeKindById({});
+    setReplyErrorById({});
+  }, [defaultPluginVersion]);
+
+  const clearReplyFeedback = useCallback((reviewId: string) => {
+    setReplyNoticeKindById((prev) => {
+      if (!(reviewId in prev)) return prev;
+      const next = { ...prev };
+      delete next[reviewId];
+      return next;
+    });
+    setReplyErrorById((prev) => {
+      if (!(reviewId in prev)) return prev;
+      const next = { ...prev };
+      delete next[reviewId];
+      return next;
+    });
+  }, []);
 
   // Available version options from catalog + existing reviews
   const pluginVersionOptions = useMemo(() => {
@@ -182,13 +256,20 @@ export function PluginReviewsSection({
   }, [plugin.releases, plugin.cubismVersions, summary.availableCubismVersions]);
 
   useEffect(() => {
+    if (!initializedFromOwnRef.current && selectedVersion) {
+      setFormPluginVersion(selectedVersion);
+    }
+  }, [selectedVersion]);
+
+  useEffect(() => {
     if (prevPluginIdRef.current !== plugin.id) {
       prevPluginIdRef.current = plugin.id;
-      formInitializedFromOwnRef.current = false;
       lastFetchedViewerAuthRef.current = null;
       authMismatchRefreshedRef.current = false;
+      resetViewerScopedState();
+      setPage(1);
     }
-  }, [plugin.id]);
+  }, [plugin.id, resetViewerScopedState]);
 
   useEffect(() => {
     sessionKnownRef.current = sessionKnown;
@@ -202,19 +283,24 @@ export function PluginReviewsSection({
     });
     resolvedAuthRef.current = decision.nextResolvedAuth;
     authMismatchRefreshedRef.current = decision.nextMismatchReconciled;
-    if (decision.shouldResetFormInit) {
-      formInitializedFromOwnRef.current = false;
+
+    if (authLoading) return;
+
+    const viewerKeyChanged =
+      settledViewerKeyRef.current !== undefined &&
+      settledViewerKeyRef.current !== viewerIdentityKey;
+    settledViewerKeyRef.current = viewerIdentityKey;
+
+    if (viewerKeyChanged || decision.shouldResetFormInit) {
+      resetViewerScopedState();
     }
-    if (decision.shouldRefetch) {
+    if (viewerKeyChanged || decision.shouldRefetch) {
+      if (viewerKeyChanged) {
+        authMismatchRefreshedRef.current = false;
+      }
       setRefreshToken((n) => n + 1);
     }
-  }, [authLoading, sessionKnown, sessionAuthenticated]);
-
-  useEffect(() => {
-    if (!formInitializedFromOwnRef.current && selectedVersion) {
-      setFormPluginVersion(selectedVersion);
-    }
-  }, [selectedVersion]);
+  }, [authLoading, sessionKnown, sessionAuthenticated, viewerIdentityKey, resetViewerScopedState]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -242,12 +328,12 @@ export function PluginReviewsSection({
         setPagination(data.pagination);
         setCanReply(Boolean(data.viewer.canReply));
         setOwnReview(data.viewer.ownReview);
-        if (data.viewer.ownReview && !formInitializedFromOwnRef.current) {
+        if (data.viewer.ownReview && !initializedFromOwnRef.current) {
           setFormRating(data.viewer.ownReview.rating);
           setFormPluginVersion(data.viewer.ownReview.pluginVersion);
           setFormCubismVersion(data.viewer.ownReview.cubismVersion ?? "");
           setFormBody(data.viewer.ownReview.body);
-          formInitializedFromOwnRef.current = true;
+          initializedFromOwnRef.current = true;
         }
         if (
           shouldReconcileReviewsViewerAuth({
@@ -258,13 +344,13 @@ export function PluginReviewsSection({
           })
         ) {
           authMismatchRefreshedRef.current = true;
-          formInitializedFromOwnRef.current = false;
+          initializedFromOwnRef.current = false;
           setRefreshToken((n) => n + 1);
         }
       })
       .catch((err) => {
         if (controller.signal.aborted) return;
-        setLoadError(err instanceof Error && err.message.trim() ? err.message : "");
+        setLoadError(extractReviewErrorDescriptor(err));
       })
       .finally(() => {
         if (!controller.signal.aborted) {
@@ -279,9 +365,9 @@ export function PluginReviewsSection({
     async (event: React.FormEvent) => {
       event.preventDefault();
       setFormError(null);
-      setFormNotice(null);
+      setFormNoticeKind(null);
       if (formRating < 1 || formRating > 5) {
-        setFormError(reviewsCopy.ratingRequiredError);
+        setFormError({ code: "invalid_rating" });
         return;
       }
       setSubmitting(true);
@@ -296,20 +382,13 @@ export function PluginReviewsSection({
         });
         setSummary(result.summary);
         setOwnReview(result.review);
-        formInitializedFromOwnRef.current = true;
-        setFormNotice(reviewsCopy.reviewSavedNotice);
+        initializedFromOwnRef.current = true;
+        setFormNoticeKind("saved");
         onMetricsChange?.(result.metrics);
         setPage(1);
         setRefreshToken((n) => n + 1);
       } catch (err) {
-        const code = (err as { code?: string })?.code;
-        setFormError(
-          code === "rate_limited"
-            ? reviewsCopy.rateLimitedError
-            : err instanceof Error
-              ? err.message
-              : reviewsCopy.submitFailedError,
-        );
+        setFormError(extractReviewErrorDescriptor(err));
       } finally {
         setSubmitting(false);
       }
@@ -323,43 +402,42 @@ export function PluginReviewsSection({
       plugin.recommendedVersion,
       plugin.latestVersion,
       onMetricsChange,
-      reviewsCopy,
     ],
   );
 
   const handleDeleteReview = useCallback(async () => {
     setFormError(null);
-    setFormNotice(null);
+    setFormNoticeKind(null);
+    setDeleteReviewError(null);
     setDeleting(true);
     try {
       const result = await deletePluginReviewRequest(plugin.id);
       setSummary(result.summary);
       setOwnReview(null);
       setFormRating(0);
+      setHoverRating(0);
+      setFormPluginVersion(defaultPluginVersion);
       setFormBody("");
       setFormCubismVersion("");
-      formInitializedFromOwnRef.current = false;
-      setFormNotice(reviewsCopy.reviewDeletedNotice);
+      initializedFromOwnRef.current = false;
+      setConfirmDeleteReview(false);
+      setFormNoticeKind("deleted");
       onMetricsChange?.(result.metrics);
       setPage(1);
       setRefreshToken((n) => n + 1);
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : reviewsCopy.deleteFailedError);
+      setDeleteReviewError(extractReviewErrorDescriptor(err));
     } finally {
       setDeleting(false);
     }
-  }, [plugin.id, onMetricsChange, reviewsCopy]);
+  }, [plugin.id, defaultPluginVersion, onMetricsChange]);
 
   const handleSaveReply = useCallback(
     async (reviewId: string) => {
       const trimmed = replyDraft.trim();
       if (!trimmed) return;
       setSavingReply(true);
-      setReplyErrorById((prev) => {
-        const next = { ...prev };
-        delete next[reviewId];
-        return next;
-      });
+      clearReplyFeedback(reviewId);
       try {
         const result = await submitMaintainerReply({
           pluginId: plugin.id,
@@ -373,38 +451,38 @@ export function PluginReviewsSection({
         );
         setReplyingReviewId(null);
         setReplyDraft("");
-        setReplyNoticeById((prev) => ({ ...prev, [reviewId]: reviewsCopy.replySavedNotice }));
+        setReplyNoticeKindById((prev) => ({ ...prev, [reviewId]: "saved" }));
       } catch (err) {
         setReplyErrorById((prev) => ({
           ...prev,
-          [reviewId]: err instanceof Error ? err.message : reviewsCopy.replyFailedError,
+          [reviewId]: { action: "replySave", error: extractReviewErrorDescriptor(err) },
         }));
       } finally {
         setSavingReply(false);
       }
     },
-    [plugin.id, replyDraft, reviewsCopy],
+    [plugin.id, replyDraft, clearReplyFeedback],
   );
 
   const handleDeleteReply = useCallback(
     async (reviewId: string) => {
-      setSavingReply(true);
+      setDeletingReply(true);
+      setDeleteReplyError(null);
+      clearReplyFeedback(reviewId);
       try {
         await deleteMaintainerReplyRequest({ pluginId: plugin.id, reviewId });
         setReviews((prev) =>
           prev.map((item) => (item.reviewId === reviewId ? { ...item, reply: null } : item)),
         );
-        setReplyNoticeById((prev) => ({ ...prev, [reviewId]: reviewsCopy.replyDeletedNotice }));
+        setConfirmDeleteReplyTarget(null);
+        setReplyNoticeKindById((prev) => ({ ...prev, [reviewId]: "deleted" }));
       } catch (err) {
-        setReplyErrorById((prev) => ({
-          ...prev,
-          [reviewId]: err instanceof Error ? err.message : reviewsCopy.replyFailedError,
-        }));
+        setDeleteReplyError(extractReviewErrorDescriptor(err));
       } finally {
-        setSavingReply(false);
+        setDeletingReply(false);
       }
     },
-    [plugin.id, reviewsCopy],
+    [plugin.id, clearReplyFeedback],
   );
 
   const hasActiveFilters =
@@ -420,6 +498,25 @@ export function PluginReviewsSection({
   const returnPath = `${pathname.startsWith("/") ? pathname : `/${pathname}`}#plugin-reviews`;
   const isAuthenticated = Boolean(session?.authenticated && session.user);
   const devMockEnabled = Boolean(session?.capabilities?.devMockEnabled);
+  const tabbableStar = formRating >= 1 && formRating <= 5 ? formRating : 1;
+  const formErrorMessage = formError
+    ? resolveReviewErrorMessage(formError, "submit", reviewsCopy)
+    : null;
+  const formNoticeMessage =
+    formNoticeKind === "saved"
+      ? reviewsCopy.reviewSavedNotice
+      : formNoticeKind === "deleted"
+        ? reviewsCopy.reviewDeletedNotice
+        : null;
+  const loadErrorMessage = loadError
+    ? resolveReviewErrorMessage(loadError, "load", reviewsCopy)
+    : null;
+  const deleteReviewErrorMessage = deleteReviewError
+    ? resolveReviewErrorMessage(deleteReviewError, "delete", reviewsCopy)
+    : null;
+  const deleteReplyErrorMessage = deleteReplyError
+    ? resolveReviewErrorMessage(deleteReplyError, "replyDelete", reviewsCopy)
+    : null;
 
   return (
     <section
@@ -498,7 +595,20 @@ export function PluginReviewsSection({
 
       {/* Review Composer or OAuth Sign-In Prompt */}
       <div className="mb-8 rounded-2xl border border-[var(--tb-border)] bg-white p-6">
-        {isAuthenticated ? (
+        {authLoading ? (
+          <div
+            role="status"
+            aria-busy="true"
+            className="flex min-h-[56px] items-center gap-2.5 text-sm text-[var(--tb-muted)]"
+          >
+            <Loader2
+              size={16}
+              className="animate-spin text-[var(--tb-violet)] shrink-0"
+              aria-hidden="true"
+            />
+            <span>{reviewsCopy.checkingSession}</span>
+          </div>
+        ) : isAuthenticated ? (
           <form onSubmit={(e) => void handleSubmitReview(e)} className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-base font-semibold text-[var(--tb-ink)]">
@@ -525,11 +635,23 @@ export function PluginReviewsSection({
                   return (
                     <button
                       key={star}
+                      ref={(el) => {
+                        starButtonRefs.current[star - 1] = el;
+                      }}
                       type="button"
                       role="radio"
+                      tabIndex={star === tabbableStar ? 0 : -1}
                       aria-checked={formRating === star}
                       aria-label={reviewsCopy.selectStarLabel.replace("{star}", String(star))}
                       onClick={() => setFormRating(star)}
+                      onKeyDown={(event) => {
+                        const nextStar = resolveNextStarFromKey(star, event.key);
+                        if (nextStar !== null) {
+                          event.preventDefault();
+                          setFormRating(nextStar);
+                          starButtonRefs.current[nextStar - 1]?.focus();
+                        }
+                      }}
                       onMouseEnter={() => setHoverRating(star)}
                       onMouseLeave={() => setHoverRating(0)}
                       className="tb-focus-ring rounded-md p-1 transition-transform hover:scale-110 cursor-pointer"
@@ -632,14 +754,14 @@ export function PluginReviewsSection({
               />
             </div>
 
-            {formError && (
+            {formErrorMessage && (
               <StatusBanner tone="error" density="compact">
-                <span>{formError}</span>
+                <span>{formErrorMessage}</span>
               </StatusBanner>
             )}
-            {formNotice && (
+            {formNoticeMessage && (
               <StatusBanner tone="success" density="compact">
-                <span>{formNotice}</span>
+                <span>{formNoticeMessage}</span>
               </StatusBanner>
             )}
 
@@ -660,8 +782,12 @@ export function PluginReviewsSection({
               </button>
               {ownReview && (
                 <button
+                  ref={deleteReviewTriggerRef}
                   type="button"
-                  onClick={() => void handleDeleteReview()}
+                  onClick={() => {
+                    setDeleteReviewError(null);
+                    setConfirmDeleteReview(true);
+                  }}
                   disabled={submitting || deleting}
                   className="tb-focus-ring inline-flex items-center gap-1.5 rounded-full border border-rose-200 bg-rose-50 px-4 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100 transition-colors cursor-pointer disabled:opacity-60"
                 >
@@ -854,9 +980,22 @@ export function PluginReviewsSection({
           <Loader2 size={16} className="animate-spin text-[var(--tb-violet)]" aria-hidden="true" />
           <span>{reviewsCopy.loadingReviews}</span>
         </div>
-      ) : loadError !== null ? (
-        <StatusBanner tone="error" density="compact">
-          <span>{loadError || reviewsCopy.loadFailedError}</span>
+      ) : loadErrorMessage ? (
+        <StatusBanner
+          tone="error"
+          density="compact"
+          actions={
+            <button
+              type="button"
+              onClick={() => setRefreshToken((n) => n + 1)}
+              className="tb-focus-ring inline-flex items-center gap-1.5 rounded-full border border-rose-300 bg-white px-3 py-1 text-xs font-semibold text-rose-800 hover:bg-rose-100 transition-colors cursor-pointer"
+            >
+              <RotateCw size={12} aria-hidden="true" />
+              <span>{reviewsCopy.retryLoadReviews}</span>
+            </button>
+          }
+        >
+          <span>{loadErrorMessage}</span>
         </StatusBanner>
       ) : reviews.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-[var(--tb-border)] bg-white/70 p-8 text-center text-sm text-[var(--tb-muted)]">
@@ -958,6 +1097,7 @@ export function PluginReviewsSection({
                           <button
                             type="button"
                             onClick={() => {
+                              clearReplyFeedback(review.reviewId);
                               setReplyingReviewId(review.reviewId);
                               setReplyDraft(review.reply?.body ?? "");
                             }}
@@ -967,8 +1107,13 @@ export function PluginReviewsSection({
                           </button>
                           <button
                             type="button"
-                            disabled={savingReply}
-                            onClick={() => void handleDeleteReply(review.reviewId)}
+                            disabled={savingReply || deletingReply}
+                            onClick={(event) => {
+                              deleteReplyTriggerRef.current = event.currentTarget;
+                              clearReplyFeedback(review.reviewId);
+                              setDeleteReplyError(null);
+                              setConfirmDeleteReplyTarget(review);
+                            }}
                             className="tb-focus-ring rounded-sm text-xs font-semibold text-rose-700 hover:underline cursor-pointer disabled:opacity-60"
                           >
                             {reviewsCopy.deleteReplyAction}
@@ -987,6 +1132,7 @@ export function PluginReviewsSection({
                     <button
                       type="button"
                       onClick={() => {
+                        clearReplyFeedback(review.reviewId);
                         setReplyingReviewId(review.reviewId);
                         setReplyDraft("");
                       }}
@@ -1021,7 +1167,7 @@ export function PluginReviewsSection({
                     <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
-                        disabled={savingReply || replyDraft.trim().length === 0}
+                        disabled={savingReply || deletingReply || replyDraft.trim().length === 0}
                         onClick={() => void handleSaveReply(review.reviewId)}
                         className="tb-focus-ring inline-flex items-center gap-1.5 rounded-full bg-[var(--tb-violet)] px-4 py-1.5 text-xs font-semibold text-white hover:bg-[var(--tb-deep)] transition-colors cursor-pointer disabled:opacity-60"
                       >
@@ -1030,6 +1176,7 @@ export function PluginReviewsSection({
                       <button
                         type="button"
                         onClick={() => {
+                          clearReplyFeedback(review.reviewId);
                           setReplyingReviewId(null);
                           setReplyDraft("");
                         }}
@@ -1043,12 +1190,22 @@ export function PluginReviewsSection({
 
                 {replyErrorById[review.reviewId] && (
                   <StatusBanner tone="error" density="compact" className="mt-3">
-                    <span>{replyErrorById[review.reviewId]}</span>
+                    <span>
+                      {resolveReviewErrorMessage(
+                        replyErrorById[review.reviewId].error,
+                        replyErrorById[review.reviewId].action,
+                        reviewsCopy,
+                      )}
+                    </span>
                   </StatusBanner>
                 )}
-                {replyNoticeById[review.reviewId] && (
+                {replyNoticeKindById[review.reviewId] && (
                   <StatusBanner tone="success" density="compact" className="mt-3">
-                    <span>{replyNoticeById[review.reviewId]}</span>
+                    <span>
+                      {replyNoticeKindById[review.reviewId] === "saved"
+                        ? reviewsCopy.replySavedNotice
+                        : reviewsCopy.replyDeletedNotice}
+                    </span>
                   </StatusBanner>
                 )}
               </article>
@@ -1085,6 +1242,175 @@ export function PluginReviewsSection({
           </button>
         </div>
       )}
+      {/* Delete Review Confirmation Dialog */}
+      <Dialog
+        open={Boolean(isAuthenticated && ownReview && confirmDeleteReview)}
+        onOpenChange={(open) => {
+          if (!open && !deleting) {
+            setConfirmDeleteReview(false);
+            setDeleteReviewError(null);
+          }
+        }}
+      >
+        <DialogContent
+          className="max-w-md rounded-2xl border border-[var(--tb-border)] bg-white p-6 shadow-xl"
+          finalFocus={deleteReviewTriggerRef}
+        >
+          <div className="flex items-start justify-between gap-4 mb-4">
+            <DialogHeader>
+              <DialogTitle className="text-base font-bold text-[var(--tb-ink)]">
+                {reviewsCopy.deleteReviewConfirmTitle}
+              </DialogTitle>
+              <DialogDescription className="text-sm text-[var(--tb-muted)] leading-relaxed">
+                {reviewsCopy.deleteReviewConfirmDescription}
+              </DialogDescription>
+            </DialogHeader>
+            <DialogClose
+              aria-label={copy.auth.closeModal}
+              disabled={deleting}
+              className="tb-focus-ring rounded-lg p-1.5 text-[var(--tb-muted)] hover:bg-[var(--tb-soft)] hover:text-[var(--tb-ink)] transition-colors cursor-pointer disabled:opacity-50"
+            >
+              <X size={16} aria-hidden="true" />
+            </DialogClose>
+          </div>
+
+          {ownReview && (
+            <div className="mb-4 rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] px-4 py-3 space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <StaticStars rating={ownReview.rating} size={13} />
+                <span className="font-mono text-xs text-[var(--tb-muted)]">
+                  {reviewsCopy.pluginVersionTag.replace("{version}", ownReview.pluginVersion)}
+                </span>
+                {ownReview.cubismVersion && (
+                  <span className="font-mono text-xs text-[var(--tb-muted)]">
+                    {reviewsCopy.cubismVersionTag.replace("{version}", ownReview.cubismVersion)}
+                  </span>
+                )}
+              </div>
+              {ownReview.body && (
+                <p className="text-xs text-[var(--tb-ink)] leading-relaxed break-words">
+                  {truncatePreviewText(ownReview.body)}
+                </p>
+              )}
+            </div>
+          )}
+
+          {deleteReviewErrorMessage && (
+            <StatusBanner tone="error" density="compact" className="mb-4">
+              <span>{deleteReviewErrorMessage}</span>
+            </StatusBanner>
+          )}
+
+          <DialogFooter className="pt-4 border-t border-[var(--tb-border)]">
+            <DialogClose
+              disabled={deleting}
+              className="tb-focus-ring inline-flex items-center justify-center rounded-full border border-[var(--tb-border)] bg-white px-4 py-2 text-xs font-medium text-[var(--tb-ink)] hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)] transition-colors cursor-pointer disabled:opacity-50"
+            >
+              {reviewsCopy.cancelAction}
+            </DialogClose>
+            <button
+              type="button"
+              disabled={deleting || !ownReview}
+              onClick={() => void handleDeleteReview()}
+              className="tb-focus-ring inline-flex items-center justify-center gap-1.5 rounded-full border border-rose-700 bg-rose-700 px-5 py-2 text-xs font-semibold text-white hover:bg-rose-800 transition-colors cursor-pointer disabled:opacity-50"
+            >
+              {deleting ? (
+                <Loader2 size={13} className="animate-spin" aria-hidden="true" />
+              ) : (
+                <Trash2 size={13} aria-hidden="true" />
+              )}
+              <span>
+                {deleting ? reviewsCopy.deletingReview : reviewsCopy.deleteReviewConfirmButton}
+              </span>
+            </button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Delete Maintainer Reply Confirmation Dialog */}
+      <Dialog
+        open={Boolean(isAuthenticated && canReply && confirmDeleteReplyTarget?.reply)}
+        onOpenChange={(open) => {
+          if (!open && !deletingReply) {
+            setConfirmDeleteReplyTarget(null);
+            setDeleteReplyError(null);
+          }
+        }}
+      >
+        <DialogContent
+          className="max-w-md rounded-2xl border border-[var(--tb-border)] bg-white p-6 shadow-xl"
+          finalFocus={deleteReplyTriggerRef}
+        >
+          <div className="flex items-start justify-between gap-4 mb-4">
+            <DialogHeader>
+              <DialogTitle className="text-base font-bold text-[var(--tb-ink)]">
+                {reviewsCopy.deleteReplyConfirmTitle}
+              </DialogTitle>
+              <DialogDescription className="text-sm text-[var(--tb-muted)] leading-relaxed">
+                {reviewsCopy.deleteReplyConfirmDescription}
+              </DialogDescription>
+            </DialogHeader>
+            <DialogClose
+              aria-label={copy.auth.closeModal}
+              disabled={deletingReply}
+              className="tb-focus-ring rounded-lg p-1.5 text-[var(--tb-muted)] hover:bg-[var(--tb-soft)] hover:text-[var(--tb-ink)] transition-colors cursor-pointer disabled:opacity-50"
+            >
+              <X size={16} aria-hidden="true" />
+            </DialogClose>
+          </div>
+
+          {confirmDeleteReplyTarget?.reply && (
+            <div className="mb-4 rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] px-4 py-3 space-y-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--tb-muted)]">
+                <span className="font-medium text-[var(--tb-ink)]">
+                  {reviewsCopy.replyTargetAuthorLabel.replace(
+                    "{author}",
+                    confirmDeleteReplyTarget.authorLogin,
+                  )}
+                </span>
+                <span className="font-mono">@{confirmDeleteReplyTarget.reply.authorLogin}</span>
+              </div>
+              <p className="text-xs text-[var(--tb-ink)] leading-relaxed break-words">
+                {truncatePreviewText(confirmDeleteReplyTarget.reply.body)}
+              </p>
+            </div>
+          )}
+
+          {deleteReplyErrorMessage && (
+            <StatusBanner tone="error" density="compact" className="mb-4">
+              <span>{deleteReplyErrorMessage}</span>
+            </StatusBanner>
+          )}
+
+          <DialogFooter className="pt-4 border-t border-[var(--tb-border)]">
+            <DialogClose
+              disabled={deletingReply}
+              className="tb-focus-ring inline-flex items-center justify-center rounded-full border border-[var(--tb-border)] bg-white px-4 py-2 text-xs font-medium text-[var(--tb-ink)] hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)] transition-colors cursor-pointer disabled:opacity-50"
+            >
+              {reviewsCopy.cancelAction}
+            </DialogClose>
+            <button
+              type="button"
+              disabled={deletingReply || !confirmDeleteReplyTarget}
+              onClick={() => {
+                if (confirmDeleteReplyTarget) {
+                  void handleDeleteReply(confirmDeleteReplyTarget.reviewId);
+                }
+              }}
+              className="tb-focus-ring inline-flex items-center justify-center gap-1.5 rounded-full border border-rose-700 bg-rose-700 px-5 py-2 text-xs font-semibold text-white hover:bg-rose-800 transition-colors cursor-pointer disabled:opacity-50"
+            >
+              {deletingReply ? (
+                <Loader2 size={13} className="animate-spin" aria-hidden="true" />
+              ) : (
+                <Trash2 size={13} aria-hidden="true" />
+              )}
+              <span>
+                {deletingReply ? reviewsCopy.deletingReply : reviewsCopy.deleteReplyConfirmButton}
+              </span>
+            </button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </section>
   );
 }

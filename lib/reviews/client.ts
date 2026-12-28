@@ -67,6 +67,19 @@ export interface PluginReviewsResponse {
 export interface ReviewApiError {
   code?: string;
   message?: string;
+  status?: number;
+}
+
+export class ReviewClientError extends Error {
+  code?: string;
+  status?: number;
+
+  constructor(message: string, options?: { code?: string; status?: number }) {
+    super(message);
+    this.name = "ReviewClientError";
+    this.code = options?.code;
+    this.status = options?.status;
+  }
 }
 
 const REVIEWS_ENDPOINT = "/api/v2/reviews";
@@ -75,9 +88,16 @@ const REVIEWS_REPLY_ENDPOINT = "/api/v2/reviews/reply";
 async function parseErrorResponse(response: Response): Promise<ReviewApiError> {
   try {
     const payload = (await response.json()) as { error?: ReviewApiError };
-    return payload.error ?? { message: `HTTP ${response.status}` };
+    return {
+      code: typeof payload.error?.code === "string" ? payload.error.code : undefined,
+      message:
+        typeof payload.error?.message === "string"
+          ? payload.error.message
+          : `HTTP ${response.status}`,
+      status: response.status,
+    };
   } catch {
-    return { message: `HTTP ${response.status}` };
+    return { message: `HTTP ${response.status}`, status: response.status };
   }
 }
 
@@ -109,7 +129,10 @@ export async function fetchPluginReviews(
   });
   if (!response.ok) {
     const err = await parseErrorResponse(response);
-    throw Object.assign(new Error(err.message || "Failed to load reviews."), { code: err.code });
+    throw new ReviewClientError(err.message || `HTTP ${response.status}`, {
+      code: err.code,
+      status: err.status,
+    });
   }
   return (await response.json()) as PluginReviewsResponse;
 }
@@ -134,7 +157,10 @@ export async function submitPluginReview(input: {
   });
   if (!response.ok) {
     const err = await parseErrorResponse(response);
-    throw Object.assign(new Error(err.message || "Failed to submit review."), { code: err.code });
+    throw new ReviewClientError(err.message || `HTTP ${response.status}`, {
+      code: err.code,
+      status: err.status,
+    });
   }
   return (await response.json()) as {
     ok: true;
@@ -157,7 +183,10 @@ export async function deletePluginReviewRequest(pluginId: string): Promise<{
   });
   if (!response.ok) {
     const err = await parseErrorResponse(response);
-    throw Object.assign(new Error(err.message || "Failed to delete review."), { code: err.code });
+    throw new ReviewClientError(err.message || `HTTP ${response.status}`, {
+      code: err.code,
+      status: err.status,
+    });
   }
   return (await response.json()) as {
     ok: true;
@@ -180,7 +209,10 @@ export async function submitMaintainerReply(input: {
   });
   if (!response.ok) {
     const err = await parseErrorResponse(response);
-    throw Object.assign(new Error(err.message || "Failed to submit reply."), { code: err.code });
+    throw new ReviewClientError(err.message || `HTTP ${response.status}`, {
+      code: err.code,
+      status: err.status,
+    });
   }
   return (await response.json()) as { ok: true; reply: PluginReviewReplyItem };
 }
@@ -199,7 +231,10 @@ export async function deleteMaintainerReplyRequest(input: {
   });
   if (!response.ok) {
     const err = await parseErrorResponse(response);
-    throw Object.assign(new Error(err.message || "Failed to delete reply."), { code: err.code });
+    throw new ReviewClientError(err.message || `HTTP ${response.status}`, {
+      code: err.code,
+      status: err.status,
+    });
   }
   return (await response.json()) as { ok: true; deleted: boolean };
 }

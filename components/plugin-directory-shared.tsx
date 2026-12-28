@@ -6,7 +6,6 @@ import type { PluginRuntime, PluginTrust } from "@/lib/directory";
 
 export type FrameworkChannelHeads = Record<string, string>;
 
-export const TURBOISM_HOME_URL = "https://turboism.dev";
 export const TURBOISM_DOCS_URL = "https://turboism.dev/docs";
 
 const SUPPORTED_DOCS_LANGUAGES = new Set(["en", "zh", "ja", "ko"]);
@@ -52,16 +51,6 @@ export function buildTurboismDocsUrl(language?: string | null, subPath?: string)
   return normalizedSubPath
     ? `${TURBOISM_DOCS_URL}/${resolvedLanguage}/${normalizedSubPath}`
     : `${TURBOISM_DOCS_URL}/${resolvedLanguage}`;
-}
-
-/**
- * The apex site (`turboism.dev`) does not serve `/<lang>` path routes; it
- * resolves locale from the shared `.turboism.dev` `turboism-language` cookie
- * and `Accept-Language`. Keep the root URL to avoid 404s across all locales.
- */
-export function buildTurboismHomeUrl(language?: string | null): string {
-  void normalizeDocsLanguage(language);
-  return TURBOISM_HOME_URL;
 }
 
 export function runtimeBadgeClassName(runtime: PluginRuntime): string {

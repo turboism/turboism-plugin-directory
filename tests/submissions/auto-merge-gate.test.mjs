@@ -289,3 +289,50 @@ test("createOrUpdateSubmissionPr still auto-merges compliant low-risk Python sub
   assert.ok(!labelPayloads[0]?.includes(LABEL_NEEDS_SECURITY_REVIEW));
   assert.doesNotMatch(prBodies[0], /### Manual Security Review Required/);
 });
+
+test("auto-merge gate blocks ASCII namespace reflection and non-UTF-8 PEP 263 encoding bypasses while allowing UTF-8 plugins", () => {
+  const blockedPayloads = [
+    {
+      name: 'vars(os)["system"]',
+      sourceCode:
+        'import os\ndef on_enable(ctx):\n    fn = vars(os)["system"]\n    return callable(fn)\n',
+    },
+    {
+      name: 'globals()["__builtins__"]["__import__"]',
+      sourceCode:
+        'def on_enable(ctx):\n    bi = globals()["__builtins__"]\n    imp = bi["__import__"] if isinstance(bi, dict) else vars(bi)["__import__"]\n    return callable(imp)\n',
+    },
+    {
+      name: "PEP 263 unicode_escape hiding import subprocess",
+      sourceCode:
+        '# coding: unicode_escape\n\\x69mport \\x73ubprocess\ndef on_enable(ctx):\n    return hasattr(\\x73ubprocess, "Popen")\n',
+    },
+  ];
+
+  for (const tc of blockedPayloads) {
+    const manifest = makePythonManifest({
+      sourceCode: tc.sourceCode,
+      permissions: [],
+    });
+    assert.equal(manifest.bytecodeAudit.riskLevel, "high", tc.name);
+    assert.ok(manifest.bytecodeAudit.undeclaredCapabilities.length > 0, tc.name);
+
+    const eligibility = evaluateAutoMergeEligibility(manifest);
+    assert.equal(eligibility.eligible, false, tc.name);
+
+    const payload = buildSubmissionPrPayload(manifest);
+    assert.equal(payload.autoMergeEligible, false, tc.name);
+    assert.ok(payload.labels.includes(LABEL_NEEDS_SECURITY_REVIEW), tc.name);
+  }
+
+  const utf8BenignManifest = makePythonManifest({
+    sourceCode: "# -*- coding: utf-8 -*-\ndef on_enable(ctx):\n    return 'ready'\n",
+    permissions: [],
+  });
+  assert.equal(utf8BenignManifest.bytecodeAudit.riskLevel, "low");
+  assert.deepEqual(utf8BenignManifest.bytecodeAudit.undeclaredCapabilities, []);
+  assert.equal(evaluateAutoMergeEligibility(utf8BenignManifest).eligible, true);
+  assert.ok(
+    !buildSubmissionPrPayload(utf8BenignManifest).labels.includes(LABEL_NEEDS_SECURITY_REVIEW),
+  );
+});

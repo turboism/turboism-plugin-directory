@@ -1,8 +1,19 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { makeZip } from "../catalog-v2/fixtures.mjs";
 import { scanPythonSource, scanPythonZip } from "../../lib/submissions/python-ast-scan.mjs";
-import { finalizeCapabilityFindings } from "../../lib/submissions/capability-scoring.mjs";
+import {
+  CAPABILITY_CATEGORIES,
+  PERMISSION_FILE_READ,
+  PERMISSION_FILE_WRITE,
+  PERMISSION_HOST_UNSAFE,
+  PERMISSION_NETWORK_FETCH,
+  PERMISSION_PROCESS_RUN,
+  RISK_LEVELS,
+  finalizeCapabilityFindings,
+} from "../../lib/submissions/capability-scoring.mjs";
+import pythonAstRules from "../../lib/submissions/python-ast-rules.json" with { type: "json" };
 import { formatBytecodeAuditMarkdown } from "../../lib/submissions/bytecode-scan.mjs";
 import { evaluateAutoMergeEligibility } from "../../lib/submissions/github-client.mjs";
 import { runSubmissionPreflight } from "../../lib/submissions/preflight.mjs";
@@ -1065,4 +1076,67 @@ test("Python AST scanner enforces PEP 263 encoding validation (fail-closed on no
     assert.deepEqual(report.undeclaredCapabilities, []);
     assert.equal(evaluateAutoMergeEligibility({ bytecodeAudit: report }).eligible, true);
   }
+});
+
+test("python-ast-rules.json stays consistent with python-ast-scan.mjs and capability-scoring.mjs", () => {
+  assert.equal(pythonAstRules.format, "turboism.python.ast-rules");
+  assert.equal(pythonAstRules.schemaVersion, 1);
+
+  assert.deepEqual(pythonAstRules.quotas, {
+    maxPythonFileBytes: 2 * 1024 * 1024,
+    maxTotalPythonBytes: 16 * 1024 * 1024,
+    maxPythonFiles: 512,
+    maxVendoredPythonFiles: 1024,
+    maxTotalVendoredPythonBytes: 32 * 1024 * 1024,
+    maxAstDepth: 128,
+    defaultVendorDir: "vendor",
+    pythonSourceExtensions: [".py", ".pyw"],
+  });
+
+  assert.deepEqual(pythonAstRules.capabilities.categories, {
+    processExecution: CAPABILITY_CATEGORIES.PROCESS_EXECUTION,
+    networkIo: CAPABILITY_CATEGORIES.NETWORK_IO,
+    filesystemIo: CAPABILITY_CATEGORIES.FILESYSTEM_IO,
+    nativeOrUnsafe: CAPABILITY_CATEGORIES.NATIVE_OR_UNSAFE,
+    dynamicLoadingOrReflection: CAPABILITY_CATEGORIES.DYNAMIC_LOADING_OR_REFLECTION,
+  });
+  assert.deepEqual(pythonAstRules.capabilities.riskLevels, {
+    low: RISK_LEVELS.LOW,
+    medium: RISK_LEVELS.MEDIUM,
+    high: RISK_LEVELS.HIGH,
+  });
+  assert.deepEqual(pythonAstRules.capabilities.permissions, {
+    processRun: PERMISSION_PROCESS_RUN,
+    networkFetch: PERMISSION_NETWORK_FETCH,
+    fileRead: PERMISSION_FILE_READ,
+    fileWrite: PERMISSION_FILE_WRITE,
+    hostUnsafe: PERMISSION_HOST_UNSAFE,
+  });
+
+  const scannerSource = readFileSync(
+    new URL("../../lib/submissions/python-ast-scan.mjs", import.meta.url),
+    "utf8",
+  );
+  assert.match(
+    scannerSource,
+    /import pythonAstRules from "\.\/python-ast-rules\.json" with \{ type: "json" \};/,
+  );
+  assert.match(
+    scannerSource,
+    /const MAX_PYTHON_FILE_BYTES = PYTHON_AST_QUOTAS\.maxPythonFileBytes;/,
+  );
+  assert.match(
+    scannerSource,
+    /const MAX_TOTAL_PYTHON_BYTES = PYTHON_AST_QUOTAS\.maxTotalPythonBytes;/,
+  );
+  assert.match(scannerSource, /const MAX_PYTHON_FILES = PYTHON_AST_QUOTAS\.maxPythonFiles;/);
+  assert.match(
+    scannerSource,
+    /const MAX_VENDORED_PYTHON_FILES = PYTHON_AST_QUOTAS\.maxVendoredPythonFiles;/,
+  );
+  assert.match(
+    scannerSource,
+    /const MAX_TOTAL_VENDORED_PYTHON_BYTES = PYTHON_AST_QUOTAS\.maxTotalVendoredPythonBytes;/,
+  );
+  assert.match(scannerSource, /const MAX_AST_DEPTH = PYTHON_AST_QUOTAS\.maxAstDepth;/);
 });

@@ -7,6 +7,10 @@ import { SESSION_COOKIE_NAME, sealSession } from "../lib/auth/session.mjs";
 import { sortPlugins } from "../lib/directory-view.mjs";
 import { handleGetPluginMetrics, handleRecordPluginDownload } from "../lib/metrics/http.mjs";
 import {
+  evaluateReviewsAuthSync,
+  shouldReconcileReviewsViewerAuth,
+} from "../lib/reviews/auth-sync.mjs";
+import {
   MAX_REVIEW_BODY_LENGTH,
   handleDeletePluginReview,
   handleDeletePluginReviewReply,
@@ -644,4 +648,245 @@ test("reviews i18n defines all four locales and reviews component renders plain 
   assert.equal(componentSource.includes("dangerouslySetInnerHTML"), false);
   assert.equal(componentSource.includes("sanitize-html"), false);
   assert.equal(componentSource.includes("marked"), false);
+});
+
+test("evaluateReviewsAuthSync avoids duplicate mount fetches and only refetches on real auth flips", () => {
+  // While auth session is still loading, never record baseline or trigger refetch
+  assert.deepEqual(
+    evaluateReviewsAuthSync({
+      authLoading: true,
+      sessionKnown: false,
+      sessionAuthenticated: false,
+      previousResolvedAuth: null,
+      lastFetchedViewerAuth: null,
+      mismatchReconciled: false,
+    }),
+    {
+      nextResolvedAuth: null,
+      shouldRefetch: false,
+      shouldResetFormInit: false,
+      nextMismatchReconciled: false,
+    },
+  );
+
+  // Anonymous mount: reviews resolved first (false), then auth resolves (false) -> 0 extra refetches
+  const anonMount = evaluateReviewsAuthSync({
+    authLoading: false,
+    sessionKnown: true,
+    sessionAuthenticated: false,
+    previousResolvedAuth: null,
+    lastFetchedViewerAuth: false,
+    mismatchReconciled: false,
+  });
+  assert.deepEqual(anonMount, {
+    nextResolvedAuth: false,
+    shouldRefetch: false,
+    shouldResetFormInit: false,
+    nextMismatchReconciled: false,
+  });
+
+  // Authenticated mount: reviews resolved first (true), then auth resolves (true) -> 0 extra refetches
+  const authMount = evaluateReviewsAuthSync({
+    authLoading: false,
+    sessionKnown: true,
+    sessionAuthenticated: true,
+    previousResolvedAuth: null,
+    lastFetchedViewerAuth: true,
+    mismatchReconciled: false,
+  });
+  assert.deepEqual(authMount, {
+    nextResolvedAuth: true,
+    shouldRefetch: false,
+    shouldResetFormInit: false,
+    nextMismatchReconciled: false,
+  });
+
+  // Same auth state on pageshow re-sync -> 0 extra refetches
+  assert.deepEqual(
+    evaluateReviewsAuthSync({
+      authLoading: false,
+      sessionKnown: true,
+      sessionAuthenticated: true,
+      previousResolvedAuth: true,
+      lastFetchedViewerAuth: true,
+      mismatchReconciled: false,
+    }),
+    {
+      nextResolvedAuth: true,
+      shouldRefetch: false,
+      shouldResetFormInit: false,
+      nextMismatchReconciled: false,
+    },
+  );
+
+  // Post-mount login flip (false -> true) -> triggers refetch + resets form initialization
+  assert.deepEqual(
+    evaluateReviewsAuthSync({
+      authLoading: false,
+      sessionKnown: true,
+      sessionAuthenticated: true,
+      previousResolvedAuth: false,
+      lastFetchedViewerAuth: false,
+      mismatchReconciled: false,
+    }),
+    {
+      nextResolvedAuth: true,
+      shouldRefetch: true,
+      shouldResetFormInit: true,
+      nextMismatchReconciled: false,
+    },
+  );
+
+  // Post-mount logout flip (true -> false) -> triggers refetch + resets form initialization
+  assert.deepEqual(
+    evaluateReviewsAuthSync({
+      authLoading: false,
+      sessionKnown: true,
+      sessionAuthenticated: false,
+      previousResolvedAuth: true,
+      lastFetchedViewerAuth: true,
+      mismatchReconciled: false,
+    }),
+    {
+      nextResolvedAuth: false,
+      shouldRefetch: true,
+      shouldResetFormInit: true,
+      nextMismatchReconciled: false,
+    },
+  );
+});
+
+test("auth-sync handles failed /api/auth/session without retry and reconciles parallel cookie mismatch once", () => {
+  // Failed /api/auth/session (session === null, authLoading === false): record false, no extra retry
+  const failedAuth = evaluateReviewsAuthSync({
+    authLoading: false,
+    sessionKnown: false,
+    sessionAuthenticated: false,
+    previousResolvedAuth: null,
+    lastFetchedViewerAuth: true,
+    mismatchReconciled: false,
+  });
+  assert.deepEqual(failedAuth, {
+    nextResolvedAuth: false,
+    shouldRefetch: false,
+    shouldResetFormInit: false,
+    nextMismatchReconciled: false,
+  });
+  assert.equal(
+    shouldReconcileReviewsViewerAuth({
+      sessionKnown: false,
+      resolvedAuth: false,
+      viewerAuthenticated: true,
+      mismatchReconciled: false,
+    }),
+    false,
+  );
+
+  // Parallel cookie change where reviews returned anonymous (false) before confirmed session (true)
+  assert.deepEqual(
+    evaluateReviewsAuthSync({
+      authLoading: false,
+      sessionKnown: true,
+      sessionAuthenticated: true,
+      previousResolvedAuth: null,
+      lastFetchedViewerAuth: false,
+      mismatchReconciled: false,
+    }),
+    {
+      nextResolvedAuth: true,
+      shouldRefetch: true,
+      shouldResetFormInit: true,
+      nextMismatchReconciled: true,
+    },
+  );
+
+  // Parallel cookie change where confirmed session (true) resolved before reviews returned anonymous (false)
+  assert.equal(
+    shouldReconcileReviewsViewerAuth({
+      sessionKnown: true,
+      resolvedAuth: true,
+      viewerAuthenticated: false,
+      mismatchReconciled: false,
+    }),
+    true,
+  );
+  // Once reconciled, do not loop if mismatch persists
+  assert.equal(
+    shouldReconcileReviewsViewerAuth({
+      sessionKnown: true,
+      resolvedAuth: true,
+      viewerAuthenticated: false,
+      mismatchReconciled: true,
+    }),
+    false,
+  );
+  // Matching viewer auth requires no reconciliation
+  assert.equal(
+    shouldReconcileReviewsViewerAuth({
+      sessionKnown: true,
+      resolvedAuth: true,
+      viewerAuthenticated: true,
+      mismatchReconciled: false,
+    }),
+    false,
+  );
+});
+
+test("PluginReviewsSection fetch useEffect does not depend on auth, form init state, or localized error copy", () => {
+  const componentSource = readFileSync(
+    path.join(REPO_ROOT, "components/plugin-reviews-section.tsx"),
+    "utf8",
+  );
+
+  assert.match(
+    componentSource,
+    /const\s*\{\s*session,\s*loading:\s*authLoading\s*\}\s*=\s*usePublisherAuthSession\(\)/,
+    "PluginReviewsSection must read loading: authLoading from usePublisherAuthSession()",
+  );
+  assert.match(
+    componentSource,
+    /const\s+formInitializedFromOwnRef\s*=\s*useRef\(false\)/,
+    "PluginReviewsSection must store formInitializedFromOwn in a ref instead of state",
+  );
+  assert.doesNotMatch(
+    componentSource,
+    /\bsetFormInitializedFromOwn\b/,
+    "PluginReviewsSection must not use useState for formInitializedFromOwn",
+  );
+  assert.match(
+    componentSource,
+    /loadError\s*!==\s*null[\s\S]*?loadError\s*\|\|\s*reviewsCopy\.loadFailedError/,
+    "PluginReviewsSection must resolve fallback loadFailedError at render time for language switches",
+  );
+
+  const fetchEffectMatch = componentSource.match(
+    /useEffect\(\(\)\s*=>\s*\{[\s\S]*?void fetchPluginReviews\([\s\S]*?return\s*\(\)\s*=>\s*controller\.abort\(\);\s*\},\s*\[([\s\S]*?)\]\);/,
+  );
+  assert.ok(fetchEffectMatch, "Expected fetchPluginReviews useEffect in PluginReviewsSection");
+  const deps = fetchEffectMatch[1]
+    .split(",")
+    .map((item) => item.trim())
+    .filter(Boolean);
+
+  assert.deepEqual(deps, [
+    "plugin.id",
+    "page",
+    "sort",
+    "ratingFilter",
+    "pluginVersionFilter",
+    "cubismVersionFilter",
+    "refreshToken",
+  ]);
+  for (const forbidden of [
+    "session?.authenticated",
+    "formInitializedFromOwn",
+    "reviewsCopy.loadFailedError",
+    "reviewsCopy",
+    "language",
+  ]) {
+    assert.ok(
+      !deps.includes(forbidden),
+      `fetchPluginReviews useEffect must not depend on ${forbidden}`,
+    );
+  }
 });

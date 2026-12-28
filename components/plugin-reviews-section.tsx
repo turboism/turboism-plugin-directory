@@ -14,7 +14,7 @@ import {
   Trash2,
   User,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DiscordIcon, GitHubIcon, GoogleIcon } from "@/components/auth-provider-icons";
 import { useLanguage } from "@/components/language-provider";
 import { usePublisherAuthSession } from "@/components/use-publisher-auth-session";
@@ -28,6 +28,10 @@ import {
 import type { PluginEntry } from "@/lib/directory";
 import { getPluginReviewsCopy } from "@/lib/i18n/plugin-reviews";
 import { type PluginMetricCounts, formatRatingAverage } from "@/lib/metrics/client";
+import {
+  evaluateReviewsAuthSync,
+  shouldReconcileReviewsViewerAuth,
+} from "@/lib/reviews/auth-sync.mjs";
 import {
   type PluginReviewItem,
   type PluginReviewSummaryData,
@@ -90,7 +94,9 @@ export function PluginReviewsSection({
   const { copy, language } = useLanguage();
   const reviewsCopy = useMemo(() => getPluginReviewsCopy(language), [language]);
   const pathname = usePathname() || `/${plugin.slug}`;
-  const { session } = usePublisherAuthSession();
+  const { session, loading: authLoading } = usePublisherAuthSession();
+  const sessionKnown = session !== null;
+  const sessionAuthenticated = Boolean(session?.authenticated);
 
   const [summary, setSummary] = useState<PluginReviewSummaryData>({
     ratingCount: initialRatingCount,
@@ -132,7 +138,12 @@ export function PluginReviewsSection({
   );
   const [formCubismVersion, setFormCubismVersion] = useState<string>("");
   const [formBody, setFormBody] = useState<string>("");
-  const [formInitializedFromOwn, setFormInitializedFromOwn] = useState(false);
+  const formInitializedFromOwnRef = useRef(false);
+  const resolvedAuthRef = useRef<boolean | null>(null);
+  const sessionKnownRef = useRef(false);
+  const lastFetchedViewerAuthRef = useRef<boolean | null>(null);
+  const authMismatchRefreshedRef = useRef(false);
+  const prevPluginIdRef = useRef(plugin.id);
   const [submitting, setSubmitting] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [formNotice, setFormNotice] = useState<string | null>(null);
@@ -171,10 +182,39 @@ export function PluginReviewsSection({
   }, [plugin.releases, plugin.cubismVersions, summary.availableCubismVersions]);
 
   useEffect(() => {
-    if (!formInitializedFromOwn && selectedVersion) {
+    if (prevPluginIdRef.current !== plugin.id) {
+      prevPluginIdRef.current = plugin.id;
+      formInitializedFromOwnRef.current = false;
+      lastFetchedViewerAuthRef.current = null;
+      authMismatchRefreshedRef.current = false;
+    }
+  }, [plugin.id]);
+
+  useEffect(() => {
+    sessionKnownRef.current = sessionKnown;
+    const decision = evaluateReviewsAuthSync({
+      authLoading,
+      sessionKnown,
+      sessionAuthenticated,
+      previousResolvedAuth: resolvedAuthRef.current,
+      lastFetchedViewerAuth: lastFetchedViewerAuthRef.current,
+      mismatchReconciled: authMismatchRefreshedRef.current,
+    });
+    resolvedAuthRef.current = decision.nextResolvedAuth;
+    authMismatchRefreshedRef.current = decision.nextMismatchReconciled;
+    if (decision.shouldResetFormInit) {
+      formInitializedFromOwnRef.current = false;
+    }
+    if (decision.shouldRefetch) {
+      setRefreshToken((n) => n + 1);
+    }
+  }, [authLoading, sessionKnown, sessionAuthenticated]);
+
+  useEffect(() => {
+    if (!formInitializedFromOwnRef.current && selectedVersion) {
       setFormPluginVersion(selectedVersion);
     }
-  }, [selectedVersion, formInitializedFromOwn]);
+  }, [selectedVersion]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -195,22 +235,36 @@ export function PluginReviewsSection({
     )
       .then((data) => {
         if (controller.signal.aborted) return;
+        const viewerAuthenticated = Boolean(data.viewer.authenticated);
+        lastFetchedViewerAuthRef.current = viewerAuthenticated;
         setSummary(data.summary);
         setReviews(data.reviews);
         setPagination(data.pagination);
         setCanReply(Boolean(data.viewer.canReply));
         setOwnReview(data.viewer.ownReview);
-        if (data.viewer.ownReview && !formInitializedFromOwn) {
+        if (data.viewer.ownReview && !formInitializedFromOwnRef.current) {
           setFormRating(data.viewer.ownReview.rating);
           setFormPluginVersion(data.viewer.ownReview.pluginVersion);
           setFormCubismVersion(data.viewer.ownReview.cubismVersion ?? "");
           setFormBody(data.viewer.ownReview.body);
-          setFormInitializedFromOwn(true);
+          formInitializedFromOwnRef.current = true;
+        }
+        if (
+          shouldReconcileReviewsViewerAuth({
+            sessionKnown: sessionKnownRef.current,
+            resolvedAuth: resolvedAuthRef.current,
+            viewerAuthenticated,
+            mismatchReconciled: authMismatchRefreshedRef.current,
+          })
+        ) {
+          authMismatchRefreshedRef.current = true;
+          formInitializedFromOwnRef.current = false;
+          setRefreshToken((n) => n + 1);
         }
       })
       .catch((err) => {
         if (controller.signal.aborted) return;
-        setLoadError(err instanceof Error ? err.message : reviewsCopy.loadFailedError);
+        setLoadError(err instanceof Error && err.message.trim() ? err.message : "");
       })
       .finally(() => {
         if (!controller.signal.aborted) {
@@ -219,18 +273,7 @@ export function PluginReviewsSection({
       });
 
     return () => controller.abort();
-  }, [
-    plugin.id,
-    page,
-    sort,
-    ratingFilter,
-    pluginVersionFilter,
-    cubismVersionFilter,
-    refreshToken,
-    session?.authenticated,
-    formInitializedFromOwn,
-    reviewsCopy.loadFailedError,
-  ]);
+  }, [plugin.id, page, sort, ratingFilter, pluginVersionFilter, cubismVersionFilter, refreshToken]);
 
   const handleSubmitReview = useCallback(
     async (event: React.FormEvent) => {
@@ -253,7 +296,7 @@ export function PluginReviewsSection({
         });
         setSummary(result.summary);
         setOwnReview(result.review);
-        setFormInitializedFromOwn(true);
+        formInitializedFromOwnRef.current = true;
         setFormNotice(reviewsCopy.reviewSavedNotice);
         onMetricsChange?.(result.metrics);
         setPage(1);
@@ -295,7 +338,7 @@ export function PluginReviewsSection({
       setFormRating(0);
       setFormBody("");
       setFormCubismVersion("");
-      setFormInitializedFromOwn(false);
+      formInitializedFromOwnRef.current = false;
       setFormNotice(reviewsCopy.reviewDeletedNotice);
       onMetricsChange?.(result.metrics);
       setPage(1);
@@ -811,9 +854,9 @@ export function PluginReviewsSection({
           <Loader2 size={16} className="animate-spin text-[var(--tb-violet)]" aria-hidden="true" />
           <span>{reviewsCopy.loadingReviews}</span>
         </div>
-      ) : loadError ? (
+      ) : loadError !== null ? (
         <StatusBanner tone="error" density="compact">
-          <span>{loadError}</span>
+          <span>{loadError || reviewsCopy.loadFailedError}</span>
         </StatusBanner>
       ) : reviews.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-[var(--tb-border)] bg-white/70 p-8 text-center text-sm text-[var(--tb-muted)]">

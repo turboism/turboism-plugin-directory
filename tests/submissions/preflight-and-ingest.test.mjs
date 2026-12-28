@@ -27,6 +27,7 @@ function buildSyntheticClassBytes({
   thisClass = "com/acme/meshhelper/MeshHelperPlugin",
   superClass = "java/lang/Object",
   methodRefs = [],
+  classRefs = [],
   includeTwoSlotLongAndDouble = false,
   nativeMethodName = null,
 } = {}) {
@@ -84,6 +85,10 @@ function buildSyntheticClassBytes({
 
   for (const ref of methodRefs) {
     addMethodRef(ref.owner, ref.name, ref.descriptor ?? "()V");
+  }
+
+  for (const internalName of classRefs) {
+    addClass(internalName);
   }
 
   let nativeNameIdx = 0;
@@ -620,4 +625,186 @@ test("preflight accepts newly added canonical SDK permissions and rejects unknow
     ),
     JSON.stringify(unknownPerm.errors),
   );
+});
+
+test("bytecode scanner detects JDK file read/write, FileChannel, File sensitive methods, and file-backed Scanner/PrintWriter/PrintStream with accurate permission matching", () => {
+  // Read-only APIs: FileInputStream, FileReader, File.listFiles, FileChannel.open/read, Scanner(File/Path)
+  const readOnlyClass = buildSyntheticClassBytes({
+    methodRefs: [
+      { owner: "java/io/FileInputStream", name: "<init>", descriptor: "(Ljava/io/File;)V" },
+      { owner: "java/io/FileReader", name: "<init>", descriptor: "(Ljava/lang/String;)V" },
+      { owner: "java/io/File", name: "listFiles", descriptor: "()[Ljava/io/File;" },
+      {
+        owner: "java/nio/channels/FileChannel",
+        name: "open",
+        descriptor: "()Ljava/nio/channels/FileChannel;",
+      },
+      {
+        owner: "java/nio/channels/FileChannel",
+        name: "read",
+        descriptor: "(Ljava/nio/ByteBuffer;)I",
+      },
+      { owner: "java/nio/channels/AsynchronousFileChannel", name: "read", descriptor: "()V" },
+      { owner: "java/util/Scanner", name: "<init>", descriptor: "(Ljava/io/File;)V" },
+      {
+        owner: "java/util/Scanner",
+        name: "<init>",
+        descriptor: "(Ljava/nio/file/Path;Ljava/lang/String;)V",
+      },
+    ],
+  });
+  const readOnlyJar = makeZip([
+    { name: "com/acme/meshhelper/ReadOnlyPlugin.class", data: readOnlyClass },
+  ]);
+
+  const emptyPermReadReport = scanJarBytecode(readOnlyJar, []);
+  assert.deepEqual(emptyPermReadReport.undeclaredCapabilities, ["filesystem_io"]);
+  assert.equal(emptyPermReadReport.riskLevel, "medium");
+  assert.ok(emptyPermReadReport.findings.length >= 7);
+  assert.ok(emptyPermReadReport.findings.every((f) => f.declaredPermissionMatched === false));
+
+  const readPermReport = scanJarBytecode(readOnlyJar, [{ id: "turboism.file.read" }]);
+  assert.deepEqual(readPermReport.undeclaredCapabilities, []);
+  assert.equal(readPermReport.riskLevel, "medium");
+  assert.ok(readPermReport.findings.every((f) => f.declaredPermissionMatched === true));
+
+  // Write APIs: FileChannel.write, AsynchronousFileChannel.write, File.delete/mkdirs/createNewFile/renameTo/setExecutable, PrintWriter(File/String), PrintStream(File/String)
+  const writeClass = buildSyntheticClassBytes({
+    methodRefs: [
+      {
+        owner: "java/nio/channels/FileChannel",
+        name: "write",
+        descriptor: "(Ljava/nio/ByteBuffer;)I",
+      },
+      { owner: "java/nio/channels/AsynchronousFileChannel", name: "write", descriptor: "()V" },
+      { owner: "java/io/File", name: "delete", descriptor: "()Z" },
+      { owner: "java/io/File", name: "deleteOnExit", descriptor: "()V" },
+      { owner: "java/io/File", name: "renameTo", descriptor: "(Ljava/io/File;)Z" },
+      { owner: "java/io/File", name: "mkdir", descriptor: "()Z" },
+      { owner: "java/io/File", name: "mkdirs", descriptor: "()Z" },
+      { owner: "java/io/File", name: "createNewFile", descriptor: "()Z" },
+      {
+        owner: "java/io/File",
+        name: "createTempFile",
+        descriptor: "(Ljava/lang/String;Ljava/lang/String;)Ljava/io/File;",
+      },
+      { owner: "java/io/File", name: "setWritable", descriptor: "(Z)Z" },
+      { owner: "java/io/File", name: "setExecutable", descriptor: "(Z)Z" },
+      { owner: "java/io/File", name: "setReadable", descriptor: "(Z)Z" },
+      { owner: "java/io/PrintWriter", name: "<init>", descriptor: "(Ljava/io/File;)V" },
+      { owner: "java/io/PrintStream", name: "<init>", descriptor: "(Ljava/lang/String;)V" },
+    ],
+  });
+  const writeJar = makeZip([{ name: "com/acme/meshhelper/WritePlugin.class", data: writeClass }]);
+
+  // Declaring only file.read must NOT satisfy write operations.
+  const readOnlyForWriteReport = scanJarBytecode(writeJar, [{ id: "turboism.file.read" }]);
+  assert.deepEqual(readOnlyForWriteReport.undeclaredCapabilities, ["filesystem_io"]);
+  assert.ok(readOnlyForWriteReport.findings.every((f) => f.declaredPermissionMatched === false));
+
+  // Declaring file.write satisfies all write operations.
+  const writePermReport = scanJarBytecode(writeJar, [{ id: "turboism.file.write" }]);
+  assert.deepEqual(writePermReport.undeclaredCapabilities, []);
+  assert.ok(writePermReport.findings.every((f) => f.declaredPermissionMatched === true));
+
+  // Class-only constant pool reference to FileChannel without methodref still triggers filesystem_io when undeclared.
+  const classOnlyChannel = buildSyntheticClassBytes({
+    classRefs: ["java/nio/channels/FileChannel", "java/nio/channels/AsynchronousFileChannel"],
+  });
+  const classOnlyJar = makeZip([
+    { name: "com/acme/meshhelper/ChannelRefPlugin.class", data: classOnlyChannel },
+  ]);
+  const classOnlyEmpty = scanJarBytecode(classOnlyJar, []);
+  assert.deepEqual(classOnlyEmpty.undeclaredCapabilities, ["filesystem_io"]);
+  assert.equal(classOnlyEmpty.findings.length, 2);
+  const classOnlyRead = scanJarBytecode(classOnlyJar, [{ id: "turboism.file.read" }]);
+  assert.deepEqual(classOnlyRead.undeclaredCapabilities, []);
+
+  // Benign File path methods and non-file Scanner/PrintWriter/PrintStream usages must NOT false-positive.
+  const benignClass = buildSyntheticClassBytes({
+    methodRefs: [
+      { owner: "java/io/File", name: "<init>", descriptor: "(Ljava/lang/String;)V" },
+      { owner: "java/io/File", name: "getName", descriptor: "()Ljava/lang/String;" },
+      { owner: "java/io/File", name: "getPath", descriptor: "()Ljava/lang/String;" },
+      { owner: "java/util/Scanner", name: "<init>", descriptor: "(Ljava/lang/String;)V" },
+      { owner: "java/util/Scanner", name: "<init>", descriptor: "(Ljava/io/InputStream;)V" },
+      { owner: "java/io/PrintWriter", name: "<init>", descriptor: "(Ljava/io/Writer;)V" },
+      { owner: "java/io/PrintStream", name: "println", descriptor: "(Ljava/lang/String;)V" },
+    ],
+  });
+  const benignJar = makeZip([
+    { name: "com/acme/meshhelper/BenignPlugin.class", data: benignClass },
+  ]);
+  const benignReport = scanJarBytecode(benignJar, []);
+  assert.equal(benignReport.riskLevel, "low");
+  assert.deepEqual(benignReport.findings, []);
+  assert.deepEqual(benignReport.undeclaredCapabilities, []);
+});
+
+test("bytecode scanner detects NIO channels, UDP sockets, SocketFactory, and java.awt.Desktop calls", () => {
+  const networkOwners = [
+    { owner: "java/nio/channels/SocketChannel", name: "open" },
+    { owner: "java/nio/channels/ServerSocketChannel", name: "open" },
+    { owner: "java/nio/channels/DatagramChannel", name: "open" },
+    { owner: "java/nio/channels/AsynchronousSocketChannel", name: "open" },
+    { owner: "java/nio/channels/AsynchronousServerSocketChannel", name: "open" },
+    { owner: "java/net/DatagramSocket", name: "<init>" },
+    { owner: "java/net/MulticastSocket", name: "<init>" },
+    { owner: "javax/net/SocketFactory", name: "getDefault" },
+    { owner: "javax/net/ServerSocketFactory", name: "getDefault" },
+  ];
+
+  for (const ref of networkOwners) {
+    const cls = buildSyntheticClassBytes({ methodRefs: [ref] });
+    const jar = makeZip([{ name: "com/acme/meshhelper/NetPlugin.class", data: cls }]);
+    const undeclared = scanJarBytecode(jar, []);
+    assert.deepEqual(undeclared.undeclaredCapabilities, ["network_io"], ref.owner);
+    assert.equal(undeclared.findings.length, 1, ref.owner);
+    assert.equal(undeclared.findings[0].declaredPermissionMatched, false, ref.owner);
+
+    const declared = scanJarBytecode(jar, [{ id: "turboism.network.fetch" }]);
+    assert.deepEqual(declared.undeclaredCapabilities, [], ref.owner);
+    assert.equal(declared.riskLevel, "medium", ref.owner);
+    assert.equal(declared.findings[0].declaredPermissionMatched, true, ref.owner);
+  }
+
+  // Desktop.open / edit / print -> process_execution (high risk)
+  for (const method of ["open", "edit", "print"]) {
+    const cls = buildSyntheticClassBytes({
+      methodRefs: [
+        { owner: "java/awt/Desktop", name: "getDesktop", descriptor: "()Ljava/awt/Desktop;" },
+        { owner: "java/awt/Desktop", name: method, descriptor: "(Ljava/io/File;)V" },
+      ],
+    });
+    const jar = makeZip([{ name: "com/acme/meshhelper/DesktopProcPlugin.class", data: cls }]);
+    const undeclared = scanJarBytecode(jar, []);
+    assert.deepEqual(undeclared.undeclaredCapabilities, ["process_execution"], method);
+    assert.equal(undeclared.riskLevel, "high", method);
+    const declared = scanJarBytecode(jar, [{ id: "turboism.process.run" }]);
+    assert.deepEqual(declared.undeclaredCapabilities, [], method);
+    assert.equal(declared.riskLevel, "high", method);
+  }
+
+  // Desktop.browse / mail -> network_io
+  for (const method of ["browse", "mail"]) {
+    const cls = buildSyntheticClassBytes({
+      methodRefs: [
+        { owner: "java/awt/Desktop", name: "getDesktop", descriptor: "()Ljava/awt/Desktop;" },
+        { owner: "java/awt/Desktop", name: method, descriptor: "(Ljava/net/URI;)V" },
+      ],
+    });
+    const jar = makeZip([{ name: "com/acme/meshhelper/DesktopNetPlugin.class", data: cls }]);
+    const undeclared = scanJarBytecode(jar, []);
+    assert.deepEqual(undeclared.undeclaredCapabilities, ["network_io"], method);
+    const declared = scanJarBytecode(jar, [{ id: "turboism.network.fetch" }]);
+    assert.deepEqual(declared.undeclaredCapabilities, [], method);
+    assert.equal(declared.riskLevel, "medium", method);
+  }
+
+  // Desktop.isDesktopSupported alone should not produce findings
+  const checkOnlyClass = buildSyntheticClassBytes({
+    methodRefs: [{ owner: "java/awt/Desktop", name: "isDesktopSupported", descriptor: "()Z" }],
+  });
+  const checkOnlyReport = scanClassBytes(checkOnlyClass, "CheckOnly.class", []);
+  assert.deepEqual(checkOnlyReport.findings, []);
 });

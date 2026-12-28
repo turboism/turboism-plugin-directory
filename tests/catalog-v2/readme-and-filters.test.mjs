@@ -1,6 +1,7 @@
 import fs, { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { performance } from "node:perf_hooks";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -30,6 +31,7 @@ import {
   normalizeDirectorySort,
   paginateDirectoryItems,
   projectCatalogToDirectory,
+  resolveLocalizedPlugin,
   sortPlugins,
 } from "../../lib/directory-view.mjs";
 import { validateCatalogBytes } from "../../lib/catalog-v2/catalog.mjs";
@@ -1551,4 +1553,154 @@ test("loadPluginReadmes evicts least-recently-used entries when exceeding MAX_RE
     resetPluginReadmeCacheForTest();
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+function uncachedFilterByQuery(entries, query, locale = "en") {
+  const normalized = query.normalize("NFKC").trim().toLowerCase();
+  if (!normalized) return entries;
+  return entries.filter((plugin) => {
+    const localized = resolveLocalizedPlugin(plugin, locale);
+    const localizedTexts = Object.values(plugin.localizations ?? {}).flatMap((item) =>
+      item ? [item.name, item.summary] : [],
+    );
+    const candidates = [
+      plugin.id,
+      plugin.slug,
+      plugin.name,
+      plugin.summary,
+      localized.name,
+      localized.summary,
+      ...localizedTexts,
+      plugin.author,
+      plugin.category,
+      plugin.latestVersion,
+      ...(Array.isArray(plugin.tags) ? plugin.tags : []),
+      ...(Array.isArray(plugin.cubismVersions) ? plugin.cubismVersions : []),
+    ];
+    return candidates.some(
+      (text) =>
+        typeof text === "string" && text.normalize("NFKC").toLowerCase().includes(normalized),
+    );
+  });
+}
+
+test("filterPlugins search term cache matches uncached NFKC semantics across locales, full-width queries, and sparse plugin objects", (t) => {
+  const catalog = JSON.parse(
+    fs.readFileSync(path.join(process.cwd(), "catalog", "v2", "catalog.json"), "utf8"),
+  );
+  const snapshot = projectCatalogToDirectory(catalog);
+  const sparsePlugin = {
+    id: "dev.example.sparse",
+    slug: "sparse-plugin",
+    name: "Sparse Utility",
+    summary: null,
+    author: "Test Author",
+    category: "utility",
+    latestVersion: undefined,
+    localizations: null,
+    tags: undefined,
+    cubismVersions: null,
+  };
+  const syntheticMultilingual = {
+    id: "dev.example.multilingual",
+    slug: "multilingual-tool",
+    name: "Canvas Helper 2.0",
+    summary: "Half-width ｶﾀｶﾅ and ASCII helper",
+    author: "Studio",
+    category: "workflow",
+    latestVersion: "2.0.1",
+    tags: ["canvas", "helper"],
+    cubismVersions: ["5.2.00"],
+    localizations: {
+      en: { name: "Canvas Helper 2.0", summary: "Half-width ｶﾀｶﾅ and ASCII helper" },
+      "zh-Hans": { name: "画布助手", summary: "简体中文测试描述" },
+      "zh-Hant": { name: "畫布助手", summary: "繁體中文測試描述" },
+      ja: { name: "キャンバスヘルパー", summary: "日本語テスト説明" },
+      ko: { name: "캔버스 도우미", summary: "한국어 테스트 설명" },
+    },
+  };
+  const plugins = [...snapshot.plugins, sparsePlugin, syntheticMultilingual];
+  const locales = ["en", "ko", "zh-Hant", "zh-Hans", "ja", "zh-TW", "ja-JP"];
+  const queries = [
+    "",
+    "   ",
+    "history",
+    "ＨＩＳＴＯＲＹ",
+    "５．２",
+    "mesh",
+    "画布",
+    "畫布",
+    "キャンバス",
+    "캔버스",
+    "カタカナ",
+    "２．０",
+    "sparse",
+    "definitely-no-plugin-matches-this-query",
+  ];
+
+  // Run two full passes over the same plugin references to exercise both cold build and warm cache hits.
+  for (let round = 0; round < 2; round += 1) {
+    for (const locale of locales) {
+      for (const query of queries) {
+        const expected = uncachedFilterByQuery(plugins, query, locale).map((item) => item.id);
+        const actual = filterPlugins(plugins, query, null, null, locale).map((item) => item.id);
+        assert.deepEqual(
+          actual,
+          expected,
+          `Mismatch on round ${round}, locale=${locale}, query=${JSON.stringify(query)}`,
+        );
+      }
+    }
+  }
+
+  // On a warm (plugin, locale) cache hit, only the query string itself should call String.prototype.normalize.
+  const normalizeSpy = t.mock.method(String.prototype, "normalize");
+  const warmResult = filterPlugins(plugins, "ＨＩＳＴＯＲＹ", null, null, "zh-Hans");
+  assert.ok(warmResult.length > 0);
+  assert.equal(
+    normalizeSpy.mock.callCount(),
+    1,
+    "warm cache hit must normalize only the query string, not plugin candidate fields",
+  );
+});
+
+test("filterPlugins warmed search cache is significantly faster than uncached NFKC baseline on 2,000 plugins", () => {
+  const catalog = JSON.parse(
+    fs.readFileSync(path.join(process.cwd(), "catalog", "v2", "catalog.json"), "utf8"),
+  );
+  const templatePlugins = projectCatalogToDirectory(catalog).plugins;
+  assert.ok(templatePlugins.length > 0, "real catalog must contain template plugins");
+
+  const targetCount = 2000;
+  const expandedPlugins = Array.from({ length: targetCount }, (_, index) => {
+    const base = templatePlugins[index % templatePlugins.length];
+    return {
+      ...base,
+      id: `${base.id}.bench.${index}`,
+      slug: `${base.slug}-bench-${index}`,
+    };
+  });
+
+  // Warm the WeakMap cache once for all 2,000 plugin objects in the target locale.
+  filterPlugins(expandedPlugins, "warmup-no-match-query", null, null, "zh-Hans");
+
+  const benchmarkQueries = ["zzzz-nonexistent-query", "ＨＩＳＴＯＲＹ", "网格", "5.2", "turboism"];
+
+  const cachedStart = performance.now();
+  const cachedCounts = benchmarkQueries.map(
+    (q) => filterPlugins(expandedPlugins, q, null, null, "zh-Hans").length,
+  );
+  const cachedMs = performance.now() - cachedStart;
+
+  const uncachedStart = performance.now();
+  const uncachedCounts = benchmarkQueries.map(
+    (q) => uncachedFilterByQuery(expandedPlugins, q, "zh-Hans").length,
+  );
+  const uncachedMs = performance.now() - uncachedStart;
+
+  assert.deepEqual(cachedCounts, uncachedCounts);
+  assert.ok(
+    cachedMs * 3 < uncachedMs,
+    `Expected warmed filterPlugins (${cachedMs.toFixed(2)} ms) to be at least 3x faster than uncached baseline (${uncachedMs.toFixed(2)} ms)`,
+  );
 });

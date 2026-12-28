@@ -64,6 +64,7 @@ export type Copy = {
   writePluginDocsLink: string;
   tagsLabel: string;
   tagsSectionLabel: string;
+  tagsMatchAllHint: string;
   filterTagsPlaceholder: string;
   noMatchingTags: string;
   doneLabel: string;
@@ -248,6 +249,7 @@ const copy: Record<Language, Copy> = {
     writePluginDocsLink: "나만의 플러그인을 만드는 방법",
     tagsLabel: "플러그인 태그",
     tagsSectionLabel: "태그",
+    tagsMatchAllHint: "선택한 태그를 모두 포함",
     filterTagsPlaceholder: "태그 검색...",
     noMatchingTags: "일치하는 태그가 없습니다.",
     doneLabel: "완료",
@@ -509,6 +511,7 @@ const copy: Record<Language, Copy> = {
     writePluginDocsLink: "How to write your own plugin?",
     tagsLabel: "Plugin tags",
     tagsSectionLabel: "Tags",
+    tagsMatchAllHint: "Matches all selected tags",
     filterTagsPlaceholder: "Filter tags...",
     noMatchingTags: "No matching tags.",
     doneLabel: "Done",
@@ -772,6 +775,7 @@ const copy: Record<Language, Copy> = {
     writePluginDocsLink: "如何编写自己的插件？",
     tagsLabel: "插件标签",
     tagsSectionLabel: "标签",
+    tagsMatchAllHint: "同时满足全部已选标签",
     filterTagsPlaceholder: "筛选标签...",
     noMatchingTags: "没有匹配的标签。",
     doneLabel: "完成",
@@ -1022,6 +1026,7 @@ const copy: Record<Language, Copy> = {
     writePluginDocsLink: "プラグインの作り方",
     tagsLabel: "プラグインタグ",
     tagsSectionLabel: "タグ",
+    tagsMatchAllHint: "選択したタグをすべて満たす",
     filterTagsPlaceholder: "タグを絞り込む...",
     noMatchingTags: "一致するタグがありません。",
     doneLabel: "完了",

@@ -1366,7 +1366,7 @@ test("Python manifest defaults requiresCubism per schema tier and enforces v2-on
       version: "1.0.0",
       language: "python",
       entry: "main.py",
-      ...(schemaVersion >= 3 ? { category: "workflow" } : {}),
+      ...(schemaVersion >= 3 ? { category: "workflow", turboismApi: "[0.70.0,1.0.0)" } : {}),
       authors: [{ name: "Tester" }],
       ...(envField !== undefined ? { environment: envField } : {}),
     };
@@ -1433,6 +1433,7 @@ test("Python manifest defaults requiresCubism per schema tier and enforces v2-on
       language: "python",
       entry: "main.py",
       category: "workflow",
+      turboismApi: "[0.70.0,1.0.0)",
       environment: {},
       authors: [{ name: "Tester" }],
     };
@@ -1475,6 +1476,7 @@ test("Python manifest defaults requiresCubism per schema tier and enforces v2-on
         language: "python",
         entry: "main.py",
         category: "workflow",
+        turboismApi: "[0.70.0,1.0.0)",
         environment: { requiresCubism: false },
         authors: [{ name: "Tester" }],
       }),
@@ -1522,6 +1524,7 @@ test("Python manifest defaults requiresCubism per schema tier and enforces v2-on
           language: "python",
           entry: "main.py",
           category: "workflow",
+          turboismApi: "[0.70.0,1.0.0)",
           environment: { requiresCubism: false },
           authors: [{ name: "Tester" }],
           permissions: [],
@@ -1559,6 +1562,7 @@ test("Python manifest defaults requiresCubism per schema tier and enforces v2-on
       language: "python",
       entry: "main.py",
       category: "workflow",
+      turboismApi: "[0.70.0,1.0.0)",
       environment: { requiresCubism: false },
       lifecycle: { hotReload: true },
     },
@@ -2543,4 +2547,196 @@ test("Python manifest validation accepts newly added canonical permissions and r
     ),
     JSON.stringify(v5Invalid.issues),
   );
+});
+
+test("Python manifest validation enforces turboismApi across schemaVersion 2-5 matrix", () => {
+  const cases = [
+    { name: "omitted", apply: () => {} },
+    { name: "null", apply: (d) => (d.turboismApi = null) },
+    { name: "blank", apply: (d) => (d.turboismApi = "   ") },
+    { name: "non-string", apply: (d) => (d.turboismApi = 123) },
+    { name: "valid", apply: (d) => (d.turboismApi = "[0.70.17,)") },
+  ];
+
+  for (const schemaVersion of [2, 3, 4, 5]) {
+    for (const tc of cases) {
+      const descriptor = {
+        schemaVersion,
+        id: `com.example.py-api-v${schemaVersion}-${tc.name}`,
+        name: `Py API V${schemaVersion} ${tc.name}`,
+        version: "1.0.0",
+        description: "Matrix test for turboismApi enforcement.",
+        language: "py",
+        entry: "main.py",
+        environment: { requiresCubism: false },
+        ...(schemaVersion >= 3 ? { category: "workflow" } : {}),
+      };
+      tc.apply(descriptor);
+
+      const result = validateAndNormalizePythonManifest(descriptor, {
+        officialCategories: ["workflow", "development", "modeling"],
+      });
+      const label = `v${schemaVersion}/${tc.name}`;
+      const expectAccept =
+        tc.name === "valid" ||
+        (schemaVersion === 2 && (tc.name === "omitted" || tc.name === "null"));
+
+      if (expectAccept) {
+        assert.equal(result.ok, true, `${label}: ${JSON.stringify(result.issues)}`);
+        assert.deepEqual(result.issues, [], label);
+        if (tc.name === "valid") {
+          assert.equal(result.normalized.turboismApi, "[0.70.17,)", label);
+          assert.deepEqual(result.warnings, [], label);
+        } else {
+          assert.equal(result.normalized.turboismApi, "[0.70.0,1.0.0)", label);
+          assert.equal(result.warnings.length, 1, label);
+          assert.equal(result.warnings[0].path, "descriptor.turboismApi", label);
+          assert.match(result.warnings[0].message, /deprecated/i, label);
+        }
+      } else {
+        assert.equal(result.ok, false, `${label} should be rejected`);
+        assert.ok(
+          result.issues.some((issue) => issue.path === "descriptor.turboismApi"),
+          `${label}: expected descriptor.turboismApi issue, got ${JSON.stringify(result.issues)}`,
+        );
+        assert.notEqual(
+          result.normalized.turboismApi,
+          "[0.70.0,1.0.0)",
+          `${label}: must not silently fall back to DEFAULT_PYTHON_API`,
+        );
+      }
+    }
+  }
+});
+
+test("Python ZIP preflight and catalog binding reject v3-v5 missing/null/blank turboismApi while preserving v2 fallback with warning", async () => {
+  const runPreflight = async (descriptorOverrides, slug) => {
+    const baseDescriptor = {
+      schemaVersion: 3,
+      id: `com.example.${slug}`,
+      name: `Plugin ${slug}`,
+      version: "1.0.0",
+      description: "Preflight turboismApi check.",
+      language: "py",
+      entry: "main.py",
+      category: "workflow",
+      environment: { requiresCubism: false },
+      authors: [{ name: "Example Samples" }],
+      ...descriptorOverrides,
+    };
+    const zipBytes = makeZip([
+      { name: `${slug}/plugin.json`, data: JSON.stringify(baseDescriptor) },
+      { name: `${slug}/main.py`, data: "def enable():\n    pass\n" },
+    ]);
+    const normalized = await normalizeUploadedArchive({
+      bytes: zipBytes,
+      fileName: `${slug}.zip`,
+    });
+    return {
+      descriptor: baseDescriptor,
+      preflight: runSubmissionPreflight({
+        jarPathOrBytes: normalized.jarBytes,
+        slug,
+        assetFileName: `${slug}.zip`,
+        artifactUrl: `https://github.com/${DIRECTORY_REPO}/releases/download/third-party-${slug}-v1.0.0/${slug}.zip`,
+        releaseUrl: `https://github.com/${DIRECTORY_REPO}/releases/tag/third-party-${slug}-v1.0.0`,
+        publishedAt: "2026-09-01T00:00:00Z",
+        sourceRevision: "a".repeat(40),
+        submitter: {
+          githubId: 889002,
+          login: "py-samples",
+          verificationReason: "direct_package_upload",
+        },
+        repository: {
+          id: 1309015710,
+          url: `https://github.com/${DIRECTORY_REPO}`,
+          releaseTag: `third-party-${slug}-v1.0.0`,
+        },
+        catalog: makeBaseCatalog(),
+        ownership: makeBaseOwnership(),
+      }),
+    };
+  };
+
+  // v3, v4, v5 with omitted, null, or blank turboismApi must fail preflight & catalog binding
+  for (const schemaVersion of [3, 4, 5]) {
+    for (const [label, apiOverride] of [
+      ["omitted", {}],
+      ["null", { turboismApi: null }],
+      ["blank", { turboismApi: "   " }],
+    ]) {
+      const slug = `py-v${schemaVersion}-${label}`;
+      const { descriptor, preflight } = await runPreflight({ schemaVersion, ...apiOverride }, slug);
+      assert.equal(preflight.ok, false, `v${schemaVersion} ${label} must fail preflight`);
+      assert.ok(
+        preflight.errors.some((issue) => issue.path === "descriptor.turboismApi"),
+        `v${schemaVersion} ${label}: expected descriptor.turboismApi error, got ${JSON.stringify(preflight.errors)}`,
+      );
+
+      const bindResult = bindReleaseToDescriptor(
+        {
+          version: "1.0.0",
+          turboismApi: "[0.70.0,1.0.0)",
+          requiresCubism: false,
+          permissions: [],
+          dependencies: [],
+          runtime: "python",
+        },
+        descriptor.id,
+        descriptor,
+      );
+      assert.equal(bindResult.ok, false, `v${schemaVersion} ${label} must fail catalog binding`);
+      assert.ok(
+        bindResult.issues.some((issue) => issue.path === "descriptor.turboismApi"),
+        `v${schemaVersion} ${label}: expected descriptor.turboismApi binding error, got ${JSON.stringify(bindResult.issues)}`,
+      );
+    }
+  }
+
+  // v2 omitting turboismApi still succeeds with fallback "[0.70.0,1.0.0)" and emits deprecation warning
+  const v2Descriptor = {
+    schemaVersion: 2,
+    id: "com.example.py-v2-omitted",
+    name: "Legacy V2 Omitted API",
+    version: "1.0.0",
+    description: "Legacy v2 omitting turboismApi.",
+    language: "py",
+    entry: "main.py",
+    environment: { requiresCubism: false },
+    authors: [{ name: "Example Samples" }],
+  };
+  const v2Zip = makeZip([
+    { name: "py-v2-omitted/plugin.json", data: JSON.stringify(v2Descriptor) },
+    { name: "py-v2-omitted/main.py", data: "def enable():\n    pass\n" },
+  ]);
+  const v2Normalized = await normalizeUploadedArchive({
+    bytes: v2Zip,
+    fileName: "py-v2-omitted.zip",
+  });
+  const v2Preflight = runSubmissionPreflight({
+    jarPathOrBytes: v2Normalized.jarBytes,
+    slug: "py-v2-omitted",
+    assetFileName: "py-v2-omitted.zip",
+    artifactUrl: `https://github.com/${DIRECTORY_REPO}/releases/download/third-party-py-v2-omitted-v1.0.0/py-v2-omitted.zip`,
+    releaseUrl: `https://github.com/${DIRECTORY_REPO}/releases/tag/third-party-py-v2-omitted-v1.0.0`,
+    publishedAt: "2026-09-01T00:00:00Z",
+    sourceRevision: "a".repeat(40),
+    submitter: {
+      githubId: 889002,
+      login: "py-samples",
+      verificationReason: "direct_package_upload",
+    },
+    repository: {
+      id: 1309015710,
+      url: `https://github.com/${DIRECTORY_REPO}`,
+      releaseTag: "third-party-py-v2-omitted-v1.0.0",
+    },
+    catalog: makeBaseCatalog(),
+    ownership: makeBaseOwnership(),
+  });
+  assert.equal(v2Preflight.ok, true, JSON.stringify(v2Preflight.errors));
+  assert.equal(v2Preflight.manifest.release.turboismApi, "[0.70.0,1.0.0)");
+  assert.equal(v2Preflight.warnings.length, 1);
+  assert.equal(v2Preflight.warnings[0].path, "descriptor.turboismApi");
+  assert.match(v2Preflight.warnings[0].message, /deprecated/i);
 });

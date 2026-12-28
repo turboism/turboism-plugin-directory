@@ -55,7 +55,6 @@ import {
   type FrameworkChannelHeads,
   PluginLikeButton,
   buildTurboismDocsUrl,
-  buildTurboismHomeUrl,
   formatCubismRange,
   isZipPluginArchive,
   runtimeBadgeClassName,
@@ -66,7 +65,6 @@ import { LiveRegion } from "@/components/ui/live-region";
 import { Pagination } from "@/components/ui/pagination";
 import { ResilientMediaImage } from "@/components/ui/resilient-media-image";
 import { StatusBanner } from "@/components/ui/status-banner";
-import { buildTurboismPluginUri } from "@/lib/protocol-uri";
 import { PLUGIN_CARD_MAX_TILT_DEG, applyTiltVariables, resetTiltVariables } from "@/lib/tilt-3d";
 
 const BUILD_PLUGIN_DOCS_PATH = "build-a-plugin/overview";
@@ -1720,7 +1718,7 @@ function PluginCard({
   onToggleLike?: (pluginId: string) => void;
   onDismissLikeError?: (pluginId: string) => void;
 }) {
-  const { copy, language, catalogLocale } = useLanguage();
+  const { copy, catalogLocale } = useLanguage();
   const isOfficial = plugin.trust === "official";
   const pluginRuntime: PluginRuntime = plugin.runtime === "python" ? "python" : "java";
   const isZipDownload = isZipPluginArchive({
@@ -1737,9 +1735,6 @@ function PluginCard({
       : "text-violet-700 bg-violet-50 border-violet-200";
   const formattedDownloads = formatMetricCount(metric.downloads);
   const formattedLikes = formatMetricCount(metric.likes);
-  const protocolUri = buildTurboismPluginUri(plugin.id);
-  const [protocolHintVisible, setProtocolHintVisible] = useState(false);
-  const protocolLinkRef = useRef<HTMLAnchorElement | null>(null);
   const likeButtonRef = useRef<HTMLButtonElement | null>(null);
 
   const cardEntranceStyle = {
@@ -1911,41 +1906,8 @@ function PluginCard({
             <Download size={13} aria-hidden="true" />
             {isZipDownload ? copy.downloadZip : copy.downloadJar}
           </a>
-          {protocolUri && (
-            <a
-              ref={protocolLinkRef}
-              href={protocolUri}
-              onClick={() => setProtocolHintVisible(true)}
-              className="inline-flex items-center gap-1 rounded-full border border-[var(--tb-border)] bg-white text-[var(--tb-ink)] px-3 py-1.5 text-xs font-medium hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)] transition-colors whitespace-nowrap shrink-0"
-            >
-              <ArrowUpRight size={13} aria-hidden="true" />
-              {copy.openInTurboism}
-            </a>
-          )}
         </div>
       </div>
-      {protocolUri && protocolHintVisible && (
-        <StatusBanner
-          tone="info"
-          density="compact"
-          onDismiss={() => setProtocolHintVisible(false)}
-          dismissLabel={copy.dismissProtocolHint}
-          returnFocusRef={protocolLinkRef}
-          className="mt-3 text-[11px]"
-          actions={
-            <a
-              href={buildTurboismHomeUrl(language)}
-              target="_blank"
-              rel="noreferrer"
-              className="tb-focus-ring rounded-sm font-semibold text-[var(--tb-violet)] underline underline-offset-2 hover:text-[var(--tb-deep)]"
-            >
-              {copy.installTurboismLink}
-            </a>
-          }
-        >
-          <span>{copy.openInTurboismHint}</span>
-        </StatusBanner>
-      )}
       {likeError && (
         <StatusBanner
           tone="error"

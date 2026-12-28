@@ -272,7 +272,6 @@ test("language-provider.tsx defines localized accessibility copy keys across all
     "downloadsCountLabel",
     "likePluginLabel",
     "pluginDocumentationLabel",
-    "dismissProtocolHint",
     "dismissLikeError",
     "dismissVisibilityNotice",
   ]) {

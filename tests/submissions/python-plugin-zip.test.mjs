@@ -26,7 +26,11 @@ import {
 import publishContract from "../../lib/submissions/publish-contract.json" with { type: "json" };
 import { listEligibleRepositoryReleases } from "../../lib/submissions/github-client.mjs";
 import { extractJarReadmes } from "../../lib/catalog-v2/readme.mjs";
-import { validateAndNormalizePythonManifest } from "../../lib/catalog-v2/python-manifest.mjs";
+import {
+  MAX_PYTHON_PERMISSIONS,
+  validateAndNormalizePythonManifest,
+} from "../../lib/catalog-v2/python-manifest.mjs";
+import { PERMISSION_TAXONOMY } from "../../lib/permissions/taxonomy.mjs";
 import { ingestSubmissionManifest } from "../../scripts/catalog-v2/ingest-submission.mjs";
 import {
   MAX_ARTIFACT_SIZE,
@@ -1969,6 +1973,8 @@ test("publish-contract.json stays consistent with catalog.mjs, preflight.mjs, an
   assert.equal(python.maxUncompressedBytes, 128 * 1024 * 1024);
   assert.equal(python.maxEntries, 2048);
   assert.equal(python.maxDescriptorBytes, 64 * 1024);
+  assert.equal(python.maxPermissions, 100);
+  assert.equal(MAX_PYTHON_PERMISSIONS, python.maxPermissions);
   assert.equal(python.maxCubismVersions, 100);
   assert.equal(python.maxCompressionRatio, 100);
   assert.deepEqual(python.disallowedArchiveExtensions, [".pyc", ".pyo", ".whl", ".egg"]);
@@ -2000,6 +2006,15 @@ test("publish-contract.json stays consistent with catalog.mjs, preflight.mjs, an
     "utf8",
   );
   assert.match(astScanSource, /publishContract\.artifacts\.python\.nativeExtensionSuffixes/);
+
+  const pythonManifestSource = readFileSync(
+    new URL("../../lib/catalog-v2/python-manifest.mjs", import.meta.url),
+    "utf8",
+  );
+  assert.match(
+    pythonManifestSource,
+    /export\s+const\s+MAX_PYTHON_PERMISSIONS\s*=\s*publishContract\.artifacts\.python\.maxPermissions\b/,
+  );
 });
 
 test("Python archive normalizer returns passthrough-zip for clean root ZIP and repacked-zip for wrapped ZIP or directory", async () => {
@@ -2542,5 +2557,60 @@ test("Python manifest validation accepts newly added canonical permissions and r
         issue.message.includes("turboism.cubism.model.raed"),
     ),
     JSON.stringify(v5Invalid.issues),
+  );
+});
+
+test("validateAndNormalizePythonManifest allows 65, 70, and 100 permissions and rejects 101", () => {
+  const knownIds = Object.keys(PERMISSION_TAXONOMY);
+  assert.ok(knownIds.length > 0);
+  const makePermissions = (count) =>
+    Array.from({ length: count }, (_, idx) => ({
+      id: knownIds[idx % knownIds.length],
+      scope: "application",
+      reason: `Needed capability #${idx + 1}.`,
+    }));
+
+  const options = {
+    categories: ["workflow"],
+    permissionScopes: ["application", "user", "project"],
+  };
+  const baseDescriptor = {
+    format: "turboism.plugin.meta",
+    schemaVersion: 5,
+    id: "com.example.py-perms-limit",
+    name: "Py Perms Limit",
+    version: "1.0.0",
+    description: "Tests Python manifest permission count boundaries.",
+    language: "python",
+    entry: "main.py",
+    category: "workflow",
+    turboismApi: "[0.70.19,)",
+  };
+
+  for (const count of [65, 70, 100]) {
+    const result = validateAndNormalizePythonManifest(
+      { ...baseDescriptor, permissions: makePermissions(count) },
+      options,
+    );
+    assert.deepEqual(
+      result.issues,
+      [],
+      `Expected ${count} permissions to pass, got: ${JSON.stringify(result.issues)}`,
+    );
+    assert.equal(result.normalized.permissions.length, count);
+  }
+
+  const overLimit = validateAndNormalizePythonManifest(
+    { ...baseDescriptor, permissions: makePermissions(101) },
+    options,
+  );
+  assert.ok(
+    overLimit.issues.some(
+      (issue) =>
+        issue.path === "descriptor.permissions" &&
+        issue.message ===
+          `permissions must be an array of at most ${MAX_PYTHON_PERMISSIONS} entries`,
+    ),
+    JSON.stringify(overLimit.issues),
   );
 });

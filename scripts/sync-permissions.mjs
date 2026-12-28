@@ -15,10 +15,10 @@
  *   node scripts/sync-permissions.mjs --write --upstream ../Turboism
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { CANONICAL_PERMISSION_IDS } from "../lib/permissions/taxonomy.mjs";
+import { CANONICAL_PERMISSION_IDS, classifyPermission } from "../lib/permissions/taxonomy.mjs";
 
 export const UPSTREAM_RELATIVE_PATH =
   "sdk/src/main/resources/dev/turboism/sdk/permission/permission-ids.txt";
@@ -206,6 +206,167 @@ export function verifyPermissionContract({
   return { ok: errors.length === 0, errors };
 }
 
+/**
+ * Builds a structured drift summary comparing previous snapshot, target vocabulary,
+ * taxonomy, and four-language localized titles.
+ *
+ * @param {{
+ *   beforeSnapshotIds: readonly string[],
+ *   targetIds: readonly string[],
+ *   taxonomyIds: readonly string[],
+ *   localeTitlesByLocale: Record<string, Map<string, string>>,
+ *   upstreamSource?: string | null,
+ *   report?: { ok: boolean, errors: string[] },
+ * }} params
+ */
+export function buildPermissionDriftSummary({
+  beforeSnapshotIds,
+  targetIds,
+  taxonomyIds,
+  localeTitlesByLocale,
+  upstreamSource = null,
+  report = null,
+}) {
+  const snapshotDiff = diffIdSets(targetIds, beforeSnapshotIds);
+  const taxonomyDiff = diffIdSets(targetIds, taxonomyIds);
+  const missingInTitles = {};
+  const extraInTitles = {};
+  const emptyTitles = {};
+
+  for (const locale of REQUIRED_LOCALES) {
+    const titleMap = localeTitlesByLocale[locale];
+    if (!titleMap) {
+      missingInTitles[locale] = [...targetIds];
+      extraInTitles[locale] = [];
+      emptyTitles[locale] = [];
+      continue;
+    }
+    const localeIds = [...titleMap.keys()];
+    const localeDiff = diffIdSets(targetIds, localeIds);
+    missingInTitles[locale] = localeDiff.missing;
+    extraInTitles[locale] = localeDiff.extra;
+    emptyTitles[locale] = targetIds.filter((id) => titleMap.has(id) && titleMap.get(id) === "");
+  }
+
+  const hasSnapshotChanges = snapshotDiff.missing.length > 0 || snapshotDiff.extra.length > 0;
+  const hasTaxonomyGaps = taxonomyDiff.missing.length > 0 || taxonomyDiff.extra.length > 0;
+  const hasTitleGaps = REQUIRED_LOCALES.some(
+    (locale) =>
+      missingInTitles[locale].length > 0 ||
+      extraInTitles[locale].length > 0 ||
+      emptyTitles[locale].length > 0,
+  );
+
+  const filesToUpdate = [];
+  if (hasSnapshotChanges) filesToUpdate.push("lib/permissions/permission-ids.txt");
+  if (hasTaxonomyGaps) filesToUpdate.push("lib/permissions/taxonomy.mjs");
+  if (hasTitleGaps) filesToUpdate.push("lib/permissions/titles.mjs");
+  if (hasSnapshotChanges) {
+    filesToUpdate.push("tests/catalog-v2/openapi.test.mjs");
+    filesToUpdate.push("tests/permissions-taxonomy.test.mjs");
+  }
+
+  const addedDetails = snapshotDiff.missing.map((id) => {
+    const classification = classifyPermission(id);
+    return {
+      id,
+      suggestedRiskTier: classification.riskTier,
+      suggestedNamespaceKey: classification.namespaceKey,
+    };
+  });
+
+  const contractOk = report ? report.ok : !hasSnapshotChanges && !hasTaxonomyGaps && !hasTitleGaps;
+
+  return {
+    hasDrift: !contractOk || hasSnapshotChanges,
+    upstreamSource,
+    previousSnapshotCount: beforeSnapshotIds.length,
+    targetCount: targetIds.length,
+    added: snapshotDiff.missing,
+    addedDetails,
+    removed: snapshotDiff.extra,
+    missingInTaxonomy: taxonomyDiff.missing,
+    extraInTaxonomy: taxonomyDiff.extra,
+    missingInTitles,
+    extraInTitles,
+    emptyTitles,
+    filesToUpdate,
+    errors: report ? [...report.errors] : [],
+  };
+}
+
+/**
+ * Renders a Markdown summary suitable for automated draft PR descriptions.
+ *
+ * @param {ReturnType<typeof buildPermissionDriftSummary>} summary
+ * @returns {string}
+ */
+export function renderDriftSummaryMarkdown(summary) {
+  const lines = ["## Upstream SDK Permission Vocabulary Sync", ""];
+
+  if (!summary.hasDrift) {
+    lines.push(
+      `No permission contract drift detected (${summary.targetCount} canonical permissions aligned across snapshot, taxonomy, and 4 locales).`,
+    );
+    return lines.join("\n");
+  }
+
+  lines.push(
+    `Canonical permission count: **${summary.previousSnapshotCount} -> ${summary.targetCount}**`,
+  );
+  if (summary.upstreamSource) {
+    lines.push(`Upstream source: \`${summary.upstreamSource}\``);
+  }
+  lines.push("");
+
+  if (summary.addedDetails.length > 0) {
+    lines.push(`### Added permissions (${summary.addedDetails.length})`);
+    for (const item of summary.addedDetails) {
+      lines.push(
+        `- \`${item.id}\` (suggested tier: \`${item.suggestedRiskTier}\`, namespace: \`${item.suggestedNamespaceKey}\`)`,
+      );
+    }
+    lines.push("");
+  }
+
+  if (summary.removed.length > 0) {
+    lines.push(`### Removed permissions (${summary.removed.length})`);
+    for (const id of summary.removed) {
+      lines.push(`- \`${id}\``);
+    }
+    lines.push("");
+  }
+
+  if (summary.filesToUpdate.length > 0) {
+    lines.push("### Files requiring maintainer review/updates");
+    for (const file of summary.filesToUpdate) {
+      lines.push(`- \`${file}\``);
+    }
+    lines.push("");
+  }
+
+  lines.push("### Review checklist");
+  lines.push(
+    "- [ ] Verify risk tier and namespace entries in `lib/permissions/taxonomy.mjs` for all added/removed permissions",
+  );
+  lines.push(
+    "- [ ] Add/update `ko`, `en`, `zh`, and `ja` human-readable titles in `lib/permissions/titles.mjs`",
+  );
+  lines.push(
+    "- [ ] Update permission count & validation tests in `tests/catalog-v2/openapi.test.mjs` and `tests/permissions-taxonomy.test.mjs`",
+  );
+  lines.push("- [ ] Run `npm run check:permissions` and `npm run release:check`");
+  lines.push("- [ ] Mark this draft PR ready for review and merge");
+
+  return lines.join("\n");
+}
+
+function writeTextEnsuringDir(filePath, content) {
+  const resolved = path.resolve(filePath);
+  mkdirSync(path.dirname(resolved), { recursive: true });
+  writeFileSync(resolved, content, "utf8");
+}
+
 function readUpstreamText({ upstreamPath, upstreamRef, upstreamRepo }) {
   if (upstreamRef) {
     const repoDir = path.resolve(upstreamRepo || "../Turboism");
@@ -245,6 +406,8 @@ function parseCliArgs(argv) {
     upstreamRepo: null,
     snapshotPath: null,
     titlesPath: null,
+    summaryJsonPath: null,
+    summaryMdPath: null,
   };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -262,6 +425,10 @@ function parseCliArgs(argv) {
       opts.snapshotPath = argv[++i];
     } else if (arg === "--titles" && argv[i + 1]) {
       opts.titlesPath = argv[++i];
+    } else if (arg === "--summary-json" && argv[i + 1]) {
+      opts.summaryJsonPath = argv[++i];
+    } else if (arg === "--summary-md" && argv[i + 1]) {
+      opts.summaryMdPath = argv[++i];
     } else if (arg === "--help" || arg === "-h") {
       console.log(
         [
@@ -275,6 +442,8 @@ function parseCliArgs(argv) {
           "  --upstream-repo <path>        Upstream Turboism repo directory (default: ../Turboism)",
           "  --snapshot <path>             Override local permission-ids.txt snapshot path",
           "  --titles <path>               Override lib/permissions/titles.mjs path",
+          "  --summary-json <path>         Write structured JSON drift summary to path",
+          "  --summary-md <path>           Write Markdown PR drift summary to path",
         ].join("\n"),
       );
       process.exit(0);
@@ -295,6 +464,10 @@ function main() {
   const titlesPath = path.resolve(
     opts.titlesPath || path.join(repoRoot, "lib/permissions/titles.mjs"),
   );
+
+  const beforeSnapshotIds = existsSync(snapshotPath)
+    ? parsePermissionIdsText(readFileSync(snapshotPath, "utf8"), snapshotPath)
+    : [];
 
   let upstreamIds = null;
   const upstream = readUpstreamText(opts);
@@ -319,6 +492,31 @@ function main() {
     localeTitlesByLocale,
     upstreamIds,
   });
+
+  const summary = buildPermissionDriftSummary({
+    beforeSnapshotIds,
+    targetIds: upstreamIds || snapshotIds,
+    taxonomyIds: CANONICAL_PERMISSION_IDS,
+    localeTitlesByLocale,
+    upstreamSource: upstream ? upstream.label : null,
+    report,
+  });
+
+  if (opts.summaryJsonPath) {
+    writeTextEnsuringDir(opts.summaryJsonPath, `${JSON.stringify(summary, null, 2)}\n`);
+  }
+  if (opts.summaryMdPath) {
+    writeTextEnsuringDir(opts.summaryMdPath, `${renderDriftSummaryMarkdown(summary)}\n`);
+  }
+
+  if (opts.write && (summary.added.length > 0 || summary.removed.length > 0)) {
+    if (summary.added.length > 0) {
+      console.log(`Added (${summary.added.length}): ${summary.added.join(", ")}`);
+    }
+    if (summary.removed.length > 0) {
+      console.log(`Removed (${summary.removed.length}): ${summary.removed.join(", ")}`);
+    }
+  }
 
   if (!report.ok) {
     console.error("Permission contract drift detected:");

@@ -30,6 +30,7 @@ import { validateAndNormalizePythonManifest } from "../../lib/catalog-v2/python-
 import { ingestSubmissionManifest } from "../../scripts/catalog-v2/ingest-submission.mjs";
 import {
   MAX_ARTIFACT_SIZE,
+  MAX_CUBISM_VERSIONS,
   MAX_DESCRIPTOR_BYTES,
   MAX_JAR_ENTRIES,
   bindReleaseToDescriptor,
@@ -1969,11 +1970,12 @@ test("publish-contract.json stays consistent with catalog.mjs, preflight.mjs, an
   assert.equal(python.maxUncompressedBytes, 128 * 1024 * 1024);
   assert.equal(python.maxEntries, 2048);
   assert.equal(python.maxDescriptorBytes, 64 * 1024);
-  assert.equal(python.maxCubismVersions, 100);
+  assert.equal(python.maxCubismVersions, 256);
+  assert.equal(MAX_CUBISM_VERSIONS, python.maxCubismVersions);
   assert.equal(python.maxCompressionRatio, 100);
   assert.deepEqual(python.disallowedArchiveExtensions, [".pyc", ".pyo", ".whl", ".egg"]);
   assert.deepEqual(python.nativeExtensionSuffixes, [".so", ".pyd", ".dll", ".dylib"]);
-  assert.equal(python.cubismSidecarFallbackPath, "META-INF/turboism/cubism-versions.json");
+  assert.equal("cubismSidecarFallbackPath" in python, false);
   assert.deepEqual(python.admittedSchemaVersions, [2, 3, 4, 5]);
   assert.deepEqual(python.allowedLanguages, ["py", "python"]);
 
@@ -1989,11 +1991,17 @@ test("publish-contract.json stays consistent with catalog.mjs, preflight.mjs, an
     preflightSource,
     /const\s+MAX_COMPRESSION_RATIO\s*=\s*PYTHON_ARTIFACT_CONTRACT\.maxCompressionRatio\b/,
   );
-  assert.match(
-    preflightSource,
-    /const\s+CUBISM_SIDECAR_ENTRY\s*=\s*PYTHON_ARTIFACT_CONTRACT\.cubismSidecarFallbackPath\b/,
-  );
+  assert.doesNotMatch(preflightSource, /cubismSidecarFallbackPath/);
   assert.match(preflightSource, /PYTHON_ARTIFACT_CONTRACT\.disallowedArchiveExtensions\.map\(/);
+
+  const normalizerSource = readFileSync(
+    new URL("../../lib/submissions/archive-normalizer.mjs", import.meta.url),
+    "utf8",
+  );
+  assert.match(
+    normalizerSource,
+    /const\s+MAX_COMPRESSION_RATIO\s*=\s*PYTHON_ARTIFACT_CONTRACT\.maxCompressionRatio\b/,
+  );
 
   const astScanSource = readFileSync(
     new URL("../../lib/submissions/python-ast-scan.mjs", import.meta.url),
@@ -2542,5 +2550,194 @@ test("Python manifest validation accepts newly added canonical permissions and r
         issue.message.includes("turboism.cubism.model.raed"),
     ),
     JSON.stringify(v5Invalid.issues),
+  );
+});
+
+test("Python preflight rejects misplaced META-INF/turboism/cubism-versions.json with migration guidance", () => {
+  const descriptor = {
+    schemaVersion: 2,
+    id: "com.example.misplaced-sidecar",
+    name: "Misplaced Sidecar Plugin",
+    version: "1.0.0",
+    description: "Tests rejection of Java-style META-INF sidecar path in Python ZIPs.",
+    language: "py",
+    entry: "main.py",
+    turboismApi: "[0.70.0,1.0.0)",
+    environment: { requiresCubism: true, ui: "swing" },
+    authors: [{ name: "Example Samples" }],
+    permissions: [],
+  };
+  const sidecar = {
+    format: "turboism.plugin-cubism-versions/v1",
+    plugin: descriptor.id,
+    supportedVersions: ["5.3.05"],
+  };
+
+  const runPreflightForZip = (zipBytes) =>
+    runSubmissionPreflight({
+      jarPathOrBytes: zipBytes,
+      slug: "misplaced-sidecar",
+      assetFileName: "misplaced-sidecar-1.0.0.zip",
+      artifactUrl:
+        "https://github.com/py-samples/misplaced-sidecar/releases/download/v1.0.0/misplaced-sidecar-1.0.0.zip",
+      releaseUrl: "https://github.com/py-samples/misplaced-sidecar/releases/tag/v1.0.0",
+      publishedAt: "2026-10-15T12:00:00Z",
+      sourceRevision: "d".repeat(40),
+      submitter: {
+        githubId: TEST_USER.githubId,
+        login: TEST_USER.login,
+        verificationReason: "repo_owner",
+      },
+      repository: {
+        id: 999155,
+        url: "https://github.com/py-samples/misplaced-sidecar",
+        releaseTag: "v1.0.0",
+      },
+      catalog: makeBaseCatalog(),
+      ownership: makeBaseOwnership(),
+    });
+
+  // 1. Root ZIP with META-INF/turboism/cubism-versions.json only -> rejected with migration hint
+  const rootMisplacedZip = makeZip([
+    { name: "plugin.json", data: JSON.stringify(descriptor) },
+    { name: "main.py", data: "def enable():\n    pass\n" },
+    { name: "META-INF/turboism/cubism-versions.json", data: JSON.stringify(sidecar) },
+  ]);
+  const rootResult = runPreflightForZip(rootMisplacedZip);
+  assert.equal(rootResult.ok, false);
+  assert.ok(
+    rootResult.errors.some(
+      (issue) =>
+        issue.path === "zip.cubismVersions" &&
+        issue.message.includes("cubism-versions.json") &&
+        issue.message.includes("META-INF/turboism/cubism-versions.json"),
+    ),
+    JSON.stringify(rootResult.errors),
+  );
+
+  // 2. Wrapped ZIP with <dir>/META-INF/turboism/cubism-versions.json only -> rejected with migration hint
+  const wrappedMisplacedZip = makeZip([
+    { name: "misplaced/plugin.json", data: JSON.stringify(descriptor) },
+    { name: "misplaced/main.py", data: "def enable():\n    pass\n" },
+    { name: "misplaced/META-INF/turboism/cubism-versions.json", data: JSON.stringify(sidecar) },
+  ]);
+  const wrappedResult = runPreflightForZip(wrappedMisplacedZip);
+  assert.equal(wrappedResult.ok, false);
+  assert.ok(
+    wrappedResult.errors.some(
+      (issue) =>
+        issue.path === "zip.cubismVersions" &&
+        issue.message.includes("misplaced/cubism-versions.json") &&
+        issue.message.includes("misplaced/META-INF/turboism/cubism-versions.json"),
+    ),
+    JSON.stringify(wrappedResult.errors),
+  );
+});
+
+test("Python preflight enforces 256 Cubism version boundary and 100:1 compression ratio cap", () => {
+  const descriptor = {
+    schemaVersion: 2,
+    id: "com.example.boundary-py",
+    name: "Boundary Python Plugin",
+    version: "1.0.0",
+    description: "Tests 256 version limit and 100:1 compression ratio limit.",
+    language: "py",
+    entry: "main.py",
+    turboismApi: "[0.70.0,1.0.0)",
+    environment: { requiresCubism: true, ui: "swing" },
+    authors: [{ name: "Example Samples" }],
+    permissions: [],
+  };
+
+  const makeVersions = (count) =>
+    Array.from(
+      { length: count },
+      (_, i) => `5.${Math.floor(i / 100)}.${String(i % 100).padStart(2, "0")}`,
+    );
+
+  const runPreflightForZip = (zipBytes) =>
+    runSubmissionPreflight({
+      jarPathOrBytes: zipBytes,
+      slug: "boundary-py",
+      assetFileName: "boundary-py-1.0.0.zip",
+      artifactUrl:
+        "https://github.com/py-samples/boundary-py/releases/download/v1.0.0/boundary-py-1.0.0.zip",
+      releaseUrl: "https://github.com/py-samples/boundary-py/releases/tag/v1.0.0",
+      publishedAt: "2026-10-15T12:00:00Z",
+      sourceRevision: "e".repeat(40),
+      submitter: {
+        githubId: TEST_USER.githubId,
+        login: TEST_USER.login,
+        verificationReason: "repo_owner",
+      },
+      repository: {
+        id: 999156,
+        url: "https://github.com/py-samples/boundary-py",
+        releaseTag: "v1.0.0",
+      },
+      catalog: makeBaseCatalog(),
+      ownership: makeBaseOwnership(),
+    });
+
+  // 1. 256 versions -> accepted
+  const sidecar256 = {
+    format: "turboism.plugin-cubism-versions/v1",
+    plugin: descriptor.id,
+    supportedVersions: makeVersions(256),
+  };
+  const ok256 = runPreflightForZip(
+    makeZip([
+      { name: "plugin.json", data: JSON.stringify(descriptor) },
+      { name: "main.py", data: "def enable():\n    pass\n" },
+      { name: "cubism-versions.json", data: JSON.stringify(sidecar256) },
+    ]),
+  );
+  assert.equal(ok256.ok, true, JSON.stringify(ok256.errors));
+  assert.equal(ok256.manifest.release.cubismVersions.length, 256);
+
+  // 2. 257 versions -> rejected
+  const sidecar257 = {
+    format: "turboism.plugin-cubism-versions/v1",
+    plugin: descriptor.id,
+    supportedVersions: makeVersions(257),
+  };
+  const bad257 = runPreflightForZip(
+    makeZip([
+      { name: "plugin.json", data: JSON.stringify(descriptor) },
+      { name: "main.py", data: "def enable():\n    pass\n" },
+      { name: "cubism-versions.json", data: JSON.stringify(sidecar257) },
+    ]),
+  );
+  assert.equal(bad257.ok, false);
+  assert.ok(
+    bad257.errors.some(
+      (issue) =>
+        issue.path === "cubismVersions.supportedVersions" && issue.message.includes("1-256"),
+    ),
+    JSON.stringify(bad257.errors),
+  );
+
+  // 3. Deflated entry exceeding 100:1 compression ratio -> rejected
+  const bombZip = makeZip(
+    [
+      { name: "plugin.json", data: JSON.stringify(descriptor) },
+      { name: "main.py", data: "def enable():\n    pass\n" },
+      {
+        name: "cubism-versions.json",
+        data: JSON.stringify({
+          format: "turboism.plugin-cubism-versions/v1",
+          plugin: descriptor.id,
+          supportedVersions: ["5.3.05"],
+        }),
+      },
+      { name: "README.md", data: "A".repeat(256 * 1024) },
+    ],
+    { deflate: true },
+  );
+  const badRatio = runPreflightForZip(bombZip);
+  assert.equal(badRatio.ok, false);
+  assert.ok(
+    badRatio.errors.some((issue) => /ratio|compression/i.test(issue.message)),
+    JSON.stringify(badRatio.errors),
   );
 });

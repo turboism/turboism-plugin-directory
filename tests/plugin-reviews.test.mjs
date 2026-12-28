@@ -645,3 +645,74 @@ test("reviews i18n defines all four locales and reviews component renders plain 
   assert.equal(componentSource.includes("sanitize-html"), false);
   assert.equal(componentSource.includes("marked"), false);
 });
+
+test("plugin-reviews-section.tsx satisfies star radiogroup keyboard navigation, validation ARIA, summary sr-only context, and contrast contracts", () => {
+  const source = readFileSync(
+    path.join(REPO_ROOT, "components/plugin-reviews-section.tsx"),
+    "utf8",
+  );
+
+  // Roving tabIndex, button refs, and keyboard navigation on star radiogroup
+  assert.match(source, /ratingButtonRefs\s*=\s*useRef<Array<HTMLButtonElement \| null>>\(\[\]\)/);
+  assert.match(source, /focusableStar\s*=\s*formRating >= 1 && formRating <= 5 \? formRating : 1/);
+  assert.match(source, /tabIndex=\{star === focusableStar \? 0 : -1\}/);
+  assert.match(source, /event\.key === "ArrowRight" \|\| event\.key === "ArrowDown"/);
+  assert.match(source, /event\.key === "ArrowLeft" \|\| event\.key === "ArrowUp"/);
+  assert.match(source, /event\.key === "Home"/);
+  assert.match(source, /event\.key === "End"/);
+  assert.match(source, /event\.preventDefault\(\)/);
+  assert.match(source, /ratingButtonRefs\.current\[nextStar - 1\]\?\.focus\(\)/);
+  assert.match(source, /onKeyDown=\{\(e\) => handleRatingKeyDown\(e, star\)\}/);
+
+  // Required validation ARIA and error banner association on radiogroup
+  assert.match(
+    source,
+    /isRatingRequiredError\s*=\s*formError === reviewsCopy\.ratingRequiredError/,
+  );
+  assert.match(
+    source,
+    /role="radiogroup"[\s\S]*?aria-required="true"[\s\S]*?aria-invalid=\{isRatingRequiredError \? "true" : undefined\}[\s\S]*?aria-describedby=\{isRatingRequiredError \? "review-form-error" : undefined\}/,
+  );
+  assert.match(source, /<StatusBanner id="review-form-error" tone="error" density="compact">/);
+  assert.match(source, /ratingButtonRefs\.current\[focusableStar - 1\]\?\.focus\(\)/);
+
+  // Interactive star SVG is hidden from assistive technology
+  assert.match(source, /<Star\s+size=\{24\}\s+aria-hidden="true"/);
+
+  // Average rating summary exposes sr-only out-of-five text when rated and hides duplicate visual number
+  assert.match(
+    source,
+    /aria-hidden=\{formattedAverage !== null \? "true" : undefined\}[\s\S]*?\{formattedAverage !== null && \([\s\S]*?<span className="sr-only">[\s\S]*?reviewsCopy\.averageOutOfFive\.replace\("\{rating\}", formattedAverage\)/,
+  );
+
+  // Contrast contracts: stars, selected histogram count, and textarea placeholders
+  const highContrastStarMatches = source.match(/fill-amber-600 text-amber-700/g) ?? [];
+  assert.equal(
+    highContrastStarMatches.length,
+    2,
+    "Expected StaticStars and interactive star buttons to use fill-amber-600 text-amber-700",
+  );
+  const mutedUnselectedStarMatches =
+    source.match(/fill-transparent text-\[var\(--tb-muted\)\]/g) ?? [];
+  assert.equal(
+    mutedUnselectedStarMatches.length,
+    2,
+    "Expected StaticStars and interactive star buttons to use fill-transparent text-[var(--tb-muted)]",
+  );
+  assert.match(
+    source,
+    /isSelected \? "text-\[var\(--tb-muted-on-soft\)\]" : "text-\[var\(--tb-muted\)\]"/,
+  );
+  const accessiblePlaceholderMatches =
+    source.match(/placeholder:text-\[var\(--tb-muted\)\](?!\/)/g) ?? [];
+  assert.equal(
+    accessiblePlaceholderMatches.length,
+    2,
+    "Expected both review and maintainer reply textareas to use placeholder:text-[var(--tb-muted)]",
+  );
+
+  // Guard against low-contrast regressions
+  assert.doesNotMatch(source, /fill-amber-400 text-amber-500/);
+  assert.doesNotMatch(source, /text-slate-300/);
+  assert.doesNotMatch(source, /placeholder:text-\[var\(--tb-muted\)\]\/70/);
+});

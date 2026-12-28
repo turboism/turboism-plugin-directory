@@ -14,7 +14,7 @@ import {
   Trash2,
   User,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DiscordIcon, GitHubIcon, GoogleIcon } from "@/components/auth-provider-icons";
 import { useLanguage } from "@/components/language-provider";
 import { usePublisherAuthSession } from "@/components/use-publisher-auth-session";
@@ -66,7 +66,9 @@ function StaticStars({ rating, size = 14 }: { rating: number; size?: number }) {
           key={star}
           size={size}
           className={
-            star <= rounded ? "fill-amber-400 text-amber-500" : "fill-transparent text-slate-300"
+            star <= rounded
+              ? "fill-amber-600 text-amber-700"
+              : "fill-transparent text-[var(--tb-muted)]"
           }
         />
       ))}
@@ -137,6 +139,37 @@ export function PluginReviewsSection({
   const [deleting, setDeleting] = useState(false);
   const [formNotice, setFormNotice] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
+  const ratingButtonRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const focusableStar = formRating >= 1 && formRating <= 5 ? formRating : 1;
+  const isRatingRequiredError = formError === reviewsCopy.ratingRequiredError;
+
+  const handleSelectRating = useCallback(
+    (nextRating: number) => {
+      setFormRating(nextRating);
+      setFormError((prev) => (prev === reviewsCopy.ratingRequiredError ? null : prev));
+    },
+    [reviewsCopy.ratingRequiredError],
+  );
+
+  const handleRatingKeyDown = useCallback(
+    (event: React.KeyboardEvent<HTMLButtonElement>, currentStar: number) => {
+      let nextStar: number | null = null;
+      if (event.key === "ArrowRight" || event.key === "ArrowDown") {
+        nextStar = currentStar === 5 ? 1 : currentStar + 1;
+      } else if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
+        nextStar = currentStar === 1 ? 5 : currentStar - 1;
+      } else if (event.key === "Home") {
+        nextStar = 1;
+      } else if (event.key === "End") {
+        nextStar = 5;
+      }
+      if (nextStar === null) return;
+      event.preventDefault();
+      handleSelectRating(nextStar);
+      ratingButtonRefs.current[nextStar - 1]?.focus();
+    },
+    [handleSelectRating],
+  );
 
   // Maintainer reply editor state
   const [replyingReviewId, setReplyingReviewId] = useState<string | null>(null);
@@ -239,6 +272,7 @@ export function PluginReviewsSection({
       setFormNotice(null);
       if (formRating < 1 || formRating > 5) {
         setFormError(reviewsCopy.ratingRequiredError);
+        ratingButtonRefs.current[focusableStar - 1]?.focus();
         return;
       }
       setSubmitting(true);
@@ -281,6 +315,7 @@ export function PluginReviewsSection({
       plugin.latestVersion,
       onMetricsChange,
       reviewsCopy,
+      focusableStar,
     ],
   );
 
@@ -377,6 +412,10 @@ export function PluginReviewsSection({
   const returnPath = `${pathname.startsWith("/") ? pathname : `/${pathname}`}#plugin-reviews`;
   const isAuthenticated = Boolean(session?.authenticated && session.user);
   const devMockEnabled = Boolean(session?.capabilities?.devMockEnabled);
+  const formattedAverage =
+    summary.ratingCount > 0 && summary.ratingAverage !== null
+      ? formatRatingAverage(summary.ratingAverage)
+      : null;
 
   return (
     <section
@@ -400,11 +439,17 @@ export function PluginReviewsSection({
       {/* Rating Summary + Star Distribution */}
       <div className="mb-8 grid grid-cols-1 md:grid-cols-12 gap-6 rounded-2xl border border-[var(--tb-border)] bg-white p-6">
         <div className="md:col-span-4 flex flex-col justify-center items-start md:items-center md:border-r md:border-[var(--tb-border)] md:pr-6">
-          <div className="text-4xl font-bold font-mono text-[var(--tb-ink)]">
-            {summary.ratingCount > 0 && summary.ratingAverage !== null
-              ? formatRatingAverage(summary.ratingAverage)
-              : "—"}
+          <div
+            className="text-4xl font-bold font-mono text-[var(--tb-ink)]"
+            aria-hidden={formattedAverage !== null ? "true" : undefined}
+          >
+            {formattedAverage ?? "—"}
           </div>
+          {formattedAverage !== null && (
+            <span className="sr-only">
+              {reviewsCopy.averageOutOfFive.replace("{rating}", formattedAverage)}
+            </span>
+          )}
           <div className="mt-2">
             <StaticStars rating={summary.ratingAverage ?? 0} size={18} />
           </div>
@@ -444,7 +489,11 @@ export function PluginReviewsSection({
                     style={{ width: `${pct}%` }}
                   />
                 </span>
-                <span className="w-10 shrink-0 text-right font-mono text-xs text-[var(--tb-muted)]">
+                <span
+                  className={`w-10 shrink-0 text-right font-mono text-xs ${
+                    isSelected ? "text-[var(--tb-muted-on-soft)]" : "text-[var(--tb-muted)]"
+                  }`}
+                >
                   {count}
                 </span>
               </button>
@@ -475,6 +524,9 @@ export function PluginReviewsSection({
               <div
                 role="radiogroup"
                 aria-label={reviewsCopy.ratingFieldLabel}
+                aria-required="true"
+                aria-invalid={isRatingRequiredError ? "true" : undefined}
+                aria-describedby={isRatingRequiredError ? "review-form-error" : undefined}
                 className="inline-flex items-center gap-1"
               >
                 {[1, 2, 3, 4, 5].map((star) => {
@@ -482,21 +534,27 @@ export function PluginReviewsSection({
                   return (
                     <button
                       key={star}
+                      ref={(el) => {
+                        ratingButtonRefs.current[star - 1] = el;
+                      }}
                       type="button"
                       role="radio"
                       aria-checked={formRating === star}
                       aria-label={reviewsCopy.selectStarLabel.replace("{star}", String(star))}
-                      onClick={() => setFormRating(star)}
+                      tabIndex={star === focusableStar ? 0 : -1}
+                      onClick={() => handleSelectRating(star)}
+                      onKeyDown={(e) => handleRatingKeyDown(e, star)}
                       onMouseEnter={() => setHoverRating(star)}
                       onMouseLeave={() => setHoverRating(0)}
                       className="tb-focus-ring rounded-md p-1 transition-transform hover:scale-110 cursor-pointer"
                     >
                       <Star
                         size={24}
+                        aria-hidden="true"
                         className={
                           active
-                            ? "fill-amber-400 text-amber-500"
-                            : "fill-transparent text-slate-300"
+                            ? "fill-amber-600 text-amber-700"
+                            : "fill-transparent text-[var(--tb-muted)]"
                         }
                       />
                     </button>
@@ -585,12 +643,12 @@ export function PluginReviewsSection({
                 value={formBody}
                 onChange={(e) => setFormBody(e.target.value)}
                 placeholder={reviewsCopy.reviewBodyPlaceholder}
-                className="tb-focus-ring w-full rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] px-3.5 py-2.5 text-sm text-[var(--tb-ink)] placeholder:text-[var(--tb-muted)]/70"
+                className="tb-focus-ring w-full rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] px-3.5 py-2.5 text-sm text-[var(--tb-ink)] placeholder:text-[var(--tb-muted)]"
               />
             </div>
 
             {formError && (
-              <StatusBanner tone="error" density="compact">
+              <StatusBanner id="review-form-error" tone="error" density="compact">
                 <span>{formError}</span>
               </StatusBanner>
             )}
@@ -973,7 +1031,7 @@ export function PluginReviewsSection({
                       value={replyDraft}
                       onChange={(e) => setReplyDraft(e.target.value)}
                       placeholder={reviewsCopy.replyPlaceholder}
-                      className="tb-focus-ring w-full rounded-xl border border-[var(--tb-border)] bg-white px-3 py-2 text-sm text-[var(--tb-ink)]"
+                      className="tb-focus-ring w-full rounded-xl border border-[var(--tb-border)] bg-white px-3 py-2 text-sm text-[var(--tb-ink)] placeholder:text-[var(--tb-muted)]"
                     />
                     <div className="flex flex-wrap items-center gap-2">
                       <button

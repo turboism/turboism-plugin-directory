@@ -100,10 +100,16 @@ export function verifySession(
   options?: VerifyTokenOptions,
 ): VerifySessionResult;
 export function isDevMockAuthEnabled(env?: Record<string, string | undefined>): boolean;
+export type VerifySameOriginResult = { ok: true; origin: string } | { ok: false; error: string };
+
 export function resolvePublicOrigin(
   requestOrHeaders?: HeaderSource,
   env?: Record<string, string | undefined>,
 ): string;
+export function verifySameOriginMutation(
+  request: Request,
+  env?: Record<string, string | undefined>,
+): VerifySameOriginResult;
 export function sanitizeReturnTo(input: unknown): string;
 export function serializeAuthCookie(
   name: string,

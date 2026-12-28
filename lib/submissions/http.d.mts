@@ -10,12 +10,8 @@ export interface SubmissionRouteOptions {
   scheduleAfter?: ((task: () => Promise<void>) => void) | null;
 }
 
-export type VerifySameOriginResult = { ok: true; origin: string } | { ok: false; error: string };
-
-export function verifySameOriginMutation(
-  request: Request,
-  env?: Record<string, string | undefined>,
-): VerifySameOriginResult;
+export { verifySameOriginMutation } from "../auth/session.d.mts";
+export type { VerifySameOriginResult } from "../auth/session.d.mts";
 
 export function handleAuthGitHubLogin(
   request: Request,

@@ -49,9 +49,22 @@ function buildSessionCookie(payload, secret = TEST_SESSION_SECRET) {
   return `${SESSION_COOKIE_NAME}=${token}`;
 }
 
-function makeRequest(url, { method = "GET", cookie = "", headers = {}, body } = {}) {
+const TEST_PUBLIC_ORIGIN = "https://turboism.dev";
+
+function makeRequest(
+  url,
+  { method = "GET", cookie = "", headers = {}, body, origin = undefined } = {},
+) {
   const reqHeaders = new Headers(headers);
   if (cookie) reqHeaders.set("cookie", cookie);
+  const isMutation = method !== "GET" && method !== "HEAD" && method !== "OPTIONS";
+  if (origin === null) {
+    reqHeaders.delete("origin");
+  } else if (typeof origin === "string") {
+    reqHeaders.set("origin", origin);
+  } else if (isMutation && !reqHeaders.has("origin")) {
+    reqHeaders.set("origin", TEST_PUBLIC_ORIGIN);
+  }
   if (body !== undefined && !reqHeaders.has("content-type")) {
     reqHeaders.set("content-type", "application/json");
   }
@@ -592,6 +605,277 @@ test("HTTP review endpoints enforce OAuth auth, validation, rate limits, maintai
   const delOwnJson = await delOwn.json();
   assert.equal(delOwnJson.deleted, true);
   assert.equal(delOwnJson.summary.ratingCount, 1);
+});
+
+test("HTTP review and reply write endpoints enforce same-origin, application/json Content-Type, and split CORS headers", async () => {
+  resetMemoryMetricsForTest();
+  resetMemoryReviewsForTest();
+  resetReviewRateLimitForTest();
+
+  const env = {
+    AUTH_SESSION_SECRET: TEST_SESSION_SECRET,
+    PUBLIC_APP_ORIGIN: TEST_PUBLIC_ORIGIN,
+    OFFICIAL_PLUGIN_MAINTAINER_LOGINS: "turboism-core",
+  };
+  const officialPlugin = { id: "dev.turboism.plugin.acp", trust: "official" };
+  const lookupPlugin = async (id) => (id === officialPlugin.id ? officialPlugin : null);
+
+  const userCookie = buildSessionCookie({
+    githubId: 701,
+    login: "reviewer",
+    name: "Reviewer",
+    provider: "github",
+  });
+  const maintainerCookie = buildSessionCookie({
+    githubId: 9001,
+    login: "turboism-core",
+    name: "Turboism Core",
+    provider: "github",
+  });
+
+  // 1. OPTIONS and GET expose read-only wildcard CORS headers (GET, OPTIONS only; no write methods)
+  const optRes = handleReviewsOptions();
+  assert.equal(optRes.status, 204);
+  assert.equal(optRes.headers.get("access-control-allow-origin"), "*");
+  assert.equal(optRes.headers.get("access-control-allow-methods"), "GET, OPTIONS");
+  assert.equal(optRes.headers.get("x-content-type-options"), "nosniff");
+
+  // Public GET without Origin succeeds with wildcard read CORS headers
+  const initialGet = await handleGetPluginReviews(
+    makeRequest(`https://turboism.dev/plugins/api/v2/reviews?pluginId=${officialPlugin.id}`),
+    { env, lookupPlugin },
+  );
+  assert.equal(initialGet.status, 200);
+  assert.equal(initialGet.headers.get("access-control-allow-origin"), "*");
+  assert.equal(initialGet.headers.get("access-control-allow-methods"), "GET, OPTIONS");
+  assert.equal((await initialGet.json()).reviews.length, 0);
+
+  // 2. Reject cross-origin, missing Origin, Origin: null, and Sec-Fetch-Site: cross-site on POST/PUT review
+  const reviewPayload = {
+    pluginId: officialPlugin.id,
+    rating: 5,
+    pluginVersion: "0.67.0",
+    body: "csrf-probe-marker",
+  };
+  const rejectedOriginCases = [
+    {
+      label: "cross-origin subdomain with same-site and text/plain",
+      headers: {
+        Origin: "https://sub.turboism.dev",
+        "Sec-Fetch-Site": "same-site",
+        "Content-Type": "text/plain",
+      },
+      origin: "https://sub.turboism.dev",
+    },
+    {
+      label: "missing Origin",
+      headers: { "Content-Type": "application/json" },
+      origin: null,
+    },
+    {
+      label: "Origin: null",
+      headers: { Origin: "null", "Content-Type": "application/json" },
+      origin: "null",
+    },
+    {
+      label: "Sec-Fetch-Site: cross-site with matching Origin",
+      headers: {
+        Origin: TEST_PUBLIC_ORIGIN,
+        "Sec-Fetch-Site": "cross-site",
+        "Content-Type": "application/json",
+      },
+      origin: TEST_PUBLIC_ORIGIN,
+    },
+  ];
+
+  for (const method of ["POST", "PUT"]) {
+    for (const tc of rejectedOriginCases) {
+      const res = await handleUpsertPluginReview(
+        makeRequest("https://turboism.dev/plugins/api/v2/reviews", {
+          method,
+          cookie: userCookie,
+          headers: tc.headers,
+          origin: tc.origin,
+          body: JSON.stringify(reviewPayload),
+        }),
+        { env, lookupPlugin },
+      );
+      assert.equal(res.status, 403, `${method} review should reject ${tc.label}`);
+      assert.equal((await res.json()).error.code, "cross_origin_rejected");
+      assert.equal(res.headers.get("access-control-allow-origin"), null);
+      assert.equal(res.headers.get("access-control-allow-methods"), null);
+      assert.equal(res.headers.get("x-content-type-options"), "nosniff");
+    }
+  }
+
+  // 3. Reject same-origin POST/PUT with Content-Type: text/plain (415 unsupported_media_type)
+  for (const method of ["POST", "PUT"]) {
+    const res = await handleUpsertPluginReview(
+      makeRequest("https://turboism.dev/plugins/api/v2/reviews", {
+        method,
+        cookie: userCookie,
+        headers: { "Content-Type": "text/plain" },
+        body: JSON.stringify(reviewPayload),
+      }),
+      { env, lookupPlugin },
+    );
+    assert.equal(res.status, 415);
+    assert.equal((await res.json()).error.code, "unsupported_media_type");
+    assert.equal(res.headers.get("access-control-allow-origin"), null);
+  }
+
+  // Confirm none of the rejected requests persisted any review
+  const afterRejectedWrites = await handleGetPluginReviews(
+    makeRequest(`https://turboism.dev/plugins/api/v2/reviews?pluginId=${officialPlugin.id}`),
+    { env, lookupPlugin },
+  );
+  assert.equal((await afterRejectedWrites.json()).reviews.length, 0);
+
+  // 4. Same-origin POST with application/json; charset=utf-8 succeeds without wildcard CORS headers
+  const createdRes = await handleUpsertPluginReview(
+    makeRequest("https://turboism.dev/plugins/api/v2/reviews", {
+      method: "POST",
+      cookie: userCookie,
+      headers: { "Content-Type": "application/json; charset=utf-8" },
+      body: JSON.stringify(reviewPayload),
+    }),
+    { env, lookupPlugin },
+  );
+  assert.equal(createdRes.status, 200);
+  assert.equal(createdRes.headers.get("access-control-allow-origin"), null);
+  assert.equal(createdRes.headers.get("access-control-allow-methods"), null);
+  assert.equal(createdRes.headers.get("x-content-type-options"), "nosniff");
+  const { review } = await createdRes.json();
+
+  // 5. Maintainer reply POST/PUT rejects cross-origin, missing/null Origin, and text/plain
+  const replyPayload = {
+    pluginId: officialPlugin.id,
+    reviewId: review.reviewId,
+    body: "Official response",
+  };
+  for (const tc of rejectedOriginCases) {
+    const res = await handleUpsertPluginReviewReply(
+      makeRequest("https://turboism.dev/plugins/api/v2/reviews/reply", {
+        method: "POST",
+        cookie: maintainerCookie,
+        headers: tc.headers,
+        origin: tc.origin,
+        body: JSON.stringify(replyPayload),
+      }),
+      { env, lookupPlugin },
+    );
+    assert.equal(res.status, 403, `POST reply should reject ${tc.label}`);
+    assert.equal((await res.json()).error.code, "cross_origin_rejected");
+    assert.equal(res.headers.get("access-control-allow-origin"), null);
+  }
+
+  const replyTextPlain = await handleUpsertPluginReviewReply(
+    makeRequest("https://turboism.dev/plugins/api/v2/reviews/reply", {
+      method: "PUT",
+      cookie: maintainerCookie,
+      headers: { "Content-Type": "text/plain" },
+      body: JSON.stringify(replyPayload),
+    }),
+    { env, lookupPlugin },
+  );
+  assert.equal(replyTextPlain.status, 415);
+  assert.equal((await replyTextPlain.json()).error.code, "unsupported_media_type");
+
+  // Same-origin maintainer reply with application/json succeeds
+  const replyCreated = await handleUpsertPluginReviewReply(
+    makeRequest("https://turboism.dev/plugins/api/v2/reviews/reply", {
+      method: "POST",
+      cookie: maintainerCookie,
+      headers: { "Content-Type": "application/json; charset=utf-8" },
+      body: JSON.stringify(replyPayload),
+    }),
+    { env, lookupPlugin },
+  );
+  assert.equal(replyCreated.status, 200);
+  assert.equal(replyCreated.headers.get("access-control-allow-origin"), null);
+
+  // 6. DELETE reply rejects cross-origin/missing Origin (403) and text/plain body (415)
+  for (const tc of rejectedOriginCases) {
+    const res = await handleDeletePluginReviewReply(
+      makeRequest(
+        `https://turboism.dev/plugins/api/v2/reviews/reply?pluginId=${officialPlugin.id}&reviewId=${review.reviewId}`,
+        {
+          method: "DELETE",
+          cookie: maintainerCookie,
+          headers: tc.headers,
+          origin: tc.origin,
+        },
+      ),
+      { env, lookupPlugin },
+    );
+    assert.equal(res.status, 403, `DELETE reply should reject ${tc.label}`);
+    assert.equal((await res.json()).error.code, "cross_origin_rejected");
+  }
+
+  const delReplyTextPlain = await handleDeletePluginReviewReply(
+    makeRequest("https://turboism.dev/plugins/api/v2/reviews/reply", {
+      method: "DELETE",
+      cookie: maintainerCookie,
+      headers: { "Content-Type": "text/plain" },
+      body: JSON.stringify({ pluginId: officialPlugin.id, reviewId: review.reviewId }),
+    }),
+    { env, lookupPlugin },
+  );
+  assert.equal(delReplyTextPlain.status, 415);
+  assert.equal((await delReplyTextPlain.json()).error.code, "unsupported_media_type");
+
+  // Same-origin DELETE reply via query params (no Content-Type, no body) succeeds
+  const delReplyQuery = await handleDeletePluginReviewReply(
+    makeRequest(
+      `https://turboism.dev/plugins/api/v2/reviews/reply?pluginId=${officialPlugin.id}&reviewId=${review.reviewId}`,
+      { method: "DELETE", cookie: maintainerCookie },
+    ),
+    { env, lookupPlugin },
+  );
+  assert.equal(delReplyQuery.status, 200);
+  assert.equal(delReplyQuery.headers.get("access-control-allow-origin"), null);
+  assert.equal((await delReplyQuery.json()).deleted, true);
+
+  // 7. DELETE review rejects cross-origin/missing Origin (403) and text/plain body (415)
+  for (const tc of rejectedOriginCases) {
+    const res = await handleDeletePluginReview(
+      makeRequest(`https://turboism.dev/plugins/api/v2/reviews?pluginId=${officialPlugin.id}`, {
+        method: "DELETE",
+        cookie: userCookie,
+        headers: tc.headers,
+        origin: tc.origin,
+      }),
+      { env, lookupPlugin },
+    );
+    assert.equal(res.status, 403, `DELETE review should reject ${tc.label}`);
+    assert.equal((await res.json()).error.code, "cross_origin_rejected");
+  }
+
+  const delReviewTextPlain = await handleDeletePluginReview(
+    makeRequest("https://turboism.dev/plugins/api/v2/reviews", {
+      method: "DELETE",
+      cookie: userCookie,
+      headers: { "Content-Type": "text/plain" },
+      body: JSON.stringify({ pluginId: officialPlugin.id }),
+    }),
+    { env, lookupPlugin },
+  );
+  assert.equal(delReviewTextPlain.status, 415);
+  assert.equal((await delReviewTextPlain.json()).error.code, "unsupported_media_type");
+
+  // Same-origin DELETE review via JSON body succeeds
+  const delReviewBody = await handleDeletePluginReview(
+    makeRequest("https://turboism.dev/plugins/api/v2/reviews", {
+      method: "DELETE",
+      cookie: userCookie,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ pluginId: officialPlugin.id }),
+    }),
+    { env, lookupPlugin },
+  );
+  assert.equal(delReviewBody.status, 200);
+  assert.equal(delReviewBody.headers.get("access-control-allow-origin"), null);
+  assert.equal((await delReviewBody.json()).deleted, true);
 });
 
 test("sortPlugins supports rating-desc and rating-asc with unrated plugins stably placed last", () => {

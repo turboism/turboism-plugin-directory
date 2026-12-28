@@ -49,10 +49,12 @@ export interface ReadBoundedJsonBodyOptions {
   tooLargeStatus?: number;
   tooLargeErrorMessage?: string;
   emptyErrorMessage?: string;
+  requireJsonContentType?: boolean;
 }
 
 export type BoundedJsonBodyResult =
-  { ok: true; body: Record<string, unknown> } | { ok: false; status: number; error: string };
+  | { ok: true; body: Record<string, unknown> }
+  | { ok: false; status: number; code?: string; error: string };
 
 export function readBoundedJsonBody(
   request: Request,

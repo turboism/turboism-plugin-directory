@@ -210,3 +210,53 @@ test("readBoundedJsonBody handles valid objects, 400/413 size limits, UTF-8 byte
     error: "Request body could not be read.",
   });
 });
+
+test("readBoundedJsonBody enforces application/json Content-Type when requireJsonContentType is true", async () => {
+  const makeTypedReq = (body, contentType) => {
+    const headers = new Headers();
+    if (contentType !== undefined) headers.set("Content-Type", contentType);
+    return new Request("https://turboism.dev/plugins/api/v2/reviews", {
+      method: "POST",
+      headers,
+      body,
+    });
+  };
+
+  for (const contentType of [
+    "application/json",
+    "application/json; charset=utf-8",
+    "APPLICATION/JSON; Charset=UTF-8",
+  ]) {
+    const res = await readBoundedJsonBody(makeTypedReq('{"ok":true}', contentType), {
+      maxBytes: 256,
+      requireJsonContentType: true,
+    });
+    assert.deepEqual(res, { ok: true, body: { ok: true } });
+  }
+
+  for (const contentType of [
+    undefined,
+    "",
+    "text/plain",
+    "text/plain; charset=utf-8",
+    "application/x-www-form-urlencoded",
+    "multipart/form-data; boundary=abc",
+  ]) {
+    const res = await readBoundedJsonBody(makeTypedReq('{"ok":true}', contentType), {
+      maxBytes: 256,
+      requireJsonContentType: true,
+    });
+    assert.deepEqual(res, {
+      ok: false,
+      status: 415,
+      code: "unsupported_media_type",
+      error: "Content-Type must be application/json.",
+    });
+  }
+
+  // Default behavior (requireJsonContentType omitted) remains backwards-compatible
+  const legacyRes = await readBoundedJsonBody(makeTypedReq('{"ok":true}', "text/plain"), {
+    maxBytes: 256,
+  });
+  assert.deepEqual(legacyRes, { ok: true, body: { ok: true } });
+});

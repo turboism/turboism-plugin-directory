@@ -864,3 +864,436 @@ test("plugin-reviews-section.tsx satisfies star radiogroup keyboard navigation, 
   assert.doesNotMatch(source, /text-slate-300/);
   assert.doesNotMatch(source, /placeholder:text-\[var\(--tb-muted\)\]\/70/);
 });
+
+function createDelayedMockSql(handler, delayMs = 20, { onQueryStart } = {}) {
+  let inFlight = 0;
+  let maxConcurrency = 0;
+  let rounds = 0;
+  const queries = [];
+
+  const mockSql = {
+    async transaction(callback) {
+      // Schema initialization runs in a transaction; skip counting DDL statements as business queries.
+      if (typeof callback === "function") {
+        await callback({
+          query: async () => [],
+        });
+      }
+      return [];
+    },
+    async query(statement, params = []) {
+      const sql = String(statement).trim();
+      onQueryStart?.(sql, params);
+      if (inFlight === 0) {
+        rounds += 1;
+      }
+      inFlight += 1;
+      if (inFlight > maxConcurrency) {
+        maxConcurrency = inFlight;
+      }
+      queries.push({ sql, params });
+      try {
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+        return await handler(sql, params);
+      } finally {
+        inFlight -= 1;
+      }
+    },
+  };
+
+  return {
+    mockSql,
+    getStats: () => ({
+      queryCount: queries.length,
+      maxConcurrency,
+      rounds,
+      queries,
+    }),
+    resetStats: () => {
+      inFlight = 0;
+      maxConcurrency = 0;
+      rounds = 0;
+      queries.length = 0;
+    },
+  };
+}
+
+function makeReviewRow(overrides = {}) {
+  return {
+    review_id: "rev_1",
+    plugin_id: "com.acme.parallel",
+    author_provider: "github",
+    author_login: "alice",
+    author_name: "Alice",
+    author_avatar_url: "https://avatars.example/alice.png",
+    rating: 5,
+    body: "Fast and reliable.",
+    plugin_version: "1.2.0",
+    cubism_version: "5.3.0",
+    created_at: "2026-04-01T00:00:00.000Z",
+    updated_at: "2026-04-01T00:00:00.000Z",
+    reply_author_github_id: null,
+    reply_author_login: null,
+    reply_author_name: null,
+    reply_author_avatar_url: null,
+    reply_body: null,
+    reply_created_at: null,
+    reply_updated_at: null,
+    ...overrides,
+  };
+}
+
+test("Neon review queries parallelize loadPluginReviewsPage and minimize write/reply round trips", async () => {
+  resetNeonSnapshotCacheForTest();
+  const env = { DATABASE_URL: "postgres://user:pass@ep-reviews-parallel.neon.tech/neondb" };
+  const pluginId = "com.acme.parallel";
+  const allRows = [
+    makeReviewRow({
+      review_id: "rev_2",
+      rating: 5,
+      plugin_version: "1.2.0",
+      cubism_version: "5.3.0",
+    }),
+    makeReviewRow({
+      review_id: "rev_1",
+      author_login: "bob",
+      author_name: "Bob",
+      rating: 4,
+      plugin_version: "1.1.0",
+      cubism_version: "5.2.0",
+    }),
+  ];
+
+  let emptySummaryMode = false;
+  let replyTargetExists = true;
+
+  const { mockSql, getStats, resetStats } = createDelayedMockSql((sql, params) => {
+    if (sql.includes("ARRAY_AGG(DISTINCT BTRIM(plugin_version))")) {
+      if (emptySummaryMode) {
+        return [
+          {
+            rating_count: "0",
+            rating_sum: "0",
+            star_1: "0",
+            star_2: "0",
+            star_3: "0",
+            star_4: "0",
+            star_5: "0",
+            plugin_versions: [],
+            cubism_versions: [],
+          },
+        ];
+      }
+      return [
+        {
+          rating_count: "2",
+          rating_sum: "9",
+          star_1: "0",
+          star_2: "0",
+          star_3: "0",
+          star_4: "1",
+          star_5: "1",
+          plugin_versions: ["1.1.0", "1.2.0"],
+          cubism_versions: ["5.2.0", "5.3.0"],
+        },
+      ];
+    }
+    if (sql.startsWith("SELECT COUNT(*)::bigint AS total FROM plugin_reviews")) {
+      return [{ total: "1" }];
+    }
+    if (sql.includes("WHERE r.plugin_id = $1 AND r.author_key = $2 AND r.hidden = FALSE")) {
+      return [allRows[0]];
+    }
+    if (sql.includes("FROM plugin_reviews r") && sql.includes("LIMIT $")) {
+      if (emptySummaryMode) return [];
+      const limit = Number(params[params.length - 2]);
+      const offset = Number(params[params.length - 1]);
+      return allRows.slice(offset, offset + limit);
+    }
+    if (sql.startsWith("WITH existing AS")) {
+      return [
+        {
+          ...allRows[0],
+          downloads: "10",
+          likes: "4",
+          rating_count: "2",
+          rating_sum: "9",
+        },
+      ];
+    }
+    if (sql.startsWith("WITH deleted AS")) {
+      return [
+        {
+          was_deleted: true,
+          downloads: "10",
+          likes: "4",
+          rating_count: "1",
+          rating_sum: "4",
+        },
+      ];
+    }
+    if (sql.startsWith("WITH target_review AS")) {
+      if (!replyTargetExists) return [];
+      return [
+        {
+          review_id: params[0],
+          plugin_id: params[1],
+          reply_author_github_id: params[2],
+          reply_author_login: params[3],
+          reply_author_name: params[4],
+          reply_author_avatar_url: params[5],
+          reply_body: params[6],
+          reply_created_at: "2026-04-02T00:00:00.000Z",
+          reply_updated_at: "2026-04-02T00:00:00.000Z",
+        },
+      ];
+    }
+    return [];
+  });
+
+  // 1. Unfiltered anonymous loadPluginReviewsPage: 1 parallel round, concurrency 2, no COUNT(*)
+  const anonPage = await loadPluginReviewsPage({ pluginId, env, sqlImpl: mockSql });
+  const anonStats = getStats();
+  assert.equal(anonStats.rounds, 1);
+  assert.equal(anonStats.queryCount, 2);
+  assert.equal(anonStats.maxConcurrency, 2);
+  assert.equal(anonPage.summary.ratingCount, 2);
+  assert.equal(anonPage.summary.ratingAverage, 4.5);
+  assert.deepEqual(anonPage.summary.histogram, { 1: 0, 2: 0, 3: 0, 4: 1, 5: 1 });
+  assert.deepEqual(anonPage.summary.availablePluginVersions, ["1.2.0", "1.1.0"]);
+  assert.deepEqual(anonPage.summary.availableCubismVersions, ["5.3.0", "5.2.0"]);
+  assert.equal(anonPage.pagination.totalItems, 2);
+  assert.equal(anonPage.reviews.length, 2);
+  assert.equal(anonPage.ownReview, null);
+
+  // 2. Unfiltered authenticated loadPluginReviewsPage: 1 parallel round, concurrency 3
+  resetStats();
+  const authPage = await loadPluginReviewsPage({
+    pluginId,
+    viewerAuthorKey: "u:github:101",
+    env,
+    sqlImpl: mockSql,
+  });
+  const authStats = getStats();
+  assert.equal(authStats.rounds, 1);
+  assert.equal(authStats.queryCount, 3);
+  assert.equal(authStats.maxConcurrency, 3);
+  assert.equal(authPage.ownReview?.reviewId, "rev_2");
+
+  // 3. Filtered loadPluginReviewsPage runs COUNT(*) in parallel
+  resetStats();
+  const filteredPage = await loadPluginReviewsPage({
+    pluginId,
+    rating: 5,
+    env,
+    sqlImpl: mockSql,
+  });
+  const filteredStats = getStats();
+  assert.equal(filteredStats.rounds, 1);
+  assert.equal(filteredStats.queryCount, 3);
+  assert.equal(filteredStats.maxConcurrency, 3);
+  assert.equal(filteredPage.pagination.totalItems, 1);
+
+  // 4. Out-of-bounds page clamps to totalPages and refetches the last page
+  resetStats();
+  const clampedPage = await loadPluginReviewsPage({
+    pluginId,
+    page: 5,
+    pageSize: 1,
+    env,
+    sqlImpl: mockSql,
+  });
+  const clampedStats = getStats();
+  assert.equal(clampedStats.rounds, 2);
+  assert.equal(clampedStats.queryCount, 3);
+  assert.equal(clampedPage.pagination.page, 2);
+  assert.equal(clampedPage.pagination.totalPages, 2);
+  assert.equal(clampedPage.reviews.length, 1);
+  assert.equal(clampedPage.reviews[0].reviewId, "rev_1");
+
+  // 5. Empty plugin returns null ratingAverage and zeroed histogram without extra refetch
+  emptySummaryMode = true;
+  resetStats();
+  const emptyPage = await loadPluginReviewsPage({
+    pluginId,
+    page: 3,
+    env,
+    sqlImpl: mockSql,
+  });
+  const emptyStats = getStats();
+  assert.equal(emptyStats.rounds, 1);
+  assert.equal(emptyStats.queryCount, 2);
+  assert.equal(emptyPage.summary.ratingCount, 0);
+  assert.equal(emptyPage.summary.ratingSum, 0);
+  assert.equal(emptyPage.summary.ratingAverage, null);
+  assert.deepEqual(emptyPage.summary.histogram, { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 });
+  assert.deepEqual(emptyPage.summary.availablePluginVersions, []);
+  assert.deepEqual(emptyPage.summary.availableCubismVersions, []);
+  assert.equal(emptyPage.pagination.page, 1);
+  emptySummaryMode = false;
+
+  // 6. upsertPluginReview runs exactly 2 SQL queries (write CTE + summary)
+  resetStats();
+  const upserted = await upsertPluginReview({
+    pluginId,
+    authorKey: "u:github:101",
+    authorGithubId: 101,
+    authorProvider: "github",
+    authorLogin: "alice",
+    authorName: "Alice",
+    rating: 5,
+    body: "Fast and reliable.",
+    pluginVersion: "1.2.0",
+    cubismVersion: "5.3.0",
+    env,
+    sqlImpl: mockSql,
+  });
+  assert.equal(getStats().queryCount, 2);
+  assert.equal(upserted.summary.ratingCount, 2);
+
+  // 7. deletePluginReview runs exactly 2 SQL queries (delete CTE + summary)
+  resetStats();
+  const deleted = await deletePluginReview({
+    pluginId,
+    authorKey: "u:github:101",
+    env,
+    sqlImpl: mockSql,
+  });
+  assert.equal(getStats().queryCount, 2);
+  assert.equal(deleted.deleted, true);
+  assert.equal(deleted.summary.ratingCount, 2);
+
+  // 8. upsertPluginReviewReply runs 1 SQL query on success and 1 SQL query on review_not_found
+  resetStats();
+  const reply = await upsertPluginReviewReply({
+    pluginId,
+    reviewId: "rev_2",
+    authorGithubId: 9001,
+    authorLogin: "maintainer",
+    authorName: "Maintainer",
+    body: "Thanks!",
+    env,
+    sqlImpl: mockSql,
+  });
+  assert.equal(getStats().queryCount, 1);
+  assert.equal(reply.body, "Thanks!");
+
+  replyTargetExists = false;
+  resetStats();
+  await assert.rejects(
+    () =>
+      upsertPluginReviewReply({
+        pluginId,
+        reviewId: "rev_missing",
+        authorGithubId: 9001,
+        authorLogin: "maintainer",
+        body: "Missing target",
+        env,
+        sqlImpl: mockSql,
+      }),
+    (err) => err?.code === "review_not_found",
+  );
+  assert.equal(getStats().queryCount, 1);
+});
+
+test("handleGetPluginReviews sets anonymous edge cache headers and runs lookupPlugin in parallel with reviews query", async () => {
+  resetMemoryMetricsForTest();
+  resetMemoryReviewsForTest();
+  resetNeonSnapshotCacheForTest();
+
+  const pluginId = "com.turboism.official";
+  const env = {
+    AUTH_SESSION_SECRET: TEST_SESSION_SECRET,
+    OFFICIAL_PLUGIN_MAINTAINER_LOGINS: "turboism-core",
+  };
+
+  // Anonymous request gets public edge cache and Vary: Cookie
+  const anonRes = await handleGetPluginReviews(
+    makeRequest(`https://plugins.turboism.org/api/v2/reviews?pluginId=${pluginId}`),
+    { env },
+  );
+  assert.equal(anonRes.status, 200);
+  assert.equal(
+    anonRes.headers.get("Cache-Control"),
+    "public, s-maxage=30, stale-while-revalidate=60",
+  );
+  assert.equal(anonRes.headers.get("Vary"), "Cookie");
+
+  // Request carrying invalid/expired session cookie stays private, no-store
+  const staleCookieRes = await handleGetPluginReviews(
+    makeRequest(`https://plugins.turboism.org/api/v2/reviews?pluginId=${pluginId}`, {
+      cookie: `${SESSION_COOKIE_NAME}=v1.invalid.tampered`,
+    }),
+    { env },
+  );
+  assert.equal(staleCookieRes.status, 200);
+  assert.equal(staleCookieRes.headers.get("Cache-Control"), "private, no-store");
+
+  // Authenticated official maintainer request stays private, no-store and triggers lookupPlugin in parallel with SQL
+  const maintainerCookie = buildSessionCookie({
+    githubId: 9001,
+    login: "turboism-core",
+    name: "Turboism Core",
+    provider: "github",
+  });
+  let lookupStarted = false;
+  let lookupResolved = false;
+  let sqlStartedBeforeLookupResolved = false;
+
+  const { mockSql } = createDelayedMockSql(
+    (sql) => {
+      if (sql.includes("ARRAY_AGG(DISTINCT BTRIM(plugin_version))")) {
+        return [
+          {
+            rating_count: "0",
+            rating_sum: "0",
+            star_1: "0",
+            star_2: "0",
+            star_3: "0",
+            star_4: "0",
+            star_5: "0",
+            plugin_versions: [],
+            cubism_versions: [],
+          },
+        ];
+      }
+      return [];
+    },
+    25,
+    {
+      onQueryStart(sql) {
+        if (sql.includes("plugin_reviews") && lookupStarted && !lookupResolved) {
+          sqlStartedBeforeLookupResolved = true;
+        }
+      },
+    },
+  );
+
+  const lookupPlugin = async (id) => {
+    lookupStarted = true;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    lookupResolved = true;
+    return { id, trust: "official" };
+  };
+
+  const authRes = await handleGetPluginReviews(
+    makeRequest(`https://plugins.turboism.org/api/v2/reviews?pluginId=${pluginId}`, {
+      cookie: maintainerCookie,
+    }),
+    {
+      env: {
+        ...env,
+        DATABASE_URL: "postgres://user:pass@ep-reviews-http-parallel.neon.tech/neondb",
+      },
+      sqlImpl: mockSql,
+      lookupPlugin,
+    },
+  );
+  assert.equal(authRes.status, 200);
+  assert.equal(authRes.headers.get("Cache-Control"), "private, no-store");
+  assert.equal(lookupStarted, true);
+  assert.equal(sqlStartedBeforeLookupResolved, true);
+  const authJson = await authRes.json();
+  assert.equal(authJson.viewer.authenticated, true);
+  assert.equal(authJson.viewer.canReply, true);
+});

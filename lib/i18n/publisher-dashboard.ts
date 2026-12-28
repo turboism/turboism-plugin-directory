@@ -81,6 +81,20 @@ export type DashboardCopy = {
   editMetadataSuccessNotice: string;
   editMetadataNoChangeNotice: string;
   editMetadataSimulatedSuffix: string;
+  metricsSummaryHeading: string;
+  summaryTotalDownloadsLabel: string;
+  summaryTotalLikesLabel: string;
+  summaryAverageRatingLabel: string;
+  summaryReviewsCountSuffix: string;
+  summaryUnrepliedReviewsLabel: string;
+  metricDownloadsLabel: string;
+  metricLikesLabel: string;
+  metricRatingLabel: string;
+  metricNoRatingYet: string;
+  metricUnavailablePlaceholder: string;
+  unrepliedReviewsBadge: string;
+  unrepliedReviewsJumpTitle: string;
+  viewReviewsJumpTitle: string;
   metadataEditor: MetadataEditorCopy;
 };
 
@@ -137,6 +151,20 @@ const dashboardCopy: Record<Language, DashboardCopy> = {
     editMetadataSuccessNotice: "플러그인 기본 정보가 업데이트되었습니다.",
     editMetadataNoChangeNotice: "변경된 내용이 없습니다.",
     editMetadataSimulatedSuffix: "(로컬 미리보기 시뮬레이션)",
+    metricsSummaryHeading: "플러그인 운영 요약",
+    summaryTotalDownloadsLabel: "총 다운로드",
+    summaryTotalLikesLabel: "총 좋아요",
+    summaryAverageRatingLabel: "평균 평점",
+    summaryReviewsCountSuffix: "리뷰 {count}개",
+    summaryUnrepliedReviewsLabel: "미답변 리뷰",
+    metricDownloadsLabel: "다운로드",
+    metricLikesLabel: "좋아요",
+    metricRatingLabel: "평점",
+    metricNoRatingYet: "평점 없음",
+    metricUnavailablePlaceholder: "확인 불가",
+    unrepliedReviewsBadge: "미답변 {count}건",
+    unrepliedReviewsJumpTitle: "{name}의 미답변 리뷰 {count}건 확인 및 답변하기",
+    viewReviewsJumpTitle: "{name} 리뷰 보기",
     metadataEditor: {
       requiredIndicator: "필수",
       authorLabel: "표시 작성자 / 스튜디오 이름",
@@ -236,6 +264,20 @@ const dashboardCopy: Record<Language, DashboardCopy> = {
     editMetadataSuccessNotice: "Plugin basic info updated.",
     editMetadataNoChangeNotice: "No changes detected.",
     editMetadataSimulatedSuffix: "(local preview simulation)",
+    metricsSummaryHeading: "Plugin Performance Overview",
+    summaryTotalDownloadsLabel: "Total downloads",
+    summaryTotalLikesLabel: "Total likes",
+    summaryAverageRatingLabel: "Average rating",
+    summaryReviewsCountSuffix: "{count} reviews",
+    summaryUnrepliedReviewsLabel: "Unreplied reviews",
+    metricDownloadsLabel: "Downloads",
+    metricLikesLabel: "Likes",
+    metricRatingLabel: "Rating",
+    metricNoRatingYet: "No ratings yet",
+    metricUnavailablePlaceholder: "Unavailable",
+    unrepliedReviewsBadge: "{count} unreplied",
+    unrepliedReviewsJumpTitle: "View and reply to {count} unreplied reviews for {name}",
+    viewReviewsJumpTitle: "View reviews for {name}",
     metadataEditor: {
       requiredIndicator: "Required",
       authorLabel: "Display author / studio name",
@@ -332,6 +374,20 @@ const dashboardCopy: Record<Language, DashboardCopy> = {
     editMetadataSuccessNotice: "插件基本信息已更新。",
     editMetadataNoChangeNotice: "未检测到内容变更。",
     editMetadataSimulatedSuffix: "（本地预览模拟）",
+    metricsSummaryHeading: "插件运营概览",
+    summaryTotalDownloadsLabel: "总下载量",
+    summaryTotalLikesLabel: "总点赞数",
+    summaryAverageRatingLabel: "综合评分",
+    summaryReviewsCountSuffix: "{count} 条评价",
+    summaryUnrepliedReviewsLabel: "待回复评论",
+    metricDownloadsLabel: "下载",
+    metricLikesLabel: "点赞",
+    metricRatingLabel: "评分",
+    metricNoRatingYet: "暂无评分",
+    metricUnavailablePlaceholder: "暂不可用",
+    unrepliedReviewsBadge: "{count} 条待回复",
+    unrepliedReviewsJumpTitle: "前往查看并回复 {name} 的 {count} 条未回复评论",
+    viewReviewsJumpTitle: "查看 {name} 的用户评价",
     metadataEditor: {
       requiredIndicator: "必填",
       authorLabel: "展示作者 / 工作室名称",
@@ -428,6 +484,20 @@ const dashboardCopy: Record<Language, DashboardCopy> = {
     editMetadataSuccessNotice: "プラグインの基本情報を更新しました。",
     editMetadataNoChangeNotice: "変更はありませんでした。",
     editMetadataSimulatedSuffix: "（ローカルプレビュー）",
+    metricsSummaryHeading: "プラグイン実績サマリー",
+    summaryTotalDownloadsLabel: "総ダウンロード数",
+    summaryTotalLikesLabel: "総いいね数",
+    summaryAverageRatingLabel: "平均評価",
+    summaryReviewsCountSuffix: "{count} 件のレビュー",
+    summaryUnrepliedReviewsLabel: "未返信レビュー",
+    metricDownloadsLabel: "ダウンロード",
+    metricLikesLabel: "いいね",
+    metricRatingLabel: "評価",
+    metricNoRatingYet: "評価なし",
+    metricUnavailablePlaceholder: "取得不可",
+    unrepliedReviewsBadge: "{count} 件未返信",
+    unrepliedReviewsJumpTitle: "{name} の未返信レビュー {count} 件を確認して返信する",
+    viewReviewsJumpTitle: "{name} のレビューを見る",
     metadataEditor: {
       requiredIndicator: "必須",
       authorLabel: "表示作成者 / スタジオ名",

@@ -30,6 +30,7 @@ import {
   loadPluginMetrics,
   loadPluginMetricsMap,
   loadPluginOwnerGithubId,
+  loadPluginReviewStatsMap,
   loadPluginReviewsPage,
   resetMemoryMetricsForTest,
   resetMemoryReviewsForTest,
@@ -1580,4 +1581,107 @@ test("handleGetPluginReviews sets anonymous edge cache headers and runs lookupPl
   const authJson = await authRes.json();
   assert.equal(authJson.viewer.authenticated, true);
   assert.equal(authJson.viewer.canReply, true);
+});
+
+test("loadPluginReviewStatsMap aggregates visible review counts, unreplied counts, and latestReviewAt in memory and SQL modes", async () => {
+  resetMemoryMetricsForTest();
+  resetMemoryReviewsForTest();
+
+  assert.deepEqual(await loadPluginReviewStatsMap([], { env: {} }), {});
+
+  const p1 = "com.example.stats-one";
+  const p2 = "com.example.stats-two";
+  const other = "com.example.stats-other";
+
+  const r1 = await upsertPluginReview({
+    pluginId: p1,
+    authorKey: "u:github:11",
+    authorGithubId: 11,
+    authorLogin: "user1",
+    rating: 5,
+    body: "Great plugin",
+    pluginVersion: "1.0.0",
+    env: {},
+  });
+  await upsertPluginReview({
+    pluginId: p1,
+    authorKey: "u:github:12",
+    authorGithubId: 12,
+    authorLogin: "user2",
+    rating: 4,
+    body: "Needs dark mode",
+    pluginVersion: "1.0.0",
+    env: {},
+  });
+  await upsertPluginReviewReply({
+    pluginId: p1,
+    reviewId: r1.review.reviewId,
+    authorGithubId: 900,
+    authorLogin: "maintainer",
+    body: "Thanks!",
+    env: {},
+  });
+  await upsertPluginReview({
+    pluginId: p2,
+    authorKey: "u:github:13",
+    authorGithubId: 13,
+    authorLogin: "user3",
+    rating: 3,
+    body: "Okay",
+    pluginVersion: "1.0.0",
+    env: {},
+  });
+  await upsertPluginReview({
+    pluginId: other,
+    authorKey: "u:github:14",
+    authorGithubId: 14,
+    authorLogin: "user4",
+    rating: 1,
+    body: "Unrelated plugin review",
+    pluginVersion: "1.0.0",
+    env: {},
+  });
+
+  const memStats = await loadPluginReviewStatsMap([p1, p2, p1, "  "], { env: {} });
+  assert.deepEqual(Object.keys(memStats).sort(), [p1, p2]);
+  assert.equal(memStats[p1].reviewCount, 2);
+  assert.equal(memStats[p1].unrepliedReviewCount, 1);
+  assert.equal(typeof memStats[p1].latestReviewAt, "string");
+  assert.equal(memStats[p2].reviewCount, 1);
+  assert.equal(memStats[p2].unrepliedReviewCount, 1);
+  assert.equal(Object.hasOwn(memStats, other), false);
+
+  // SQL mode verifies scoped ANY($1::text[]) query and row normalization.
+  const executed = [];
+  const mockSql = {
+    async query(statement, params = []) {
+      executed.push({ statement, params });
+      if (statement.includes("FROM plugin_reviews r")) {
+        return [
+          {
+            plugin_id: p1,
+            review_count: "4",
+            unreplied_review_count: "2",
+            latest_review_at: new Date("2026-11-01T12:00:00.000Z"),
+          },
+        ];
+      }
+      return [];
+    },
+  };
+
+  const sqlStats = await loadPluginReviewStatsMap([p1, p2], { sqlImpl: mockSql });
+  const selectCall = executed.find((entry) => entry.statement.includes("FROM plugin_reviews r"));
+  assert.ok(selectCall, "Expected batch review stats SELECT query");
+  assert.match(selectCall.statement, /WHERE r\.plugin_id = ANY\(\$1::text\[\]\)/);
+  assert.match(selectCall.statement, /r\.hidden = FALSE/);
+  assert.match(selectCall.statement, /LEFT JOIN plugin_review_replies rr/);
+  assert.deepEqual(selectCall.params, [[p1, p2]]);
+  assert.deepEqual(sqlStats, {
+    [p1]: {
+      reviewCount: 4,
+      unrepliedReviewCount: 2,
+      latestReviewAt: "2026-11-01T12:00:00.000Z",
+    },
+  });
 });

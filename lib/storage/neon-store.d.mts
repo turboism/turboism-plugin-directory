@@ -300,6 +300,17 @@ export function upsertPluginReviewReply(params: {
   sqlImpl?: NeonStoreOptions["sqlImpl"];
 }): Promise<PluginReviewReplyRecord>;
 
+export interface PluginReviewStats {
+  reviewCount: number;
+  unrepliedReviewCount: number;
+  latestReviewAt: string | null;
+}
+
+export function loadPluginReviewStatsMap(
+  pluginIds: readonly string[],
+  options?: NeonStoreOptions,
+): Promise<Record<string, PluginReviewStats>>;
+
 export function deletePluginReviewReply(params: {
   pluginId: string;
   reviewId: string;

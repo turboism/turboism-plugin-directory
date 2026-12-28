@@ -16,7 +16,15 @@ import {
   X,
 } from "lucide-react";
 import { Popover } from "@base-ui/react/popover";
-import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type {
   DirectoryListingEntry,
   DirectorySortOption,
@@ -345,6 +353,7 @@ export function DirectoryBrowser({
   const qParam = searchParams.get("q") || "";
 
   const [query, setQuery] = useState(qParam);
+  const deferredQuery = useDeferredValue(query);
   const [pendingSearchResetFromQ, setPendingSearchResetFromQ] = useState<string | null>(null);
   const [turboismApiInput, setTurboismApiInput] = useState(turboismApiParam ?? "");
   const [filterOpen, setFilterOpen] = useState(false);
@@ -514,7 +523,7 @@ export function DirectoryBrowser({
     () =>
       filterPlugins(
         plugins,
-        query,
+        deferredQuery,
         selectedTags,
         null,
         catalogLocale,
@@ -530,7 +539,7 @@ export function DirectoryBrowser({
       ),
     [
       plugins,
-      query,
+      deferredQuery,
       selectedTags,
       catalogLocale,
       selectedAuthor,

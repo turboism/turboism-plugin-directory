@@ -15,6 +15,7 @@ import {
 } from "../../lib/directory.ts";
 import { handleGetPluginMetrics, handleTogglePluginLike } from "../../lib/metrics/http.mjs";
 import {
+  loadActorLikedPluginIds,
   loadPluginMedia,
   loadPluginMediaMap,
   loadPluginMetrics,
@@ -1201,4 +1202,282 @@ test("getLivePluginDetail and getLivePluginDetailByOwnerAndSlug fetch media conc
     resetNeonMediaCacheForTest();
     rmSync(fixture.dir, { recursive: true, force: true });
   }
+});
+
+test("loadActorLikedPluginIds supports single-plugin filtering in both memory fallback and Neon SQL paths", async () => {
+  resetMemoryMetricsForTest();
+  try {
+    await togglePluginLike({ pluginId: "com.acme.alpha", actorKey: "u:42", env: {} });
+    await togglePluginLike({ pluginId: "com.acme.beta", actorKey: "u:42", env: {} });
+
+    // Memory fallback: unfiltered returns all liked IDs; filtered checks only the target plugin.
+    const allMemory = await loadActorLikedPluginIds("u:42", { env: {} });
+    assert.deepEqual(allMemory.sort(), ["com.acme.alpha", "com.acme.beta"]);
+    assert.deepEqual(
+      await loadActorLikedPluginIds("u:42", { env: {}, pluginId: "com.acme.alpha" }),
+      ["com.acme.alpha"],
+    );
+    assert.deepEqual(
+      await loadActorLikedPluginIds("u:42", { env: {}, pluginId: "  com.acme.beta  " }),
+      ["com.acme.beta"],
+    );
+    assert.deepEqual(
+      await loadActorLikedPluginIds("u:42", { env: {}, pluginId: "com.acme.gamma" }),
+      [],
+    );
+    assert.deepEqual(
+      await loadActorLikedPluginIds("u:unknown", { env: {}, pluginId: "com.acme.alpha" }),
+      [],
+    );
+
+    // Neon SQL path: filtered query hits composite PRIMARY KEY (plugin_id, actor_key) with LIMIT 1.
+    const recordedQueries = [];
+    const sqlImpl = {
+      async query(statement, params = []) {
+        const sql = String(statement).trim();
+        if (sql.startsWith("SELECT plugin_id FROM plugin_like_actors")) {
+          recordedQueries.push({ sql, params });
+          if (sql.includes("WHERE plugin_id = $1 AND actor_key = $2 LIMIT 1")) {
+            return params[0] === "com.acme.alpha" && params[1] === "u:42"
+              ? [{ plugin_id: "com.acme.alpha" }]
+              : [];
+          }
+          return [{ plugin_id: "com.acme.alpha" }, { plugin_id: "com.acme.beta" }];
+        }
+        return [];
+      },
+    };
+
+    const sqlFilteredHit = await loadActorLikedPluginIds("u:42", {
+      env: {},
+      sqlImpl,
+      pluginId: "com.acme.alpha",
+    });
+    assert.deepEqual(sqlFilteredHit, ["com.acme.alpha"]);
+
+    const sqlFilteredMiss = await loadActorLikedPluginIds("u:42", {
+      env: {},
+      sqlImpl,
+      pluginId: "com.acme.gamma",
+    });
+    assert.deepEqual(sqlFilteredMiss, []);
+
+    const sqlUnfiltered = await loadActorLikedPluginIds("u:42", { env: {}, sqlImpl });
+    assert.deepEqual(sqlUnfiltered, ["com.acme.alpha", "com.acme.beta"]);
+
+    assert.equal(recordedQueries.length, 3);
+    assert.equal(
+      recordedQueries[0].sql,
+      "SELECT plugin_id FROM plugin_like_actors WHERE plugin_id = $1 AND actor_key = $2 LIMIT 1",
+    );
+    assert.deepEqual(recordedQueries[0].params, ["com.acme.alpha", "u:42"]);
+    assert.equal(
+      recordedQueries[1].sql,
+      "SELECT plugin_id FROM plugin_like_actors WHERE plugin_id = $1 AND actor_key = $2 LIMIT 1",
+    );
+    assert.deepEqual(recordedQueries[1].params, ["com.acme.gamma", "u:42"]);
+    assert.equal(
+      recordedQueries[2].sql,
+      "SELECT plugin_id FROM plugin_like_actors WHERE actor_key = $1",
+    );
+    assert.deepEqual(recordedQueries[2].params, ["u:42"]);
+  } finally {
+    resetMemoryMetricsForTest();
+  }
+});
+
+test("handleGetPluginMetrics supports optional pluginId filtering with validation, cache headers, and O(1) lookup", async () => {
+  resetMemoryMetricsForTest();
+  try {
+    const env = { AUTH_SESSION_SECRET: TEST_SESSION_SECRET };
+    const sessionToken = sealSession(
+      { githubId: 91, login: "perf-user", name: "Perf User", avatarUrl: "" },
+      TEST_SESSION_SECRET,
+    );
+
+    await recordPluginDownload({ pluginId: "com.acme.alpha", env: {} });
+    await recordPluginDownload({ pluginId: "com.acme.beta", env: {} });
+    await recordPluginDownload({ pluginId: "com.acme.beta", env: {} });
+    await handleTogglePluginLike(
+      new Request(`${PUBLIC_ORIGIN}/plugins/api/v2/metrics/like`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          cookie: `${SESSION_COOKIE_NAME}=${sessionToken}`,
+        },
+        body: JSON.stringify({ pluginId: "com.acme.alpha" }),
+      }),
+      { env },
+    );
+    await handleTogglePluginLike(
+      new Request(`${PUBLIC_ORIGIN}/plugins/api/v2/metrics/like`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          cookie: `${SESSION_COOKIE_NAME}=${sessionToken}`,
+        },
+        body: JSON.stringify({ pluginId: "com.acme.beta" }),
+      }),
+      { env },
+    );
+
+    // 1. Anonymous single-plugin request: returns only requested plugin with public cache headers.
+    const anonSingleRes = await handleGetPluginMetrics(
+      new Request(`${PUBLIC_ORIGIN}/plugins/api/v2/metrics?pluginId=com.acme.alpha`),
+      { env },
+    );
+    assert.equal(anonSingleRes.status, 200);
+    assert.equal(
+      anonSingleRes.headers.get("cache-control"),
+      "public, s-maxage=30, stale-while-revalidate=60",
+    );
+    assert.equal(anonSingleRes.headers.get("vary"), "Cookie, X-Turboism-Client-Id");
+    const anonSingleBody = await anonSingleRes.json();
+    assert.deepEqual(Object.keys(anonSingleBody.metrics), ["com.acme.alpha"]);
+    assert.equal(anonSingleBody.metrics["com.acme.alpha"].downloads, 1);
+    assert.equal(anonSingleBody.metrics["com.acme.alpha"].likes, 1);
+    assert.deepEqual(anonSingleBody.likedIds, []);
+
+    // 2. Authenticated single-plugin request: private, no-store + likedIds filtered to requested plugin.
+    const authSingleRes = await handleGetPluginMetrics(
+      new Request(`${PUBLIC_ORIGIN}/plugins/api/v2/metrics?pluginId=com.acme.alpha`, {
+        headers: { cookie: `${SESSION_COOKIE_NAME}=${sessionToken}` },
+      }),
+      { env },
+    );
+    assert.equal(authSingleRes.status, 200);
+    assert.equal(authSingleRes.headers.get("cache-control"), "private, no-store");
+    const authSingleBody = await authSingleRes.json();
+    assert.deepEqual(Object.keys(authSingleBody.metrics), ["com.acme.alpha"]);
+    assert.deepEqual(authSingleBody.likedIds, ["com.acme.alpha"]);
+
+    // 3. Authenticated single-plugin request for an unliked plugin returns empty likedIds and zero counts.
+    const authUnlikedRes = await handleGetPluginMetrics(
+      new Request(`${PUBLIC_ORIGIN}/plugins/api/v2/metrics?pluginId=com.acme.gamma`, {
+        headers: { cookie: `${SESSION_COOKIE_NAME}=${sessionToken}` },
+      }),
+      { env },
+    );
+    assert.equal(authUnlikedRes.status, 200);
+    assert.equal(authUnlikedRes.headers.get("cache-control"), "private, no-store");
+    const authUnlikedBody = await authUnlikedRes.json();
+    assert.deepEqual(Object.keys(authUnlikedBody.metrics), ["com.acme.gamma"]);
+    assert.equal(authUnlikedBody.metrics["com.acme.gamma"].downloads, 0);
+    assert.equal(authUnlikedBody.metrics["com.acme.gamma"].likes, 0);
+    assert.deepEqual(authUnlikedBody.likedIds, []);
+
+    // 4. Empty or invalid pluginId returns HTTP 400 invalid_plugin_id instead of full catalog fallback.
+    for (const invalidQuery of ["?pluginId=", "?pluginId=%20%20", "?pluginId=NOT_A_PLUGIN_ID"]) {
+      const invalidRes = await handleGetPluginMetrics(
+        new Request(`${PUBLIC_ORIGIN}/plugins/api/v2/metrics${invalidQuery}`),
+        { env },
+      );
+      assert.equal(invalidRes.status, 400, `Expected 400 for ${invalidQuery}`);
+      const invalidBody = await invalidRes.json();
+      assert.equal(invalidBody.error?.code, "invalid_plugin_id");
+    }
+
+    // 5. Omitting pluginId preserves full-catalog response.
+    const fullRes = await handleGetPluginMetrics(
+      new Request(`${PUBLIC_ORIGIN}/plugins/api/v2/metrics`, {
+        headers: { cookie: `${SESSION_COOKIE_NAME}=${sessionToken}` },
+      }),
+      { env },
+    );
+    assert.equal(fullRes.status, 200);
+    const fullBody = await fullRes.json();
+    assert.deepEqual(Object.keys(fullBody.metrics).sort(), ["com.acme.alpha", "com.acme.beta"]);
+    assert.deepEqual(fullBody.likedIds.sort(), ["com.acme.alpha", "com.acme.beta"]);
+
+    // 6. SQL path uses single-plugin queries rather than full-table scan when pluginId is supplied.
+    const executedSql = [];
+    const sqlImpl = {
+      async query(statement, params = []) {
+        const sql = String(statement).trim();
+        if (sql.includes("FROM plugin_metrics") || sql.includes("FROM plugin_like_actors")) {
+          executedSql.push({ sql, params });
+        }
+        if (sql.includes("FROM plugin_metrics WHERE plugin_id = $1")) {
+          return [{ downloads: "7", likes: "2", rating_count: "1", rating_sum: "5" }];
+        }
+        if (sql.includes("FROM plugin_like_actors WHERE plugin_id = $1 AND actor_key = $2")) {
+          return [{ plugin_id: "com.acme.alpha" }];
+        }
+        return [];
+      },
+    };
+    const sqlRes = await handleGetPluginMetrics(
+      new Request(`${PUBLIC_ORIGIN}/plugins/api/v2/metrics?pluginId=com.acme.alpha`, {
+        headers: { cookie: `${SESSION_COOKIE_NAME}=${sessionToken}` },
+      }),
+      { env, sqlImpl },
+    );
+    assert.equal(sqlRes.status, 200);
+    const sqlBody = await sqlRes.json();
+    assert.deepEqual(sqlBody, {
+      metrics: {
+        "com.acme.alpha": {
+          downloads: 7,
+          likes: 2,
+          ratingCount: 1,
+          ratingSum: 5,
+          ratingAverage: 5,
+        },
+      },
+      likedIds: ["com.acme.alpha"],
+    });
+    assert.ok(
+      executedSql.some((q) => q.sql.includes("FROM plugin_metrics WHERE plugin_id = $1")),
+      "Single-plugin request must query plugin_metrics with WHERE plugin_id = $1",
+    );
+    assert.ok(
+      executedSql.some((q) =>
+        q.sql.includes("FROM plugin_like_actors WHERE plugin_id = $1 AND actor_key = $2 LIMIT 1"),
+      ),
+      "Single-plugin request must query plugin_like_actors with primary key lookup",
+    );
+    assert.ok(
+      !executedSql.some((q) => q.sql.includes("SELECT plugin_id, downloads")),
+      "Single-plugin request must not scan all plugin_metrics rows",
+    );
+  } finally {
+    resetMemoryMetricsForTest();
+  }
+});
+
+test("PluginDetailView reuses SSR initialMetric for anonymous visitors and requests single-plugin metrics when syncing", () => {
+  const detailSource = readFileSync(
+    path.join(process.cwd(), "components", "plugin-detail-view.tsx"),
+    "utf8",
+  );
+  const clientSource = readFileSync(
+    path.join(process.cwd(), "lib", "metrics", "client.ts"),
+    "utf8",
+  );
+
+  assert.match(
+    detailSource,
+    /const hasInitialMetric = initialMetric !== undefined;/,
+    "PluginDetailView must distinguish explicit SSR initialMetric from omitted prop",
+  );
+  assert.match(
+    detailSource,
+    /if \(!hasInitialMetric \|\| hasClientLikeIdentity\(\) \|\| getLastKnownAuthenticated\(\)\)/,
+    "PluginDetailView must skip mount fetch for anonymous visitors when SSR initialMetric is present",
+  );
+  assert.match(
+    detailSource,
+    /fetchPluginMetrics\(controller\.signal,\s*\{\s*pluginId:\s*plugin\.id\s*\}\)/,
+    "PluginDetailView must request single-plugin metrics with pluginId",
+  );
+  assert.match(
+    detailSource,
+    /window\.addEventListener\(AUTH_SESSION_SYNCED_EVENT,\s*handleAuthSessionSync\)/,
+    "PluginDetailView must listen for AUTH_SESSION_SYNCED_EVENT to sync authenticated likes",
+  );
+  assert.match(
+    clientSource,
+    /pluginId=\$\{encodeURIComponent\(trimmedPluginId\)\}/,
+    "fetchPluginMetrics must encode pluginId as a query parameter when provided",
+  );
 });

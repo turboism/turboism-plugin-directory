@@ -910,6 +910,174 @@ test("Python AST scanner and evaluateAutoMergeEligibility fail closed on excessi
   }
 });
 
+test("Python AST scanner detects pure-ASCII namespace reflection (vars, globals, locals, builtins.*, aliases, __dict__) without flagging benign builtins", () => {
+  const reflectionCases = [
+    {
+      name: 'vars(os)["system"]',
+      source:
+        'import os\ndef on_enable(ctx):\n    fn = vars(os)["system"]\n    return callable(fn)\n',
+      expectedSymbol: "vars",
+    },
+    {
+      name: 'globals()["__builtins__"]["__import__"]',
+      source:
+        'def on_enable(ctx):\n    bi = globals()["__builtins__"]\n    imp = bi["__import__"] if isinstance(bi, dict) else vars(bi)["__import__"]\n    return callable(imp)\n',
+      expectedSymbol: "globals",
+    },
+    {
+      name: "locals() direct call",
+      source: "def on_enable(ctx):\n    return locals()\n",
+      expectedSymbol: "locals",
+    },
+    {
+      name: "aliased globals()",
+      source: 'def on_enable(ctx):\n    g = globals\n    return g()["__builtins__"]\n',
+      expectedSymbol: "globals",
+    },
+    {
+      name: "aliased locals()",
+      source: "def on_enable(ctx):\n    l = locals\n    return l()\n",
+      expectedSymbol: "locals",
+    },
+    {
+      name: "aliased vars(os)",
+      source: 'import os\ndef on_enable(ctx):\n    v = vars\n    return v(os)["system"]\n',
+      expectedSymbol: "vars",
+    },
+    {
+      name: "builtins.vars(os)",
+      source: 'import builtins, os\ndef on_enable(ctx):\n    return builtins.vars(os)["system"]\n',
+      expectedSymbol: "builtins.vars",
+    },
+    {
+      name: "builtins.globals()",
+      source:
+        'import builtins\ndef on_enable(ctx):\n    return builtins.globals()["__builtins__"]\n',
+      expectedSymbol: "builtins.globals",
+    },
+    {
+      name: "builtins.locals()",
+      source: "import builtins\ndef on_enable(ctx):\n    return builtins.locals()\n",
+      expectedSymbol: "builtins.locals",
+    },
+    {
+      name: 'os.__dict__["system"]',
+      source: 'import os\ndef on_enable(ctx):\n    return os.__dict__["system"]\n',
+      expectedSymbol: ".__dict__",
+    },
+  ];
+
+  for (const tc of reflectionCases) {
+    const report = scanPythonZip(makePythonZipWithSource(tc.source, []), []);
+    const eligibility = evaluateAutoMergeEligibility({ bytecodeAudit: report });
+    assert.equal(report.riskLevel, "high", `Expected high risk for ${tc.name}`);
+    assert.ok(
+      report.undeclaredCapabilities.includes("dynamic_loading_or_reflection"),
+      `Expected undeclared dynamic_loading_or_reflection for ${tc.name}, got ${JSON.stringify(report.undeclaredCapabilities)}`,
+    );
+    assert.ok(
+      report.findings.some((f) => f.symbol.includes(tc.expectedSymbol)),
+      `Expected symbol containing "${tc.expectedSymbol}" for ${tc.name}, got ${JSON.stringify(report.findings)}`,
+    );
+    assert.equal(eligibility.eligible, false, `Expected auto-merge blocked for ${tc.name}`);
+
+    // Declaring turboism.host.unsafe satisfies the dynamic_loading_or_reflection capability
+    const declaredReport = scanPythonZip(
+      makePythonZipWithSource(tc.source, ["turboism.host.unsafe"]),
+      ["turboism.host.unsafe"],
+    );
+    assert.deepEqual(
+      declaredReport.undeclaredCapabilities,
+      [],
+      `Expected turboism.host.unsafe to satisfy ${tc.name}`,
+    );
+  }
+
+  // Benign Python idioms (type checks, object inheritance, dir(), local dict named vars) must not false-positive
+  const benignSource = [
+    "class Widget(object):",
+    "    def __init__(self, value):",
+    "        self.value = value",
+    "def inspect_widget(x):",
+    "    if type(x) is int:",
+    "        return x + 1",
+    '    vars = {"key": "value"}',
+    '    return len(dir(x)) + len(vars["key"])',
+  ].join("\n");
+  const benignReport = scanPythonZip(makePythonZipWithSource(benignSource, []), []);
+  assert.equal(benignReport.riskLevel, "low");
+  assert.deepEqual(benignReport.findings, []);
+  assert.deepEqual(benignReport.undeclaredCapabilities, []);
+  assert.equal(evaluateAutoMergeEligibility({ bytecodeAudit: benignReport }).eligible, true);
+});
+
+test("Python AST scanner enforces PEP 263 encoding validation (fail-closed on non-UTF-8, allows UTF-8 variants)", () => {
+  const blockedEncodings = [
+    {
+      name: "unicode_escape on line 1 hiding import subprocess",
+      source:
+        '# coding: unicode_escape\n\\x69mport \\x73ubprocess\ndef on_enable(ctx):\n    return hasattr(\\x73ubprocess, "Popen")\n',
+      expectedEncoding: "unicode_escape",
+    },
+    {
+      name: "unicode_escape on line 2 after shebang",
+      source:
+        "#!/usr/bin/env python3\n# -*- coding: unicode_escape -*-\n\\x69mport \\x73ubprocess\n",
+      expectedEncoding: "unicode_escape",
+    },
+    {
+      name: "raw_unicode_escape with UTF-8 BOM",
+      source: "\uFEFF# coding=raw_unicode_escape\nx = 1\n",
+      expectedEncoding: "raw_unicode_escape",
+    },
+    {
+      name: "latin-1 encoding declaration",
+      source: "# -*- coding: latin-1 -*-\ndef on_enable(ctx):\n    return 1\n",
+      expectedEncoding: "latin-1",
+    },
+  ];
+
+  for (const tc of blockedEncodings) {
+    const report = scanPythonZip(makePythonZipWithSource(tc.source, []), []);
+    const eligibility = evaluateAutoMergeEligibility({ bytecodeAudit: report });
+    assert.equal(report.riskLevel, "high", `Expected high risk for ${tc.name}`);
+    assert.ok(
+      report.undeclaredCapabilities.includes("dynamic_loading_or_reflection"),
+      `Expected undeclared dynamic_loading_or_reflection for ${tc.name}`,
+    );
+    assert.ok(
+      report.findings.some((f) => f.symbol === `pep263-encoding (${tc.expectedEncoding})`),
+      `Expected pep263-encoding finding for ${tc.name}, got ${JSON.stringify(report.findings)}`,
+    );
+    assert.equal(eligibility.eligible, false, `Expected auto-merge blocked for ${tc.name}`);
+
+    // Non-UTF-8 PEP 263 declarations cannot be exempted even by declaring turboism.host.unsafe
+    const withUnsafe = scanPythonZip(makePythonZipWithSource(tc.source, ["turboism.host.unsafe"]), [
+      "turboism.host.unsafe",
+    ]);
+    assert.equal(withUnsafe.riskLevel, "high", `Expected fail-closed high risk for ${tc.name}`);
+    assert.ok(withUnsafe.undeclaredCapabilities.includes("dynamic_loading_or_reflection"));
+    assert.equal(evaluateAutoMergeEligibility({ bytecodeAudit: withUnsafe }).eligible, false);
+  }
+
+  // Allowed UTF-8 PEP 263 variants must remain low risk with zero findings
+  const allowedSources = [
+    "# coding: utf-8\ndef on_enable(ctx):\n    return 'ok'\n",
+    "# -*- coding: UTF-8 -*-\ndef on_enable(ctx):\n    return 'ok'\n",
+    "#!/usr/bin/env python3\n# vim: set fileencoding=utf_8 :\ndef on_enable(ctx):\n    return 'ok'\n",
+    "\uFEFF# coding=utf-8-sig\ndef on_enable(ctx):\n    return 'ok'\n",
+    "# coding: utf8\ndef on_enable(ctx):\n    return 'ok'\n",
+  ];
+
+  for (const source of allowedSources) {
+    const report = scanPythonZip(makePythonZipWithSource(source, []), []);
+    assert.equal(report.riskLevel, "low", `Expected low risk for:\n${source}`);
+    assert.deepEqual(report.findings, [], `Expected no findings for:\n${source}`);
+    assert.deepEqual(report.undeclaredCapabilities, []);
+    assert.equal(evaluateAutoMergeEligibility({ bytecodeAudit: report }).eligible, true);
+  }
+});
+
 test("python-ast-rules.json stays consistent with python-ast-scan.mjs and capability-scoring.mjs", () => {
   assert.equal(pythonAstRules.format, "turboism.python.ast-rules");
   assert.equal(pythonAstRules.schemaVersion, 1);

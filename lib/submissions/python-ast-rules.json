@@ -122,6 +122,8 @@
     ],
     "dynamicBuiltins": ["eval", "exec", "compile", "__import__"],
     "reflectionBuiltins": ["getattr", "setattr", "delattr"],
+    "namespaceReflectionBuiltins": ["vars", "globals", "locals"],
+    "allowedPep263Encodings": ["utf-8", "utf8", "utf-8-sig", "utf8-sig"],
     "sensitiveDunderAttrs": [
       "__class__",
       "__mro__",
@@ -135,7 +137,8 @@
       "__spec__",
       "__code__",
       "__closure__",
-      "__getattribute__"
+      "__getattribute__",
+      "__dict__"
     ],
     "extraSensitiveBuiltins": [
       "open",

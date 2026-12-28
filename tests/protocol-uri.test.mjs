@@ -132,8 +132,15 @@ function loadPluginDetailView(getActiveCopy, getActiveLang, transformSource = (s
         fetchPluginMetrics: async () => ({ metrics: {}, likedIds: [] }),
         formatMetricCount: (count) => String(count),
         formatRatingAverage: (avg) => (typeof avg === "number" ? avg.toFixed(1) : "0.0"),
+        hasClientLikeIdentity: () => false,
         togglePluginLikeRequest: async () => null,
         trackPluginDownload: async () => null,
+      };
+    }
+    if (id === "@/lib/auth/client") {
+      return {
+        AUTH_SESSION_SYNCED_EVENT: "turboism:auth-session-synced",
+        getLastKnownAuthenticated: () => false,
       };
     }
     if (id === "@/lib/directory-view.mjs") {

@@ -16,6 +16,7 @@ import {
   sealSession,
   serializeAuthCookie,
   verifyOAuthFlow,
+  verifySameOriginMutation,
   verifySession,
 } from "../../lib/auth/session.mjs";
 
@@ -262,4 +263,41 @@ test("the session cookie spans the apex host while the OAuth flow cookie stays u
     path: OAUTH_FLOW_COOKIE_PATH,
   });
   assert.ok(flowCookie.includes(`Path=${OAUTH_FLOW_COOKIE_PATH};`));
+});
+
+test("verifySameOriginMutation enforces Origin matching and rejects Sec-Fetch-Site: cross-site", () => {
+  const env = { PUBLIC_APP_ORIGIN: "https://turboism.dev" };
+  const makeReq = (headers) =>
+    new Request("https://turboism.dev/plugins/api/v2/reviews", {
+      method: "POST",
+      headers,
+    });
+
+  assert.deepEqual(
+    verifySameOriginMutation(
+      makeReq({ Origin: "https://turboism.dev", "Sec-Fetch-Site": "same-origin" }),
+      env,
+    ),
+    { ok: true, origin: "https://turboism.dev" },
+  );
+
+  // Missing, empty, null, malformed, or mismatched Origin
+  for (const headers of [
+    {},
+    { Origin: "" },
+    { Origin: "null" },
+    { Origin: "not-a-url" },
+    { Origin: "https://sub.turboism.dev", "Sec-Fetch-Site": "same-site" },
+    { Origin: "https://evil.example" },
+  ]) {
+    const res = verifySameOriginMutation(makeReq(headers), env);
+    assert.equal(res.ok, false);
+  }
+
+  // Defense-in-depth: reject Sec-Fetch-Site: cross-site even when Origin matches
+  const crossSite = verifySameOriginMutation(
+    makeReq({ Origin: "https://turboism.dev", "Sec-Fetch-Site": "cross-site" }),
+    env,
+  );
+  assert.equal(crossSite.ok, false);
 });

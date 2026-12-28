@@ -70,8 +70,8 @@
 }
 
 .tb-plugin-card-enter {
-  animation: tb-card-fade-up 380ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
-  animation-delay: calc(var(--tb-card-index, 0) * 38ms);
+  animation: tb-card-fade-up 220ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation-delay: calc(min(var(--tb-card-index, 0), 5) * 20ms);
 }
 
 .tb-plugin-card-3d {

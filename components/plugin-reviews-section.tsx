@@ -4,8 +4,6 @@ import Image from "next/image";
 import { usePathname } from "next/navigation";
 import {
   ChevronDown,
-  ChevronLeft,
-  ChevronRight,
   Loader2,
   MessageSquare,
   RotateCw,
@@ -29,6 +27,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Pagination } from "@/components/ui/pagination";
 import { StatusBanner } from "@/components/ui/status-banner";
 import {
   buildDiscordLoginHref,
@@ -59,7 +58,10 @@ import {
 } from "@/lib/reviews/ui-helpers.mjs";
 
 const MAX_BODY_CHARS = 2000;
+const FIRST_PAGE = 1;
 const PAGE_SIZE = 10;
+const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
+const HEADER_SCROLL_OFFSET_PX = 96;
 const STAR_LEVELS = [5, 4, 3, 2, 1] as const;
 
 function formatReviewDate(iso: string, language: string): string {
@@ -192,6 +194,65 @@ export function PluginReviewsSection({
   const starButtonRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const deleteReviewTriggerRef = useRef<HTMLButtonElement | null>(null);
   const deleteReplyTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const reviewsListTopRef = useRef<HTMLDivElement | null>(null);
+
+  const handlePageChange = useCallback(
+    (nextPage: number) => {
+      const totalPages = Math.max(FIRST_PAGE, pagination.totalPages);
+      const clamped = Math.min(Math.max(FIRST_PAGE, nextPage), totalPages);
+      if (clamped === page) return;
+      setPage(clamped);
+
+      const target = reviewsListTopRef.current;
+      if (target) {
+        if (target.getBoundingClientRect().top < HEADER_SCROLL_OFFSET_PX) {
+          const prefersReducedMotion = window.matchMedia(REDUCED_MOTION_QUERY).matches;
+          target.scrollIntoView({
+            behavior: prefersReducedMotion ? "auto" : "smooth",
+            block: "start",
+          });
+        }
+        if (
+          (clamped === FIRST_PAGE || clamped === totalPages) &&
+          document.activeElement instanceof HTMLElement &&
+          document.activeElement.matches(":focus-visible")
+        ) {
+          target.focus({ preventScroll: true });
+        }
+      }
+    },
+    [page, pagination.totalPages],
+  );
+
+  const reviewPaginationLabels = useMemo(
+    () => ({
+      navLabel: reviewsCopy.paginationNavLabel,
+      previousPage: reviewsCopy.previousPage,
+      nextPage: reviewsCopy.nextPage,
+      pageLabel: reviewsCopy.paginationPageLabel,
+      pageStatus: reviewsCopy.paginationStatus,
+      rangeSummary: reviewsCopy.paginationRangeSummary,
+    }),
+    [
+      reviewsCopy.paginationNavLabel,
+      reviewsCopy.previousPage,
+      reviewsCopy.nextPage,
+      reviewsCopy.paginationPageLabel,
+      reviewsCopy.paginationStatus,
+      reviewsCopy.paginationRangeSummary,
+    ],
+  );
+
+  const reviewTotalItems = Math.max(0, pagination.totalItems);
+  const reviewPageSize = Math.max(1, pagination.pageSize || PAGE_SIZE);
+  const reviewTotalPages = Math.max(FIRST_PAGE, pagination.totalPages);
+  const reviewCurrentPage = Math.min(Math.max(FIRST_PAGE, pagination.page), reviewTotalPages);
+  const reviewStartItem =
+    reviewTotalItems === 0
+      ? 0
+      : Math.min((reviewCurrentPage - 1) * reviewPageSize + 1, reviewTotalItems);
+  const reviewEndItem =
+    reviewTotalItems === 0 ? 0 : Math.min(reviewCurrentPage * reviewPageSize, reviewTotalItems);
 
   const resetViewerScopedState = useCallback(() => {
     initializedFromOwnRef.current = false;
@@ -957,276 +1018,267 @@ export function PluginReviewsSection({
       </div>
 
       {/* Review List */}
-      {loading ? (
-        <div
-          className="flex items-center gap-2 rounded-2xl border border-[var(--tb-border)] bg-white p-6 text-sm text-[var(--tb-muted)]"
-          aria-busy="true"
-        >
-          <Loader2 size={16} className="animate-spin text-[var(--tb-violet)]" aria-hidden="true" />
-          <span>{reviewsCopy.loadingReviews}</span>
-        </div>
-      ) : loadErrorMessage ? (
-        <StatusBanner
-          tone="error"
-          density="compact"
-          actions={
-            <button
-              type="button"
-              onClick={() => setRefreshToken((n) => n + 1)}
-              className="tb-focus-ring inline-flex items-center gap-1.5 rounded-full border border-rose-300 bg-white px-3 py-1 text-xs font-semibold text-rose-800 hover:bg-rose-100 transition-colors cursor-pointer"
-            >
-              <RotateCw size={12} aria-hidden="true" />
-              <span>{reviewsCopy.retryLoadReviews}</span>
-            </button>
-          }
-        >
-          <span>{loadErrorMessage}</span>
-        </StatusBanner>
-      ) : reviews.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-[var(--tb-border)] bg-white/70 p-8 text-center text-sm text-[var(--tb-muted)]">
-          <p>{hasActiveFilters ? reviewsCopy.noFilteredReviews : reviewsCopy.noReviewsYet}</p>
-        </div>
-      ) : (
-        <div className="space-y-4">
-          {reviews.map((review) => {
-            const isReplying = replyingReviewId === review.reviewId;
-            return (
-              <article
-                key={review.reviewId}
-                className="rounded-2xl border border-[var(--tb-border)] bg-white p-5"
+      <div ref={reviewsListTopRef} tabIndex={-1} className="tb-focus-ring scroll-mt-24 rounded-2xl">
+        {loading ? (
+          <div
+            className="flex items-center gap-2 rounded-2xl border border-[var(--tb-border)] bg-white p-6 text-sm text-[var(--tb-muted)]"
+            aria-busy="true"
+          >
+            <Loader2
+              size={16}
+              className="animate-spin text-[var(--tb-violet)]"
+              aria-hidden="true"
+            />
+            <span>{reviewsCopy.loadingReviews}</span>
+          </div>
+        ) : loadErrorMessage ? (
+          <StatusBanner
+            tone="error"
+            density="compact"
+            actions={
+              <button
+                type="button"
+                onClick={() => setRefreshToken((n) => n + 1)}
+                className="tb-focus-ring inline-flex items-center gap-1.5 rounded-full border border-rose-300 bg-white px-3 py-1 text-xs font-semibold text-rose-800 hover:bg-rose-100 transition-colors cursor-pointer"
               >
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="flex items-center gap-2.5">
-                    {isSafeAvatarUrl(review.authorAvatarUrl) ? (
-                      <Image
-                        src={review.authorAvatarUrl}
-                        alt={review.authorLogin}
-                        width={32}
-                        height={32}
-                        unoptimized
-                        className="h-8 w-8 rounded-full border border-[var(--tb-border)] object-cover"
-                      />
-                    ) : (
-                      <span className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-[var(--tb-border)] bg-[var(--tb-soft)] text-[var(--tb-violet)]">
-                        <User size={15} aria-hidden="true" />
-                      </span>
-                    )}
-                    <div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-sm font-semibold text-[var(--tb-ink)]">
-                          {review.authorName || `@${review.authorLogin}`}
+                <RotateCw size={12} aria-hidden="true" />
+                <span>{reviewsCopy.retryLoadReviews}</span>
+              </button>
+            }
+          >
+            <span>{loadErrorMessage}</span>
+          </StatusBanner>
+        ) : reviews.length === 0 ? (
+          <div className="rounded-2xl border border-dashed border-[var(--tb-border)] bg-white/70 p-8 text-center text-sm text-[var(--tb-muted)]">
+            <p>{hasActiveFilters ? reviewsCopy.noFilteredReviews : reviewsCopy.noReviewsYet}</p>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            {reviews.map((review) => {
+              const isReplying = replyingReviewId === review.reviewId;
+              return (
+                <article
+                  key={review.reviewId}
+                  className="rounded-2xl border border-[var(--tb-border)] bg-white p-5"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="flex items-center gap-2.5">
+                      {isSafeAvatarUrl(review.authorAvatarUrl) ? (
+                        <Image
+                          src={review.authorAvatarUrl}
+                          alt={review.authorLogin}
+                          width={32}
+                          height={32}
+                          unoptimized
+                          className="h-8 w-8 rounded-full border border-[var(--tb-border)] object-cover"
+                        />
+                      ) : (
+                        <span className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-[var(--tb-border)] bg-[var(--tb-soft)] text-[var(--tb-violet)]">
+                          <User size={15} aria-hidden="true" />
                         </span>
-                        <span className="font-mono text-xs text-[var(--tb-muted)]">
-                          @{review.authorLogin}
-                        </span>
-                      </div>
-                      <div className="mt-0.5 flex flex-wrap items-center gap-2">
-                        <StaticStars rating={review.rating} size={13} />
-                        <span className="sr-only">
-                          {reviewsCopy.averageOutOfFive.replace("{rating}", String(review.rating))}
-                        </span>
-                        <time
-                          dateTime={review.updatedAt}
-                          className="font-mono text-[11px] text-[var(--tb-muted)]"
-                        >
-                          {formatReviewDate(review.updatedAt, language)}
-                        </time>
-                        {review.edited && (
-                          <span className="font-mono text-[11px] text-[var(--tb-muted)]">
-                            ({reviewsCopy.editedBadge})
+                      )}
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-sm font-semibold text-[var(--tb-ink)]">
+                            {review.authorName || `@${review.authorLogin}`}
                           </span>
-                        )}
+                          <span className="font-mono text-xs text-[var(--tb-muted)]">
+                            @{review.authorLogin}
+                          </span>
+                        </div>
+                        <div className="mt-0.5 flex flex-wrap items-center gap-2">
+                          <StaticStars rating={review.rating} size={13} />
+                          <span className="sr-only">
+                            {reviewsCopy.averageOutOfFive.replace(
+                              "{rating}",
+                              String(review.rating),
+                            )}
+                          </span>
+                          <time
+                            dateTime={review.updatedAt}
+                            className="font-mono text-[11px] text-[var(--tb-muted)]"
+                          >
+                            {formatReviewDate(review.updatedAt, language)}
+                          </time>
+                          {review.edited && (
+                            <span className="font-mono text-[11px] text-[var(--tb-muted)]">
+                              ({reviewsCopy.editedBadge})
+                            </span>
+                          )}
+                        </div>
                       </div>
                     </div>
-                  </div>
 
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="rounded-md border border-[var(--tb-border)] bg-[var(--tb-paper)] px-2 py-0.5 font-mono text-[11px] font-medium text-[var(--tb-ink)]">
-                      {reviewsCopy.pluginVersionTag.replace("{version}", review.pluginVersion)}
-                    </span>
-                    {review.cubismVersion && (
-                      <span className="rounded-md border border-orange-200 bg-orange-50 px-2 py-0.5 font-mono text-[11px] font-medium text-orange-800">
-                        {reviewsCopy.cubismVersionTag.replace("{version}", review.cubismVersion)}
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="rounded-md border border-[var(--tb-border)] bg-[var(--tb-paper)] px-2 py-0.5 font-mono text-[11px] font-medium text-[var(--tb-ink)]">
+                        {reviewsCopy.pluginVersionTag.replace("{version}", review.pluginVersion)}
                       </span>
-                    )}
-                  </div>
-                </div>
-
-                {review.body && (
-                  <p className="mt-3 text-sm leading-relaxed text-[var(--tb-ink)] whitespace-pre-wrap break-words">
-                    {review.body}
-                  </p>
-                )}
-
-                {/* Official Maintainer Reply */}
-                {review.reply && !isReplying && (
-                  <div className="mt-4 rounded-xl border border-[var(--tb-violet)]/30 bg-[var(--tb-soft)]/50 p-4">
-                    <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="inline-flex items-center gap-1 rounded-full bg-[var(--tb-violet)] px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-white">
-                          <ShieldCheck size={11} aria-hidden="true" />
-                          <span>{reviewsCopy.maintainerBadge}</span>
+                      {review.cubismVersion && (
+                        <span className="rounded-md border border-orange-200 bg-orange-50 px-2 py-0.5 font-mono text-[11px] font-medium text-orange-800">
+                          {reviewsCopy.cubismVersionTag.replace("{version}", review.cubismVersion)}
                         </span>
-                        <span className="font-mono text-xs font-semibold text-[var(--tb-ink)]">
-                          @{review.reply.authorLogin}
-                        </span>
-                        <time
-                          dateTime={review.reply.updatedAt}
-                          className="font-mono text-[11px] text-[var(--tb-muted-on-soft)]"
-                        >
-                          {formatReviewDate(review.reply.updatedAt, language)}
-                        </time>
-                      </div>
-                      {canReply && (
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              clearReplyFeedback(review.reviewId);
-                              setReplyingReviewId(review.reviewId);
-                              setReplyDraft(review.reply?.body ?? "");
-                            }}
-                            className="tb-focus-ring rounded-sm text-xs font-semibold text-[var(--tb-violet)] hover:underline cursor-pointer"
-                          >
-                            {reviewsCopy.editReplyAction}
-                          </button>
-                          <button
-                            type="button"
-                            disabled={savingReply || deletingReply}
-                            onClick={(event) => {
-                              deleteReplyTriggerRef.current = event.currentTarget;
-                              clearReplyFeedback(review.reviewId);
-                              setDeleteReplyError(null);
-                              setConfirmDeleteReplyTarget(review);
-                            }}
-                            className="tb-focus-ring rounded-sm text-xs font-semibold text-rose-700 hover:underline cursor-pointer disabled:opacity-60"
-                          >
-                            {reviewsCopy.deleteReplyAction}
-                          </button>
-                        </div>
                       )}
                     </div>
-                    <p className="text-sm leading-relaxed text-[var(--tb-ink)] whitespace-pre-wrap break-words">
-                      {review.reply.body}
+                  </div>
+
+                  {review.body && (
+                    <p className="mt-3 text-sm leading-relaxed text-[var(--tb-ink)] whitespace-pre-wrap break-words">
+                      {review.body}
                     </p>
-                  </div>
-                )}
+                  )}
 
-                {canReply && !review.reply && !isReplying && (
-                  <div className="mt-3">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        clearReplyFeedback(review.reviewId);
-                        setReplyingReviewId(review.reviewId);
-                        setReplyDraft("");
-                      }}
-                      className="tb-focus-ring inline-flex items-center gap-1.5 rounded-full border border-[var(--tb-border)] bg-white px-3 py-1 text-xs font-medium text-[var(--tb-ink)] hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)] transition-colors cursor-pointer"
-                    >
-                      <MessageSquare size={12} aria-hidden="true" />
-                      <span>{reviewsCopy.replyAction}</span>
-                    </button>
-                  </div>
-                )}
-
-                {canReply && isReplying && (
-                  <div className="mt-4 rounded-xl border border-[var(--tb-violet)]/40 bg-[var(--tb-paper)] p-4 space-y-3">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-semibold text-[var(--tb-ink)]">
-                        {reviewsCopy.replyHeading}
-                      </span>
-                      <span className="font-mono text-[11px] text-[var(--tb-muted)]">
-                        {reviewsCopy.charCounter
-                          .replace("{used}", String(replyDraft.length))
-                          .replace("{max}", String(MAX_BODY_CHARS))}
-                      </span>
+                  {/* Official Maintainer Reply */}
+                  {review.reply && !isReplying && (
+                    <div className="mt-4 rounded-xl border border-[var(--tb-violet)]/30 bg-[var(--tb-soft)]/50 p-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="inline-flex items-center gap-1 rounded-full bg-[var(--tb-violet)] px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-white">
+                            <ShieldCheck size={11} aria-hidden="true" />
+                            <span>{reviewsCopy.maintainerBadge}</span>
+                          </span>
+                          <span className="font-mono text-xs font-semibold text-[var(--tb-ink)]">
+                            @{review.reply.authorLogin}
+                          </span>
+                          <time
+                            dateTime={review.reply.updatedAt}
+                            className="font-mono text-[11px] text-[var(--tb-muted-on-soft)]"
+                          >
+                            {formatReviewDate(review.reply.updatedAt, language)}
+                          </time>
+                        </div>
+                        {canReply && (
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                clearReplyFeedback(review.reviewId);
+                                setReplyingReviewId(review.reviewId);
+                                setReplyDraft(review.reply?.body ?? "");
+                              }}
+                              className="tb-focus-ring rounded-sm text-xs font-semibold text-[var(--tb-violet)] hover:underline cursor-pointer"
+                            >
+                              {reviewsCopy.editReplyAction}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={savingReply || deletingReply}
+                              onClick={(event) => {
+                                deleteReplyTriggerRef.current = event.currentTarget;
+                                clearReplyFeedback(review.reviewId);
+                                setDeleteReplyError(null);
+                                setConfirmDeleteReplyTarget(review);
+                              }}
+                              className="tb-focus-ring rounded-sm text-xs font-semibold text-rose-700 hover:underline cursor-pointer disabled:opacity-60"
+                            >
+                              {reviewsCopy.deleteReplyAction}
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                      <p className="text-sm leading-relaxed text-[var(--tb-ink)] whitespace-pre-wrap break-words">
+                        {review.reply.body}
+                      </p>
                     </div>
-                    <textarea
-                      rows={3}
-                      maxLength={MAX_BODY_CHARS}
-                      value={replyDraft}
-                      onChange={(e) => setReplyDraft(e.target.value)}
-                      placeholder={reviewsCopy.replyPlaceholder}
-                      className="tb-focus-ring w-full rounded-xl border border-[var(--tb-border)] bg-white px-3 py-2 text-sm text-[var(--tb-ink)] placeholder:text-[var(--tb-muted)]"
-                    />
-                    <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        disabled={savingReply || deletingReply || replyDraft.trim().length === 0}
-                        onClick={() => void handleSaveReply(review.reviewId)}
-                        className="tb-focus-ring inline-flex items-center gap-1.5 rounded-full bg-[var(--tb-violet)] px-4 py-1.5 text-xs font-semibold text-white hover:bg-[var(--tb-deep)] transition-colors cursor-pointer disabled:opacity-60"
-                      >
-                        {savingReply ? reviewsCopy.savingReply : reviewsCopy.saveReply}
-                      </button>
+                  )}
+
+                  {canReply && !review.reply && !isReplying && (
+                    <div className="mt-3">
                       <button
                         type="button"
                         onClick={() => {
                           clearReplyFeedback(review.reviewId);
-                          setReplyingReviewId(null);
+                          setReplyingReviewId(review.reviewId);
                           setReplyDraft("");
                         }}
-                        className="tb-focus-ring rounded-full border border-[var(--tb-border)] bg-white px-3.5 py-1.5 text-xs font-medium text-[var(--tb-ink)] hover:border-[var(--tb-violet)] transition-colors cursor-pointer"
+                        className="tb-focus-ring inline-flex items-center gap-1.5 rounded-full border border-[var(--tb-border)] bg-white px-3 py-1 text-xs font-medium text-[var(--tb-ink)] hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)] transition-colors cursor-pointer"
                       >
-                        {reviewsCopy.cancelAction}
+                        <MessageSquare size={12} aria-hidden="true" />
+                        <span>{reviewsCopy.replyAction}</span>
                       </button>
                     </div>
-                  </div>
-                )}
+                  )}
 
-                {replyErrorById[review.reviewId] && (
-                  <StatusBanner tone="error" density="compact" className="mt-3">
-                    <span>
-                      {resolveReviewErrorMessage(
-                        replyErrorById[review.reviewId].error,
-                        replyErrorById[review.reviewId].action,
-                        reviewsCopy,
-                      )}
-                    </span>
-                  </StatusBanner>
-                )}
-                {replyNoticeKindById[review.reviewId] && (
-                  <StatusBanner tone="success" density="compact" className="mt-3">
-                    <span>
-                      {replyNoticeKindById[review.reviewId] === "saved"
-                        ? reviewsCopy.replySavedNotice
-                        : reviewsCopy.replyDeletedNotice}
-                    </span>
-                  </StatusBanner>
-                )}
-              </article>
-            );
-          })}
-        </div>
-      )}
+                  {canReply && isReplying && (
+                    <div className="mt-4 rounded-xl border border-[var(--tb-violet)]/40 bg-[var(--tb-paper)] p-4 space-y-3">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-semibold text-[var(--tb-ink)]">
+                          {reviewsCopy.replyHeading}
+                        </span>
+                        <span className="font-mono text-[11px] text-[var(--tb-muted)]">
+                          {reviewsCopy.charCounter
+                            .replace("{used}", String(replyDraft.length))
+                            .replace("{max}", String(MAX_BODY_CHARS))}
+                        </span>
+                      </div>
+                      <textarea
+                        rows={3}
+                        maxLength={MAX_BODY_CHARS}
+                        value={replyDraft}
+                        onChange={(e) => setReplyDraft(e.target.value)}
+                        placeholder={reviewsCopy.replyPlaceholder}
+                        className="tb-focus-ring w-full rounded-xl border border-[var(--tb-border)] bg-white px-3 py-2 text-sm text-[var(--tb-ink)] placeholder:text-[var(--tb-muted)]"
+                      />
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={savingReply || deletingReply || replyDraft.trim().length === 0}
+                          onClick={() => void handleSaveReply(review.reviewId)}
+                          className="tb-focus-ring inline-flex items-center gap-1.5 rounded-full bg-[var(--tb-violet)] px-4 py-1.5 text-xs font-semibold text-white hover:bg-[var(--tb-deep)] transition-colors cursor-pointer disabled:opacity-60"
+                        >
+                          {savingReply ? reviewsCopy.savingReply : reviewsCopy.saveReply}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            clearReplyFeedback(review.reviewId);
+                            setReplyingReviewId(null);
+                            setReplyDraft("");
+                          }}
+                          className="tb-focus-ring rounded-full border border-[var(--tb-border)] bg-white px-3.5 py-1.5 text-xs font-medium text-[var(--tb-ink)] hover:border-[var(--tb-violet)] transition-colors cursor-pointer"
+                        >
+                          {reviewsCopy.cancelAction}
+                        </button>
+                      </div>
+                    </div>
+                  )}
 
-      {/* Pagination */}
-      {pagination.totalPages > 1 && (
-        <div className="mt-6 flex items-center justify-between gap-4">
-          <button
-            type="button"
-            disabled={pagination.page <= 1}
-            onClick={() => setPage((p) => Math.max(1, p - 1))}
-            className="tb-focus-ring inline-flex items-center gap-1 rounded-full border border-[var(--tb-border)] bg-white px-3.5 py-1.5 text-xs font-medium text-[var(--tb-ink)] hover:border-[var(--tb-violet)] disabled:opacity-50 cursor-pointer"
-          >
-            <ChevronLeft size={14} aria-hidden="true" />
-            <span>{reviewsCopy.previousPage}</span>
-          </button>
-          <span className="font-mono text-xs text-[var(--tb-muted)]">
-            {reviewsCopy.paginationStatus
-              .replace("{page}", String(pagination.page))
-              .replace("{total}", String(pagination.totalPages))}
-          </span>
-          <button
-            type="button"
-            disabled={pagination.page >= pagination.totalPages}
-            onClick={() => setPage((p) => Math.min(pagination.totalPages, p + 1))}
-            className="tb-focus-ring inline-flex items-center gap-1 rounded-full border border-[var(--tb-border)] bg-white px-3.5 py-1.5 text-xs font-medium text-[var(--tb-ink)] hover:border-[var(--tb-violet)] disabled:opacity-50 cursor-pointer"
-          >
-            <span>{reviewsCopy.nextPage}</span>
-            <ChevronRight size={14} aria-hidden="true" />
-          </button>
-        </div>
-      )}
+                  {replyErrorById[review.reviewId] && (
+                    <StatusBanner tone="error" density="compact" className="mt-3">
+                      <span>
+                        {resolveReviewErrorMessage(
+                          replyErrorById[review.reviewId].error,
+                          replyErrorById[review.reviewId].action,
+                          reviewsCopy,
+                        )}
+                      </span>
+                    </StatusBanner>
+                  )}
+                  {replyNoticeKindById[review.reviewId] && (
+                    <StatusBanner tone="success" density="compact" className="mt-3">
+                      <span>
+                        {replyNoticeKindById[review.reviewId] === "saved"
+                          ? reviewsCopy.replySavedNotice
+                          : reviewsCopy.replyDeletedNotice}
+                      </span>
+                    </StatusBanner>
+                  )}
+                </article>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Pagination */}
+        <Pagination
+          currentPage={reviewCurrentPage}
+          totalPages={pagination.totalPages}
+          totalItems={reviewTotalItems}
+          startItem={reviewStartItem}
+          endItem={reviewEndItem}
+          onPageChange={handlePageChange}
+          labels={reviewPaginationLabels}
+        />
+      </div>
       {/* Delete Review Confirmation Dialog */}
       <Dialog
         open={Boolean(isAuthenticated && ownReview && confirmDeleteReview)}

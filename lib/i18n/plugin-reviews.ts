@@ -61,6 +61,9 @@ export interface PluginReviewsCopy {
   replySavedNotice: string;
   replyDeletedNotice: string;
   replyFailedError: string;
+  paginationNavLabel: string;
+  paginationPageLabel: string;
+  paginationRangeSummary: string;
   paginationStatus: string;
   previousPage: string;
   nextPage: string;
@@ -153,6 +156,9 @@ const PLUGIN_REVIEWS_COPY: Record<Language, PluginReviewsCopy> = {
     replySavedNotice: "Maintainer reply saved.",
     replyDeletedNotice: "Maintainer reply removed.",
     replyFailedError: "Unable to save maintainer reply.",
+    paginationNavLabel: "Reviews pagination",
+    paginationPageLabel: "Page {page}",
+    paginationRangeSummary: "Showing {start}–{end} of {total}",
     paginationStatus: "Page {page} of {total}",
     previousPage: "Previous",
     nextPage: "Next",
@@ -249,6 +255,9 @@ const PLUGIN_REVIEWS_COPY: Record<Language, PluginReviewsCopy> = {
     replySavedNotice: "维护者回复已保存。",
     replyDeletedNotice: "维护者回复已删除。",
     replyFailedError: "保存维护者回复失败。",
+    paginationNavLabel: "评价分页导航",
+    paginationPageLabel: "第 {page} 页",
+    paginationRangeSummary: "显示第 {start}–{end} 条，共 {total} 条评价",
     paginationStatus: "第 {page} / {total} 页",
     previousPage: "上一页",
     nextPage: "下一页",
@@ -339,6 +348,9 @@ const PLUGIN_REVIEWS_COPY: Record<Language, PluginReviewsCopy> = {
     replySavedNotice: "メンテナーの返信を保存しました。",
     replyDeletedNotice: "メンテナーの返信を削除しました。",
     replyFailedError: "メンテナーの返信を保存できませんでした。",
+    paginationNavLabel: "レビューのページ移動",
+    paginationPageLabel: "{page}ページ",
+    paginationRangeSummary: "{total} 件中 {start}–{end} 件を表示",
     paginationStatus: "{page} / {total} ページ",
     previousPage: "前へ",
     nextPage: "次へ",
@@ -434,6 +446,9 @@ const PLUGIN_REVIEWS_COPY: Record<Language, PluginReviewsCopy> = {
     replySavedNotice: "메인테이너 답변이 저장되었습니다.",
     replyDeletedNotice: "메인테이너 답변이 삭제되었습니다.",
     replyFailedError: "메인테이너 답변을 저장하지 못했습니다.",
+    paginationNavLabel: "리뷰 페이지 탐색",
+    paginationPageLabel: "{page}페이지",
+    paginationRangeSummary: "전체 {total}개 중 {start}–{end} 표시",
     paginationStatus: "{page} / {total} 페이지",
     previousPage: "이전",
     nextPage: "다음",

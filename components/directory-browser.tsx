@@ -749,9 +749,8 @@ export function DirectoryBrowser({
     [paginated.page, paginated.totalPages, searchParams, trimmedQuery],
   );
 
-  const paginationLabels = useMemo(
+  const sharedPaginationLabels = useMemo(
     () => ({
-      navLabel: copy.paginationNavLabel,
       previousPage: copy.paginationPrevious,
       nextPage: copy.paginationNext,
       pageLabel: copy.paginationPageLabel,
@@ -759,7 +758,6 @@ export function DirectoryBrowser({
       rangeSummary: copy.paginationRangeSummary,
     }),
     [
-      copy.paginationNavLabel,
       copy.paginationPrevious,
       copy.paginationNext,
       copy.paginationPageLabel,
@@ -768,8 +766,21 @@ export function DirectoryBrowser({
     ],
   );
 
-  // Re-triggers the staggered card entrance when pages or discrete facets change, without flickering during search typing.
-  const gridAnimationKey = `${paginated.page}:${selectedSort}:${selectedCategory ?? ""}:${selectedTrust ?? ""}:${selectedRuntime ?? ""}:${selectedCubism ?? ""}:${selectedCubismVersion ?? ""}:${selectedTurboismApi ?? ""}:${selectedAuthor ?? ""}:${selectedLicense ?? ""}:${selectedTags.join(",")}`;
+  const topPaginationLabels = useMemo(
+    () => ({
+      ...sharedPaginationLabels,
+      navLabel: copy.paginationTopNavLabel,
+    }),
+    [sharedPaginationLabels, copy.paginationTopNavLabel],
+  );
+
+  const bottomPaginationLabels = useMemo(
+    () => ({
+      ...sharedPaginationLabels,
+      navLabel: copy.paginationBottomNavLabel,
+    }),
+    [sharedPaginationLabels, copy.paginationBottomNavLabel],
+  );
 
   const currentDirectoryQuery = useMemo(() => {
     const params = new URLSearchParams(searchParams.toString());
@@ -1361,7 +1372,7 @@ export function DirectoryBrowser({
             startItem={paginated.startItem}
             endItem={paginated.endItem}
             onPageChange={handlePageChange}
-            labels={paginationLabels}
+            labels={topPaginationLabels}
             className="self-end lg:self-auto"
           />
         )}
@@ -1554,10 +1565,7 @@ export function DirectoryBrowser({
           />
         ) : (
           <>
-            <div
-              key={gridAnimationKey}
-              className="tb-plugin-grid-3d grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6"
-            >
+            <div className="tb-plugin-grid-3d grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
               {paginated.items.map((plugin, index) => (
                 <PluginCard
                   key={plugin.id}
@@ -1589,7 +1597,7 @@ export function DirectoryBrowser({
               startItem={paginated.startItem}
               endItem={paginated.endItem}
               onPageChange={handlePageChange}
-              labels={paginationLabels}
+              labels={bottomPaginationLabels}
             />
           </>
         )}

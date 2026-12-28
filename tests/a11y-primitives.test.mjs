@@ -375,6 +375,8 @@ test("Pagination primitive and DirectoryBrowser pagination wiring satisfy ARIA, 
   const pagination = read("components/ui/pagination.tsx");
   const browser = read("components/directory-browser.tsx");
   const provider = read("components/language-provider.tsx");
+  const reviewsSection = read("components/plugin-reviews-section.tsx");
+  const reviewsI18n = read("lib/i18n/plugin-reviews.ts");
   const globalsCss = read("app/globals.css");
 
   assert.match(pagination, /<nav\s+aria-label=\{labels\.navLabel\}/);
@@ -395,6 +397,20 @@ test("Pagination primitive and DirectoryBrowser pagination wiring satisfy ARIA, 
   assert.equal(paginationUsages.length, 2, "Expected top compact and bottom full Pagination bars");
   assert.match(browser, /variant="compact"/);
   assert.match(browser, /tb-plugin-card-enter/);
+  assert.doesNotMatch(
+    browser,
+    /\bgridAnimationKey\b/,
+    "DirectoryBrowser must not bind gridAnimationKey to remount the plugin grid on filter/sort changes",
+  );
+  assert.match(
+    browser,
+    /<div\s+className="tb-plugin-grid-3d\b[^"]*">/,
+    "Expected .tb-plugin-grid-3d container without a remounting key prop",
+  );
+  assert.match(browser, /navLabel:\s*copy\.paginationTopNavLabel/);
+  assert.match(browser, /navLabel:\s*copy\.paginationBottomNavLabel/);
+  assert.match(browser, /labels=\{topPaginationLabels\}/);
+  assert.match(browser, /labels=\{bottomPaginationLabels\}/);
 
   assert.match(globalsCss, /@keyframes tb-card-fade-up\s*\{/);
   assert.match(globalsCss, /\.tb-plugin-card-enter\s*\{/);
@@ -405,6 +421,8 @@ test("Pagination primitive and DirectoryBrowser pagination wiring satisfy ARIA, 
 
   for (const key of [
     "paginationNavLabel",
+    "paginationTopNavLabel",
+    "paginationBottomNavLabel",
     "paginationPrevious",
     "paginationNext",
     "paginationPageLabel",
@@ -416,6 +434,30 @@ test("Pagination primitive and DirectoryBrowser pagination wiring satisfy ARIA, 
       matches.length,
       5,
       `Expected ${key} in Copy type plus all 4 locales (ko, en, zh, ja), found ${matches.length}`,
+    );
+  }
+
+  assert.match(reviewsSection, /from "@\/components\/ui\/pagination"/);
+  assert.match(reviewsSection, /<Pagination\b/);
+  assert.doesNotMatch(reviewsSection, /\bChevronLeft\b/);
+  assert.doesNotMatch(reviewsSection, /\bChevronRight\b/);
+  assert.match(reviewsSection, /ref=\{reviewsListTopRef\}/);
+  assert.match(reviewsSection, /tabIndex=\{-1\}/);
+  assert.match(reviewsSection, /scrollIntoView\(/);
+
+  for (const key of [
+    "paginationNavLabel",
+    "paginationPageLabel",
+    "paginationRangeSummary",
+    "paginationStatus",
+    "previousPage",
+    "nextPage",
+  ]) {
+    const matches = reviewsI18n.match(new RegExp(`\\b${key}:`, "g")) ?? [];
+    assert.equal(
+      matches.length,
+      5,
+      `Expected ${key} in PluginReviewsCopy plus all 4 locales (en, zh, ja, ko), found ${matches.length}`,
     );
   }
 });

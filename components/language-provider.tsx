@@ -78,6 +78,8 @@ export type Copy = {
   allSources: string;
   filteredResultsCount: string;
   paginationNavLabel: string;
+  paginationTopNavLabel: string;
+  paginationBottomNavLabel: string;
   paginationPrevious: string;
   paginationNext: string;
   paginationPageLabel: string;
@@ -258,6 +260,8 @@ const copy: Record<Language, Copy> = {
     allSources: "전체 출처",
     filteredResultsCount: "{count}개의 플러그인 표시 중",
     paginationNavLabel: "플러그인 목록 페이지 탐색",
+    paginationTopNavLabel: "상단 플러그인 목록 페이지 탐색",
+    paginationBottomNavLabel: "하단 플러그인 목록 페이지 탐색",
     paginationPrevious: "이전",
     paginationNext: "다음",
     paginationPageLabel: "{page}페이지",
@@ -514,6 +518,8 @@ const copy: Record<Language, Copy> = {
     allSources: "All sources",
     filteredResultsCount: "Showing {count} plugins",
     paginationNavLabel: "Plugin directory pagination",
+    paginationTopNavLabel: "Top plugin directory pagination",
+    paginationBottomNavLabel: "Bottom plugin directory pagination",
     paginationPrevious: "Previous",
     paginationNext: "Next",
     paginationPageLabel: "Page {page}",
@@ -772,6 +778,8 @@ const copy: Record<Language, Copy> = {
     allSources: "全部来源",
     filteredResultsCount: "已显示 {count} 个插件",
     paginationNavLabel: "插件目录分页导航",
+    paginationTopNavLabel: "顶部插件目录分页导航",
+    paginationBottomNavLabel: "底部插件目录分页导航",
     paginationPrevious: "上一页",
     paginationNext: "下一页",
     paginationPageLabel: "第 {page} 页",
@@ -1018,6 +1026,8 @@ const copy: Record<Language, Copy> = {
     allSources: "すべて",
     filteredResultsCount: "{count} 件のプラグインを表示中",
     paginationNavLabel: "プラグインディレクトリのページ移動",
+    paginationTopNavLabel: "上部プラグインディレクトリのページ移動",
+    paginationBottomNavLabel: "下部プラグインディレクトリのページ移動",
     paginationPrevious: "前へ",
     paginationNext: "次へ",
     paginationPageLabel: "{page}ページ",

@@ -77,8 +77,8 @@ test("all canonical SDK permission IDs and live catalog IDs are classified in ta
   const snapshotPath = path.join(REPO_ROOT, "lib/permissions/permission-ids.txt");
   const snapshotIds = parsePermissionIdsText(readFileSync(snapshotPath, "utf8"), snapshotPath);
   assert.ok(
-    snapshotIds.length >= 60,
-    `expected at least 60 canonical SDK permission IDs, got ${snapshotIds.length}`,
+    snapshotIds.length >= 72,
+    `expected at least 72 canonical SDK permission IDs, got ${snapshotIds.length}`,
   );
   assert.equal(
     CANONICAL_PERMISSION_IDS.length,
@@ -337,6 +337,18 @@ const NEW_CUBISM_PERMISSIONS = Object.freeze([
   "turboism.cubism.texture-atlas.intercept",
   "turboism.cubism.export.observe",
   "turboism.cubism.export.intercept",
+  "turboism.cubism.edit-session.intercept",
+  "turboism.cubism.temporary-deform.intercept",
+  "turboism.cubism.model-object.intercept",
+  "turboism.cubism.authoring-transaction.intercept",
+  "turboism.cubism.physics-settings.intercept",
+  "turboism.cubism.physics-bake.intercept",
+  "turboism.cubism.model-template.intercept",
+  "turboism.cubism.mesh-edit.intercept",
+  "turboism.cubism.psd-replace.intercept",
+  "turboism.cubism.animation-resource.intercept",
+  "turboism.cubism.parameter-structure.intercept",
+  "turboism.cubism.external-app-link.intercept",
 ]);
 
 test("newly synced Cubism intercept and export permissions are known, classified as model_data/cubism, and localized", () => {
@@ -576,10 +588,14 @@ test("Catalog v2 validation accepts new Cubism permissions and rejects unknown I
 test("upstream permission drift workflow is configured and sync-permissions --upstream detects missing IDs", () => {
   const workflowPath = path.join(REPO_ROOT, ".github/workflows/check-upstream-permissions.yml");
   const workflow = readFileSync(workflowPath, "utf8");
+  assert.match(workflow, /repository_dispatch:/);
+  assert.match(workflow, /upstream-permissions-updated/);
   assert.match(workflow, /schedule:/);
   assert.match(workflow, /workflow_dispatch:/);
   assert.match(workflow, /repository:\s*turboism\/Turboism/);
   assert.match(workflow, /node scripts\/sync-permissions\.mjs --upstream\s+/);
+  assert.match(workflow, /gh pr create[\s\S]*--draft/);
+  assert.match(workflow, /SYNC_BRANCH:\s*automation\/sync-upstream-permissions/);
 
   const scriptPath = path.join(REPO_ROOT, "scripts/sync-permissions.mjs");
   const snapshotPath = path.join(REPO_ROOT, "lib/permissions/permission-ids.txt");
@@ -603,6 +619,57 @@ test("upstream permission drift workflow is configured and sync-permissions --up
       driftResult.stderr,
       /Local snapshot is missing 1 upstream SDK permission\(s\): turboism\.cubism\.history\.intercept/,
     );
+
+    // Simulate upstream adding a new permission and verify --write generates structured JSON & Markdown summaries.
+    const simulatedUpstream = path.join(tempDir, "upstream-with-new.txt");
+    writeFileSync(
+      simulatedUpstream,
+      `${snapshotText}turboism.cubism.future-veto.intercept\n`,
+      "utf8",
+    );
+    const writableSnapshot = path.join(tempDir, "writable-snapshot.txt");
+    writeFileSync(writableSnapshot, snapshotText, "utf8");
+    const summaryJsonPath = path.join(tempDir, "drift-summary.json");
+    const summaryMdPath = path.join(tempDir, "drift-summary.md");
+
+    const writeSummaryResult = spawnSync(
+      process.execPath,
+      [
+        scriptPath,
+        "--write",
+        "--upstream",
+        simulatedUpstream,
+        "--snapshot",
+        writableSnapshot,
+        "--summary-json",
+        summaryJsonPath,
+        "--summary-md",
+        summaryMdPath,
+      ],
+      { encoding: "utf8" },
+    );
+    assert.notEqual(writeSummaryResult.status, 0);
+    const summaryJson = JSON.parse(readFileSync(summaryJsonPath, "utf8"));
+    assert.equal(summaryJson.hasDrift, true);
+    assert.deepEqual(summaryJson.added, ["turboism.cubism.future-veto.intercept"]);
+    assert.deepEqual(summaryJson.removed, []);
+    assert.deepEqual(summaryJson.missingInTaxonomy, ["turboism.cubism.future-veto.intercept"]);
+    assert.deepEqual(summaryJson.addedDetails, [
+      {
+        id: "turboism.cubism.future-veto.intercept",
+        suggestedRiskTier: "model_data",
+        suggestedNamespaceKey: "cubism",
+      },
+    ]);
+    assert.ok(summaryJson.filesToUpdate.includes("lib/permissions/permission-ids.txt"));
+    assert.ok(summaryJson.filesToUpdate.includes("lib/permissions/taxonomy.mjs"));
+    assert.ok(summaryJson.filesToUpdate.includes("lib/permissions/titles.mjs"));
+
+    const summaryMd = readFileSync(summaryMdPath, "utf8");
+    assert.match(summaryMd, /turboism\.cubism\.future-veto\.intercept/);
+    assert.match(summaryMd, /lib\/permissions\/taxonomy\.mjs/);
+    assert.match(summaryMd, /lib\/permissions\/titles\.mjs/);
+    assert.match(summaryMd, /Mark this draft PR ready for review/);
   } finally {
     rmSync(tempDir, { recursive: true, force: true });
   }

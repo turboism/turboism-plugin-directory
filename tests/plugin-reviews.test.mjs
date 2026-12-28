@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import vm from "node:vm";
 import { SESSION_COOKIE_NAME, sealSession } from "../lib/auth/session.mjs";
 import { sortPlugins } from "../lib/directory-view.mjs";
 import { handleGetPluginMetrics, handleRecordPluginDownload } from "../lib/metrics/http.mjs";
@@ -16,6 +17,13 @@ import {
   handleUpsertPluginReviewReply,
   resetReviewRateLimitForTest,
 } from "../lib/reviews/http.mjs";
+import {
+  extractReviewErrorDescriptor,
+  getViewerIdentityKey,
+  resolveNextStarFromKey,
+  resolveReviewErrorMessage,
+  truncatePreviewText,
+} from "../lib/reviews/ui-helpers.mjs";
 import {
   deletePluginReview,
   deletePluginReviewReply,
@@ -628,13 +636,39 @@ test("sortPlugins supports rating-desc and rating-asc with unrated plugins stabl
   assert.deepEqual(asc, ["p.low", "p.high-many", "p.high-few", "p.unrated-a", "p.unrated-b"]);
 });
 
-test("reviews i18n defines all four locales and reviews component renders plain text only", () => {
+test("reviews i18n defines all four locales with complete key parity and reviews component renders plain text only", () => {
   const i18nSource = readFileSync(path.join(REPO_ROOT, "lib/i18n/plugin-reviews.ts"), "utf8");
   for (const locale of ["en:", "zh:", "ja:", "ko:"]) {
     assert.ok(
       i18nSource.includes(locale),
       `Expected locale ${locale} in lib/i18n/plugin-reviews.ts`,
     );
+  }
+
+  const interfaceMatch = i18nSource.match(/export interface PluginReviewsCopy \{([\s\S]*?)\n\}/);
+  assert.ok(interfaceMatch, "Expected PluginReviewsCopy interface definition");
+  const expectedKeys = [...interfaceMatch[1].matchAll(/^\s+([a-zA-Z0-9_]+):\s*string;/gm)]
+    .map((m) => m[1])
+    .sort();
+  assert.ok(expectedKeys.length > 60, "Expected full set of PluginReviewsCopy keys");
+
+  const dictMatch = i18nSource.match(
+    /const PLUGIN_REVIEWS_COPY: Record<Language, PluginReviewsCopy> = (\{[\s\S]*?\n\});/,
+  );
+  assert.ok(dictMatch, "Expected PLUGIN_REVIEWS_COPY dictionary literal");
+  const dictionaries = vm.runInNewContext(`(${dictMatch[1]})`);
+
+  for (const locale of ["en", "zh", "ja", "ko"]) {
+    assert.ok(dictionaries[locale], `Expected dictionary for locale ${locale}`);
+    const localeKeys = Object.keys(dictionaries[locale]).sort();
+    assert.deepEqual(localeKeys, expectedKeys, `Key mismatch in locale ${locale}`);
+    for (const key of expectedKeys) {
+      assert.equal(typeof dictionaries[locale][key], "string");
+      assert.ok(
+        dictionaries[locale][key].trim().length > 0,
+        `Expected non-empty translation for ${locale}.${key}`,
+      );
+    }
   }
 
   const componentSource = readFileSync(
@@ -644,6 +678,126 @@ test("reviews i18n defines all four locales and reviews component renders plain 
   assert.equal(componentSource.includes("dangerouslySetInnerHTML"), false);
   assert.equal(componentSource.includes("sanitize-html"), false);
   assert.equal(componentSource.includes("marked"), false);
+  assert.equal(componentSource.includes("@/components/ui/dialog"), true);
+  assert.equal(componentSource.includes("loading: authLoading"), true);
+  assert.equal(componentSource.includes("formInitializedFromOwn"), false);
+  assert.equal(componentSource.includes("err.message"), false);
+  assert.equal(componentSource.includes("tabIndex={star === tabbableStar ? 0 : -1}"), true);
+});
+
+test("resolveReviewErrorMessage maps all structured error codes and HTTP fallbacks across en/zh/ja/ko without leaking raw English errors", () => {
+  const i18nSource = readFileSync(path.join(REPO_ROOT, "lib/i18n/plugin-reviews.ts"), "utf8");
+  const dictMatch = i18nSource.match(
+    /const PLUGIN_REVIEWS_COPY: Record<Language, PluginReviewsCopy> = (\{[\s\S]*?\n\});/,
+  );
+  assert.ok(dictMatch);
+  const dictionaries = vm.runInNewContext(`(${dictMatch[1]})`);
+
+  const codeToCopyKey = {
+    auth_required: "authRequiredError",
+    rate_limited: "rateLimitedError",
+    not_plugin_maintainer: "notMaintainerError",
+    plugin_not_found: "pluginNotFoundError",
+    review_not_found: "reviewNotFoundError",
+    reviews_unavailable: "reviewsUnavailableError",
+    invalid_rating: "ratingRequiredError",
+    invalid_plugin_version: "invalidPluginVersionError",
+    invalid_cubism_version: "invalidCubismVersionError",
+    invalid_review_body: "invalidReviewBodyError",
+    invalid_reply_body: "invalidReplyBodyError",
+    invalid_review_request: "invalidRequestError",
+    invalid_reply_request: "invalidRequestError",
+    invalid_plugin_id: "invalidRequestError",
+    invalid_review_id: "invalidRequestError",
+    invalid_rating_filter: "invalidRequestError",
+  };
+
+  for (const locale of ["en", "zh", "ja", "ko"]) {
+    const copy = dictionaries[locale];
+    for (const [code, copyKey] of Object.entries(codeToCopyKey)) {
+      const err = Object.assign(new Error("Raw backend English message"), { code, status: 400 });
+      const resolved = resolveReviewErrorMessage(err, "submit", copy);
+      assert.equal(resolved, copy[copyKey], `Expected ${locale} mapping for ${code}`);
+      assert.equal(resolved.includes("Raw backend English message"), false);
+    }
+
+    // HTTP 500 without a structured code must fall back to the action's localized default
+    const http500 = Object.assign(new Error("HTTP 500"), { status: 500 });
+    assert.equal(resolveReviewErrorMessage(http500, "load", copy), copy.loadFailedError);
+    assert.equal(resolveReviewErrorMessage(http500, "submit", copy), copy.submitFailedError);
+    assert.equal(resolveReviewErrorMessage(http500, "delete", copy), copy.deleteFailedError);
+    assert.equal(resolveReviewErrorMessage(http500, "replySave", copy), copy.replyFailedError);
+    assert.equal(
+      resolveReviewErrorMessage(http500, "replyDelete", copy),
+      copy.deleteReplyFailedError,
+    );
+
+    // Status-based fallbacks when response body lacks JSON error.code
+    assert.equal(
+      resolveReviewErrorMessage({ status: 401 }, "submit", copy),
+      copy.authRequiredError,
+    );
+    assert.equal(
+      resolveReviewErrorMessage({ status: 403 }, "replyDelete", copy),
+      copy.notMaintainerError,
+    );
+    assert.equal(resolveReviewErrorMessage({ status: 429 }, "submit", copy), copy.rateLimitedError);
+    assert.equal(
+      resolveReviewErrorMessage({ status: 503 }, "load", copy),
+      copy.reviewsUnavailableError,
+    );
+
+    // Non-English locales must never surface raw English fallback strings
+    if (locale !== "en") {
+      const rawEnglish = new Error("Failed to load reviews.");
+      const resolvedLoad = resolveReviewErrorMessage(rawEnglish, "load", copy);
+      assert.equal(resolvedLoad, copy.loadFailedError);
+      assert.equal(resolvedLoad.includes("Failed to load reviews."), false);
+      assert.equal(resolvedLoad.includes("HTTP 500"), false);
+    }
+  }
+
+  assert.deepEqual(extractReviewErrorDescriptor(new Error("plain")), {
+    code: undefined,
+    status: undefined,
+  });
+  assert.deepEqual(extractReviewErrorDescriptor({ code: " rate_limited ", status: 429 }), {
+    code: "rate_limited",
+    status: 429,
+  });
+});
+
+test("review UI helpers support star keyboard navigation, viewer identity keys, and preview truncation", () => {
+  assert.equal(resolveNextStarFromKey(1, "ArrowRight"), 2);
+  assert.equal(resolveNextStarFromKey(4, "ArrowUp"), 5);
+  assert.equal(resolveNextStarFromKey(5, "ArrowRight"), 5);
+  assert.equal(resolveNextStarFromKey(3, "ArrowLeft"), 2);
+  assert.equal(resolveNextStarFromKey(1, "ArrowDown"), 1);
+  assert.equal(resolveNextStarFromKey(4, "Home"), 1);
+  assert.equal(resolveNextStarFromKey(2, "End"), 5);
+  assert.equal(resolveNextStarFromKey(3, "Tab"), null);
+  assert.equal(resolveNextStarFromKey(3, "Enter"), null);
+
+  assert.equal(getViewerIdentityKey(null), null);
+  assert.equal(getViewerIdentityKey({ authenticated: false, user: null }), null);
+  assert.equal(
+    getViewerIdentityKey({
+      authenticated: true,
+      user: { githubId: 501, login: "alice", provider: "github" },
+    }),
+    "github:501:alice",
+  );
+  assert.equal(
+    getViewerIdentityKey({
+      authenticated: true,
+      user: { githubId: 501, login: "bob", provider: "discord" },
+    }),
+    "discord:501:bob",
+  );
+
+  assert.equal(truncatePreviewText("  Hello   world  ", 20), "Hello world");
+  assert.equal(truncatePreviewText("abcdefghij", 6), "abcde…");
+  assert.equal(truncatePreviewText(null), "");
 });
 
 function createDelayedMockSql(handler, delayMs = 20, { onQueryStart } = {}) {

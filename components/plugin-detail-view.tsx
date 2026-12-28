@@ -60,7 +60,6 @@ import {
   type FrameworkChannelHeads,
   PluginLikeButton,
   buildTurboismDocsUrl,
-  buildTurboismHomeUrl,
   formatCubismRange,
   isZipPluginArchive,
   runtimeBadgeClassName,
@@ -77,7 +76,6 @@ import {
   renderSafeReadmeMarkdown,
   selectLocalizedReadme,
 } from "@/lib/readme-renderer";
-import { buildTurboismPluginUri } from "@/lib/protocol-uri";
 import { BASE_PATH, SITE_ORIGIN } from "@/lib/seo";
 
 async function copyTextToClipboard(text: string): Promise<boolean> {
@@ -444,10 +442,7 @@ export function PluginDetailView({
       }
     });
   }, [plugin.id, setMetric]);
-  const [protocolHintVisible, setProtocolHintVisible] = useState(false);
-  const protocolLinkRef = useRef<HTMLAnchorElement | null>(null);
   const likeButtonRef = useRef<HTMLButtonElement | null>(null);
-  const protocolUri = useMemo(() => buildTurboismPluginUri(plugin.id), [plugin.id]);
 
   const handleDetailToggleLike = useCallback(async () => {
     if (liking) return;
@@ -751,7 +746,7 @@ export function PluginDetailView({
           ))}
         </div>
 
-        <div className="flex flex-wrap items-center gap-3 mb-4">
+        <div className="flex flex-wrap items-center gap-3 mb-8">
           <a
             href={activeRelease?.downloadUrl ?? plugin.recommendedDownloadUrl}
             target="_blank"
@@ -762,17 +757,6 @@ export function PluginDetailView({
             <Download size={15} aria-hidden="true" />
             {isZipArchive ? copy.downloadZip : copy.downloadJar}
           </a>
-          {protocolUri && (
-            <a
-              ref={protocolLinkRef}
-              href={protocolUri}
-              onClick={() => setProtocolHintVisible(true)}
-              className="inline-flex items-center gap-2 rounded-full border border-[var(--tb-border)] bg-white text-[var(--tb-ink)] px-5 py-2.5 text-sm font-medium hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)] transition-colors"
-            >
-              <ArrowUpRight size={15} aria-hidden="true" />
-              {copy.openInTurboism}
-            </a>
-          )}
           {plugin.releases.length > 0 && (
             <div className="relative inline-flex items-center">
               <label htmlFor="plugin-version-selector" className="sr-only">
@@ -869,29 +853,6 @@ export function PluginDetailView({
             )}
           </a>
         </div>
-        {protocolUri && protocolHintVisible && (
-          <StatusBanner
-            tone="info"
-            density="compact"
-            onDismiss={() => setProtocolHintVisible(false)}
-            dismissLabel={copy.dismissProtocolHint}
-            returnFocusRef={protocolLinkRef}
-            className="mb-6 rounded-xl px-4 py-2.5"
-            actions={
-              <a
-                href={buildTurboismHomeUrl(language)}
-                target="_blank"
-                rel="noreferrer"
-                className="tb-focus-ring rounded-sm font-semibold text-[var(--tb-violet)] underline underline-offset-2 hover:text-[var(--tb-deep)]"
-              >
-                {copy.installTurboismLink}
-              </a>
-            }
-          >
-            <span>{copy.openInTurboismHint}</span>
-          </StatusBanner>
-        )}
-        {!protocolHintVisible && <div className="mb-4" aria-hidden="true" />}
         {likeError && (
           <StatusBanner
             tone="error"

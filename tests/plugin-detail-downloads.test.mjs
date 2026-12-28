@@ -19,7 +19,6 @@ import {
   classifyReleaseDiffPermissions,
   summarizePermissionRisks,
 } from "../lib/permissions/taxonomy.mjs";
-import { buildTurboismPluginUri } from "../lib/protocol-uri.ts";
 
 const require = createRequire(import.meta.url);
 
@@ -191,7 +190,6 @@ function loadPluginDetailView(getActiveCopy, getActiveLang, transformSource = (s
       return {
         PluginLikeButton: () => null,
         buildTurboismDocsUrl: SHARED.buildTurboismDocsUrl,
-        buildTurboismHomeUrl: SHARED.buildTurboismHomeUrl,
         formatCubismRange: () => "5.0+",
         isZipPluginArchive: SHARED.isZipPluginArchive,
         runtimeBadgeClassName: () => "runtime-badge",
@@ -239,9 +237,6 @@ function loadPluginDetailView(getActiveCopy, getActiveLang, transformSource = (s
         renderSafeReadmeMarkdown: () => "",
         selectLocalizedReadme: () => ({ content: null, locale: null }),
       };
-    }
-    if (id === "@/lib/protocol-uri") {
-      return { buildTurboismPluginUri };
     }
     if (id === "@/lib/seo") {
       return {
@@ -308,47 +303,7 @@ const PluginDetailView = loadPluginDetailView(
   () => activeLang,
 );
 
-test("buildTurboismPluginUri rejects invalid, traversal, empty, and overlong IDs and encodes valid IDs", () => {
-  // Invalid / traversal / empty / >128 chars
-  assert.equal(buildTurboismPluginUri("."), null);
-  assert.equal(buildTurboismPluginUri(".."), null);
-  assert.equal(buildTurboismPluginUri("a..b"), null);
-  assert.equal(buildTurboismPluginUri(""), null);
-  assert.equal(buildTurboismPluginUri("   "), null);
-  assert.equal(buildTurboismPluginUri("a".repeat(129)), null);
-  assert.equal(buildTurboismPluginUri("foo/bar"), null);
-  assert.equal(buildTurboismPluginUri("foo?url=https://evil.example/a.jar"), null);
-  assert.equal(buildTurboismPluginUri("foo#frag"), null);
-  assert.equal(buildTurboismPluginUri("foo;calc.exe"), null);
-  assert.equal(buildTurboismPluginUri(/** @type {any} */ (null)), null);
-  assert.equal(buildTurboismPluginUri(/** @type {any} */ (undefined)), null);
-
-  // Valid IDs
-  assert.equal(buildTurboismPluginUri("acp"), "turboism://plugin/acp");
-  assert.equal(
-    buildTurboismPluginUri("dev.turboism.plugin.model-import-3d"),
-    "turboism://plugin/dev.turboism.plugin.model-import-3d",
-  );
-  assert.equal(buildTurboismPluginUri("  Plugin_1.2-beta  "), "turboism://plugin/Plugin_1.2-beta");
-  const maxLenId = "a".repeat(128);
-  assert.equal(buildTurboismPluginUri(maxLenId), `turboism://plugin/${maxLenId}`);
-});
-
-test("language-provider defines Open in Turboism and fallback hint copy across all four locales", () => {
-  for (const locale of ["ko", "en", "zh", "ja"]) {
-    for (const key of [
-      "openInTurboism",
-      "openInTurboismHint",
-      "dismissHint",
-      "installTurboismLink",
-    ]) {
-      assert.equal(typeof COPY[locale][key], "string", `Expected ${locale}.${key} to be a string`);
-      assert.ok(COPY[locale][key].trim().length > 0, `Expected ${locale}.${key} to be non-empty`);
-    }
-  }
-});
-
-test("PluginDetailView renders Download as primary CTA and additive Open in Turboism URI link", () => {
+test("PluginDetailView renders Download as the primary CTA", () => {
   activeLang = "en";
   const html = renderToStaticMarkup(
     React.createElement(PluginDetailView, {
@@ -360,42 +315,31 @@ test("PluginDetailView renders Download as primary CTA and additive Open in Turb
   );
 
   const downloadHref = 'href="https://example.com/acp-1.0.0.jar"';
-  const protocolHref = 'href="turboism://plugin/dev.turboism.plugin.acp"';
   const downloadIdx = html.indexOf(downloadHref);
-  const protocolIdx = html.indexOf(protocolHref);
 
   assert.notEqual(downloadIdx, -1, "Expected Download CTA link to render");
-  assert.notEqual(protocolIdx, -1, "Expected additive Open in Turboism CTA link to render");
-  assert.ok(
-    downloadIdx < protocolIdx,
-    "Expected primary Download CTA to appear before additive Open in Turboism CTA",
-  );
   assert.ok(html.includes(COPY.en.downloadJar));
-  assert.ok(html.includes(COPY.en.openInTurboism));
 
-  // Verify primary (violet) styling is on Download, secondary (white/bordered) on Open in Turboism
   const downloadAnchor = html.slice(downloadIdx, html.indexOf("</a>", downloadIdx));
-  const protocolAnchor = html.slice(protocolIdx, html.indexOf("</a>", protocolIdx));
   assert.ok(downloadAnchor.includes("bg-[var(--tb-violet)]"), "Download CTA must be primary");
   assert.ok(
-    protocolAnchor.includes("border-[var(--tb-border)]") && protocolAnchor.includes("bg-white"),
-    "Open in Turboism CTA must be secondary/additive",
+    downloadAnchor.includes('target="_blank"'),
+    "Download CTA opens the standard file link",
   );
-
-  // Invalid plugin ID omits the turboism:// link while preserving the primary Download CTA
-  const invalidHtml = renderToStaticMarkup(
-    React.createElement(PluginDetailView, {
-      plugin: makePlugin("a..b"),
-      initialMetric: { downloads: 0, likes: 0 },
-      frameworkChannels: {},
-      dependencyTargets: {},
-    }),
-  );
-  assert.ok(invalidHtml.includes(downloadHref));
-  assert.ok(!invalidHtml.includes("turboism://plugin/"));
+  assert.ok(downloadAnchor.includes('rel="noreferrer"'), "Download CTA isolates the opened link");
 });
 
-test("protocol hint and like error banners use StatusBanner with contextual dismiss labels and focus restoration on cards and detail views", () => {
+test("plugin cards keep the standard download action", () => {
+  const cardSource = readFileSync(
+    new URL("../components/directory-browser.tsx", import.meta.url),
+    "utf8",
+  );
+
+  assert.match(cardSource, /href=\{plugin\.recommendedDownloadUrl\}/);
+  assert.match(cardSource, /\{isZipDownload \? copy\.downloadZip : copy\.downloadJar\}/);
+});
+
+test("like error banners use StatusBanner with contextual dismiss labels and focus restoration on cards and detail views", () => {
   const detailSource = readFileSync(
     new URL("../components/plugin-detail-view.tsx", import.meta.url),
     "utf8",
@@ -403,30 +347,6 @@ test("protocol hint and like error banners use StatusBanner with contextual dism
   const cardSource = readFileSync(
     new URL("../components/directory-browser.tsx", import.meta.url),
     "utf8",
-  );
-
-  // Protocol hints use StatusBanner (tone="info", density="compact") with contextual dismissProtocolHint and returnFocusRef.
-  assert.match(
-    detailSource,
-    /<StatusBanner[\s\S]*?tone="info"[\s\S]*?density="compact"[\s\S]*?onDismiss=\{\(\) => setProtocolHintVisible\(false\)\}[\s\S]*?dismissLabel=\{copy\.dismissProtocolHint\}[\s\S]*?returnFocusRef=\{protocolLinkRef\}/,
-  );
-  assert.match(
-    cardSource,
-    /<StatusBanner[\s\S]*?tone="info"[\s\S]*?density="compact"[\s\S]*?onDismiss=\{\(\) => setProtocolHintVisible\(false\)\}[\s\S]*?dismissLabel=\{copy\.dismissProtocolHint\}[\s\S]*?returnFocusRef=\{protocolLinkRef\}/,
-  );
-  assert.doesNotMatch(
-    detailSource,
-    /setProtocolHintVisible\(false\)\s*\n\s*(?:aria-label|dismissLabel)=\{copy\.auth\.closeModal\}/,
-  );
-
-  // Cards keep Download as the filled CTA and expose the same fallback hint as the detail view.
-  assert.match(cardSource, /copy\.openInTurboismHint/);
-  const cardProtocolAnchor = cardSource.slice(cardSource.indexOf("href={protocolUri}"));
-  assert.ok(
-    cardProtocolAnchor.startsWith(
-      'href={protocolUri}\n              onClick={() => setProtocolHintVisible(true)}\n              className="inline-flex items-center gap-1 rounded-full border',
-    ),
-    "card Open in Turboism link must stay a secondary, border-styled action",
   );
 
   // Like-error banners use StatusBanner (tone="error", density="compact") with contextual dismissLikeError and returnFocusRef.
@@ -471,7 +391,7 @@ test("isZipPluginArchive detects python runtime, .zip fileName, and .zip downloa
   );
 });
 
-test("buildTurboismDocsUrl and buildTurboismHomeUrl handle all four locales and unknown fallbacks", () => {
+test("buildTurboismDocsUrl handles all four locales and unknown fallbacks", () => {
   for (const locale of ["en", "zh", "ja", "ko"]) {
     assert.equal(SHARED.buildTurboismDocsUrl(locale), `https://turboism.dev/docs/${locale}`);
     assert.equal(
@@ -482,7 +402,6 @@ test("buildTurboismDocsUrl and buildTurboismHomeUrl handle all four locales and 
       SHARED.buildTurboismDocsUrl(locale, "/build-a-plugin/overview"),
       `https://turboism.dev/docs/${locale}/build-a-plugin/overview`,
     );
-    assert.equal(SHARED.buildTurboismHomeUrl(locale), "https://turboism.dev");
   }
 
   assert.equal(SHARED.buildTurboismDocsUrl(""), "https://turboism.dev/docs/en");
@@ -491,8 +410,6 @@ test("buildTurboismDocsUrl and buildTurboismHomeUrl handle all four locales and 
     SHARED.buildTurboismDocsUrl(null, "plugins"),
     "https://turboism.dev/docs/en/plugins",
   );
-  assert.equal(SHARED.buildTurboismHomeUrl(""), "https://turboism.dev");
-  assert.equal(SHARED.buildTurboismHomeUrl("fr"), "https://turboism.dev");
 });
 
 test("PluginDetailView renders localized docs link and per-release ZIP/JAR labels in mixed version history", () => {
@@ -500,15 +417,10 @@ test("PluginDetailView renders localized docs link and per-release ZIP/JAR label
     () => COPY[activeLang],
     () => activeLang,
     (source) =>
-      source
-        .replace(
-          "const [versionHistoryOpen, setVersionHistoryOpen] = useState(false);",
-          "const [versionHistoryOpen, setVersionHistoryOpen] = useState(true);",
-        )
-        .replace(
-          "const [protocolHintVisible, setProtocolHintVisible] = useState(false);",
-          "const [protocolHintVisible, setProtocolHintVisible] = useState(true);",
-        ),
+      source.replace(
+        "const [versionHistoryOpen, setVersionHistoryOpen] = useState(false);",
+        "const [versionHistoryOpen, setVersionHistoryOpen] = useState(true);",
+      ),
   );
 
   const mixedPlugin = {
@@ -565,10 +477,6 @@ test("PluginDetailView renders localized docs link and per-release ZIP/JAR label
     assert.ok(
       html.includes(`href="https://turboism.dev/docs/${locale}"`),
       `Expected localized docs link for ${locale}`,
-    );
-    assert.ok(
-      html.includes('href="https://turboism.dev"'),
-      `Expected Turboism home fallback link for ${locale}`,
     );
 
     const historyStart = html.indexOf('id="plugin-version-history"');

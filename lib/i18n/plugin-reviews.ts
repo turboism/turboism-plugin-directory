@@ -65,6 +65,27 @@ export interface PluginReviewsCopy {
   previousPage: string;
   nextPage: string;
   loadingReviews: string;
+  checkingSession: string;
+  retryLoadReviews: string;
+  deleteReviewConfirmTitle: string;
+  deleteReviewConfirmDescription: string;
+  deleteReviewConfirmButton: string;
+  deleteReplyConfirmTitle: string;
+  deleteReplyConfirmDescription: string;
+  deleteReplyConfirmButton: string;
+  deletingReply: string;
+  replyTargetAuthorLabel: string;
+  deleteReplyFailedError: string;
+  authRequiredError: string;
+  notMaintainerError: string;
+  pluginNotFoundError: string;
+  reviewNotFoundError: string;
+  reviewsUnavailableError: string;
+  invalidPluginVersionError: string;
+  invalidCubismVersionError: string;
+  invalidReviewBodyError: string;
+  invalidReplyBodyError: string;
+  invalidRequestError: string;
 }
 
 const PLUGIN_REVIEWS_COPY: Record<Language, PluginReviewsCopy> = {
@@ -136,6 +157,33 @@ const PLUGIN_REVIEWS_COPY: Record<Language, PluginReviewsCopy> = {
     previousPage: "Previous",
     nextPage: "Next",
     loadingReviews: "Loading reviews...",
+    checkingSession: "Checking sign-in status...",
+    retryLoadReviews: "Retry",
+    deleteReviewConfirmTitle: "Delete your review?",
+    deleteReviewConfirmDescription:
+      "This action permanently removes your rating and review text and cannot be undone.",
+    deleteReviewConfirmButton: "Delete review",
+    deleteReplyConfirmTitle: "Delete maintainer reply?",
+    deleteReplyConfirmDescription:
+      "This action permanently removes this official maintainer reply and cannot be undone.",
+    deleteReplyConfirmButton: "Delete reply",
+    deletingReply: "Deleting...",
+    replyTargetAuthorLabel: "Reply to @{author}",
+    deleteReplyFailedError: "Unable to delete maintainer reply right now.",
+    authRequiredError:
+      "Your session has expired or you are not signed in. Please sign in and try again.",
+    notMaintainerError: "Only verified maintainers of this plugin can manage official replies.",
+    pluginNotFoundError: "This plugin could not be found in the active directory.",
+    reviewNotFoundError: "The target review could not be found or was already removed.",
+    reviewsUnavailableError:
+      "The reviews service is temporarily unavailable. Please try again shortly.",
+    invalidPluginVersionError: "Please choose a valid plugin version before submitting.",
+    invalidCubismVersionError: "Please choose a valid Cubism Editor version before submitting.",
+    invalidReviewBodyError:
+      "Review text contains unsupported characters or exceeds the maximum length.",
+    invalidReplyBodyError: "Reply text is required and must be within the allowed length.",
+    invalidRequestError:
+      "The request parameters are invalid. Please check your input and try again.",
   },
   zh: {
     sectionTitle: "评分与版本化评价",
@@ -205,6 +253,27 @@ const PLUGIN_REVIEWS_COPY: Record<Language, PluginReviewsCopy> = {
     previousPage: "上一页",
     nextPage: "下一页",
     loadingReviews: "正在加载评价...",
+    checkingSession: "正在检查登录状态...",
+    retryLoadReviews: "重试",
+    deleteReviewConfirmTitle: "确认删除你的评价？",
+    deleteReviewConfirmDescription: "删除后，你的星级评分与评价正文将被永久移除且无法恢复。",
+    deleteReviewConfirmButton: "确认删除",
+    deleteReplyConfirmTitle: "确认删除维护者回复？",
+    deleteReplyConfirmDescription: "删除后，该条维护者官方回复将被永久移除且无法恢复。",
+    deleteReplyConfirmButton: "确认删除回复",
+    deletingReply: "正在删除...",
+    replyTargetAuthorLabel: "回复 @{author} 的评价",
+    deleteReplyFailedError: "删除维护者回复失败，请稍后重试。",
+    authRequiredError: "当前未登录或登录状态已过期，请重新登录后再试。",
+    notMaintainerError: "仅该插件已验证的维护者可管理官方回复。",
+    pluginNotFoundError: "未在当前插件目录中找到该插件。",
+    reviewNotFoundError: "目标评价不存在或已被删除。",
+    reviewsUnavailableError: "评价服务暂时不可用，请稍后再试。",
+    invalidPluginVersionError: "请选择有效的插件版本后再提交。",
+    invalidCubismVersionError: "请选择有效的 Cubism Editor 版本后再提交。",
+    invalidReviewBodyError: "评价内容包含不支持的控制字符或超出字数上限。",
+    invalidReplyBodyError: "回复内容不能为空且不得超出字数上限。",
+    invalidRequestError: "请求参数无效，请检查输入后重试。",
   },
   ja: {
     sectionTitle: "評価とレビュー",
@@ -274,6 +343,32 @@ const PLUGIN_REVIEWS_COPY: Record<Language, PluginReviewsCopy> = {
     previousPage: "前へ",
     nextPage: "次へ",
     loadingReviews: "レビューを読み込み中...",
+    checkingSession: "ログイン状態を確認中...",
+    retryLoadReviews: "再試行",
+    deleteReviewConfirmTitle: "レビューを削除しますか？",
+    deleteReviewConfirmDescription:
+      "この操作により星評価とレビュー本文が完全に削除され、元に戻すことはできません。",
+    deleteReviewConfirmButton: "レビューを削除",
+    deleteReplyConfirmTitle: "メンテナーの返信を削除しますか？",
+    deleteReplyConfirmDescription:
+      "この操作により公式メンテナーの返信が完全に削除され、元に戻すことはできません。",
+    deleteReplyConfirmButton: "返信を削除",
+    deletingReply: "削除中...",
+    replyTargetAuthorLabel: "@{author} への返信",
+    deleteReplyFailedError: "メンテナーの返信を削除できませんでした。",
+    authRequiredError:
+      "ログインしていないかセッションの有効期限が切れています。再度ログインしてください。",
+    notMaintainerError: "公式返信を管理できるのはこのプラグインの確認済みメンテナーのみです。",
+    pluginNotFoundError: "対象のプラグインがディレクトリに見つかりませんでした。",
+    reviewNotFoundError: "対象のレビューが見つからないか、すでに削除されています。",
+    reviewsUnavailableError:
+      "レビューサービスは一時的に利用できません。しばらくしてから再試行してください。",
+    invalidPluginVersionError: "有効なプラグインバージョンを選択してください。",
+    invalidCubismVersionError: "有効な Cubism Editor バージョンを選択してください。",
+    invalidReviewBodyError:
+      "レビュー本文に使用できない制御文字が含まれているか、文字数上限を超えています。",
+    invalidReplyBodyError: "返信本文を入力し、文字数上限以内で送信してください。",
+    invalidRequestError: "リクエスト内容が正しくありません。入力内容を確認して再試行してください。",
   },
   ko: {
     sectionTitle: "평점 및 리뷰",
@@ -343,6 +438,32 @@ const PLUGIN_REVIEWS_COPY: Record<Language, PluginReviewsCopy> = {
     previousPage: "이전",
     nextPage: "다음",
     loadingReviews: "리뷰 불러오는 중...",
+    checkingSession: "로그인 상태 확인 중...",
+    retryLoadReviews: "다시 시도",
+    deleteReviewConfirmTitle: "내 리뷰를 삭제할까요?",
+    deleteReviewConfirmDescription:
+      "삭제하면 별점과 리뷰 내용이 영구적으로 제거되며 되돌릴 수 없습니다.",
+    deleteReviewConfirmButton: "리뷰 삭제",
+    deleteReplyConfirmTitle: "메인테이너 답변을 삭제할까요?",
+    deleteReplyConfirmDescription:
+      "삭제하면 공식 메인테이너 답변이 영구적으로 제거되며 되돌릴 수 없습니다.",
+    deleteReplyConfirmButton: "답변 삭제",
+    deletingReply: "삭제 중...",
+    replyTargetAuthorLabel: "@{author} 리뷰에 대한 답변",
+    deleteReplyFailedError: "메인테이너 답변을 삭제하지 못했습니다.",
+    authRequiredError:
+      "로그인되어 있지 않거나 세션이 만료되었습니다. 다시 로그인한 후 시도해 주세요.",
+    notMaintainerError: "이 플러그인의 인증된 메인테이너만 공식 답변을 관리할 수 있습니다.",
+    pluginNotFoundError: "활성 디렉터리에서 이 플러그인을 찾을 수 없습니다.",
+    reviewNotFoundError: "대상 리뷰를 찾을 수 없거나 이미 삭제되었습니다.",
+    reviewsUnavailableError:
+      "리뷰 서비스를 일시적으로 사용할 수 없습니다. 잠시 후 다시 시도해 주세요.",
+    invalidPluginVersionError: "유효한 플러그인 버전을 선택한 후 다시 시도해 주세요.",
+    invalidCubismVersionError: "유효한 Cubism Editor 버전을 선택한 후 다시 시도해 주세요.",
+    invalidReviewBodyError:
+      "리뷰 내용에 지원되지 않는 제어 문자가 포함되었거나 글자 수 제한을 초과했습니다.",
+    invalidReplyBodyError: "답변 내용을 입력하고 허용된 글자 수 이내로 작성해 주세요.",
+    invalidRequestError: "요청 값이 올바르지 않습니다. 입력 내용을 확인한 후 다시 시도해 주세요.",
   },
 };
 

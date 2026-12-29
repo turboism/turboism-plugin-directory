@@ -157,6 +157,8 @@ export type Copy = {
   clearSearchOnly: string;
   removeFilterLabel: string;
   authorFilterLabel: string;
+  viewPublisherPage: string;
+  viewPublisherProfileAria: string;
   licenseFilterLabel: string;
   permissionsLabel: string;
   permissionScopeLabels: Record<string, string>;
@@ -347,6 +349,8 @@ const copy: Record<Language, Copy> = {
     clearSearchOnly: "검색어만 지우기",
     removeFilterLabel: "{filter} 필터 제거",
     authorFilterLabel: "작성자",
+    viewPublisherPage: "게시자 페이지 보기",
+    viewPublisherProfileAria: "{name} 게시자 페이지 보기",
     licenseFilterLabel: "라이선스",
     permissionsLabel: "권한",
     permissionScopeLabels: {
@@ -609,6 +613,8 @@ const copy: Record<Language, Copy> = {
     clearSearchOnly: "Clear search only",
     removeFilterLabel: "Remove {filter} filter",
     authorFilterLabel: "Author",
+    viewPublisherPage: "View publisher page",
+    viewPublisherProfileAria: "View publisher page for {name}",
     licenseFilterLabel: "License",
     permissionsLabel: "Permissions",
     permissionScopeLabels: {
@@ -873,6 +879,8 @@ const copy: Record<Language, Copy> = {
     clearSearchOnly: "仅清空搜索词",
     removeFilterLabel: "移除{filter}筛选",
     authorFilterLabel: "作者",
+    viewPublisherPage: "查看发布者主页",
+    viewPublisherProfileAria: "查看 {name} 的发布者主页",
     licenseFilterLabel: "许可证",
     permissionsLabel: "声明权限",
     permissionScopeLabels: {
@@ -1126,6 +1134,8 @@ const copy: Record<Language, Copy> = {
     clearSearchOnly: "検索語のみクリア",
     removeFilterLabel: "{filter}フィルターを削除",
     authorFilterLabel: "作成者",
+    viewPublisherPage: "公開者ページを見る",
+    viewPublisherProfileAria: "{name} の公開者ページを見る",
     licenseFilterLabel: "ライセンス",
     permissionsLabel: "権限",
     permissionScopeLabels: {

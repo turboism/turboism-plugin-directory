@@ -19,6 +19,7 @@ import {
 import { Popover } from "@base-ui/react/popover";
 import {
   type CSSProperties,
+  type ReactNode,
   useCallback,
   useDeferredValue,
   useEffect,
@@ -76,6 +77,10 @@ import { Pagination } from "@/components/ui/pagination";
 import { ResilientMediaImage } from "@/components/ui/resilient-media-image";
 import { StatusBanner } from "@/components/ui/status-banner";
 import { PLUGIN_CARD_MAX_TILT_DEG, applyTiltVariables, resetTiltVariables } from "@/lib/tilt-3d";
+import {
+  buildPublisherProfilePath,
+  resolvePluginPublisherSlug,
+} from "@/lib/submissions/slug-namespace.mjs";
 
 const BUILD_PLUGIN_DOCS_PATH = "build-a-plugin/overview";
 const FIRST_PAGE = 1;
@@ -186,10 +191,18 @@ export function DirectoryBrowser({
   plugins = [],
   frameworkChannels = {},
   initialMetrics = {},
+  header,
+  headingId = "directory-heading",
+  hideSourceFilter = false,
+  onMetricsChange,
 }: {
   plugins?: DirectoryListingEntry[];
   frameworkChannels?: FrameworkChannelHeads;
   initialMetrics?: Record<string, PluginMetricCounts>;
+  header?: ReactNode;
+  headingId?: string;
+  hideSourceFilter?: boolean;
+  onMetricsChange?: (metrics: Record<string, PluginMetricCounts>) => void;
 }) {
   const { copy, catalogLocale, language } = useLanguage();
   const searchParams = useSearchParams();
@@ -204,7 +217,8 @@ export function DirectoryBrowser({
 
   useEffect(() => {
     metricsByIdRef.current = metricsById;
-  }, [metricsById]);
+    onMetricsChange?.(metricsById);
+  }, [metricsById, onMetricsChange]);
 
   const hasInitialMetrics = Object.keys(initialMetrics).length > 0;
 
@@ -844,9 +858,22 @@ export function DirectoryBrowser({
     return params.toString();
   }, [searchParams, trimmedQuery, paginated.page]);
 
+  const resolvedAuthorPublisherSlug = useMemo(() => {
+    if (!selectedAuthor) return null;
+    const authorMatches = filterPlugins(plugins, "", null, null, catalogLocale, selectedAuthor);
+    const slugs = new Set<string>();
+    for (const plugin of authorMatches) {
+      const slug =
+        plugin.publisherSlug ??
+        resolvePluginPublisherSlug(plugin, plugin.verifiedOwnerLogin ?? null);
+      if (slug) slugs.add(slug);
+    }
+    return slugs.size === 1 ? ([...slugs][0] ?? null) : null;
+  }, [plugins, selectedAuthor, catalogLocale]);
+
   const activeFacetCount =
     [
-      selectedTrust,
+      hideSourceFilter ? null : selectedTrust,
       selectedRuntime,
       selectedCubism,
       selectedCubismVersion,
@@ -1079,25 +1106,27 @@ export function DirectoryBrowser({
   return (
     <section
       className="container mx-auto px-4 md:px-8 max-w-[1540px] pt-24"
-      aria-labelledby="directory-heading"
+      aria-labelledby={headingId}
     >
-      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2 mb-6">
-        <h1
-          id="directory-heading"
-          className="text-3xl md:text-4xl font-extrabold tracking-tight text-[var(--tb-ink)]"
-        >
-          {copy.directoryLabel}
-        </h1>
-        <a
-          href={buildTurboismDocsUrl(language, BUILD_PLUGIN_DOCS_PATH)}
-          target="_blank"
-          rel="noreferrer"
-          className="tb-focus-ring inline-flex items-center gap-1 rounded-sm text-xs md:text-sm font-medium text-[var(--tb-muted)] hover:text-[var(--tb-violet)] hover:underline transition-colors"
-        >
-          {copy.writePluginDocsLink}
-          <ArrowUpRight size={14} aria-hidden="true" />
-        </a>
-      </div>
+      {header ?? (
+        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2 mb-6">
+          <h1
+            id="directory-heading"
+            className="text-3xl md:text-4xl font-extrabold tracking-tight text-[var(--tb-ink)]"
+          >
+            {copy.directoryLabel}
+          </h1>
+          <a
+            href={buildTurboismDocsUrl(language, BUILD_PLUGIN_DOCS_PATH)}
+            target="_blank"
+            rel="noreferrer"
+            className="tb-focus-ring inline-flex items-center gap-1 rounded-sm text-xs md:text-sm font-medium text-[var(--tb-muted)] hover:text-[var(--tb-violet)] hover:underline transition-colors"
+          >
+            {copy.writePluginDocsLink}
+            <ArrowUpRight size={14} aria-hidden="true" />
+          </a>
+        </div>
+      )}
       <div className="relative z-30 flex flex-col sm:flex-row items-stretch sm:items-center gap-3 mb-4">
         <label className="tb-search-field flex items-center gap-3 w-full flex-1 h-11 px-4 rounded-full border border-[var(--tb-border)] bg-white shadow-sm focus-within:border-[var(--tb-violet)] transition-all">
           <Search size={18} className="text-[var(--tb-muted)] shrink-0" />
@@ -1269,41 +1298,43 @@ export function DirectoryBrowser({
                   aria-label={copy.filter}
                   className="w-full max-h-[85dvh] overflow-y-auto rounded-t-2xl border-t border-[var(--tb-border)] bg-white p-5 shadow-2xl md:w-[380px] md:max-h-[min(78dvh,640px)] md:overflow-y-auto md:rounded-2xl md:border md:shadow-[0_12px_28px_rgba(48,41,75,0.12)]"
                 >
-                  <div className="mb-5">
-                    <div className="font-mono text-[11px] font-bold uppercase tracking-wider text-[var(--tb-muted)] mb-2.5">
-                      {copy.sourceFilterLabel}
+                  {!hideSourceFilter && (
+                    <div className="mb-5">
+                      <div className="font-mono text-[11px] font-bold uppercase tracking-wider text-[var(--tb-muted)] mb-2.5">
+                        {copy.sourceFilterLabel}
+                      </div>
+                      <div
+                        role="group"
+                        aria-label={copy.sourceFilterLabel}
+                        className="grid grid-cols-3 gap-1 p-1 rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)]"
+                      >
+                        {(
+                          [
+                            { value: null, label: copy.allSources },
+                            { value: "official", label: copy.official },
+                            { value: "reviewed-third-party", label: copy.reviewed },
+                          ] as const
+                        ).map((option) => {
+                          const active = selectedTrust === option.value;
+                          return (
+                            <button
+                              key={option.value ?? "all"}
+                              type="button"
+                              aria-pressed={active}
+                              onClick={() => updateParam("trust", option.value)}
+                              className={`tb-focus-ring py-1.5 px-2 rounded-lg text-xs font-medium text-center transition-colors cursor-pointer ${
+                                active
+                                  ? "bg-[var(--tb-soft)] text-[var(--tb-violet)] font-semibold shadow-xs"
+                                  : "text-[var(--tb-muted)] hover:text-[var(--tb-ink)]"
+                              }`}
+                            >
+                              {option.label}
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
-                    <div
-                      role="group"
-                      aria-label={copy.sourceFilterLabel}
-                      className="grid grid-cols-3 gap-1 p-1 rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)]"
-                    >
-                      {(
-                        [
-                          { value: null, label: copy.allSources },
-                          { value: "official", label: copy.official },
-                          { value: "reviewed-third-party", label: copy.reviewed },
-                        ] as const
-                      ).map((option) => {
-                        const active = selectedTrust === option.value;
-                        return (
-                          <button
-                            key={option.value ?? "all"}
-                            type="button"
-                            aria-pressed={active}
-                            onClick={() => updateParam("trust", option.value)}
-                            className={`tb-focus-ring py-1.5 px-2 rounded-lg text-xs font-medium text-center transition-colors cursor-pointer ${
-                              active
-                                ? "bg-[var(--tb-soft)] text-[var(--tb-violet)] font-semibold shadow-xs"
-                                : "text-[var(--tb-muted)] hover:text-[var(--tb-ink)]"
-                            }`}
-                          >
-                            {option.label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
+                  )}
 
                   <div className="mb-5">
                     <div className="font-mono text-[11px] font-bold uppercase tracking-wider text-[var(--tb-muted)] mb-2.5">
@@ -1692,6 +1723,15 @@ export function DirectoryBrowser({
                 buttonRef={(node) => setActiveBarChipRef(item.key, node)}
               />
             ))}
+            {selectedAuthor && resolvedAuthorPublisherSlug && (
+              <Link
+                href={buildPublisherProfilePath(resolvedAuthorPublisherSlug)}
+                className="tb-focus-ring inline-flex items-center gap-1 rounded-full border border-[var(--tb-violet)]/50 bg-white px-3 py-1 text-xs font-medium text-[var(--tb-violet)] hover:bg-[var(--tb-soft)] transition-colors"
+              >
+                <span>{copy.viewPublisherPage}</span>
+                <ArrowUpRight size={12} aria-hidden="true" />
+              </Link>
+            )}
           </div>
           <button
             type="button"
@@ -2035,11 +2075,29 @@ function PluginCard({
         </Link>
       </h2>
 
-      {!isOfficial && plugin.author && (
-        <p className="text-xs font-medium text-[var(--tb-muted)] mb-2 truncate">
-          {copy.authorFilterLabel}: <span className="text-[var(--tb-ink)]">{plugin.author}</span>
-        </p>
-      )}
+      {plugin.author &&
+        (() => {
+          const publisherSlug =
+            plugin.publisherSlug ??
+            resolvePluginPublisherSlug(plugin, plugin.verifiedOwnerLogin ?? null);
+          const publisherHref = publisherSlug ? buildPublisherProfilePath(publisherSlug) : null;
+          return (
+            <p className="text-xs font-medium text-[var(--tb-muted)] mb-2 truncate">
+              {copy.authorFilterLabel}:{" "}
+              {publisherHref ? (
+                <Link
+                  href={publisherHref}
+                  aria-label={copy.viewPublisherProfileAria.replace("{name}", plugin.author)}
+                  className="tb-focus-ring rounded-sm text-[var(--tb-ink)] hover:text-[var(--tb-violet)] hover:underline transition-colors"
+                >
+                  {plugin.author}
+                </Link>
+              ) : (
+                <span className="text-[var(--tb-ink)]">{plugin.author}</span>
+              )}
+            </p>
+          );
+        })()}
 
       <p className="text-[var(--tb-muted)] text-sm leading-relaxed mb-6 flex-1 line-clamp-3">
         {localized.summary}

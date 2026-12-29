@@ -49,7 +49,10 @@
       "_posixsubprocess",
       "asyncio.subprocess",
       "asyncio.create_subprocess_shell",
-      "asyncio.create_subprocess_exec"
+      "asyncio.create_subprocess_exec",
+      "multiprocessing",
+      "concurrent.futures",
+      "_winapi"
     ],
     "osLikeModules": ["os", "posix", "nt"],
     "ioLikeModules": ["io", "_io"],
@@ -88,12 +91,26 @@
       "execvpe",
       "startfile"
     ],
+    "filesystemModules": [
+      "codecs",
+      "fileinput",
+      "tarfile",
+      "zipfile",
+      "gzip",
+      "bz2",
+      "lzma",
+      "shelve",
+      "dbm",
+      "sqlite3"
+    ],
     "networkModules": [
       "socket",
+      "socketserver",
       "ssl",
       "http",
       "http.client",
       "http.server",
+      "urllib",
       "urllib.request",
       "urllib3",
       "requests",
@@ -108,7 +125,10 @@
       "xmlrpc.client",
       "xmlrpc.server",
       "websockets",
-      "webbrowser"
+      "webbrowser",
+      "asyncio.start_server",
+      "asyncio.open_connection",
+      "asyncio.create_connection"
     ],
     "nativeUnsafeModules": ["ctypes", "_ctypes", "cffi", "mmap", "fcntl", "winreg", "msvcrt"],
     "dynamicModules": [
@@ -119,7 +139,17 @@
       "marshal",
       "builtins",
       "operator.attrgetter",
-      "sys.modules"
+      "sys.modules",
+      "timeit",
+      "cProfile",
+      "profile",
+      "code",
+      "codeop",
+      "pdb",
+      "bdb",
+      "doctest",
+      "trace",
+      "linecache"
     ],
     "dynamicBuiltins": ["eval", "exec", "compile", "__import__"],
     "reflectionBuiltins": ["getattr", "setattr", "delattr"],

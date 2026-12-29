@@ -6,6 +6,10 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import ts from "typescript";
 import {
+  buildPublisherProfilePath,
+  resolvePluginPublisherSlug,
+} from "../lib/submissions/slug-namespace.mjs";
+import {
   SECURITY_ADVISORY_URL,
   buildPluginReportUrl,
   comparePluginReleases,
@@ -236,6 +240,12 @@ function loadPluginDetailView(getActiveCopy, getActiveLang, transformSource = (s
         deriveGitRefFromReleaseUrl: () => null,
         renderSafeReadmeMarkdown: () => "",
         selectLocalizedReadme: () => ({ content: null, locale: null }),
+      };
+    }
+    if (id === "@/lib/submissions/slug-namespace.mjs") {
+      return {
+        buildPublisherProfilePath,
+        resolvePluginPublisherSlug,
       };
     }
     if (id === "@/lib/seo") {

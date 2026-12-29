@@ -76,6 +76,10 @@ import {
   renderSafeReadmeMarkdown,
   selectLocalizedReadme,
 } from "@/lib/readme-renderer";
+import {
+  buildPublisherProfilePath,
+  resolvePluginPublisherSlug,
+} from "@/lib/submissions/slug-namespace.mjs";
 import { BASE_PATH, SITE_ORIGIN } from "@/lib/seo";
 
 async function copyTextToClipboard(text: string): Promise<boolean> {
@@ -1394,12 +1398,20 @@ export function PluginDetailView({
               {copy.maintainerLabel}
             </dt>
             <dd className="flex flex-wrap items-center gap-2">
-              <Link
-                href={`/?author=${encodeURIComponent(plugin.author)}`}
-                className="text-[var(--tb-violet)] font-medium hover:text-[var(--tb-deep)] hover:underline transition-colors"
-              >
-                {plugin.author}
-              </Link>
+              {(() => {
+                const publisherSlug = resolvePluginPublisherSlug(plugin, verifiedOwnerLogin);
+                const authorHref = publisherSlug
+                  ? buildPublisherProfilePath(publisherSlug)
+                  : `/?author=${encodeURIComponent(plugin.author)}`;
+                return (
+                  <Link
+                    href={authorHref}
+                    className="tb-focus-ring rounded-sm text-[var(--tb-violet)] font-medium hover:text-[var(--tb-deep)] hover:underline transition-colors"
+                  >
+                    {plugin.author}
+                  </Link>
+                );
+              })()}
               {!isOfficial && verifiedOwnerLogin && (
                 <a
                   href={`https://github.com/${encodeURIComponent(verifiedOwnerLogin)}`}

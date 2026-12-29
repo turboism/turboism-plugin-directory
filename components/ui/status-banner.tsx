@@ -78,7 +78,7 @@ function isFocusableVisibleTarget(element: HTMLElement | null | undefined): elem
   return true;
 }
 
-function restoreFocusAfterDismiss(
+export function restoreFocusAfterDismiss(
   returnFocusRef?: RefObject<HTMLElement | null>,
   fallbackFocusRef?: RefObject<HTMLElement | null>,
 ): void {

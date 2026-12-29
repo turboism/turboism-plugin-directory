@@ -808,3 +808,85 @@ test("bytecode scanner detects NIO channels, UDP sockets, SocketFactory, and jav
   const checkOnlyReport = scanClassBytes(checkOnlyClass, "CheckOnly.class", []);
   assert.deepEqual(checkOnlyReport.findings, []);
 });
+
+test("runSubmissionPreflight preserves release and repository metadata error order, URL checks, and non-string assetFileName behavior", () => {
+  const jarBytes = makeZip(buildPluginJarEntries());
+  const baseArgs = {
+    jarPathOrBytes: jarBytes,
+    slug: "mesh-helper",
+    assetFileName: "mesh-helper-1.0.0.jar",
+    artifactUrl: `${REPO_URL}/releases/download/v1.0.0/mesh-helper-1.0.0.jar`,
+    releaseUrl: `${REPO_URL}/releases/tag/v1.0.0`,
+    channel: "stable",
+    publishedAt: PUBLISHED_AT,
+    submittedAt: PUBLISHED_AT,
+    sourceRevision: SOURCE_REV,
+    submitter: { githubId: 4242, login: "acme-bot" },
+    repository: { id: 8888, url: REPO_URL, releaseTag: "v1.0.0" },
+    catalog: makeBaseCatalog(),
+    ownership: makeBaseOwnership(),
+  };
+
+  // Multi-field invalid metadata preserves exact error order with release.channel after artifact.fileName.
+  const multiInvalid = runSubmissionPreflight({
+    ...baseArgs,
+    assetFileName: "../bad.jar",
+    channel: "nightly",
+    publishedAt: "not-a-timestamp",
+    submittedAt: "also-not-a-timestamp",
+    sourceRevision: "not-a-sha",
+    repository: { id: 0, url: "http://example.com/acme/repo", releaseTag: "v1.0.0" },
+  });
+  assert.equal(multiInvalid.ok, false);
+  assert.deepEqual(
+    multiInvalid.errors.map((e) => e.path),
+    [
+      "artifact.fileName",
+      "release.channel",
+      "release.publishedAt",
+      "submittedAt",
+      "release.sourceRevision",
+      "repository",
+    ],
+  );
+
+  // Invalid releaseTag emits repository.releaseTag and skips URL checks.
+  const badTag = runSubmissionPreflight({
+    ...baseArgs,
+    artifactUrl: "https://github.com/acme/turboism-mesh-helper/releases/download/wrong/file.jar",
+    releaseUrl: "https://github.com/acme/turboism-mesh-helper/releases/tag/wrong",
+    repository: { id: 8888, url: REPO_URL, releaseTag: "v1.0.0/bad" },
+  });
+  assert.equal(badTag.ok, false);
+  assert.deepEqual(
+    badTag.errors.map((e) => e.path),
+    ["repository.releaseTag"],
+  );
+
+  // Mismatched artifactUrl and releaseUrl emit errors in exact order.
+  const badUrls = runSubmissionPreflight({
+    ...baseArgs,
+    artifactUrl: `${REPO_URL}/releases/download/v1.0.0/other.jar`,
+    releaseUrl: `${REPO_URL}/releases/tag/v9.9.9`,
+  });
+  assert.equal(badUrls.ok, false);
+  assert.deepEqual(
+    badUrls.errors.map((e) => e.path),
+    ["artifact.url", "release.releaseUrl"],
+  );
+  assert.match(badUrls.errors[0].message, /mesh-helper-1\.0\.0\.jar/);
+  assert.match(badUrls.errors[1].message, /releases\/tag\/v1\.0\.0/);
+
+  // Non-string assetFileName still runs artifact.url and release.releaseUrl checks in runSubmissionPreflight.
+  const nonStringFileName = runSubmissionPreflight({
+    ...baseArgs,
+    assetFileName: 123,
+    artifactUrl: `${REPO_URL}/releases/download/v1.0.0/mesh-helper-1.0.0.jar`,
+    releaseUrl: `${REPO_URL}/releases/tag/wrong`,
+  });
+  assert.equal(nonStringFileName.ok, false);
+  assert.deepEqual(
+    nonStringFileName.errors.map((e) => e.path),
+    ["artifact.fileName", "artifact.url", "release.releaseUrl"],
+  );
+});

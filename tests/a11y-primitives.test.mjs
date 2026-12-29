@@ -98,8 +98,14 @@ test("directory-browser.tsx and plugin-detail-view.tsx adopt LiveRegion, StatusB
   const iconButtonMatches = browser.match(/<IconButton\b/g) ?? [];
   assert.equal(
     iconButtonMatches.length,
-    10,
-    "Expected 9 filter chip IconButtons plus 1 tag-search clear IconButton",
+    2,
+    "Expected 1 shared ActiveFilterChip IconButton plus 1 tag-search clear IconButton",
+  );
+  const activeFilterChipUsages = browser.match(/<ActiveFilterChip\b/g) ?? [];
+  assert.equal(
+    activeFilterChipUsages.length,
+    2,
+    "Expected ActiveFilterChip to be reused in both the active filter bar and EmptyDirectory",
   );
 
   assert.doesNotMatch(browser, /focus-visible:outline-none focus-visible:underline/);
@@ -458,6 +464,55 @@ test("Pagination primitive and DirectoryBrowser pagination wiring satisfy ARIA, 
       matches.length,
       5,
       `Expected ${key} in PluginReviewsCopy plus all 4 locales (en, zh, ja, ko), found ${matches.length}`,
+    );
+  }
+});
+
+test("directory-browser.tsx exposes Turboism API inline validation, dynamic sort trigger state, and EmptyDirectory partial filter relaxation", () => {
+  const browser = read("components/directory-browser.tsx");
+  const provider = read("components/language-provider.tsx");
+
+  // Turboism API input uses shared normalizer, ARIA validation attributes, and status hint
+  assert.match(browser, /normalizeTurboismApiParam/);
+  assert.doesNotMatch(browser, /\bRE_STRICT_SEMVER\b/);
+  assert.match(
+    browser,
+    /id="directory-turboism-api-input"[\s\S]*?aria-invalid=\{isTurboismApiInvalid \? "true" : undefined\}[\s\S]*?aria-describedby=\{\s*isTurboismApiInvalid \? "directory-turboism-api-hint" : undefined\s*\}/,
+  );
+  assert.match(browser, /id="directory-turboism-api-hint"\s+role="status"/);
+
+  // Sort trigger renders dynamic sort field, direction indicator, aria-label, and truncate
+  assert.match(browser, /aria-label=\{sortTriggerAriaLabel\}/);
+  assert.match(browser, /<SortDirectionIcon\b[^>]*aria-hidden="true"/);
+  assert.match(browser, /className="truncate[^"]*">\s*\{selectedSortFieldLabel\}/);
+  assert.match(browser, /\{selectedSortDirectionLabel\}/);
+
+  // EmptyDirectory renders removable active filter chips and conditional query-only relaxation
+  assert.match(
+    browser,
+    /<EmptyDirectory[\s\S]*?activeFilters=\{activeFilterChips\}[\s\S]*?onClearQuery=\{clearSearchQuery\}[\s\S]*?onReset=\{clearAllFilters\}/,
+  );
+  assert.match(browser, /role="group"\s+aria-labelledby="empty-active-filters-label"/);
+  assert.match(
+    browser,
+    /const canClearQueryOnly = Boolean\(hasQuery && hasOtherFilters && onClearQuery\);/,
+  );
+  assert.match(
+    browser,
+    /\{canClearQueryOnly && \([\s\S]*?onClick=\{onClearQuery\}[\s\S]*?copy\.clearSearchOnly/,
+  );
+
+  // New four-locale copy keys defined in Copy type and all 4 locales
+  for (const key of [
+    "turboismApiInvalidHint",
+    "turboismApiInvalidKeepingHint",
+    "clearSearchOnly",
+  ]) {
+    const matches = provider.match(new RegExp(`\\b${key}:`, "g")) ?? [];
+    assert.equal(
+      matches.length,
+      5,
+      `Expected ${key} in Copy type plus all 4 locales (ko, en, zh, ja), found ${matches.length}`,
     );
   }
 });

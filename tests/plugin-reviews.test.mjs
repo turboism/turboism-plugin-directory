@@ -1150,6 +1150,67 @@ test("plugin-reviews-section.tsx satisfies star radiogroup keyboard navigation, 
   assert.doesNotMatch(source, /placeholder:text-\[var\(--tb-muted\)\]\/70/);
 });
 
+test("plugin-reviews-section.tsx satisfies maintainer reply label, 24px target size, reply focus restoration, and delete dialog finalFocus fallback contracts", () => {
+  const source = readFileSync(
+    path.join(REPO_ROOT, "components/plugin-reviews-section.tsx"),
+    "utf8",
+  );
+
+  // 1. Maintainer reply textarea has explicit <label htmlFor> and aria-describedby counter association
+  assert.match(
+    source,
+    /<label\s+htmlFor=\{`review-reply-input-\$\{review\.reviewId\}`\}[\s\S]*?reviewsCopy\.replyHeading[\s\S]*?<\/label>/,
+  );
+  assert.match(
+    source,
+    /<span\s+id=\{`review-reply-counter-\$\{review\.reviewId\}`\}[\s\S]*?reviewsCopy\.charCounter/,
+  );
+  assert.match(
+    source,
+    /<textarea[\s\S]*?ref=\{replyTextareaRef\}[\s\S]*?id=\{`review-reply-input-\$\{review\.reviewId\}`\}[\s\S]*?aria-describedby=\{`review-reply-counter-\$\{review\.reviewId\}`\}/,
+  );
+
+  // 2. Edit & delete reply buttons meet WCAG 2.2 SC 2.5.8 (>= 24x24 CSS px target size)
+  assert.match(
+    source,
+    /className="tb-focus-ring inline-flex items-center justify-center min-h-6 min-w-6 px-2 py-1 rounded-sm text-xs font-semibold text-\[var\(--tb-violet\)\] hover:underline cursor-pointer"[\s\S]*?\{reviewsCopy\.editReplyAction\}/,
+  );
+  assert.match(
+    source,
+    /className="tb-focus-ring inline-flex items-center justify-center min-h-6 min-w-6 px-2 py-1 rounded-sm text-xs font-semibold text-rose-700 hover:underline cursor-pointer disabled:opacity-60"[\s\S]*?\{reviewsCopy\.deleteReplyAction\}/,
+  );
+
+  // 3. Reply editor open, save, and cancel focus restoration refs
+  assert.match(source, /replyTextareaRef\s*=\s*useRef<HTMLTextAreaElement \| null>\(null\)/);
+  assert.match(
+    source,
+    /replyButtonRefs\s*=\s*useRef<Record<string, HTMLButtonElement \| null>>\(\{\}\)/,
+  );
+  assert.match(
+    source,
+    /editReplyButtonRefs\s*=\s*useRef<Record<string, HTMLButtonElement \| null>>\(\{\}\)/,
+  );
+  assert.match(source, /replyTextareaRef\.current\?\.focus\(\)/);
+  assert.match(source, /editReplyButtonRefs\.current\[review\.reviewId\]\s*=\s*el/);
+  assert.match(source, /replyButtonRefs\.current\[review\.reviewId\]\s*=\s*el/);
+  assert.match(source, /type:\s*"editReplyButton",\s*reviewId/);
+  assert.match(source, /type:\s*review\.reply \? "editReplyButton" : "replyButton"/);
+
+  // 4. Both delete confirmation dialogs use callback finalFocus with isConnected checks and safe fallbacks
+  assert.match(
+    source,
+    /resolveDeleteReviewFinalFocus\s*=\s*useCallback\(\(\)\s*=>\s*\{[\s\S]*?deleteReviewTriggerRef\.current\?\.isConnected[\s\S]*?starButtonRefs\.current\[0\]\s*\?\?\s*reviewsListTopRef\.current/,
+  );
+  assert.match(
+    source,
+    /resolveDeleteReplyFinalFocus\s*=\s*useCallback\(\(\)\s*=>\s*\{[\s\S]*?deleteReplyTriggerRef\.current\?\.isConnected[\s\S]*?replyButtonRefs\.current\[targetReviewId\][\s\S]*?reviewsListTopRef\.current/,
+  );
+  assert.match(source, /finalFocus=\{resolveDeleteReviewFinalFocus\}/);
+  assert.match(source, /finalFocus=\{resolveDeleteReplyFinalFocus\}/);
+  assert.doesNotMatch(source, /finalFocus=\{deleteReviewTriggerRef\}/);
+  assert.doesNotMatch(source, /finalFocus=\{deleteReplyTriggerRef\}/);
+});
+
 function createDelayedMockSql(handler, delayMs = 20, { onQueryStart } = {}) {
   let inFlight = 0;
   let maxConcurrency = 0;

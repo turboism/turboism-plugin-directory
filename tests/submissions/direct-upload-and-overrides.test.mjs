@@ -963,6 +963,106 @@ test("finalizeDirectUploadManifest produces byte-for-byte identical manifest to 
   });
   assert.equal(badSha.ok, false);
   assert.ok(badSha.errors.some((e) => e.path === "release.sourceRevision"));
+
+  // Multi-field invalid metadata preserves exact error order without release.channel.
+  const badFileNameManifest = structuredClone(basePreflight.manifest);
+  badFileNameManifest.release.artifact.fileName = "../bad.jar";
+  const multiInvalid = finalizeDirectUploadManifest({
+    manifest: badFileNameManifest,
+    artifactUrl,
+    releaseUrl,
+    publishedAt: "not-a-timestamp",
+    submittedAt: "also-not-a-timestamp",
+    sourceRevision: "not-a-sha",
+    repository: {
+      id: 0,
+      fullName: "turboism/turboism-plugin-directory",
+      url: "http://example.com/not-github",
+      defaultBranch: "main",
+      releaseTag,
+    },
+  });
+  assert.equal(multiInvalid.ok, false);
+  assert.deepEqual(
+    multiInvalid.errors.map((e) => e.path),
+    [
+      "artifact.fileName",
+      "release.publishedAt",
+      "submittedAt",
+      "release.sourceRevision",
+      "repository",
+    ],
+  );
+
+  // Invalid releaseTag emits repository.releaseTag and skips URL checks.
+  const badTag = finalizeDirectUploadManifest({
+    manifest: basePreflight.manifest,
+    artifactUrl: `${DIRECTORY_HOSTED_REPO_URL}/releases/download/wrong/${assetFileName}`,
+    releaseUrl: `${DIRECTORY_HOSTED_REPO_URL}/releases/tag/wrong`,
+    publishedAt: stagedPublishedAt,
+    sourceRevision: stagedSourceRevision,
+    submittedAt: stagedPublishedAt,
+    repository: {
+      id: stagedRepoId,
+      fullName: "turboism/turboism-plugin-directory",
+      url: DIRECTORY_HOSTED_REPO_URL,
+      defaultBranch: "main",
+      releaseTag: "bad/tag",
+    },
+  });
+  assert.equal(badTag.ok, false);
+  assert.deepEqual(
+    badTag.errors.map((e) => e.path),
+    ["repository.releaseTag"],
+  );
+
+  // Mismatched artifactUrl and releaseUrl emit errors in exact order.
+  const badUrls = finalizeDirectUploadManifest({
+    manifest: basePreflight.manifest,
+    artifactUrl: `${DIRECTORY_HOSTED_REPO_URL}/releases/download/${releaseTag}/other.jar`,
+    releaseUrl: `${DIRECTORY_HOSTED_REPO_URL}/releases/tag/wrong-tag`,
+    publishedAt: stagedPublishedAt,
+    sourceRevision: stagedSourceRevision,
+    submittedAt: stagedPublishedAt,
+    repository: {
+      id: stagedRepoId,
+      fullName: "turboism/turboism-plugin-directory",
+      url: DIRECTORY_HOSTED_REPO_URL,
+      defaultBranch: "main",
+      releaseTag,
+    },
+  });
+  assert.equal(badUrls.ok, false);
+  assert.deepEqual(
+    badUrls.errors.map((e) => e.path),
+    ["artifact.url", "release.releaseUrl"],
+  );
+  assert.match(badUrls.errors[0].message, new RegExp(assetFileName.replaceAll(".", "\\.")));
+  assert.match(badUrls.errors[1].message, new RegExp(`releases/tag/${releaseTag}`));
+
+  // Non-string assetFileName skips artifact.url and release.releaseUrl checks in finalizeDirectUploadManifest.
+  const nonStringFileNameManifest = structuredClone(basePreflight.manifest);
+  nonStringFileNameManifest.release.artifact.fileName = 123;
+  const nonStringFileName = finalizeDirectUploadManifest({
+    manifest: nonStringFileNameManifest,
+    artifactUrl: `${DIRECTORY_HOSTED_REPO_URL}/releases/download/${releaseTag}/wrong.jar`,
+    releaseUrl: `${DIRECTORY_HOSTED_REPO_URL}/releases/tag/wrong-tag`,
+    publishedAt: stagedPublishedAt,
+    sourceRevision: stagedSourceRevision,
+    submittedAt: stagedPublishedAt,
+    repository: {
+      id: stagedRepoId,
+      fullName: "turboism/turboism-plugin-directory",
+      url: DIRECTORY_HOSTED_REPO_URL,
+      defaultBranch: "main",
+      releaseTag,
+    },
+  });
+  assert.equal(nonStringFileName.ok, false);
+  assert.deepEqual(
+    nonStringFileName.errors.map((e) => e.path),
+    ["artifact.fileName"],
+  );
 });
 
 test("direct-upload submit avoids duplicate GitHub pre-check GETs, runs pre-checks concurrently, and skips tag ref lookup on new releases", async () => {

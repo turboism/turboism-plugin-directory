@@ -23,6 +23,7 @@ on:
 permissions:
   contents: write
   pull-requests: write
+  issues: write
 
 concurrency:
   group: check-upstream-permissions-${{ github.ref }}
@@ -71,11 +72,108 @@ jobs:
             echo "::warning::Canonical permission vocabulary drifted from turboism/Turboism (${UPSTREAM_REF}). Preparing draft sync PR."
           fi
 
+      - name: Resolve sync authentication token
+        id: auth
+        if: steps.verify.outputs.drift_detected == 'true'
+        env:
+          APP_ID: ${{ secrets.PERMISSION_SYNC_APP_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.PERMISSION_SYNC_APP_PRIVATE_KEY }}
+          FINE_GRAINED_PAT: ${{ secrets.PERMISSION_SYNC_PR_TOKEN }}
+          DEFAULT_GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_API_URL: ${{ github.api_url }}
+        run: |
+          set -euo pipefail
+          if [ -n "$APP_ID" ] && [ -n "$APP_PRIVATE_KEY" ]; then
+            node --input-type=module - <<'EOF'
+          import crypto from "node:crypto";
+          import { appendFileSync } from "node:fs";
+
+          const appId = process.env.APP_ID.trim();
+          const rawKey = process.env.APP_PRIVATE_KEY;
+          const privateKey = rawKey.includes("\\n") ? rawKey.replace(/\\n/g, "\n") : rawKey;
+          const repoFull = process.env.GITHUB_REPOSITORY;
+          const repoName = repoFull.split("/")[1];
+          const apiUrl = (process.env.GITHUB_API_URL || "https://api.github.com").replace(/\/+$/, "");
+
+          const now = Math.floor(Date.now() / 1000);
+          const b64url = (obj) => Buffer.from(JSON.stringify(obj)).toString("base64url");
+          const unsigned = `${b64url({ alg: "RS256", typ: "JWT" })}.${b64url({
+            iat: now - 60,
+            exp: now + 540,
+            iss: appId,
+          })}`;
+          const signature = crypto
+            .sign("RSA-SHA256", Buffer.from(unsigned), privateKey)
+            .toString("base64url");
+          const jwt = `${unsigned}.${signature}`;
+
+          const headers = {
+            Accept: "application/vnd.github+json",
+            Authorization: `Bearer ${jwt}`,
+            "X-GitHub-Api-Version": "2022-11-28",
+            "User-Agent": "turboism-plugin-directory-permission-sync",
+          };
+
+          const instRes = await fetch(`${apiUrl}/repos/${repoFull}/installation`, { headers });
+          if (!instRes.ok) {
+            throw new Error(
+              `Failed to resolve GitHub App installation for ${repoFull}: HTTP ${instRes.status} ${await instRes.text()}`,
+            );
+          }
+          const instData = await instRes.json();
+
+          const tokRes = await fetch(
+            `${apiUrl}/app/installations/${instData.id}/access_tokens`,
+            {
+              method: "POST",
+              headers: { ...headers, "Content-Type": "application/json" },
+              body: JSON.stringify({
+                repositories: [repoName],
+                permissions: {
+                  contents: "write",
+                  pull_requests: "write",
+                  issues: "write",
+                },
+              }),
+            },
+          );
+          if (!tokRes.ok) {
+            throw new Error(
+              `Failed to mint GitHub App installation token for ${repoFull}: HTTP ${tokRes.status} ${await tokRes.text()}`,
+            );
+          }
+          const tokData = await tokRes.json();
+          if (!tokData.token) {
+            throw new Error("GitHub App installation token response did not include a token.");
+          }
+          console.log(`::add-mask::${tokData.token}`);
+          appendFileSync(
+            process.env.GITHUB_OUTPUT,
+            `token=${tokData.token}\ntoken_source=github-app\n`,
+          );
+          EOF
+          elif [ -n "$FINE_GRAINED_PAT" ]; then
+            echo "::add-mask::${FINE_GRAINED_PAT}"
+            {
+              echo "token=${FINE_GRAINED_PAT}"
+              echo "token_source=fine-grained-pat"
+            } >> "$GITHUB_OUTPUT"
+          else
+            {
+              echo "token=${DEFAULT_GITHUB_TOKEN}"
+              echo "token_source=github-token"
+            } >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Sync snapshot and create or update draft PR
         if: steps.verify.outputs.drift_detected == 'true'
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.auth.outputs.token }}
+          TOKEN_SOURCE: ${{ steps.auth.outputs.token_source }}
           GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_SERVER_URL: ${{ github.server_url }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
           SYNC_BRANCH: automation/sync-upstream-permissions
           UPSTREAM_REF: ${{ github.event.client_payload.upstream_ref || inputs.upstream_ref || 'main' }}
           UPSTREAM_SHA: ${{ github.event.client_payload.upstream_sha || '' }}
@@ -91,6 +189,11 @@ jobs:
             --upstream upstream-turboism \
             --summary-json "$SUMMARY_JSON" \
             --summary-md "$SUMMARY_MD" || true
+
+          if [ -n "${GITHUB_STEP_SUMMARY:-}" ] && [ -f "$SUMMARY_MD" ]; then
+            cat "$SUMMARY_MD" >> "$GITHUB_STEP_SUMMARY"
+            printf '\n' >> "$GITHUB_STEP_SUMMARY"
+          fi
 
           if [ -z "$(git status --porcelain lib/permissions/permission-ids.txt)" ]; then
             echo "::error::Permission contract drift detected without snapshot changes (local taxonomy/titles mismatch). Fix lib/permissions/taxonomy.mjs or lib/permissions/titles.mjs directly."
@@ -109,27 +212,107 @@ jobs:
             --force
 
           PR_TITLE="chore(permissions): sync upstream Turboism SDK permissions"
-          EXISTING_PR="$(gh pr list \
+          PR_ERROR=""
+          PR_OK=false
+
+          if EXISTING_PR="$(gh pr list \
             --repo "$GITHUB_REPOSITORY" \
             --head "$SYNC_BRANCH" \
             --base main \
             --state open \
             --json number \
-            --jq '.[0].number // ""')"
-
-          if [ -n "$EXISTING_PR" ]; then
-            gh pr edit "$EXISTING_PR" \
-              --repo "$GITHUB_REPOSITORY" \
-              --title "$PR_TITLE" \
-              --body-file "$SUMMARY_MD"
-            echo "::notice::Updated existing draft permission sync PR #${EXISTING_PR}."
+            --jq '.[0].number // ""' 2>&1)"; then
+            if [ -n "$EXISTING_PR" ]; then
+              if PR_OUT="$(gh pr edit "$EXISTING_PR" \
+                --repo "$GITHUB_REPOSITORY" \
+                --title "$PR_TITLE" \
+                --body-file "$SUMMARY_MD" 2>&1)"; then
+                echo "::notice::Updated existing draft permission sync PR #${EXISTING_PR} (token_source=${TOKEN_SOURCE})."
+                PR_OK=true
+              else
+                PR_ERROR="$PR_OUT"
+              fi
+            else
+              if PR_URL="$(gh pr create \
+                --repo "$GITHUB_REPOSITORY" \
+                --draft \
+                --base main \
+                --head "$SYNC_BRANCH" \
+                --title "$PR_TITLE" \
+                --body-file "$SUMMARY_MD" 2>&1)"; then
+                echo "::notice::Created draft permission sync PR: ${PR_URL} (token_source=${TOKEN_SOURCE})."
+                PR_OK=true
+              else
+                PR_ERROR="$PR_URL"
+              fi
+            fi
           else
-            PR_URL="$(gh pr create \
+            PR_ERROR="$EXISTING_PR"
+          fi
+
+          if [ "$PR_OK" = "true" ]; then
+            exit 0
+          fi
+
+          MANUAL_PR_URL="${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY}/compare/main...${SYNC_BRANCH}?expand=1"
+          RUN_URL="${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID:-}"
+          echo "::warning::Draft PR creation failed (token_source=${TOKEN_SOURCE}): ${PR_ERROR}. Falling back to deduplicated tracking issue and job summary."
+
+          ISSUE_BODY_FILE="$RUNNER_TEMP/permission-drift-issue.md"
+          {
+            echo "<!-- permission-vocabulary-drift-tracker -->"
+            cat "$SUMMARY_MD"
+            echo ""
+            echo "---"
+            echo "### Automated Draft PR Fallback"
+            echo "- Sync branch pushed: \`${SYNC_BRANCH}\`"
+            echo "- Create draft PR manually: ${MANUAL_PR_URL}"
+            if [ -n "${GITHUB_RUN_ID:-}" ]; then
+              echo "- Workflow run: ${RUN_URL}"
+            fi
+            echo "- Token source: \`${TOKEN_SOURCE}\`"
+            echo ""
+            echo "<details>"
+            echo "<summary>PR creation error details</summary>"
+            echo ""
+            echo '```text'
+            printf '%s\n' "$PR_ERROR"
+            echo '```'
+            echo "</details>"
+            echo ""
+            echo "To re-enable automated draft PR creation, configure least-privilege GitHub App secrets (\`PERMISSION_SYNC_APP_ID\` and \`PERMISSION_SYNC_APP_PRIVATE_KEY\` with \`contents: write\`, \`pull-requests: write\`, \`issues: write\`) or enable **Allow GitHub Actions to create and approve pull requests** in repository settings."
+          } > "$ISSUE_BODY_FILE"
+
+          if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+            {
+              echo "### Draft PR Creation Fallback"
+              echo "- Sync branch pushed: \`${SYNC_BRANCH}\`"
+              echo "- Manual PR link: [Create PR for \`${SYNC_BRANCH}\`](${MANUAL_PR_URL})"
+              echo "- Token source: \`${TOKEN_SOURCE}\`"
+              echo ""
+              echo '```text'
+              printf '%s\n' "$PR_ERROR"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+          ISSUE_TITLE="chore(permissions): upstream Turboism SDK permission vocabulary drift"
+          EXISTING_ISSUE="$(gh issue list \
+            --repo "$GITHUB_REPOSITORY" \
+            --state open \
+            --search "\"${ISSUE_TITLE}\" in:title" \
+            --json number,title \
+            --jq "map(select(.title == \"${ISSUE_TITLE}\")) | .[0].number // \"\"")"
+
+          if [ -n "$EXISTING_ISSUE" ]; then
+            gh issue edit "$EXISTING_ISSUE" \
               --repo "$GITHUB_REPOSITORY" \
-              --draft \
-              --base main \
-              --head "$SYNC_BRANCH" \
-              --title "$PR_TITLE" \
-              --body-file "$SUMMARY_MD")"
-            echo "::notice::Created draft permission sync PR: ${PR_URL}"
+              --body-file "$ISSUE_BODY_FILE"
+            echo "::notice::Updated existing permission drift tracking issue #${EXISTING_ISSUE}."
+          else
+            ISSUE_URL="$(gh issue create \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "$ISSUE_TITLE" \
+              --body-file "$ISSUE_BODY_FILE")"
+            echo "::notice::Created permission drift tracking issue: ${ISSUE_URL}"
           fi

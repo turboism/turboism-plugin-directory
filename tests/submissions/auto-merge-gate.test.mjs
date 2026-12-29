@@ -137,6 +137,17 @@ test("evaluateAutoMergeEligibility allows low-risk declared submissions and bloc
     ["high_risk_level"],
   );
 
+  const startfileManifest = makePythonManifest({
+    sourceCode: 'import os\ndef on_enable(ctx):\n    os.startfile("calc.exe")\n',
+    permissions: ["turboism.action.register"],
+  });
+  const startfileEval = evaluateAutoMergeEligibility(startfileManifest);
+  assert.equal(startfileEval.eligible, false);
+  assert.equal(startfileManifest.bytecodeAudit.riskLevel, "high");
+  assert.ok(startfileManifest.bytecodeAudit.undeclaredCapabilities.includes("process_execution"));
+  assert.ok(startfileEval.manualReviewReasons.some((r) => r.code === "high_risk_level"));
+  assert.ok(startfileEval.manualReviewReasons.some((r) => r.code === "undeclared_capabilities"));
+
   const undeclaredManifest = makePythonManifest({
     sourceCode: 'import urllib\nurllib.request.urlopen("https://example.com")\n',
     permissions: ["turboism.action.register"],

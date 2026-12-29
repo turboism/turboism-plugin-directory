@@ -1,0 +1,131 @@
+name: Check Upstream Python AST Rules
+
+on:
+  repository_dispatch:
+    types: [upstream-python-ast-rules-updated]
+  workflow_dispatch:
+    inputs:
+      upstream_ref:
+        description: "Git ref in turboism/Turboism to compare against"
+        required: false
+        default: "main"
+        type: string
+  workflow_call:
+    inputs:
+      upstream_ref:
+        description: "Git ref in turboism/Turboism to compare against"
+        required: false
+        default: "main"
+        type: string
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: check-upstream-python-ast-rules-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  check-upstream-python-ast-rules:
+    name: Compare Python AST rules with upstream Turboism
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out plugin directory
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Check out upstream Turboism Python AST rules
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.0.2
+        with:
+          repository: turboism/Turboism
+          ref: ${{ github.event.client_payload.upstream_ref || inputs.upstream_ref || 'main' }}
+          path: upstream-turboism
+          fetch-depth: 1
+          sparse-checkout: scripts/python_sdk_template/python-ast-rules.json
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Set up Node 22
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.1.0
+        with:
+          node-version: "22"
+
+      - name: Verify Python AST rules alignment with upstream Turboism
+        id: verify
+        env:
+          UPSTREAM_REF: ${{ github.event.client_payload.upstream_ref || inputs.upstream_ref || 'main' }}
+          UPSTREAM_SHA: ${{ github.event.client_payload.upstream_sha || '' }}
+        run: |
+          set -euo pipefail
+          SUMMARY_JSON="$RUNNER_TEMP/python-ast-rules-drift.json"
+          SUMMARY_MD="$RUNNER_TEMP/python-ast-rules-drift.md"
+          if node scripts/sync-python-ast-rules.mjs --upstream upstream-turboism --summary-json "$SUMMARY_JSON" --summary-md "$SUMMARY_MD"; then
+            echo "drift_detected=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "drift_detected=true" >> "$GITHUB_OUTPUT"
+            echo "::warning::Python AST rules drifted from turboism/Turboism (${UPSTREAM_REF}). Preparing draft sync PR."
+          fi
+
+      - name: Sync snapshot and create or update draft PR
+        if: steps.verify.outputs.drift_detected == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          SYNC_BRANCH: automation/sync-upstream-python-ast-rules
+          UPSTREAM_REF: ${{ github.event.client_payload.upstream_ref || inputs.upstream_ref || 'main' }}
+          UPSTREAM_SHA: ${{ github.event.client_payload.upstream_sha || '' }}
+        run: |
+          set -euo pipefail
+          SUMMARY_JSON="$RUNNER_TEMP/python-ast-rules-drift.json"
+          SUMMARY_MD="$RUNNER_TEMP/python-ast-rules-drift.md"
+
+          node scripts/sync-python-ast-rules.mjs \
+            --write \
+            --upstream upstream-turboism \
+            --summary-json "$SUMMARY_JSON" \
+            --summary-md "$SUMMARY_MD"
+
+          if [ -z "$(git status --porcelain lib/submissions/python-ast-rules.json)" ]; then
+            echo "::error::Python AST rules drift detected without local file changes."
+            exit 1
+          fi
+
+          git checkout -B "$SYNC_BRANCH"
+          git add lib/submissions/python-ast-rules.json
+          git -c user.name='github-actions[bot]' \
+              -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit -m "chore(ast-rules): sync upstream Turboism python-ast-rules.json"
+
+          git push \
+            "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" \
+            "HEAD:refs/heads/${SYNC_BRANCH}" \
+            --force
+
+          PR_TITLE="chore(ast-rules): sync upstream Turboism python-ast-rules.json"
+          EXISTING_PR="$(gh pr list \
+            --repo "$GITHUB_REPOSITORY" \
+            --head "$SYNC_BRANCH" \
+            --base main \
+            --state open \
+            --json number \
+            --jq '.[0].number // ""')"
+
+          if [ -n "$EXISTING_PR" ]; then
+            gh pr edit "$EXISTING_PR" \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "$PR_TITLE" \
+              --body-file "$SUMMARY_MD"
+            echo "::notice::Updated existing draft Python AST rules sync PR #${EXISTING_PR}."
+          else
+            PR_URL="$(gh pr create \
+              --repo "$GITHUB_REPOSITORY" \
+              --draft \
+              --base main \
+              --head "$SYNC_BRANCH" \
+              --title "$PR_TITLE" \
+              --body-file "$SUMMARY_MD")"
+            echo "::notice::Created draft Python AST rules sync PR: ${PR_URL}"
+          fi

@@ -47,6 +47,10 @@ export type SubmitWizardCopy = {
   selectReleaseLabel: string;
   selectAssetLabel: string;
   optionalFieldsTitle: string;
+  optionalFieldsConfiguredBadge: string;
+  optionalFieldsCollapsedHint: string;
+  expandOptionalFieldsButton: string;
+  collapseOptionalFieldsButton: string;
   slugOverrideLabel: string;
   slugOverridePlaceholder: string;
   slugExistingLockedHint: string;
@@ -73,6 +77,17 @@ export type SubmitWizardCopy = {
   clearDraftButton: string;
   draftClearedNotice: string;
   preflightIssuesTitle: string;
+  preflightCategoryLabels: {
+    overrides: string;
+    descriptor: string;
+    packaging: string;
+  };
+  preflightLocateFieldButton: string;
+  preflightManifestExampleTitle: string;
+  preflightManifestExampleHint: string;
+  preflightPackagingHint: string;
+  copySnippetButton: string;
+  copiedSnippetStatus: string;
   backToStep1: string;
   l1ContractTitle: string;
   firstClaimBadge: string;
@@ -95,6 +110,13 @@ export type SubmitWizardCopy = {
   riskLevelLabel: string;
   riskLevelLabels: Record<string, string>;
   undeclaredCapabilitiesWarning: string;
+  undeclaredCapabilitiesReviewHint: string;
+  undeclaredCapabilitiesRequiredPermissionsLabel: string;
+  undeclaredCapabilitiesManifestHint: string;
+  undeclaredCapabilitiesSnippetTitle: string;
+  capabilityCategoryLabels: Record<string, string>;
+  capabilityCategoryHints: Record<string, string>;
+  capabilityPermissionReasons: Record<string, string>;
   declaredPermissionsTitle: string;
   noPermissionsDeclared: string;
   bytecodeFindingsTitle: string;
@@ -124,6 +146,7 @@ export type SubmitWizardCopy = {
   submitSuccessTitle: string;
   submitManualReviewTitle: string;
   submitManualReviewBody: string;
+  submitManualReviewNextStepsHint: string;
   manualReviewReasonsTitle: string;
   manualReviewReasonLabels: Record<string, string>;
   submitSuccessPrLink: string;
@@ -212,6 +235,11 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
     selectReleaseLabel: "대상 릴리스 태그",
     selectAssetLabel: "플러그인 자산 (.jar / .zip)",
     optionalFieldsTitle: "플러그인 라우팅 및 표시 정보",
+    optionalFieldsConfiguredBadge: "{count}개 설정됨",
+    optionalFieldsCollapsedHint:
+      "매니페스트 메타데이터가 이미 완전하다면 바로 사전 검사를 실행할 수 있습니다. 슬러그, 표시 이름, 미디어 또는 변경 로그를 덮어쓰려면 펼치세요.",
+    expandOptionalFieldsButton: "옵션 펼치기",
+    collapseOptionalFieldsButton: "옵션 접기",
     slugOverrideLabel: "디렉터리 슬러그 (선택)",
     slugOverridePlaceholder: "예: my-plugin",
     slugExistingLockedHint: "기존 등록 플러그인 슬러그({slug})를 사용합니다.",
@@ -240,6 +268,19 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
     clearDraftButton: "임시 저장 지우기",
     draftClearedNotice: "저장된 임시 입력을 지웠습니다.",
     preflightIssuesTitle: "사전 검사 항목을 통과하지 못했습니다",
+    preflightCategoryLabels: {
+      overrides: "선택 입력값 오류",
+      descriptor: "플러그인 매니페스트 계약 오류",
+      packaging: "패키지 및 아카이브 형식 오류",
+    },
+    preflightLocateFieldButton: "해당 필드로 이동",
+    preflightManifestExampleTitle: "권장 매니페스트 수정 예시 ({file})",
+    preflightManifestExampleHint:
+      "패키지 내 {file} 파일이 표준 객체 형식(authors, permissions[].id 및 reason 포함)을 따르는지 확인하세요.",
+    preflightPackagingHint:
+      "빌드된 .jar, 표준 Python .zip 또는 컴파일된 플러그인 폴더를 업로드했는지 확인한 뒤 다시 사전 검사를 실행하세요.",
+    copySnippetButton: "JSON 복사",
+    copiedSnippetStatus: "JSON 예시를 클립보드에 복사했습니다",
     backToStep1: "1단계로 돌아가기",
     l1ContractTitle: "패키지 및 소유권 확인",
     firstClaimBadge: "최초 소유권 등록",
@@ -269,6 +310,34 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
       high: "높음 (High)",
     },
     undeclaredCapabilitiesWarning: "선언되지 않은 민감 API 호출 감지됨:",
+    undeclaredCapabilitiesReviewHint:
+      "이 상태로 계속 제출하면 자동 병합을 건너뛰고 유지 관리자 수동 보안 검토 대기열에 등록됩니다. 자동 병합을 통과하려면 아래 필수 권한을 매니페스트에 선언한 뒤 다시 업로드하세요.",
+    undeclaredCapabilitiesRequiredPermissionsLabel: "추가할 권한 ID",
+    undeclaredCapabilitiesManifestHint: "패키지의 {file} 파일에 아래 권한 객체 배열을 추가하세요.",
+    undeclaredCapabilitiesSnippetTitle: "{file} 권한 선언 예시",
+    capabilityCategoryLabels: {
+      process_execution: "외부 프로세스 실행",
+      network_io: "네트워크 통신",
+      filesystem_io: "파일 시스템 접근",
+      native_or_unsafe: "네이티브 / Unsafe 저수준 호출",
+      dynamic_loading_or_reflection: "동적 로딩 / 리플렉션",
+    },
+    capabilityCategoryHints: {
+      process_execution: "외부 명령이나 하위 프로세스를 실행하는 호출이 감지되었습니다.",
+      network_io: "외부 HTTP 요청이나 소켓 네트워크 연결 호출이 감지되었습니다.",
+      filesystem_io: "로컬 파일 읽기 또는 쓰기 호출이 감지되었습니다.",
+      native_or_unsafe:
+        "네이티브 라이브러리 로드, JNI/ctypes 또는 Unsafe 메모리 호출이 감지되었습니다.",
+      dynamic_loading_or_reflection:
+        "동적 코드 실행, 클래스 로더 또는 리플렉션 호출이 감지되었습니다.",
+    },
+    capabilityPermissionReasons: {
+      "turboism.process.run": "플러그인 기능 수행을 위해 필요한 외부 명령을 실행합니다.",
+      "turboism.network.fetch": "플러그인 기능에 필요한 원격 API 또는 리소스에 접근합니다.",
+      "turboism.file.read": "사용자가 지정한 프로젝트 또는 설정 파일을 읽습니다.",
+      "turboism.file.write": "플러그인 결과물 또는 설정 파일을 로컬에 저장합니다.",
+      "turboism.host.unsafe": "저수준 호스트 연동 또는 동적 확장 기능을 사용합니다.",
+    },
     declaredPermissionsTitle: "선언된 권한",
     noPermissionsDeclared: "이 릴리스는 추가 권한을 선언하지 않았습니다.",
     bytecodeFindingsTitle: "감지된 민감 API 호출",
@@ -302,6 +371,8 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
     submitManualReviewTitle: "PR이 생성되었으며 수동 보안 검토 대기 중입니다",
     submitManualReviewBody:
       "자동 병합이 보안 게이트에 의해 보류되었습니다. 유지 관리자가 아래 항목을 검토한 후 병합 여부를 결정합니다.",
+    submitManualReviewNextStepsHint:
+      "아래 검토 사유 목록과 GitHub Pull Request에서 진행 상태를 확인할 수 있습니다.",
     manualReviewReasonsTitle: "수동 보안 검토 사유",
     manualReviewReasonLabels: {
       high_risk_level: "정적 감사 위험 등급이 높음(high)으로 평가됨",
@@ -397,6 +468,11 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
     selectReleaseLabel: "Target release tag",
     selectAssetLabel: "Release asset (.jar / .zip)",
     optionalFieldsTitle: "Plugin routing & creator profile",
+    optionalFieldsConfiguredBadge: "{count} configured",
+    optionalFieldsCollapsedHint:
+      "Your manifest already covers default metadata. Expand only if you want to override the slug, author, media, or changelog.",
+    expandOptionalFieldsButton: "Show options",
+    collapseOptionalFieldsButton: "Hide options",
     slugOverrideLabel: "Directory slug (optional)",
     slugOverridePlaceholder: "e.g. my-plugin",
     slugExistingLockedHint: "Using existing cataloged plugin slug ({slug}).",
@@ -425,6 +501,19 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
     clearDraftButton: "Clear draft",
     draftClearedNotice: "Saved metadata draft cleared.",
     preflightIssuesTitle: "Preflight inspection failed",
+    preflightCategoryLabels: {
+      overrides: "Optional override inputs",
+      descriptor: "Plugin manifest contract",
+      packaging: "Package & archive format",
+    },
+    preflightLocateFieldButton: "Jump to field",
+    preflightManifestExampleTitle: "Minimal valid manifest example ({file})",
+    preflightManifestExampleHint:
+      "Verify that {file} inside your package uses the canonical object format (including object authors and permissions with id and reason).",
+    preflightPackagingHint:
+      "Ensure you uploaded a compiled .jar, standard Python .zip, or unpacked plugin directory, then run preflight inspection again.",
+    copySnippetButton: "Copy JSON",
+    copiedSnippetStatus: "JSON snippet copied to clipboard",
     backToStep1: "Back to Step 1",
     l1ContractTitle: "Package & Ownership Check",
     firstClaimBadge: "First-time plugin claim",
@@ -454,6 +543,34 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
       high: "High",
     },
     undeclaredCapabilitiesWarning: "Undeclared sensitive capabilities detected:",
+    undeclaredCapabilitiesReviewHint:
+      "Submitting with undeclared sensitive capabilities will skip auto-merge and queue this release for manual maintainer security review. Declare the required permissions in your manifest and re-upload to stay eligible for auto-merge.",
+    undeclaredCapabilitiesRequiredPermissionsLabel: "Required permission IDs",
+    undeclaredCapabilitiesManifestHint:
+      "Add the following canonical permissions entries to {file} in your package.",
+    undeclaredCapabilitiesSnippetTitle: "Permissions snippet for {file}",
+    capabilityCategoryLabels: {
+      process_execution: "Process execution",
+      network_io: "Network I/O",
+      filesystem_io: "Filesystem I/O",
+      native_or_unsafe: "Native / Unsafe host access",
+      dynamic_loading_or_reflection: "Dynamic loading / reflection",
+    },
+    capabilityCategoryHints: {
+      process_execution: "Detected calls that spawn external commands or child processes.",
+      network_io: "Detected outbound HTTP requests or socket network connections.",
+      filesystem_io: "Detected local filesystem read or write operations.",
+      native_or_unsafe: "Detected native library loading, JNI/ctypes, or unsafe low-level calls.",
+      dynamic_loading_or_reflection:
+        "Detected dynamic code loading, classloaders, or reflection calls.",
+    },
+    capabilityPermissionReasons: {
+      "turboism.process.run": "Runs an external helper command required by this plugin.",
+      "turboism.network.fetch": "Fetches remote data or APIs required by this plugin.",
+      "turboism.file.read": "Reads user-selected project or configuration files.",
+      "turboism.file.write": "Writes generated output or plugin settings to disk.",
+      "turboism.host.unsafe": "Uses low-level native or dynamic host capabilities.",
+    },
     declaredPermissionsTitle: "Declared permissions",
     noPermissionsDeclared: "No permissions declared in plugin descriptor.",
     bytecodeFindingsTitle: "Detected sensitive bytecode references",
@@ -487,6 +604,8 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
     submitManualReviewTitle: "Pull request created — awaiting manual security review",
     submitManualReviewBody:
       "Automatic merge was skipped by the security gate. Maintainers will review the items below before deciding whether to merge.",
+    submitManualReviewNextStepsHint:
+      "Review the reasons listed below and track progress on the GitHub pull request.",
     manualReviewReasonsTitle: "Reasons manual security review is required",
     manualReviewReasonLabels: {
       high_risk_level: "Static audit reported high risk level",
@@ -580,6 +699,11 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
     selectReleaseLabel: "目标 Release Tag",
     selectAssetLabel: "构建产物 (.jar / .zip)",
     optionalFieldsTitle: "目录路由与展示信息配置",
+    optionalFieldsConfiguredBadge: "已配置 {count} 项",
+    optionalFieldsCollapsedHint:
+      "若插件清单元数据已完整，可直接运行预检；仅在需要覆写路由 Slug、作者、媒体或更新日志时展开。",
+    expandOptionalFieldsButton: "展开配置",
+    collapseOptionalFieldsButton: "收起配置",
     slugOverrideLabel: "目录路由 Slug（可选）",
     slugOverridePlaceholder: "例如：my-plugin",
     slugExistingLockedHint: "当前将沿用已收录插件的路由 Slug（{slug}）。",
@@ -607,6 +731,19 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
     clearDraftButton: "清除草稿",
     draftClearedNotice: "已清除本地保存的草稿。",
     preflightIssuesTitle: "预检未通过",
+    preflightCategoryLabels: {
+      overrides: "可选覆写字段校验",
+      descriptor: "插件清单契约校验",
+      packaging: "插件包与压缩格式校验",
+    },
+    preflightLocateFieldButton: "定位字段",
+    preflightManifestExampleTitle: "标准清单修复示例（{file}）",
+    preflightManifestExampleHint:
+      "请检查插件包内的 {file} 是否符合规范对象格式（authors 为对象数组，permissions 各项包含 id 与 reason）。",
+    preflightPackagingHint:
+      "请确认上传的是已编译的 .jar、标准 Python .zip 或插件目录，修复打包结构后重新运行预检。",
+    copySnippetButton: "复制 JSON",
+    copiedSnippetStatus: "已复制 JSON 示例到剪贴板",
     backToStep1: "返回上一步",
     l1ContractTitle: "插件包与归属确认",
     firstClaimBadge: "首次认领插件",
@@ -636,6 +773,33 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
       high: "高 (High)",
     },
     undeclaredCapabilitiesWarning: "检测到未声明的敏感能力调用：",
+    undeclaredCapabilitiesReviewHint:
+      "若在未声明这些能力的情况下继续提交，本次发布将跳过自动合并并进入维护者人工安全审核队列。建议先在插件清单中补全对应权限后重新上传。",
+    undeclaredCapabilitiesRequiredPermissionsLabel: "需补充的权限 ID",
+    undeclaredCapabilitiesManifestHint:
+      "请在插件包的 {file} 中补充以下规范对象格式的 permissions 声明：",
+    undeclaredCapabilitiesSnippetTitle: "{file} 权限声明示例",
+    capabilityCategoryLabels: {
+      process_execution: "外部进程执行",
+      network_io: "网络通信",
+      filesystem_io: "本地文件读写",
+      native_or_unsafe: "原生扩展 / Unsafe 低层调用",
+      dynamic_loading_or_reflection: "动态加载 / 反射调用",
+    },
+    capabilityCategoryHints: {
+      process_execution: "检测到启动外部命令或子进程的调用。",
+      network_io: "检测到发起网络请求或 Socket 连接的调用。",
+      filesystem_io: "检测到读取或写入本地文件的操作。",
+      native_or_unsafe: "检测到加载原生库、JNI/ctypes 或 Unsafe 低层调用。",
+      dynamic_loading_or_reflection: "检测到动态加载代码、类加载器或反射调用。",
+    },
+    capabilityPermissionReasons: {
+      "turboism.process.run": "用于执行插件功能所需的外部辅助命令。",
+      "turboism.network.fetch": "用于访问插件功能所需的远程接口或资源。",
+      "turboism.file.read": "用于读取用户指定的项目或配置文件。",
+      "turboism.file.write": "用于将插件输出或配置写入本地磁盘。",
+      "turboism.host.unsafe": "用于调用底层原生扩展或动态宿主能力。",
+    },
     declaredPermissionsTitle: "插件声明权限",
     noPermissionsDeclared: "当前描述符未声明额外权限。",
     bytecodeFindingsTitle: "检测到的敏感字节码调用",
@@ -669,6 +833,8 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
     submitManualReviewTitle: "PR 已创建，等待人工安全审查",
     submitManualReviewBody:
       "由于触发安全门禁策略，本次提交已跳过自动合并并附加安全审查标签，等待维护者人工复核后决定是否合入。",
+    submitManualReviewNextStepsHint:
+      "请查看下方人工审核原因清单，并前往 GitHub Pull Request 跟踪后续审查进度。",
     manualReviewReasonsTitle: "触发人工安全审查的原因",
     manualReviewReasonLabels: {
       high_risk_level: "静态安全审计风险等级为高风险（high）",
@@ -765,6 +931,11 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
     selectReleaseLabel: "対象リリースタグ",
     selectAssetLabel: "リリースアセット (.jar / .zip)",
     optionalFieldsTitle: "ディレクトリスラッグ・表示情報の設定",
+    optionalFieldsConfiguredBadge: "{count} 件設定済み",
+    optionalFieldsCollapsedHint:
+      "マニフェストのメタデータが揃っていればこのまま事前検査を実行できます。スラッグ・作者名・メディア・変更履歴を上書きする場合のみ展開してください。",
+    expandOptionalFieldsButton: "オプションを展開",
+    collapseOptionalFieldsButton: "オプションを折りたたむ",
     slugOverrideLabel: "ディレクトリスラッグ（任意）",
     slugOverridePlaceholder: "例: my-plugin",
     slugExistingLockedHint: "既存の掲載プラグインのスラッグ（{slug}）を使用します。",
@@ -794,6 +965,19 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
     clearDraftButton: "下書きをクリア",
     draftClearedNotice: "保存されていた下書きをクリアしました。",
     preflightIssuesTitle: "事前検査で問題が検出されました",
+    preflightCategoryLabels: {
+      overrides: "任意上書きフィールドのエラー",
+      descriptor: "プラグインマニフェスト契約エラー",
+      packaging: "パッケージ・アーカイブ形式エラー",
+    },
+    preflightLocateFieldButton: "入力欄へ移動",
+    preflightManifestExampleTitle: "最小限の有効マニフェスト例（{file}）",
+    preflightManifestExampleHint:
+      "パッケージ内の {file} が標準オブジェクト形式（authors 配列および id・reason を含む permissions）を満たしているか確認してください。",
+    preflightPackagingHint:
+      "ビルド済み .jar、標準 Python .zip、またはプラグインフォルダが正しく構成されているか確認し、再度事前検査を実行してください。",
+    copySnippetButton: "JSON をコピー",
+    copiedSnippetStatus: "JSON サンプルをクリップボードにコピーしました",
     backToStep1: "ステップ 1 に戻る",
     l1ContractTitle: "パッケージ・所有権確認",
     firstClaimBadge: "初回プラグイン登録",
@@ -823,6 +1007,35 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
       high: "高 (High)",
     },
     undeclaredCapabilitiesWarning: "未宣言の機密 API 呼び出しが検出されました：",
+    undeclaredCapabilitiesReviewHint:
+      "未宣言の機密機能が残ったまま提出すると、自動マージがスキップされメンテナーによる手動セキュリティレビュー待ちになります。自動マージを有効にするには、マニフェストに以下の権限を追記して再アップロードしてください。",
+    undeclaredCapabilitiesRequiredPermissionsLabel: "追加が必要な権限 ID",
+    undeclaredCapabilitiesManifestHint:
+      "パッケージ内の {file} に以下の標準オブジェクト形式で permissions を追記してください。",
+    undeclaredCapabilitiesSnippetTitle: "{file} 権限宣言サンプル",
+    capabilityCategoryLabels: {
+      process_execution: "外部プロセス実行",
+      network_io: "ネットワーク通信",
+      filesystem_io: "ファイルシステム操作",
+      native_or_unsafe: "ネイティブ / Unsafe 低レベル呼び出し",
+      dynamic_loading_or_reflection: "動的ロード / リフレクション",
+    },
+    capabilityCategoryHints: {
+      process_execution: "外部コマンドやサブプロセスを起動する呼び出しが検出されました。",
+      network_io: "HTTP リクエストやソケット通信などのネットワーク呼び出しが検出されました。",
+      filesystem_io: "ローカルファイルの読み取りまたは書き込み操作が検出されました。",
+      native_or_unsafe:
+        "ネイティブライブラリのロード、JNI/ctypes、または Unsafe 呼び出しが検出されました。",
+      dynamic_loading_or_reflection:
+        "動的コードロード、クラスローダー、またはリフレクション呼び出しが検出されました。",
+    },
+    capabilityPermissionReasons: {
+      "turboism.process.run": "プラグイン機能に必要な外部補助コマンドを実行します。",
+      "turboism.network.fetch": "プラグイン機能に必要なリモート API やリソースを取得します。",
+      "turboism.file.read": "ユーザーが指定したプロジェクトまたは設定ファイルを読み込みます。",
+      "turboism.file.write": "生成結果やプラグイン設定をローカルディスクへ保存します。",
+      "turboism.host.unsafe": "ネイティブ拡張や動的なホスト機能を使用します。",
+    },
     declaredPermissionsTitle: "宣言された権限",
     noPermissionsDeclared: "権限は宣言されていません。",
     bytecodeFindingsTitle: "検出されたバイトコード参照",
@@ -856,6 +1069,8 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
     submitManualReviewTitle: "PR を作成しました — 手動セキュリティレビュー待ち",
     submitManualReviewBody:
       "セキュリティゲートにより自動マージがスキップされました。メンテナーが以下の項目を確認したうえでマージ可否を判断します。",
+    submitManualReviewNextStepsHint:
+      "以下のレビュー理由一覧と GitHub Pull Request で審査状況を確認できます。",
     manualReviewReasonsTitle: "手動セキュリティレビューが必要な理由",
     manualReviewReasonLabels: {
       high_risk_level: "静的監査のリスクレベルが高（high）と判定されました",

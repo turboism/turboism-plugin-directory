@@ -77,8 +77,8 @@ test("all canonical SDK permission IDs and live catalog IDs are classified in ta
   const snapshotPath = path.join(REPO_ROOT, "lib/permissions/permission-ids.txt");
   const snapshotIds = parsePermissionIdsText(readFileSync(snapshotPath, "utf8"), snapshotPath);
   assert.ok(
-    snapshotIds.length >= 72,
-    `expected at least 72 canonical SDK permission IDs, got ${snapshotIds.length}`,
+    snapshotIds.length >= 81,
+    `expected at least 81 canonical SDK permission IDs, got ${snapshotIds.length}`,
   );
   assert.equal(
     CANONICAL_PERMISSION_IDS.length,
@@ -349,6 +349,23 @@ const NEW_CUBISM_PERMISSIONS = Object.freeze([
   "turboism.cubism.animation-resource.intercept",
   "turboism.cubism.parameter-structure.intercept",
   "turboism.cubism.external-app-link.intercept",
+  "turboism.cubism.ow-viewer.intercept",
+  "turboism.cubism.shape-copy-paste.intercept",
+  "turboism.cubism.animation-parameter-bookmark.intercept",
+  "turboism.cubism.mirror-relation.intercept",
+  "turboism.cubism.archive.read",
+  "turboism.cubism.archive.write",
+]);
+
+const NEW_PLUGIN_PERMISSIONS = Object.freeze([
+  "turboism.plugin.catalog.read",
+  "turboism.plugin.package.inspect",
+  "turboism.plugin.dev.reload",
+]);
+
+const NEW_SYNCED_PERMISSIONS = Object.freeze([
+  ...NEW_CUBISM_PERMISSIONS,
+  ...NEW_PLUGIN_PERMISSIONS,
 ]);
 
 test("newly synced Cubism intercept and export permissions are known, classified as model_data/cubism, and localized", () => {
@@ -372,6 +389,36 @@ test("newly synced Cubism intercept and export permissions are known, classified
       );
     }
   }
+  for (const id of NEW_PLUGIN_PERMISSIONS) {
+    assert.equal(isKnownPermissionId(id), true, `expected ${id} to be known`);
+    assert.ok(
+      Object.prototype.hasOwnProperty.call(PERMISSION_TAXONOMY, id),
+      `expected ${id} to be explicitly registered in PERMISSION_TAXONOMY`,
+    );
+    assert.deepEqual(classifyPermission(id), {
+      id,
+      riskTier: PERMISSION_RISK_TIERS.MODEL_DATA,
+      isSystem: false,
+      known: true,
+      namespaceKey: "plugin",
+    });
+    for (const locale of REQUIRED_LOCALES) {
+      const title = localeTitlesByLocale[locale].get(id);
+      assert.ok(
+        typeof title === "string" && title.length > 0,
+        `expected localized title in "${locale}" for ${id}`,
+      );
+    }
+  }
+
+  // Explicit assertion for turboism.plugin.dev.reload risk tier review
+  assert.deepEqual(classifyPermission("turboism.plugin.dev.reload"), {
+    id: "turboism.plugin.dev.reload",
+    riskTier: PERMISSION_RISK_TIERS.MODEL_DATA,
+    isSystem: false,
+    known: true,
+    namespaceKey: "plugin",
+  });
 });
 
 test("Python plugin.json validation accepts new Cubism permissions in v2 shorthand and v3-5 object formats while rejecting unknown IDs", () => {
@@ -391,13 +438,13 @@ test("Python plugin.json validation accepts new Cubism permissions in v2 shortha
   const v2Result = validateAndNormalizePythonManifest({
     ...basePythonDescriptor,
     schemaVersion: 2,
-    permissions: [...NEW_CUBISM_PERMISSIONS],
+    permissions: [...NEW_SYNCED_PERMISSIONS],
   });
   assert.equal(v2Result.ok, true);
   assert.deepEqual(v2Result.issues, []);
   assert.deepEqual(
     v2Result.normalized.permissions.map((perm) => perm.id),
-    [...NEW_CUBISM_PERMISSIONS],
+    [...NEW_SYNCED_PERMISSIONS],
   );
 
   // v3-5 object permissions
@@ -408,7 +455,7 @@ test("Python plugin.json validation accepts new Cubism permissions in v2 shortha
     license: "MIT",
     category: "modeling",
     tags: ["cubism"],
-    permissions: NEW_CUBISM_PERMISSIONS.map((id) => ({
+    permissions: NEW_SYNCED_PERMISSIONS.map((id) => ({
       id,
       scope: "application",
       reason: `Need ${id} for editor workflow integration.`,
@@ -418,7 +465,7 @@ test("Python plugin.json validation accepts new Cubism permissions in v2 shortha
   assert.deepEqual(v3Result.issues, []);
   assert.deepEqual(
     v3Result.normalized.permissions.map((perm) => perm.id),
-    [...NEW_CUBISM_PERMISSIONS],
+    [...NEW_SYNCED_PERMISSIONS],
   );
 
   // Misspelled/unknown permission must still be rejected
@@ -499,7 +546,7 @@ test("Java submission preflight accepts new Cubism permissions and rejects unkno
     claims: {},
   };
 
-  const validPermissions = NEW_CUBISM_PERMISSIONS.map((id) => ({
+  const validPermissions = NEW_SYNCED_PERMISSIONS.map((id) => ({
     id,
     scope: "application",
     reason: `Use ${id} hook.`,
@@ -556,7 +603,7 @@ test("Catalog v2 validation accepts new Cubism permissions and rejects unknown I
         slug: "intercept-test",
         releases: [
           makeRelease({
-            permissions: NEW_CUBISM_PERMISSIONS.map((id) => ({
+            permissions: NEW_SYNCED_PERMISSIONS.map((id) => ({
               id,
               scope: "application",
               reason: `Validate ${id}.`,
@@ -594,7 +641,13 @@ test("upstream permission drift workflow is configured and sync-permissions --up
   assert.match(workflow, /workflow_dispatch:/);
   assert.match(workflow, /repository:\s*turboism\/Turboism/);
   assert.match(workflow, /node scripts\/sync-permissions\.mjs --upstream\s+/);
+  assert.match(workflow, /issues:\s*write/);
+  assert.match(workflow, /PERMISSION_SYNC_APP_ID/);
+  assert.match(workflow, /PERMISSION_SYNC_APP_PRIVATE_KEY/);
+  assert.match(workflow, /GITHUB_STEP_SUMMARY/);
   assert.match(workflow, /gh pr create[\s\S]*--draft/);
+  assert.match(workflow, /gh issue create/);
+  assert.match(workflow, /gh issue edit/);
   assert.match(workflow, /SYNC_BRANCH:\s*automation\/sync-upstream-permissions/);
 
   const scriptPath = path.join(REPO_ROOT, "scripts/sync-permissions.mjs");
@@ -670,6 +723,199 @@ test("upstream permission drift workflow is configured and sync-permissions --up
     assert.match(summaryMd, /lib\/permissions\/taxonomy\.mjs/);
     assert.match(summaryMd, /lib\/permissions\/titles\.mjs/);
     assert.match(summaryMd, /Mark this draft PR ready for review/);
+  } finally {
+    rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+test("check-upstream-permissions.yml falls back to deduplicated tracking issue and step summary when draft PR creation fails", () => {
+  const workflowPath = path.join(REPO_ROOT, ".github/workflows/check-upstream-permissions.yml");
+  const workflow = readFileSync(workflowPath, "utf8");
+  const stepMarker = "- name: Sync snapshot and create or update draft PR";
+  const stepStart = workflow.indexOf(stepMarker);
+  assert.notEqual(stepStart, -1, "could not find sync step in check-upstream-permissions.yml");
+  const runMarker = "        run: |\n";
+  const runStart = workflow.indexOf(runMarker, stepStart);
+  assert.notEqual(runStart, -1, "could not find run block in sync step");
+  const rawScript = workflow
+    .slice(runStart + runMarker.length)
+    .split("\n")
+    .map((line) => (line.startsWith("          ") ? line.slice(10) : line))
+    .join("\n");
+
+  const tempDir = mkdtempSync(path.join(os.tmpdir(), "turboism-perm-fallback-"));
+  try {
+    const fakeBinDir = path.join(tempDir, "bin");
+    const runnerTemp = path.join(tempDir, "runner-temp");
+    const stateFile = path.join(tempDir, "gh-state.json");
+    const callsLog = path.join(tempDir, "gh-calls.log");
+    const summaryFile = path.join(tempDir, "step-summary.md");
+    const workRepo = path.join(tempDir, "work-repo");
+
+    const run = (cmd, args, opts = {}) => {
+      const res = spawnSync(cmd, args, { encoding: "utf8", ...opts });
+      assert.equal(
+        res.status,
+        0,
+        `${cmd} ${args.join(" ")} failed (exit ${res.status}):\n${res.stdout}\n${res.stderr}`,
+      );
+      return res;
+    };
+
+    run("mkdir", [
+      "-p",
+      fakeBinDir,
+      runnerTemp,
+      path.join(workRepo, "lib/permissions"),
+      path.join(workRepo, "scripts"),
+      path.join(workRepo, "upstream-turboism/sdk/src/main/resources/dev/turboism/sdk/permission"),
+    ]);
+
+    // Copy snapshot, taxonomy, titles, and sync script into isolated work repo
+    for (const rel of [
+      "lib/permissions/permission-ids.txt",
+      "lib/permissions/taxonomy.mjs",
+      "lib/permissions/titles.mjs",
+      "scripts/sync-permissions.mjs",
+    ]) {
+      writeFileSync(path.join(workRepo, rel), readFileSync(path.join(REPO_ROOT, rel), "utf8"));
+    }
+
+    // Upstream has one extra permission to force drift
+    const snapshotText = readFileSync(
+      path.join(REPO_ROOT, "lib/permissions/permission-ids.txt"),
+      "utf8",
+    );
+    writeFileSync(
+      path.join(
+        workRepo,
+        "upstream-turboism/sdk/src/main/resources/dev/turboism/sdk/permission/permission-ids.txt",
+      ),
+      `${snapshotText}turboism.cubism.fallback-test.intercept\n`,
+      "utf8",
+    );
+
+    // Initialize isolated git repo with local bare remote so `git push` succeeds offline
+    const bareRemote = path.join(tempDir, "remote.git");
+    run("git", ["init", "--bare", bareRemote]);
+    run("git", ["init", "-b", "main"], { cwd: workRepo });
+    run("git", ["config", "user.name", "Test User"], { cwd: workRepo });
+    run("git", ["config", "user.email", "test@example.com"], { cwd: workRepo });
+    run("git", ["add", "lib", "scripts"], { cwd: workRepo });
+    run("git", ["commit", "-m", "initial"], { cwd: workRepo });
+
+    // Rewrite `git push "https://..."` to push to our local bare repo via git url insteadOf
+    run(
+      "git",
+      [
+        "config",
+        `url.${bareRemote}.insteadOf`,
+        "https://x-access-token:fake-token@github.com/turboism/turboism-plugin-directory.git",
+      ],
+      { cwd: workRepo },
+    );
+
+    // Create mock `gh` CLI that fails on `gh pr create` with the exact GraphQL policy error
+    const mockGhPath = path.join(fakeBinDir, "gh");
+    writeFileSync(
+      mockGhPath,
+      `#!/usr/bin/env node
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+const args = process.argv.slice(2);
+const statePath = process.env.MOCK_GH_STATE;
+const callsPath = process.env.MOCK_GH_CALLS;
+appendFileSync(callsPath, JSON.stringify(args) + "\\n");
+const state = existsSync(statePath) ? JSON.parse(readFileSync(statePath, "utf8")) : { issueNumber: null, bodies: [] };
+
+if (args[0] === "pr" && args[1] === "list") {
+  process.stdout.write("");
+  process.exit(0);
+}
+if (args[0] === "pr" && args[1] === "create") {
+  process.stderr.write("pull request create failed: GraphQL: GitHub Actions is not permitted to create or approve pull requests (createPullRequest)\\n");
+  process.exit(1);
+}
+if (args[0] === "issue" && args[1] === "list") {
+  process.stdout.write(state.issueNumber ? String(state.issueNumber) : "");
+  process.exit(0);
+}
+if (args[0] === "issue" && args[1] === "create") {
+  const bodyIdx = args.indexOf("--body-file");
+  state.issueNumber = 42;
+  state.bodies.push(bodyIdx >= 0 ? readFileSync(args[bodyIdx + 1], "utf8") : "");
+  writeFileSync(statePath, JSON.stringify(state));
+  process.stdout.write("https://github.com/turboism/turboism-plugin-directory/issues/42\\n");
+  process.exit(0);
+}
+if (args[0] === "issue" && args[1] === "edit") {
+  const bodyIdx = args.indexOf("--body-file");
+  state.bodies.push(bodyIdx >= 0 ? readFileSync(args[bodyIdx + 1], "utf8") : "");
+  writeFileSync(statePath, JSON.stringify(state));
+  process.exit(0);
+}
+process.stderr.write("unexpected gh invocation: " + args.join(" ") + "\\n");
+process.exit(2);
+`,
+      { mode: 0o755 },
+    );
+
+    const scriptEnv = {
+      ...process.env,
+      PATH: `${fakeBinDir}:${process.env.PATH}`,
+      RUNNER_TEMP: runnerTemp,
+      GITHUB_STEP_SUMMARY: summaryFile,
+      GITHUB_REPOSITORY: "turboism/turboism-plugin-directory",
+      GITHUB_SERVER_URL: "https://github.com",
+      GITHUB_RUN_ID: "99999",
+      GH_TOKEN: "fake-token",
+      TOKEN_SOURCE: "github-token",
+      SYNC_BRANCH: "automation/sync-upstream-permissions",
+      UPSTREAM_REF: "main",
+      UPSTREAM_SHA: "abc1234",
+      MOCK_GH_STATE: stateFile,
+      MOCK_GH_CALLS: callsLog,
+    };
+
+    // Run 1: PR creation fails -> creates tracking issue #42 and writes GITHUB_STEP_SUMMARY
+    const run1 = spawnSync("bash", ["-c", rawScript], {
+      cwd: workRepo,
+      env: scriptEnv,
+      encoding: "utf8",
+    });
+    assert.equal(run1.status, 0, `Run 1 failed:\n${run1.stdout}\n${run1.stderr}`);
+    const summary1 = readFileSync(summaryFile, "utf8");
+    assert.match(summary1, /turboism\.cubism\.fallback-test\.intercept/);
+    assert.match(
+      summary1,
+      /https:\/\/github\.com\/turboism\/turboism-plugin-directory\/compare\/main\.\.\.automation\/sync-upstream-permissions\?expand=1/,
+    );
+    assert.match(summary1, /not permitted to create or approve pull requests/);
+
+    const stateAfter1 = JSON.parse(readFileSync(stateFile, "utf8"));
+    assert.equal(stateAfter1.issueNumber, 42);
+    assert.equal(stateAfter1.bodies.length, 1);
+    assert.match(stateAfter1.bodies[0], /<!-- permission-vocabulary-drift-tracker -->/);
+    assert.match(stateAfter1.bodies[0], /turboism\.cubism\.fallback-test\.intercept/);
+
+    // Reset main checkout and run 2 -> updates existing issue #42 instead of creating a duplicate
+    run("git", ["checkout", "main"], { cwd: workRepo });
+    writeFileSync(summaryFile, "", "utf8");
+    const run2 = spawnSync("bash", ["-c", rawScript], {
+      cwd: workRepo,
+      env: scriptEnv,
+      encoding: "utf8",
+    });
+    assert.equal(run2.status, 0, `Run 2 failed:\n${run2.stdout}\n${run2.stderr}`);
+
+    const calls = readFileSync(callsLog, "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+    const createCalls = calls.filter((c) => c[0] === "issue" && c[1] === "create");
+    const editCalls = calls.filter((c) => c[0] === "issue" && c[1] === "edit");
+    assert.equal(createCalls.length, 1, "expected exactly 1 gh issue create across 2 runs");
+    assert.equal(editCalls.length, 1, "expected 1 gh issue edit on second run");
+    assert.equal(editCalls[0][2], "42");
   } finally {
     rmSync(tempDir, { recursive: true, force: true });
   }

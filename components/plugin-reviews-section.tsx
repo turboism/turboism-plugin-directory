@@ -63,6 +63,14 @@ const PAGE_SIZE = 10;
 const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
 const HEADER_SCROLL_OFFSET_PX = 96;
 const STAR_LEVELS = [5, 4, 3, 2, 1] as const;
+const DIALOG_CLOSE_FOCUS_FALLBACK_MS = 200;
+
+type PendingFocusTarget =
+  | { type: "replyTextarea"; reviewId: string }
+  | { type: "editReplyButton"; reviewId: string }
+  | { type: "replyButton"; reviewId: string }
+  | { type: "afterDeleteReview" }
+  | { type: "afterDeleteReply"; reviewId: string };
 
 function formatReviewDate(iso: string, language: string): string {
   const date = new Date(iso);
@@ -216,7 +224,115 @@ export function PluginReviewsSection({
   const starButtonRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const deleteReviewTriggerRef = useRef<HTMLButtonElement | null>(null);
   const deleteReplyTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const deleteReplyTargetReviewIdRef = useRef<string | null>(null);
+  const replyTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const replyButtonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const editReplyButtonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const pendingFocusRef = useRef<PendingFocusTarget | null>(null);
   const reviewsListTopRef = useRef<HTMLDivElement | null>(null);
+
+  const resolveDeleteReviewFinalFocus = useCallback(() => {
+    if (deleteReviewTriggerRef.current?.isConnected) {
+      return deleteReviewTriggerRef.current;
+    }
+    return starButtonRefs.current[0] ?? reviewsListTopRef.current ?? false;
+  }, []);
+
+  const resolveDeleteReplyFinalFocus = useCallback(() => {
+    if (deleteReplyTriggerRef.current?.isConnected) {
+      return deleteReplyTriggerRef.current;
+    }
+    const targetReviewId = deleteReplyTargetReviewIdRef.current;
+    if (targetReviewId) {
+      const replyButton = replyButtonRefs.current[targetReviewId];
+      if (replyButton?.isConnected) {
+        return replyButton;
+      }
+    }
+    return reviewsListTopRef.current ?? false;
+  }, []);
+
+  useEffect(() => {
+    const pending = pendingFocusRef.current;
+    if (!pending) return;
+
+    if (pending.type === "replyTextarea") {
+      if (replyingReviewId !== pending.reviewId) return;
+      pendingFocusRef.current = null;
+      replyTextareaRef.current?.focus();
+      return;
+    }
+
+    if (pending.type === "editReplyButton") {
+      if (replyingReviewId !== null) return;
+      pendingFocusRef.current = null;
+      const editButton = editReplyButtonRefs.current[pending.reviewId];
+      const target = editButton?.isConnected ? editButton : reviewsListTopRef.current;
+      target?.focus();
+      return;
+    }
+
+    if (pending.type === "replyButton") {
+      if (replyingReviewId !== null) return;
+      pendingFocusRef.current = null;
+      const replyButton = replyButtonRefs.current[pending.reviewId];
+      const target = replyButton?.isConnected ? replyButton : reviewsListTopRef.current;
+      target?.focus();
+      return;
+    }
+
+    if (pending.type === "afterDeleteReview") {
+      if (confirmDeleteReview) return;
+      const ensureFocus = () => {
+        if (
+          document.activeElement === document.body ||
+          document.activeElement === null ||
+          !document.activeElement.isConnected
+        ) {
+          (starButtonRefs.current[0] ?? reviewsListTopRef.current)?.focus();
+        }
+      };
+      ensureFocus();
+      const frameId = window.requestAnimationFrame(ensureFocus);
+      const timerId = window.setTimeout(() => {
+        ensureFocus();
+        if (pendingFocusRef.current === pending) {
+          pendingFocusRef.current = null;
+        }
+      }, DIALOG_CLOSE_FOCUS_FALLBACK_MS);
+      return () => {
+        window.cancelAnimationFrame(frameId);
+        window.clearTimeout(timerId);
+      };
+    }
+
+    if (pending.type === "afterDeleteReply") {
+      if (confirmDeleteReplyTarget !== null) return;
+      const ensureFocus = () => {
+        if (
+          document.activeElement === document.body ||
+          document.activeElement === null ||
+          !document.activeElement.isConnected
+        ) {
+          const replyButton = replyButtonRefs.current[pending.reviewId];
+          const target = replyButton?.isConnected ? replyButton : reviewsListTopRef.current;
+          target?.focus();
+        }
+      };
+      ensureFocus();
+      const frameId = window.requestAnimationFrame(ensureFocus);
+      const timerId = window.setTimeout(() => {
+        ensureFocus();
+        if (pendingFocusRef.current === pending) {
+          pendingFocusRef.current = null;
+        }
+      }, DIALOG_CLOSE_FOCUS_FALLBACK_MS);
+      return () => {
+        window.cancelAnimationFrame(frameId);
+        window.clearTimeout(timerId);
+      };
+    }
+  }, [replyingReviewId, reviews, confirmDeleteReview, confirmDeleteReplyTarget]);
 
   const handlePageChange = useCallback(
     (nextPage: number) => {
@@ -278,6 +394,8 @@ export function PluginReviewsSection({
 
   const resetViewerScopedState = useCallback(() => {
     initializedFromOwnRef.current = false;
+    pendingFocusRef.current = null;
+    deleteReplyTargetReviewIdRef.current = null;
     setOwnReview(null);
     setCanReply(false);
     setFormRating(0);
@@ -484,6 +602,7 @@ export function PluginReviewsSection({
       setFormBody("");
       setFormCubismVersion("");
       initializedFromOwnRef.current = false;
+      pendingFocusRef.current = { type: "afterDeleteReview" };
       setConfirmDeleteReview(false);
       setFormNoticeKind("deleted");
       onMetricsChange?.(result.metrics);
@@ -517,6 +636,7 @@ export function PluginReviewsSection({
               item.reviewId === reviewId ? { ...item, reply: result.reply } : item,
             ),
           );
+          pendingFocusRef.current = { type: "editReplyButton", reviewId };
         }
         setReplyingReviewId(null);
         setReplyDraft("");
@@ -543,6 +663,8 @@ export function PluginReviewsSection({
         setReviews((prev) =>
           prev.map((item) => (item.reviewId === reviewId ? { ...item, reply: null } : item)),
         );
+        deleteReplyTargetReviewIdRef.current = reviewId;
+        pendingFocusRef.current = { type: "afterDeleteReply", reviewId };
         setConfirmDeleteReplyTarget(null);
         setReplyNoticeKindById((prev) => ({ ...prev, [reviewId]: "deleted" }));
       } catch (err) {
@@ -1233,15 +1355,26 @@ export function PluginReviewsSection({
                           </time>
                         </div>
                         {canReply && (
-                          <div className="flex items-center gap-2">
+                          <div className="flex items-center gap-1 -my-1 -mr-2">
                             <button
+                              ref={(el) => {
+                                if (el) {
+                                  editReplyButtonRefs.current[review.reviewId] = el;
+                                } else {
+                                  delete editReplyButtonRefs.current[review.reviewId];
+                                }
+                              }}
                               type="button"
                               onClick={() => {
                                 clearReplyFeedback(review.reviewId);
+                                pendingFocusRef.current = {
+                                  type: "replyTextarea",
+                                  reviewId: review.reviewId,
+                                };
                                 setReplyingReviewId(review.reviewId);
                                 setReplyDraft(review.reply?.body ?? "");
                               }}
-                              className="tb-focus-ring rounded-sm text-xs font-semibold text-[var(--tb-violet)] hover:underline cursor-pointer"
+                              className="tb-focus-ring inline-flex items-center justify-center min-h-6 min-w-6 px-2 py-1 rounded-sm text-xs font-semibold text-[var(--tb-violet)] hover:underline cursor-pointer"
                             >
                               {reviewsCopy.editReplyAction}
                             </button>
@@ -1250,11 +1383,12 @@ export function PluginReviewsSection({
                               disabled={savingReply || deletingReply}
                               onClick={(event) => {
                                 deleteReplyTriggerRef.current = event.currentTarget;
+                                deleteReplyTargetReviewIdRef.current = review.reviewId;
                                 clearReplyFeedback(review.reviewId);
                                 setDeleteReplyError(null);
                                 setConfirmDeleteReplyTarget(review);
                               }}
-                              className="tb-focus-ring rounded-sm text-xs font-semibold text-rose-700 hover:underline cursor-pointer disabled:opacity-60"
+                              className="tb-focus-ring inline-flex items-center justify-center min-h-6 min-w-6 px-2 py-1 rounded-sm text-xs font-semibold text-rose-700 hover:underline cursor-pointer disabled:opacity-60"
                             >
                               {reviewsCopy.deleteReplyAction}
                             </button>
@@ -1270,9 +1404,20 @@ export function PluginReviewsSection({
                   {canReply && !review.reply && !isReplying && (
                     <div className="mt-3">
                       <button
+                        ref={(el) => {
+                          if (el) {
+                            replyButtonRefs.current[review.reviewId] = el;
+                          } else {
+                            delete replyButtonRefs.current[review.reviewId];
+                          }
+                        }}
                         type="button"
                         onClick={() => {
                           clearReplyFeedback(review.reviewId);
+                          pendingFocusRef.current = {
+                            type: "replyTextarea",
+                            reviewId: review.reviewId,
+                          };
                           setReplyingReviewId(review.reviewId);
                           setReplyDraft("");
                         }}
@@ -1287,16 +1432,25 @@ export function PluginReviewsSection({
                   {canReply && isReplying && (
                     <div className="mt-4 rounded-xl border border-[var(--tb-violet)]/40 bg-[var(--tb-paper)] p-4 space-y-3">
                       <div className="flex items-center justify-between">
-                        <span className="text-xs font-semibold text-[var(--tb-ink)]">
+                        <label
+                          htmlFor={`review-reply-input-${review.reviewId}`}
+                          className="text-xs font-semibold text-[var(--tb-ink)]"
+                        >
                           {reviewsCopy.replyHeading}
-                        </span>
-                        <span className="font-mono text-[11px] text-[var(--tb-muted)]">
+                        </label>
+                        <span
+                          id={`review-reply-counter-${review.reviewId}`}
+                          className="font-mono text-[11px] text-[var(--tb-muted)]"
+                        >
                           {reviewsCopy.charCounter
                             .replace("{used}", String(replyDraft.length))
                             .replace("{max}", String(MAX_BODY_CHARS))}
                         </span>
                       </div>
                       <textarea
+                        ref={replyTextareaRef}
+                        id={`review-reply-input-${review.reviewId}`}
+                        aria-describedby={`review-reply-counter-${review.reviewId}`}
                         rows={3}
                         maxLength={MAX_BODY_CHARS}
                         value={replyDraft}
@@ -1317,6 +1471,10 @@ export function PluginReviewsSection({
                           type="button"
                           onClick={() => {
                             clearReplyFeedback(review.reviewId);
+                            pendingFocusRef.current = {
+                              type: review.reply ? "editReplyButton" : "replyButton",
+                              reviewId: review.reviewId,
+                            };
                             setReplyingReviewId(null);
                             setReplyDraft("");
                           }}
@@ -1377,7 +1535,7 @@ export function PluginReviewsSection({
       >
         <DialogContent
           className="max-w-md rounded-2xl border border-[var(--tb-border)] bg-white p-6 shadow-xl"
-          finalFocus={deleteReviewTriggerRef}
+          finalFocus={resolveDeleteReviewFinalFocus}
         >
           <div className="flex items-start justify-between gap-4 mb-4">
             <DialogHeader>
@@ -1462,7 +1620,7 @@ export function PluginReviewsSection({
       >
         <DialogContent
           className="max-w-md rounded-2xl border border-[var(--tb-border)] bg-white p-6 shadow-xl"
-          finalFocus={deleteReplyTriggerRef}
+          finalFocus={resolveDeleteReplyFinalFocus}
         >
           <div className="flex items-start justify-between gap-4 mb-4">
             <DialogHeader>

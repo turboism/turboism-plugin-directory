@@ -1,10 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { deflateSync } from "node:zlib";
 import { MAX_MEDIA_IMAGE_BYTES, processUploadedImage } from "../lib/media/image-processor.mjs";
 import { MAX_SCREENSHOTS, normalizeMediaManifestInput } from "../lib/media/media-manifest.mjs";
 import {
   loadPluginMedia,
+  loadPluginMediaBlob,
   loadPluginMediaMap,
   resetMemoryMediaForTest,
   savePluginMediaManifest,
@@ -16,6 +20,7 @@ import {
   handleSubmissionsMetadata,
 } from "../lib/submissions/http.mjs";
 import { sealSession, SESSION_COOKIE_NAME } from "../lib/auth/session.mjs";
+import { deployPair, makeCatalog, makePlugin, makeRelease } from "./catalog-v2/fixtures.mjs";
 
 const TEST_SESSION_SECRET = "test-media-session-secret-0123456789abcdef";
 const TEST_ORIGIN = "https://turboism.dev";
@@ -446,4 +451,799 @@ test("savePluginMediaManifest and handleSubmissionsMetadata persist ordered cove
   });
   const forbiddenRes = await handleSubmissionsMetadata(forbiddenReq, { env, catalog, ownership });
   assert.equal(forbiddenRes.status, 403);
+});
+
+function createMockNeonMediaSql(state, options = {}) {
+  const latencyMs = options.latencyMs ?? 5;
+  const supportTransaction = options.supportTransaction ?? true;
+  const waves = [];
+  const statements = [];
+
+  const isInitStatement = (rawSql) => {
+    const sql = String(rawSql).trim();
+    return (
+      sql.startsWith("CREATE TABLE") ||
+      sql.startsWith("CREATE INDEX") ||
+      sql.startsWith("CREATE UNIQUE INDEX") ||
+      sql.startsWith("ALTER TABLE")
+    );
+  };
+
+  const executeStatement = (rawSql, params = []) => {
+    const sql = String(rawSql).trim();
+    if (isInitStatement(sql)) {
+      return [];
+    }
+
+    if (sql.startsWith("INSERT INTO plugin_visibility")) {
+      for (let i = 0; i < params.length; i += 8) {
+        const [pluginId, slug, ownerGithubId, ownerLogin, repoId, repository, claimedAt, hidden] =
+          params.slice(i, i + 8);
+        if (!state.visibility.has(pluginId)) {
+          state.visibility.set(pluginId, {
+            plugin_id: String(pluginId),
+            slug: String(slug),
+            owner_github_id: Number(ownerGithubId),
+            owner_login: String(ownerLogin),
+            repo_id: Number(repoId),
+            repository: String(repository),
+            claimed_at: String(claimedAt),
+            hidden: hidden === true || hidden === "true",
+          });
+        }
+      }
+      return [];
+    }
+
+    if (sql.includes("FROM plugin_visibility")) {
+      const row = state.visibility.get(String(params[0]));
+      return row ? [{ ...row }] : [];
+    }
+
+    if (sql.startsWith("INSERT INTO catalog_snapshots")) {
+      const [, generationId, catalogVersion, catalogJson, signatureJson] = params;
+      const conditional = sql.includes(
+        "WHERE catalog_snapshots.catalog_version < EXCLUDED.catalog_version",
+      );
+      if (
+        !conditional ||
+        !state.snapshot ||
+        Number(state.snapshot.catalog_version) < Number(catalogVersion)
+      ) {
+        state.snapshot = {
+          generation_id: String(generationId),
+          catalog_version: Number(catalogVersion),
+          catalog_json: String(catalogJson),
+          signature_json: String(signatureJson),
+          updated_at: "2026-12-28T10:00:00.000Z",
+        };
+      }
+      return [];
+    }
+
+    if (sql.includes("FROM catalog_snapshots")) {
+      return state.snapshot ? [{ ...state.snapshot }] : [];
+    }
+
+    if (sql.startsWith("INSERT INTO plugin_media_blobs")) {
+      const [storageKey, contentType, byteSize, width, height, sha256, bytesB64, ownerGithubId] =
+        params;
+      if (!state.blobs.has(storageKey)) {
+        state.blobs.set(storageKey, {
+          storage_key: String(storageKey),
+          content_type: String(contentType),
+          byte_size: Number(byteSize),
+          width: Number(width),
+          height: Number(height),
+          sha256: String(sha256),
+          bytes_b64: String(bytesB64),
+          owner_github_id: Number(ownerGithubId),
+        });
+      }
+      return [];
+    }
+
+    if (sql.startsWith("INSERT INTO plugin_media_staging")) {
+      const [mediaId, ownerGithubId, pluginId, contentType, width, height, sha256, storageKey] =
+        params;
+      if (!state.blobs.has(storageKey)) {
+        throw new Error(`FK violation: missing plugin_media_blobs(${storageKey})`);
+      }
+      state.staging.set(String(mediaId), {
+        media_id: String(mediaId),
+        owner_github_id: Number(ownerGithubId),
+        plugin_id: pluginId ?? null,
+        content_type: String(contentType),
+        width: Number(width),
+        height: Number(height),
+        sha256: String(sha256),
+        storage_key: String(storageKey),
+      });
+      return [];
+    }
+
+    if (sql.includes("UNION ALL") && sql.includes("plugin_media_staging")) {
+      const mediaId = String(params[0]);
+      const candidates = [];
+      for (const row of state.media) {
+        if (row.media_id === mediaId) {
+          const blob = state.blobs.get(row.storage_key);
+          if (blob) candidates.push({ priority: 1, ...blob });
+        }
+      }
+      const staged = state.staging.get(mediaId);
+      if (staged) {
+        const blob = state.blobs.get(staged.storage_key);
+        if (blob) candidates.push({ priority: 2, ...blob });
+      }
+      candidates.sort((a, b) => a.priority - b.priority);
+      if (candidates.length === 0) return [];
+      const top = candidates[0];
+      return [
+        {
+          content_type: top.content_type,
+          byte_size: top.byte_size,
+          width: top.width,
+          height: top.height,
+          sha256: top.sha256,
+          bytes_b64: top.bytes_b64,
+        },
+      ];
+    }
+
+    if (sql.includes("FROM plugin_media_staging")) {
+      if (options.failStagedQuery) {
+        throw new Error("Simulated plugin_media_staging read failure");
+      }
+      const ids = new Set(params[0] ?? []);
+      const ownerGithubId = Number(params[1]);
+      return [...state.staging.values()].filter(
+        (row) => ids.has(row.media_id) && row.owner_github_id === ownerGithubId,
+      );
+    }
+
+    if (sql.includes("FROM plugin_media") && sql.startsWith("SELECT")) {
+      if (options.failExistingQuery) {
+        throw new Error("Simulated plugin_media read failure");
+      }
+      const pluginId = String(params[0]);
+      return state.media
+        .filter((row) => row.plugin_id === pluginId)
+        .sort(
+          (a, b) => a.kind.localeCompare(b.kind) || Number(a.sort_order) - Number(b.sort_order),
+        );
+    }
+
+    if (sql.startsWith("DELETE FROM plugin_media")) {
+      const pluginId = String(params[0]);
+      state.media = state.media.filter((row) => row.plugin_id !== pluginId);
+      return [];
+    }
+
+    if (sql.startsWith("INSERT INTO plugin_media")) {
+      const [
+        mediaId,
+        pluginId,
+        kind,
+        contentType,
+        width,
+        height,
+        sha256,
+        altText,
+        storageKey,
+        sortOrder,
+      ] = params;
+      state.media.push({
+        media_id: String(mediaId),
+        plugin_id: String(pluginId),
+        kind: String(kind),
+        content_type: String(contentType),
+        width: Number(width),
+        height: Number(height),
+        sha256: String(sha256),
+        alt_text: String(altText ?? ""),
+        storage_key: String(storageKey),
+        sort_order: Number(sortOrder) || 0,
+      });
+      return [];
+    }
+
+    if (sql.startsWith("INSERT INTO store_audit_log")) {
+      state.auditLog.push({
+        actorGithubId: Number(params[0]),
+        action: String(params[1]),
+        pluginId: String(params[2]),
+        details: JSON.parse(String(params[3])),
+      });
+      return [];
+    }
+
+    throw new Error(`Unhandled SQL in mock Neon media client: ${sql}`);
+  };
+
+  let pendingWave = null;
+
+  const flushPendingWave = () => {
+    const wave = pendingWave;
+    pendingWave = null;
+    if (!wave) return;
+    const finish = () => {
+      for (const entry of wave.entries) {
+        try {
+          entry.resolve(entry.fn());
+        } catch (err) {
+          entry.reject(err);
+        }
+      }
+    };
+    if (latencyMs > 0) {
+      setTimeout(finish, latencyMs);
+    } else {
+      finish();
+    }
+  };
+
+  const trackDataCall = (kind, sqlList, fn) => {
+    const isInitOnly = sqlList.every(
+      (s) =>
+        isInitStatement(s) ||
+        (kind === "transaction" &&
+          sqlList.some((item) => isInitStatement(item)) &&
+          (s.startsWith("INSERT INTO plugin_visibility") ||
+            s.startsWith("INSERT INTO catalog_snapshots"))),
+    );
+    if (isInitOnly) {
+      return Promise.resolve().then(fn);
+    }
+
+    if (!pendingWave) {
+      const waveRecord = { waveIndex: waves.length + 1, calls: [] };
+      waves.push(waveRecord);
+      pendingWave = { record: waveRecord, entries: [] };
+      setImmediate(flushPendingWave);
+    }
+    pendingWave.record.calls.push({ kind, sqls: sqlList });
+    for (const s of sqlList) statements.push(s);
+
+    return new Promise((resolve, reject) => {
+      pendingWave.entries.push({ fn, resolve, reject });
+    });
+  };
+
+  const sqlImpl = {
+    async query(rawSql, params = []) {
+      const normalized = String(rawSql).trim();
+      return trackDataCall("query", [normalized], () => executeStatement(normalized, params));
+    },
+  };
+
+  if (supportTransaction) {
+    sqlImpl.transaction = async (builder) => {
+      const queued = [];
+      const txn = {
+        query(rawSql, params = []) {
+          queued.push({ sql: String(rawSql).trim(), params });
+          return queued.length - 1;
+        },
+      };
+      builder(txn);
+      return trackDataCall(
+        "transaction",
+        queued.map((q) => q.sql),
+        () => queued.map((q) => executeStatement(q.sql, q.params)),
+      );
+    };
+  }
+
+  return {
+    sqlImpl,
+    waves,
+    statements,
+    resetTelemetry() {
+      waves.length = 0;
+      statements.length = 0;
+    },
+  };
+}
+
+function createSignedNeonFixture(pluginId = "dev.aria.neon", ownerGithubId = 4242) {
+  const dir = mkdtempSync(path.join(tmpdir(), "turboism-neon-media-"));
+  const catalog = makeCatalog({
+    catalogVersion: 1,
+    plugins: [
+      makePlugin({
+        id: pluginId,
+        slug: "aria-neon",
+        name: "Aria Neon",
+        summary: "Initial Neon summary.",
+        trust: "reviewed-third-party",
+        author: "Aria",
+        license: "MIT",
+        repository: "https://github.com/aria-dev/aria-neon",
+        support: "https://github.com/aria-dev/aria-neon/issues",
+        releases: [makeRelease({ version: "1.0.0", channel: "stable", status: "active" })],
+      }),
+    ],
+  });
+  const deployed = deployPair(dir, { catalog, generationId: "00000001" });
+  const ownershipPath = path.join(dir, "ownership.json");
+  writeFileSync(
+    ownershipPath,
+    JSON.stringify({
+      format: "turboism.plugin.ownership",
+      schemaVersion: 1,
+      claims: {
+        [pluginId]: {
+          slug: "aria-neon",
+          ownerGithubId,
+          ownerLogin: "aria-dev",
+          repoId: 1001,
+          repository: "https://github.com/aria-dev/aria-neon",
+          claimedAt: "2026-10-01T12:00:00Z",
+        },
+      },
+    }),
+    "utf8",
+  );
+  const env = {
+    AUTH_SESSION_SECRET: TEST_SESSION_SECRET,
+    PUBLIC_APP_ORIGIN: TEST_ORIGIN,
+    DATABASE_URL: "postgres://mock:mock@ep-media-test.neon.tech/neondb",
+    PLUGIN_CATALOG_ED25519_PRIVATE_KEY_PEM: deployed.keys.privateKey,
+    PLUGIN_CATALOG_SIGNING_KEY_ID: deployed.keyId,
+  };
+  const state = {
+    visibility: new Map([
+      [
+        pluginId,
+        {
+          plugin_id: pluginId,
+          slug: "aria-neon",
+          owner_github_id: ownerGithubId,
+          owner_login: "aria-dev",
+          repo_id: 1001,
+          repository: "https://github.com/aria-dev/aria-neon",
+          claimed_at: "2026-10-01T12:00:00Z",
+          hidden: false,
+        },
+      ],
+    ]),
+    snapshot: {
+      generation_id: deployed.generationId,
+      catalog_version: 1,
+      catalog_json: deployed.catalogBytes.toString("utf8"),
+      signature_json: deployed.sigBytes.toString("utf8"),
+      updated_at: "2026-12-28T09:00:00.000Z",
+    },
+    blobs: new Map(),
+    staging: new Map(),
+    media: [],
+    auditLog: [],
+  };
+  return {
+    dir,
+    trustedKeysFile: path.join(dir, "trusted-keys.json"),
+    ownershipPath,
+    env,
+    state,
+    cleanup() {
+      rmSync(dir, { recursive: true, force: true });
+    },
+  };
+}
+
+test("stagePluginMediaUpload batches blob and staging inserts in 1 transaction wave (and falls back without sql.transaction)", async () => {
+  const fixture = createSignedNeonFixture();
+  try {
+    const mock = createMockNeonMediaSql(fixture.state, { latencyMs: 5 });
+    const imgA = processUploadedImage(createSyntheticPng(320, 180));
+    const imgB = processUploadedImage(createSyntheticPng(400, 225));
+    assert.equal(imgA.ok && imgB.ok, true);
+
+    // With pluginId: Wave 1 = plugin_visibility, Wave 2 = single transaction(blobs + staging)
+    const stagedWithPlugin = await stagePluginMediaUpload({
+      ownerGithubId: 4242,
+      pluginId: "dev.aria.neon",
+      ...imgA,
+      env: fixture.env,
+      sqlImpl: mock.sqlImpl,
+    });
+    assert.match(stagedWithPlugin.mediaId, /^med_[a-f0-9]{24}$/);
+    assert.equal(mock.waves.length, 2);
+    assert.equal(mock.waves[0].calls.length, 1);
+    assert.ok(mock.waves[0].calls[0].sqls[0].includes("FROM plugin_visibility"));
+    assert.equal(mock.waves[1].calls.length, 1);
+    assert.equal(mock.waves[1].calls[0].kind, "transaction");
+    assert.equal(mock.waves[1].calls[0].sqls.length, 2);
+    assert.ok(mock.waves[1].calls[0].sqls[0].startsWith("INSERT INTO plugin_media_blobs"));
+    assert.ok(mock.waves[1].calls[0].sqls[1].startsWith("INSERT INTO plugin_media_staging"));
+
+    // Without pluginId: 1 wave = single transaction(blobs + staging)
+    mock.resetTelemetry();
+    const stagedGlobal = await stagePluginMediaUpload({
+      ownerGithubId: 4242,
+      pluginId: null,
+      ...imgB,
+      env: fixture.env,
+      sqlImpl: mock.sqlImpl,
+    });
+    assert.match(stagedGlobal.mediaId, /^med_[a-f0-9]{24}$/);
+    assert.equal(mock.waves.length, 1);
+    assert.equal(mock.waves[0].calls[0].kind, "transaction");
+    assert.equal(mock.waves[0].calls[0].sqls.length, 2);
+
+    // Non-owner rejected in 1 wave without executing writes
+    mock.resetTelemetry();
+    await assert.rejects(
+      () =>
+        stagePluginMediaUpload({
+          ownerGithubId: 9999,
+          pluginId: "dev.aria.neon",
+          ...imgA,
+          env: fixture.env,
+          sqlImpl: mock.sqlImpl,
+        }),
+      (err) => err?.code === "not_plugin_owner",
+    );
+    assert.equal(mock.waves.length, 1);
+    assert.equal(
+      mock.statements.some((s) => s.startsWith("INSERT INTO")),
+      false,
+    );
+
+    // Fallback when sqlImpl does not implement sql.transaction
+    const fallbackMock = createMockNeonMediaSql(fixture.state, {
+      latencyMs: 5,
+      supportTransaction: false,
+    });
+    const stagedFallback = await stagePluginMediaUpload({
+      ownerGithubId: 4242,
+      pluginId: null,
+      ...imgA,
+      env: fixture.env,
+      sqlImpl: fallbackMock.sqlImpl,
+    });
+    assert.match(stagedFallback.mediaId, /^med_[a-f0-9]{24}$/);
+    assert.equal(fallbackMock.waves.length, 2);
+    assert.ok(fallbackMock.statements[0].startsWith("INSERT INTO plugin_media_blobs"));
+    assert.ok(fallbackMock.statements[1].startsWith("INSERT INTO plugin_media_staging"));
+  } finally {
+    fixture.cleanup();
+  }
+});
+
+test("loadPluginMediaBlob resolves staged preview and published priority in a single UNION ALL wave", async () => {
+  const fixture = createSignedNeonFixture();
+  try {
+    const mock = createMockNeonMediaSql(fixture.state, { latencyMs: 5 });
+    const stagedImg = processUploadedImage(createSyntheticPng(320, 180));
+    const publishedImg = processUploadedImage(createSyntheticPng(640, 360));
+    assert.equal(stagedImg.ok && publishedImg.ok, true);
+
+    const staged = await stagePluginMediaUpload({
+      ownerGithubId: 4242,
+      pluginId: "dev.aria.neon",
+      ...stagedImg,
+      env: fixture.env,
+      sqlImpl: mock.sqlImpl,
+    });
+
+    // Staged-only preview: 1 wave, single UNION ALL query
+    mock.resetTelemetry();
+    const previewBlob = await loadPluginMediaBlob(staged.mediaId, {
+      env: fixture.env,
+      sqlImpl: mock.sqlImpl,
+    });
+    assert.ok(previewBlob);
+    assert.equal(previewBlob.width, 320);
+    assert.equal(previewBlob.height, 180);
+    assert.equal(mock.waves.length, 1);
+    assert.equal(mock.waves[0].calls.length, 1);
+    assert.ok(mock.waves[0].calls[0].sqls[0].includes("UNION ALL"));
+
+    // When same mediaId exists in both plugin_media and plugin_media_staging, plugin_media wins
+    fixture.state.blobs.set(publishedImg.storageKey, {
+      storage_key: publishedImg.storageKey,
+      content_type: publishedImg.contentType,
+      byte_size: publishedImg.byteSize,
+      width: publishedImg.width,
+      height: publishedImg.height,
+      sha256: publishedImg.sha256,
+      bytes_b64: publishedImg.bytes.toString("base64"),
+      owner_github_id: 4242,
+    });
+    fixture.state.media.push({
+      media_id: staged.mediaId,
+      plugin_id: "dev.aria.neon",
+      kind: "cover",
+      content_type: publishedImg.contentType,
+      width: publishedImg.width,
+      height: publishedImg.height,
+      sha256: publishedImg.sha256,
+      alt_text: "Published",
+      storage_key: publishedImg.storageKey,
+      sort_order: 0,
+    });
+
+    mock.resetTelemetry();
+    const publishedOverStaged = await loadPluginMediaBlob(staged.mediaId, {
+      env: fixture.env,
+      sqlImpl: mock.sqlImpl,
+    });
+    assert.ok(publishedOverStaged);
+    assert.equal(publishedOverStaged.width, 640);
+    assert.equal(publishedOverStaged.height, 360);
+    assert.equal(publishedOverStaged.sha256, publishedImg.sha256);
+    assert.equal(mock.waves.length, 1);
+
+    // Missing mediaId returns null in 1 wave
+    mock.resetTelemetry();
+    const missing = await loadPluginMediaBlob("med_ffffffffffffffffffffffff", {
+      env: fixture.env,
+      sqlImpl: mock.sqlImpl,
+    });
+    assert.equal(missing, null);
+    assert.equal(mock.waves.length, 1);
+  } finally {
+    fixture.cleanup();
+  }
+});
+
+test("savePluginMediaManifest parallelizes pre-reads into 2 waves and preserves ownership/priority semantics", async () => {
+  const fixture = createSignedNeonFixture();
+  try {
+    const mock = createMockNeonMediaSql(fixture.state, { latencyMs: 5 });
+    const coverImg = processUploadedImage(createSyntheticPng(320, 180));
+    const shotImg = processUploadedImage(createSyntheticPng(400, 225));
+    const otherPluginImg = processUploadedImage(createSyntheticPng(480, 270));
+    assert.equal(coverImg.ok && shotImg.ok && otherPluginImg.ok, true);
+
+    const stagedCover = await stagePluginMediaUpload({
+      ownerGithubId: 4242,
+      pluginId: "dev.aria.neon",
+      ...coverImg,
+      env: fixture.env,
+      sqlImpl: mock.sqlImpl,
+    });
+    const stagedShot = await stagePluginMediaUpload({
+      ownerGithubId: 4242,
+      pluginId: "dev.aria.neon",
+      ...shotImg,
+      env: fixture.env,
+      sqlImpl: mock.sqlImpl,
+    });
+    const stagedOther = await stagePluginMediaUpload({
+      ownerGithubId: 4242,
+      pluginId: "dev.other.plugin",
+      ...otherPluginImg,
+      env: fixture.env,
+      sqlImpl: mock.sqlImpl,
+    });
+
+    // Standalone savePluginMediaManifest: Wave 1 = 3 parallel reads, Wave 2 = 1 write transaction
+    mock.resetTelemetry();
+    const saved = await savePluginMediaManifest({
+      pluginId: "dev.aria.neon",
+      ownerGithubId: 4242,
+      requireOwnership: true,
+      media: {
+        cover: { mediaId: stagedCover.mediaId, altText: "Cover" },
+        screenshots: [{ mediaId: stagedShot.mediaId, altText: "Shot 1" }],
+      },
+      env: fixture.env,
+      sqlImpl: mock.sqlImpl,
+    });
+    assert.equal(saved.changed, true);
+    assert.equal(saved.media.cover?.mediaId, stagedCover.mediaId);
+    assert.equal(saved.media.screenshots.length, 1);
+    assert.equal(mock.waves.length, 2);
+    assert.equal(mock.waves[0].calls.length, 3);
+    assert.equal(mock.waves[1].calls.length, 1);
+    assert.equal(mock.waves[1].calls[0].kind, "transaction");
+
+    // Cross-plugin staged media is rejected
+    mock.resetTelemetry();
+    await assert.rejects(
+      () =>
+        savePluginMediaManifest({
+          pluginId: "dev.aria.neon",
+          ownerGithubId: 4242,
+          requireOwnership: true,
+          media: {
+            cover: { mediaId: stagedOther.mediaId, altText: "Cross-plugin" },
+            screenshots: [],
+          },
+          env: fixture.env,
+          sqlImpl: mock.sqlImpl,
+        }),
+      (err) => err?.code === "invalid_metadata_request",
+    );
+    assert.equal(mock.waves.length, 1);
+
+    // Non-owner error takes precedence even when sibling read fails, and executes 0 writes
+    const failingSiblingMock = createMockNeonMediaSql(fixture.state, {
+      latencyMs: 5,
+      failExistingQuery: true,
+      failStagedQuery: true,
+    });
+    await assert.rejects(
+      () =>
+        savePluginMediaManifest({
+          pluginId: "dev.aria.neon",
+          ownerGithubId: 9999,
+          requireOwnership: true,
+          media: { cover: null, screenshots: [] },
+          env: fixture.env,
+          sqlImpl: failingSiblingMock.sqlImpl,
+        }),
+      (err) => err?.code === "not_plugin_owner",
+    );
+    assert.equal(failingSiblingMock.waves.length, 1);
+    assert.equal(
+      failingSiblingMock.statements.some(
+        (s) => s.startsWith("DELETE FROM") || s.startsWith("INSERT INTO"),
+      ),
+      false,
+    );
+
+    // Unclaimed plugin returns PLUGIN_NOT_FOUND even if sibling reads fail
+    await assert.rejects(
+      () =>
+        savePluginMediaManifest({
+          pluginId: "dev.missing.plugin",
+          ownerGithubId: 4242,
+          requireOwnership: true,
+          media: { cover: null, screenshots: [] },
+          env: fixture.env,
+          sqlImpl: failingSiblingMock.sqlImpl,
+        }),
+      (err) => err?.code === "plugin_not_found",
+    );
+  } finally {
+    fixture.cleanup();
+  }
+});
+
+test("handleSubmissionsMetadata Neon paths deduplicate ownership and parallelize media-only reads (40ms RTT)", async () => {
+  const fixture = createSignedNeonFixture();
+  try {
+    const mock = createMockNeonMediaSql(fixture.state, { latencyMs: 40 });
+    const img1 = processUploadedImage(createSyntheticPng(320, 180));
+    const img2 = processUploadedImage(createSyntheticPng(400, 225));
+    assert.equal(img1.ok && img2.ok, true);
+
+    const staged1 = await stagePluginMediaUpload({
+      ownerGithubId: 4242,
+      pluginId: "dev.aria.neon",
+      ...img1,
+      env: fixture.env,
+      sqlImpl: mock.sqlImpl,
+    });
+    const staged2 = await stagePluginMediaUpload({
+      ownerGithubId: 4242,
+      pluginId: "dev.aria.neon",
+      ...img2,
+      env: fixture.env,
+      sqlImpl: mock.sqlImpl,
+    });
+
+    // 1) Combined metadata + media update: 4 waves, only 1 plugin_visibility query
+    mock.resetTelemetry();
+    const combinedStart = performance.now();
+    const combinedReq = new Request(`${TEST_ORIGIN}/plugins/api/submissions/metadata`, {
+      method: "POST",
+      headers: {
+        origin: TEST_ORIGIN,
+        "content-type": "application/json",
+        cookie: makeAuthedCookie(4242, "aria-dev"),
+      },
+      body: JSON.stringify({
+        pluginId: "dev.aria.neon",
+        summaryOverrides: { en: "Updated Neon summary with cover." },
+        media: {
+          cover: { mediaId: staged1.mediaId, altText: "Combined cover" },
+          screenshots: [],
+        },
+      }),
+    });
+    const combinedRes = await handleSubmissionsMetadata(combinedReq, {
+      env: fixture.env,
+      sqlImpl: mock.sqlImpl,
+      dir: fixture.dir,
+      trustedKeysFile: fixture.trustedKeysFile,
+      ownershipPath: fixture.ownershipPath,
+    });
+    const combinedElapsedMs = performance.now() - combinedStart;
+    assert.equal(combinedRes.status, 200);
+    const combinedJson = await combinedRes.json();
+    assert.equal(combinedJson.ok, true);
+    assert.equal(combinedJson.changed, true);
+    assert.equal(combinedJson.metadata.summary, "Updated Neon summary with cover.");
+    assert.equal(combinedJson.media.cover?.mediaId, staged1.mediaId);
+    assert.equal(mock.waves.length, 4);
+    const visibilityQueries = mock.statements.filter((s) => s.includes("FROM plugin_visibility"));
+    assert.equal(visibilityQueries.length, 1);
+    assert.ok(
+      combinedElapsedMs < 240,
+      `Expected combined update < 240ms at 40ms RTT (4 waves), got ${combinedElapsedMs.toFixed(1)}ms`,
+    );
+
+    // 2) Media-only update: 2 waves (savePluginMediaManifest pre-reads overlapped with loadNeonSignedCatalog)
+    mock.resetTelemetry();
+    const mediaOnlyStart = performance.now();
+    const mediaOnlyReq = new Request(`${TEST_ORIGIN}/plugins/api/submissions/metadata`, {
+      method: "POST",
+      headers: {
+        origin: TEST_ORIGIN,
+        "content-type": "application/json",
+        cookie: makeAuthedCookie(4242, "aria-dev"),
+      },
+      body: JSON.stringify({
+        pluginId: "dev.aria.neon",
+        media: {
+          cover: { mediaId: staged1.mediaId, altText: "Combined cover" },
+          screenshots: [{ mediaId: staged2.mediaId, altText: "New screenshot" }],
+        },
+      }),
+    });
+    const mediaOnlyRes = await handleSubmissionsMetadata(mediaOnlyReq, {
+      env: fixture.env,
+      sqlImpl: mock.sqlImpl,
+      dir: fixture.dir,
+      trustedKeysFile: fixture.trustedKeysFile,
+      ownershipPath: fixture.ownershipPath,
+    });
+    const mediaOnlyElapsedMs = performance.now() - mediaOnlyStart;
+    assert.equal(mediaOnlyRes.status, 200);
+    const mediaOnlyJson = await mediaOnlyRes.json();
+    assert.equal(mediaOnlyJson.ok, true);
+    assert.equal(mediaOnlyJson.changed, true);
+    assert.equal(mediaOnlyJson.signed, false);
+    assert.equal(mediaOnlyJson.metadata.summary, "Updated Neon summary with cover.");
+    assert.equal(mediaOnlyJson.media.screenshots.length, 1);
+    assert.equal(mediaOnlyJson.media.screenshots[0].mediaId, staged2.mediaId);
+    assert.equal(mock.waves.length, 2);
+    assert.ok(
+      mock.waves[0].calls.some((c) => c.sqls[0].includes("FROM catalog_snapshots")),
+      "Expected catalog_snapshots read to overlap in wave 1",
+    );
+    assert.ok(
+      mock.waves[0].calls.some((c) => c.sqls[0].includes("FROM plugin_visibility")),
+      "Expected plugin_visibility read in wave 1",
+    );
+    assert.ok(
+      mediaOnlyElapsedMs < 160,
+      `Expected media-only update < 160ms at 40ms RTT (2 waves), got ${mediaOnlyElapsedMs.toFixed(1)}ms`,
+    );
+
+    // 3) Non-owner media-only update returns 403 in 1 wave and performs 0 writes
+    mock.resetTelemetry();
+    const forbiddenReq = new Request(`${TEST_ORIGIN}/plugins/api/submissions/metadata`, {
+      method: "POST",
+      headers: {
+        origin: TEST_ORIGIN,
+        "content-type": "application/json",
+        cookie: makeAuthedCookie(9999, "intruder"),
+      },
+      body: JSON.stringify({
+        pluginId: "dev.aria.neon",
+        media: { cover: null, screenshots: [] },
+      }),
+    });
+    const forbiddenRes = await handleSubmissionsMetadata(forbiddenReq, {
+      env: fixture.env,
+      sqlImpl: mock.sqlImpl,
+      dir: fixture.dir,
+      trustedKeysFile: fixture.trustedKeysFile,
+      ownershipPath: fixture.ownershipPath,
+    });
+    assert.equal(forbiddenRes.status, 403);
+    assert.equal(mock.waves.length, 1);
+    assert.equal(
+      mock.statements.some((s) => s.startsWith("DELETE FROM") || s.startsWith("INSERT INTO")),
+      false,
+    );
+  } finally {
+    fixture.cleanup();
+  }
 });

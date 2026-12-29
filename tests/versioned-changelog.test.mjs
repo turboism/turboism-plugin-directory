@@ -23,10 +23,11 @@ import {
   resetPluginReadmeCacheForTest,
 } from "../lib/catalog-v2/readme.mjs";
 import {
-  buildChangelogCacheKey,
-  changelogLocaleOf,
-  loadVersionedChangelog,
-} from "../lib/versioned-changelog-loader.mjs";
+  CHANGELOG_LOCALE_FILES as DOC_CHANGELOG_LOCALE_FILES,
+  buildVersionedDocCacheKey,
+  docLocaleOf,
+  loadVersionedDoc,
+} from "../lib/versioned-doc-loader.mjs";
 import { normalizeUploadedArchive } from "../lib/submissions/archive-normalizer.mjs";
 import { runSubmissionPreflight } from "../lib/submissions/preflight.mjs";
 import {
@@ -451,29 +452,31 @@ test("loadPluginChangelogs safely rejects invalid inputs and path traversal atte
   }
 });
 
-test("changelogLocaleOf and buildChangelogCacheKey work as expected", () => {
-  assert.equal(changelogLocaleOf("ko-KR"), "ko");
-  assert.equal(changelogLocaleOf("zh-Hans"), "zh");
-  assert.equal(changelogLocaleOf("ja-JP"), "ja");
-  assert.equal(changelogLocaleOf("en-US"), "en");
-  assert.equal(changelogLocaleOf("de-DE"), "en");
+test("docLocaleOf, buildVersionedDocCacheKey, and CHANGELOG_LOCALE_FILES work as expected", () => {
+  assert.deepEqual(DOC_CHANGELOG_LOCALE_FILES, CHANGELOG_LOCALE_FILES);
+  assert.equal(docLocaleOf("ko-KR"), "ko");
+  assert.equal(docLocaleOf("zh-Hans"), "zh");
+  assert.equal(docLocaleOf("ja-JP"), "ja");
+  assert.equal(docLocaleOf("en-US"), "en");
+  assert.equal(docLocaleOf("de-DE"), "en");
 
   assert.notEqual(
-    buildChangelogCacheKey("/api/changelogs/a", "1.0.0", "ko"),
-    buildChangelogCacheKey("/api/changelogs/a", "1.0.0", "en"),
+    buildVersionedDocCacheKey("/api/changelogs/a", "1.0.0", "ko"),
+    buildVersionedDocCacheKey("/api/changelogs/a", "1.0.0", "en"),
   );
   assert.notEqual(
-    buildChangelogCacheKey("/api/changelogs/a", "1.0.0", "en"),
-    buildChangelogCacheKey("/api/changelogs/a", "2.0.0", "en"),
+    buildVersionedDocCacheKey("/api/changelogs/a", "1.0.0", "en"),
+    buildVersionedDocCacheKey("/api/changelogs/a", "2.0.0", "en"),
   );
 });
 
-test("loadVersionedChangelog fetches locale first, falls back to English, and distinguishes 404 from network errors", async () => {
+test("loadVersionedDoc with CHANGELOG_LOCALE_FILES fetches locale first, falls back to English, and distinguishes 404 from network errors", async () => {
   const urls = [];
-  const res = await loadVersionedChangelog({
-    changelogBasePath: "/plugins/api/changelogs/sample",
+  const res = await loadVersionedDoc({
+    basePath: "/plugins/api/changelogs/sample",
     version: "1.2.0",
     locale: "ko",
+    localeFiles: DOC_CHANGELOG_LOCALE_FILES,
     signal: new AbortController().signal,
     fetchImpl: async (url) => {
       urls.push(url);
@@ -486,6 +489,7 @@ test("loadVersionedChangelog fetches locale first, falls back to English, and di
 
   assert.equal(res.ok, true);
   assert.equal(res.resolvedLocale, "en");
+  assert.deepEqual(res.docs, { en: "## 1.2.0\n- English notes" });
   assert.equal(res.englishContent, "## 1.2.0\n- English notes");
   assert.deepEqual(urls, [
     "/plugins/api/changelogs/sample/1.2.0/CHANGELOG_ko.md",
@@ -494,10 +498,11 @@ test("loadVersionedChangelog fetches locale first, falls back to English, and di
 
   // Cached English reuse on another locale
   const secondUrls = [];
-  const second = await loadVersionedChangelog({
-    changelogBasePath: "/plugins/api/changelogs/sample",
+  const second = await loadVersionedDoc({
+    basePath: "/plugins/api/changelogs/sample",
     version: "1.2.0",
     locale: "ja",
+    localeFiles: DOC_CHANGELOG_LOCALE_FILES,
     cachedEnglish: res.englishContent,
     signal: new AbortController().signal,
     fetchImpl: async (url) => {
@@ -507,23 +512,26 @@ test("loadVersionedChangelog fetches locale first, falls back to English, and di
   });
   assert.equal(second.ok, true);
   assert.equal(second.resolvedLocale, "en");
+  assert.deepEqual(second.docs, { en: "## 1.2.0\n- English notes" });
   assert.deepEqual(secondUrls, ["/plugins/api/changelogs/sample/1.2.0/CHANGELOG_ja.md"]);
 
   // All 404 -> notFound: true
-  const notFoundRes = await loadVersionedChangelog({
-    changelogBasePath: "/plugins/api/changelogs/sample",
+  const notFoundRes = await loadVersionedDoc({
+    basePath: "/plugins/api/changelogs/sample",
     version: "0.1.0",
     locale: "en",
+    localeFiles: DOC_CHANGELOG_LOCALE_FILES,
     signal: new AbortController().signal,
     fetchImpl: async () => ({ ok: false, status: 404, text: async () => "" }),
   });
   assert.deepEqual(notFoundRes, { ok: false, aborted: false, notFound: true });
 
   // 500 server error -> notFound: false
-  const serverErrRes = await loadVersionedChangelog({
-    changelogBasePath: "/plugins/api/changelogs/sample",
+  const serverErrRes = await loadVersionedDoc({
+    basePath: "/plugins/api/changelogs/sample",
     version: "0.1.0",
     locale: "en",
+    localeFiles: DOC_CHANGELOG_LOCALE_FILES,
     signal: new AbortController().signal,
     fetchImpl: async () => ({ ok: false, status: 500, text: async () => "" }),
   });
@@ -531,10 +539,11 @@ test("loadVersionedChangelog fetches locale first, falls back to English, and di
 
   // Abort -> aborted: true
   const controller = new AbortController();
-  const abortPromise = loadVersionedChangelog({
-    changelogBasePath: "/plugins/api/changelogs/sample",
+  const abortPromise = loadVersionedDoc({
+    basePath: "/plugins/api/changelogs/sample",
     version: "1.2.0",
     locale: "en",
+    localeFiles: DOC_CHANGELOG_LOCALE_FILES,
     signal: controller.signal,
     fetchImpl: (_url, init) =>
       new Promise((_resolve, reject) => {

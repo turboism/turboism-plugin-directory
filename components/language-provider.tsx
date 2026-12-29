@@ -127,6 +127,8 @@ export type Copy = {
   turboismApiFilterLabel: string;
   turboismApiFilterPlaceholder: string;
   turboismApiUseStableLabel: string;
+  turboismApiInvalidHint: string;
+  turboismApiInvalidKeepingHint: string;
   viewRelease: string;
   backToDirectory: string;
   maintainerLabel: string;
@@ -152,6 +154,7 @@ export type Copy = {
   hotUpdateRequiredRestart: string;
   activeFiltersLabel: string;
   clearAllFilters: string;
+  clearSearchOnly: string;
   removeFilterLabel: string;
   authorFilterLabel: string;
   licenseFilterLabel: string;
@@ -311,6 +314,10 @@ const copy: Record<Language, Copy> = {
     turboismApiFilterLabel: "Turboism API",
     turboismApiFilterPlaceholder: "예: 0.67.4",
     turboismApiUseStableLabel: "안정 버전 사용 ({version})",
+    turboismApiInvalidHint:
+      "x.y.z 형식(예: 0.67.4)으로 입력하세요. 입력값은 아직 적용되지 않았습니다.",
+    turboismApiInvalidKeepingHint:
+      "x.y.z 형식(예: 0.67.4)으로 입력하세요. 미적용 상태로 {version} 필터가 유지됩니다.",
     viewRelease: "GitHub 릴리스",
     backToDirectory: "디렉터리로 돌아가기",
     maintainerLabel: "메인테이너",
@@ -337,6 +344,7 @@ const copy: Record<Language, Copy> = {
     hotUpdateRequiredRestart: "업데이트를 적용하려면 Cubism 재시작 필요",
     activeFiltersLabel: "적용된 필터:",
     clearAllFilters: "모두 지우기",
+    clearSearchOnly: "검색어만 지우기",
     removeFilterLabel: "{filter} 필터 제거",
     authorFilterLabel: "작성자",
     licenseFilterLabel: "라이선스",
@@ -569,6 +577,9 @@ const copy: Record<Language, Copy> = {
     turboismApiFilterLabel: "Turboism API",
     turboismApiFilterPlaceholder: "e.g. 0.67.4",
     turboismApiUseStableLabel: "Use stable ({version})",
+    turboismApiInvalidHint: "Use x.y.z format (e.g. 0.67.4). Filter is not applied yet.",
+    turboismApiInvalidKeepingHint:
+      "Use x.y.z format (e.g. 0.67.4). Not applied; still filtering by {version}.",
     viewRelease: "GitHub Release",
     backToDirectory: "Back to Directory",
     maintainerLabel: "Maintainer",
@@ -595,6 +606,7 @@ const copy: Record<Language, Copy> = {
     hotUpdateRequiredRestart: "Restart Cubism to apply updates",
     activeFiltersLabel: "Active filters:",
     clearAllFilters: "Clear all",
+    clearSearchOnly: "Clear search only",
     removeFilterLabel: "Remove {filter} filter",
     authorFilterLabel: "Author",
     licenseFilterLabel: "License",
@@ -829,6 +841,9 @@ const copy: Record<Language, Copy> = {
     turboismApiFilterLabel: "Turboism API",
     turboismApiFilterPlaceholder: "例如 0.67.4",
     turboismApiUseStableLabel: "使用稳定版 ({version})",
+    turboismApiInvalidHint: "请使用 x.y.z 格式（如 0.67.4），当前输入尚未生效。",
+    turboismApiInvalidKeepingHint:
+      "请使用 x.y.z 格式（如 0.67.4），当前输入未生效，仍按 {version} 筛选。",
     viewRelease: "GitHub Release",
     backToDirectory: "返回插件目录",
     maintainerLabel: "维护者",
@@ -855,6 +870,7 @@ const copy: Record<Language, Copy> = {
     hotUpdateRequiredRestart: "更新后需重启 Cubism",
     activeFiltersLabel: "已启用的筛选：",
     clearAllFilters: "清除全部",
+    clearSearchOnly: "仅清空搜索词",
     removeFilterLabel: "移除{filter}筛选",
     authorFilterLabel: "作者",
     licenseFilterLabel: "许可证",
@@ -1077,6 +1093,10 @@ const copy: Record<Language, Copy> = {
     turboismApiFilterLabel: "Turboism API",
     turboismApiFilterPlaceholder: "例: 0.67.4",
     turboismApiUseStableLabel: "安定版を使用 ({version})",
+    turboismApiInvalidHint:
+      "x.y.z 形式（例: 0.67.4）で入力してください。入力内容はまだ適用されていません。",
+    turboismApiInvalidKeepingHint:
+      "x.y.z 形式（例: 0.67.4）で入力してください。未適用のため {version} で絞り込み中です。",
     viewRelease: "GitHub リリース",
     backToDirectory: "ディレクトリに戻る",
     maintainerLabel: "メンテナー",
@@ -1103,6 +1123,7 @@ const copy: Record<Language, Copy> = {
     hotUpdateRequiredRestart: "更新の適用には Cubism の再起動が必要",
     activeFiltersLabel: "適用中のフィルター：",
     clearAllFilters: "すべてクリア",
+    clearSearchOnly: "検索語のみクリア",
     removeFilterLabel: "{filter}フィルターを削除",
     authorFilterLabel: "作成者",
     licenseFilterLabel: "ライセンス",

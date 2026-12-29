@@ -312,6 +312,18 @@ export function loadPluginReviewStatsMap(
   options?: NeonStoreOptions,
 ): Promise<Record<string, PluginReviewStats>>;
 
+export interface AuthorDashboardData {
+  claims: Record<string, OwnershipClaim>;
+  mediaMap: Record<string, PluginMediaManifest>;
+  metricsMap: Record<string, PluginMetricCounts>;
+  reviewStatsMap: Record<string, PluginReviewStats>;
+}
+
+export function loadAuthorDashboardData(
+  ownerGithubId: number,
+  options?: NeonStoreOptions,
+): Promise<AuthorDashboardData | null>;
+
 export function deletePluginReviewReply(params: {
   pluginId: string;
   reviewId: string;

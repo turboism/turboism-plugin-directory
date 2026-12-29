@@ -467,5 +467,8 @@ export function listAuthorSubmissions(params: {
     | { plugins: Array<Record<string, unknown>> }
     | Promise<{ plugins: Array<Record<string, unknown>> }>;
   ownership: OwnershipRegistry;
+  resolvedOwnershipClaims?:
+    Record<string, OwnershipClaim> | null | Promise<Record<string, OwnershipClaim> | null>;
+  skipRemoteOwnership?: boolean;
   fetchImpl?: typeof fetch;
 }): Promise<AuthorSubmissionsResult>;

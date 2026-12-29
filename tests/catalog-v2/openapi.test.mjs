@@ -196,12 +196,79 @@ test("docs/plugin-directory-api-v2.md aligns with publish-contract.json and Open
   assert.doesNotMatch(apiDoc, /any release descriptor is not schema v3\b/);
   assert.doesNotMatch(apiDoc, /schema-v3 descriptor-bound/);
 
-  // Section 3 must document companion GET /api/v2/metrics endpoint
+  // Section 3 must document companion /api/v2/metrics, /api/v2/reviews, and /api/v2/reviews/reply contracts
   const section3Match = apiDoc.match(/## 3\.[\s\S]*?(?=## 4\.)/);
   assert.ok(section3Match, "Expected Section 3 in docs/plugin-directory-api-v2.md");
+  const section3 = section3Match[0];
   assert.ok(
-    section3Match[0].includes("/api/v2/metrics"),
+    section3.includes("/api/v2/metrics"),
     "Section 3 of docs/plugin-directory-api-v2.md must document /api/v2/metrics",
+  );
+  assert.match(
+    section3,
+    /\bpluginId\b/,
+    "Section 3 must document the optional pluginId query parameter on GET /api/v2/metrics",
+  );
+  assert.match(
+    section3,
+    /\b400\b[\s\S]{0,40}\binvalid_plugin_id\b|\binvalid_plugin_id\b[\s\S]{0,40}\b400\b/,
+    "Section 3 must document HTTP 400 invalid_plugin_id for invalid pluginId values",
+  );
+  assert.match(
+    section3,
+    /public,\s*s-maxage=30,\s*stale-while-revalidate=60/,
+    "Section 3 must document anonymous public cache headers for GET /api/v2/metrics",
+  );
+  assert.match(
+    section3,
+    /Vary:\s*Cookie,\s*X-Turboism-Client-Id/,
+    "Section 3 must document Vary: Cookie, X-Turboism-Client-Id for anonymous metrics responses",
+  );
+  assert.match(
+    section3,
+    /private,\s*no-store/,
+    "Section 3 must document private, no-store caching for credentialed GET /api/v2/metrics requests",
+  );
+  assert.match(
+    section3,
+    /\btb_visitor_id\b/,
+    "Section 3 must document tb_visitor_id as an identity-bearing visitor cookie",
+  );
+  assert.match(
+    section3,
+    /\b403\b[\s\S]{0,40}\bcross_origin_rejected\b|\bcross_origin_rejected\b[\s\S]{0,40}\b403\b/,
+    "Section 3 must document HTTP 403 cross_origin_rejected for cross-origin review/reply writes",
+  );
+  assert.match(
+    section3,
+    /\b415\b[\s\S]{0,40}\bunsupported_media_type\b|\bunsupported_media_type\b[\s\S]{0,40}\b415\b/,
+    "Section 3 must document HTTP 415 unsupported_media_type for non-JSON review/reply write bodies",
+  );
+  assert.match(
+    section3,
+    /Content-Type:\s*application\/json/i,
+    "Section 3 must document Content-Type: application/json requirement for JSON write bodies",
+  );
+  assert.match(
+    section3,
+    /Access-Control-Allow-Methods:\s*GET,\s*OPTIONS/,
+    "Section 3 must document read-only GET, OPTIONS CORS preflight on review endpoints",
+  );
+  assert.match(
+    section3,
+    /X-Content-Type-Options:\s*nosniff/,
+    "Section 3 must document X-Content-Type-Options: nosniff on review/reply write responses",
+  );
+  assert.match(
+    section3,
+    /Access-Control-Allow-Origin/,
+    "Section 3 must note that review/reply write responses omit Access-Control-Allow-Origin",
+  );
+  // Reject stale unconditional public-cache wording for GET /api/v2/metrics
+  assert.doesNotMatch(
+    section3,
+    /It uses short-lived cache headers\s*\(`?public,\s*s-maxage=30,\s*stale-while-revalidate=60`?/i,
+    "Section 3 must not claim GET /api/v2/metrics unconditionally uses public caching",
   );
 
   // Section 6 must document every query parameter defined in OpenAPI for GET /api/v2/plugins
@@ -304,8 +371,8 @@ test("canonical permission taxonomy matches lib/permissions/permission-ids.txt",
 
   assert.equal(
     filePermissionIds.length,
-    72,
-    "Expected 72 canonical SDK permissions in permission-ids.txt",
+    81,
+    "Expected 81 canonical SDK permissions in permission-ids.txt",
   );
   assert.equal(
     taxonomyIds.length,

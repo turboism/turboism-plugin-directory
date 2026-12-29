@@ -19,12 +19,14 @@ import {
   ZIP_ERROR_CODES,
   ZipArchiveError,
   createParsedArchiveContext,
+  createParsedArchiveContextFromEntries,
   findStrictZipEocd,
   getZipReaderMetricsForTest,
   isParsedArchiveContext,
   parseZipCentralDirectory,
   readBoundedArchiveBytes,
   readZipEntryBytes,
+  readZipEntryBytesAsync,
   resetZipReaderMetricsForTest,
   resolveParsedArchiveContext,
 } from "../../lib/zip/archive-reader.mjs";
@@ -385,4 +387,125 @@ test("ParsedArchiveContext parses once, caches path/symlink validation, enforces
   symlinkZip.writeUInt32LE((0o120777 << 16) >>> 0, symlinkEocd.cdOffset + 38);
   const symlinkCtx = createParsedArchiveContext(symlinkZip);
   assert.throws(() => symlinkCtx.ensureSafePathsAndNoSymlinks(), /Symbolic link entry/);
+});
+
+test("readZipEntryBytesAsync and ParsedArchiveContext.readEntryBytesAsync match sync validation and reuse preloadedEntryBytes", async () => {
+  const payload = "async-deflate-payload-".repeat(120);
+  const zip = makeZip([
+    { name: "stored.txt", data: "stored-content", method: 0 },
+    { name: "deflated.txt", data: payload, method: 8 },
+  ]);
+  const parsed = parseZipCentralDirectory(zip);
+  const storedEntry = parsed.entries[0];
+  const deflatedEntry = parsed.entries[1];
+
+  // STORED & DEFLATE parity with sync readZipEntryBytes
+  const storedSync = readZipEntryBytes(zip, storedEntry);
+  const storedAsync = await readZipEntryBytesAsync(zip, storedEntry);
+  assert.deepEqual(storedAsync, storedSync);
+
+  const deflatedSync = readZipEntryBytes(zip, deflatedEntry);
+  const deflatedAsync = await readZipEntryBytesAsync(zip, deflatedEntry);
+  assert.deepEqual(deflatedAsync, deflatedSync);
+  assert.equal(deflatedAsync.toString("utf8"), payload);
+
+  // ParsedArchiveContext.readEntryBytesAsync reuses preloadedEntryBytes without re-inflating
+  const preloadedBuf = Buffer.from(payload, "utf8");
+  const preloadedCtx = createParsedArchiveContextFromEntries({
+    bytes: zip,
+    eocd: parsed.eocd,
+    entries: parsed.entries,
+    preloadedEntryBytes: new Map([["deflated.txt", preloadedBuf]]),
+  });
+  resetZipReaderMetricsForTest();
+  const fromPreloaded = await preloadedCtx.readEntryBytesAsync("deflated.txt", {
+    maxBytes: payload.length + 16,
+  });
+  assert.equal(fromPreloaded, preloadedBuf);
+  assert.equal(getZipReaderMetricsForTest().readEntryCalls, 0);
+
+  // Preloaded fast path still enforces maxBytes and uncompressedSize mismatch
+  await assert.rejects(
+    () => preloadedCtx.readEntryBytesAsync("deflated.txt", { maxBytes: 10 }),
+    (err) => err instanceof ZipArchiveError && err.code === ZIP_ERROR_CODES.ENTRY_TOO_LARGE,
+  );
+  const badPreloadedCtx = createParsedArchiveContextFromEntries({
+    bytes: zip,
+    eocd: parsed.eocd,
+    entries: parsed.entries,
+    preloadedEntryBytes: new Map([["deflated.txt", Buffer.from("short")]]),
+  });
+  await assert.rejects(
+    () => badPreloadedCtx.readEntryBytesAsync("deflated.txt"),
+    (err) =>
+      err instanceof ZipArchiveError && err.code === ZIP_ERROR_CODES.UNCOMPRESSED_SIZE_MISMATCH,
+  );
+
+  // Missing entry in context throws INVALID_INPUT
+  await assert.rejects(
+    () => preloadedCtx.readEntryBytesAsync("does-not-exist.txt"),
+    (err) => err instanceof ZipArchiveError && err.code === ZIP_ERROR_CODES.INVALID_INPUT,
+  );
+
+  // Corrupt DEFLATE stream throws DECOMPRESSION_FAILED matching sync
+  const corruptZip = Buffer.from(zip);
+  const corruptDataStart = deflatedEntry.localOffset + 30 + deflatedEntry.nameLen;
+  corruptZip[corruptDataStart] ^= 0xff;
+  corruptZip[corruptDataStart + 1] ^= 0xff;
+  assert.throws(
+    () => readZipEntryBytes(corruptZip, deflatedEntry),
+    (err) => err instanceof ZipArchiveError && err.code === ZIP_ERROR_CODES.DECOMPRESSION_FAILED,
+  );
+  await assert.rejects(
+    () => readZipEntryBytesAsync(corruptZip, deflatedEntry),
+    (err) => err instanceof ZipArchiveError && err.code === ZIP_ERROR_CODES.DECOMPRESSION_FAILED,
+  );
+
+  // maxBytes cap throws ENTRY_TOO_LARGE matching sync
+  assert.throws(
+    () => readZipEntryBytes(zip, deflatedEntry, { maxBytes: 16 }),
+    (err) => err instanceof ZipArchiveError && err.code === ZIP_ERROR_CODES.ENTRY_TOO_LARGE,
+  );
+  await assert.rejects(
+    () => readZipEntryBytesAsync(zip, deflatedEntry, { maxBytes: 16 }),
+    (err) => err instanceof ZipArchiveError && err.code === ZIP_ERROR_CODES.ENTRY_TOO_LARGE,
+  );
+
+  // Compression ratio cap throws COMPRESSION_RATIO_EXCEEDED matching sync
+  assert.throws(
+    () => readZipEntryBytes(zip, deflatedEntry, { maxCompressionRatio: 2 }),
+    (err) =>
+      err instanceof ZipArchiveError && err.code === ZIP_ERROR_CODES.COMPRESSION_RATIO_EXCEEDED,
+  );
+  await assert.rejects(
+    () => readZipEntryBytesAsync(zip, deflatedEntry, { maxCompressionRatio: 2 }),
+    (err) =>
+      err instanceof ZipArchiveError && err.code === ZIP_ERROR_CODES.COMPRESSION_RATIO_EXCEEDED,
+  );
+
+  // Local/central header mismatch throws LOCAL_CENTRAL_MISMATCH matching sync
+  const mismatchedMethodZip = Buffer.from(zip);
+  mismatchedMethodZip.writeUInt16LE(0, deflatedEntry.localOffset + 8);
+  assert.throws(
+    () => readZipEntryBytes(mismatchedMethodZip, deflatedEntry),
+    (err) => err instanceof ZipArchiveError && err.code === ZIP_ERROR_CODES.LOCAL_CENTRAL_MISMATCH,
+  );
+  await assert.rejects(
+    () => readZipEntryBytesAsync(mismatchedMethodZip, deflatedEntry),
+    (err) => err instanceof ZipArchiveError && err.code === ZIP_ERROR_CODES.LOCAL_CENTRAL_MISMATCH,
+  );
+
+  // Local/central name mismatch throws LOCAL_CENTRAL_NAME_MISMATCH matching sync
+  const mismatchedNameZip = Buffer.from(zip);
+  mismatchedNameZip.write("XXXXXXXXXXXX", deflatedEntry.localOffset + 30, "utf8");
+  assert.throws(
+    () => readZipEntryBytes(mismatchedNameZip, deflatedEntry),
+    (err) =>
+      err instanceof ZipArchiveError && err.code === ZIP_ERROR_CODES.LOCAL_CENTRAL_NAME_MISMATCH,
+  );
+  await assert.rejects(
+    () => readZipEntryBytesAsync(mismatchedNameZip, deflatedEntry),
+    (err) =>
+      err instanceof ZipArchiveError && err.code === ZIP_ERROR_CODES.LOCAL_CENTRAL_NAME_MISMATCH,
+  );
 });

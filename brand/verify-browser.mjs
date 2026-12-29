@@ -122,6 +122,42 @@ async function verifyMenuDismissal(page, label) {
     `${label}: outside pointerdown should close menu`,
   );
 }
+async function verifyFooterTargets(page, label) {
+  const links = await page.locator("footer.tb-footer a").evaluateAll((nodes) =>
+    nodes.map((node) => {
+      const rect = node.getBoundingClientRect();
+      return {
+        href: node.getAttribute("href"),
+        text: node.textContent?.trim() ?? "",
+        left: rect.left,
+        top: rect.top,
+        right: rect.right,
+        bottom: rect.bottom,
+        width: rect.width,
+        height: rect.height,
+      };
+    }),
+  );
+  assert.ok(links.length > 0, `${label}: expected footer.tb-footer links`);
+  for (const link of links) {
+    assert.ok(
+      link.width >= 24 && link.height >= 24,
+      `${label}: footer link "${link.text}" (${link.href}) must be >= 24x24px, got ${link.width}x${link.height}`,
+    );
+  }
+  for (let i = 0; i < links.length; i++) {
+    for (let j = i + 1; j < links.length; j++) {
+      const a = links[i];
+      const b = links[j];
+      const overlaps = a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+      assert.equal(
+        overlaps,
+        false,
+        `${label}: footer links "${a.text}" and "${b.text}" bounding boxes overlap`,
+      );
+    }
+  }
+}
 try {
   for (const width of [1440, 375]) {
     const page = await browser.newPage({
@@ -190,6 +226,7 @@ try {
       assert.equal(css.logo, "rgb(106, 90, 205)");
       assert.match(css.font, /geist/i);
       assert.equal(css.overflow, false, `${site}/${locale}/${width} horizontal overflow`);
+      await verifyFooterTargets(page, `${site}/${locale}/${width}`);
       await page.evaluate(() => {
         document.activeElement?.blur();
         scrollTo(0, 0);
@@ -199,6 +236,31 @@ try {
         fullPage: true,
       });
       report.push({ site, locale, width, ...css });
+    }
+    await page.close();
+  }
+  {
+    const page = await browser.newPage({
+      viewport: { width: 320, height: 568 },
+      reducedMotion: "reduce",
+    });
+    await page.goto(origin + route, { waitUntil: "domcontentloaded" });
+    for (const locale of ["en", "zh", "ja"]) {
+      const header = page.locator("header.tb-header");
+      await header.locator("summary").click();
+      await header
+        .locator(`.tb-menu-panel .tb-locale button[lang="${locale === "zh" ? "zh-CN" : locale}"]`)
+        .click();
+      await page.waitForFunction(
+        (lang) => document.documentElement.lang === (lang === "zh" ? "zh-CN" : lang),
+        locale,
+      );
+      if ((await header.locator(".tb-menu").getAttribute("open")) !== null)
+        await header.locator("summary").click();
+      await page.evaluate(() => document.fonts.ready);
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
+      assert.equal(overflow, false, `${site}/${locale}/320 horizontal overflow`);
+      await verifyFooterTargets(page, `${site}/${locale}/320`);
     }
     await page.close();
   }

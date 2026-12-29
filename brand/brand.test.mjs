@@ -98,6 +98,24 @@ test("approved palette, shared fonts, and identical site navigation", () => {
   assert.ok(read("../app/layout.tsx").includes("@/brand/brand.css"));
 });
 
+test("brand footer links meet WCAG 2.2 minimum target size and alignment", () => {
+  const css = read("brand.css");
+  const footerLinkRule = css.match(/(?:^|\})\.tb-footer a\{([^}]+)\}/)?.[1] ?? "";
+  assert.ok(footerLinkRule.includes("display:inline-flex"), "footer links must use inline-flex");
+  assert.ok(footerLinkRule.includes("align-items:center"), "footer links must center-align text");
+  assert.ok(footerLinkRule.includes("min-height:24px"), "footer links must have min-height:24px");
+  assert.ok(footerLinkRule.includes("min-width:24px"), "footer links must have min-width:24px");
+  const footerSpanRule = css.match(/(?:^|\})\.tb-footer>div>span\{([^}]+)\}/)?.[1] ?? "";
+  assert.ok(
+    footerSpanRule.includes("display:inline-flex"),
+    "footer copyright span must use inline-flex",
+  );
+  assert.ok(
+    footerSpanRule.includes("align-items:center"),
+    "footer copyright span must center-align text",
+  );
+});
+
 function createMenuFixture({ hasTools = false } = {}) {
   const emitter = () => {
     const map = new Map();
@@ -450,6 +468,122 @@ test("staticHeaderScript compiles cleanly and wires attachMenu, localized docs/l
   assert.match(reactGitHub, /data-tb-github-stars-suffix=""/);
   assert.doesNotMatch(reactGitHub, /tb-github-stars[^>]*aria-hidden/);
   assert.doesNotMatch(shell, /aria-label="Language"/);
+});
+
+test("renderStaticHeader supports channel overrides without mutating navigation.json and preserves docsSuffix in staticHeaderScript", () => {
+  const betaHtml = renderStaticHeader(null, "en", {
+    skipHref: null,
+    docsSuffix: "/beta",
+  });
+  assert.doesNotMatch(betaHtml, /aria-current="page"/);
+  assert.ok(
+    betaHtml.includes('data-tb-docs-suffix="/beta"'),
+    "beta header should expose data-tb-docs-suffix",
+  );
+  assert.ok(
+    betaHtml.includes('href="https://turboism.dev/docs/en/beta" data-tb-label="docs"'),
+    "beta header docs link should include /beta suffix",
+  );
+  assert.ok(
+    betaHtml.includes('href="https://turboism.dev/sdk/index.html" data-tb-label="sdk">SDK</a>'),
+    "beta header sdk link should not carry aria-current=page",
+  );
+
+  const overriddenHtml = renderStaticHeader("sdk", "zh", {
+    skipHref: null,
+    linkOverrides: {
+      docs: "https://turboism.dev/docs/zh/beta",
+      sdk: "https://turboism.dev/docs/sdk-beta/index.html",
+    },
+  });
+  assert.ok(
+    overriddenHtml.includes('href="https://turboism.dev/docs/zh/beta" data-tb-label="docs"'),
+  );
+  assert.ok(
+    overriddenHtml.includes(
+      'href="https://turboism.dev/docs/sdk-beta/index.html" data-tb-label="sdk" aria-current="page"',
+    ),
+  );
+
+  // staticHeaderScript should preserve data-tb-docs-suffix when switching locales
+  const docsLink = {
+    dataset: { tbLabel: "docs" },
+    textContent: "Docs",
+    attrs: new Map([["href", "https://turboism.dev/docs/en/beta"]]),
+    setAttribute(k, v) {
+      this.attrs.set(k, v);
+    },
+  };
+  const langButtons = ["en", "zh", "ja", "ko"].map((value) => {
+    const handlers = new Map();
+    return {
+      dataset: { tbLang: value },
+      attrs: new Map(),
+      setAttribute(k, v) {
+        this.attrs.set(k, v);
+      },
+      addEventListener(type, fn) {
+        handlers.set(type, fn);
+      },
+      click() {
+        handlers.get("click")?.();
+      },
+    };
+  });
+  const headerNode = {
+    lang: "en",
+    attrs: new Map([
+      ["data-tb-locale", "en"],
+      ["data-tb-docs-suffix", "/beta"],
+    ]),
+    getAttribute(k) {
+      return this.attrs.has(k) ? this.attrs.get(k) : null;
+    },
+    setAttribute(k, v) {
+      this.attrs.set(k, v);
+    },
+    matches() {
+      return false;
+    },
+    querySelector() {
+      return null;
+    },
+    querySelectorAll(sel) {
+      if (sel === "[data-tb-label]") return [docsLink];
+      if (sel === '[data-tb-label="docs"]') return [docsLink];
+      if (sel === "[data-tb-lang]") return langButtons;
+      return [];
+    },
+  };
+  const dispatched = [];
+  new Function("document", "window", "localStorage", "fetch", staticHeaderScript)(
+    {
+      cookie: "",
+      querySelector: (sel) => (sel === "[data-turboism-nav]" ? headerNode : null),
+      querySelectorAll: () => [],
+      addEventListener() {},
+    },
+    {
+      location: {
+        hostname: "turboism.dev",
+        protocol: "https:",
+        pathname: "/docs/sdk-beta/index.html",
+      },
+      dispatchEvent(ev) {
+        dispatched.push(ev);
+      },
+    },
+    null,
+    undefined,
+  );
+  for (const [idx, locale] of ["en", "zh", "ja", "ko"].entries()) {
+    langButtons[idx].click();
+    assert.equal(docsLink.attrs.get("href"), `https://turboism.dev/docs/${locale}/beta`);
+  }
+  assert.ok(
+    dispatched.some((ev) => ev?.type === "turboism:locale-change" && ev?.detail?.locale === "ko"),
+    "staticHeaderScript should dispatch turboism:locale-change event",
+  );
 });
 
 test("formatGitHubStars formats exact and compact star counts", () => {

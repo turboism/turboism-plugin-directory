@@ -142,7 +142,8 @@ export interface LoadedMediaBlob {
   width: number;
   height: number;
   sha256: string;
-  bytes: Buffer;
+  bytes: Buffer | null;
+  notModified: boolean;
 }
 
 export function resetNeonMediaCacheForTest(): void;
@@ -164,7 +165,7 @@ export function stagePluginMediaUpload(params: {
 
 export function loadPluginMediaBlob(
   mediaId: string,
-  options?: NeonStoreOptions,
+  options?: NeonStoreOptions & { ifNoneMatchSha256?: string | null },
 ): Promise<LoadedMediaBlob | null>;
 
 export function prefetchPluginMedia(options?: NeonStoreOptions): void;

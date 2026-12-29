@@ -70,18 +70,23 @@ import {
   loadNeonOwnershipClaims,
   loadNeonSignedCatalog,
   loadPluginMediaMap,
+  loadPluginMetricsMap,
   resolveNeonConnectionString,
 } from "./storage/neon-store.mjs";
+import type { PluginMetricCounts } from "./metrics/client";
 import {
   fetchRemoteOwnershipRegistry,
   resolveSubmissionRuntimeConfig,
   withInstallationAccessToken,
 } from "./submissions/github-client.mjs";
 import {
+  OFFICIAL_PUBLISHER_SLUG,
   buildNamespacedThirdPartySlug,
+  buildPublisherProfilePath,
   resolvePluginPublicRoutePath,
-  type OwnershipClaim,
-} from "./submissions/ownership.mjs";
+  resolvePluginPublisherSlug,
+} from "./submissions/slug-namespace.mjs";
+import type { OwnershipClaim } from "./submissions/ownership.mjs";
 
 export {
   CATALOG_LOCALES,
@@ -452,6 +457,8 @@ export type DirectoryListingEntry = Pick<
   | "runtime"
 > & {
   routePath?: string;
+  publisherSlug?: string;
+  verifiedOwnerLogin?: string;
   compatibility?: PluginHostCompatibility[];
   cover?: PluginMediaItem | null;
 };
@@ -479,13 +486,16 @@ function mapDirectoryListingEntry(
   claims: Record<string, OwnershipClaim>,
   mediaMap?: Record<string, PluginMediaManifest>,
 ): DirectoryListingEntry {
-  const ownerLogin = claims[plugin.id]?.ownerLogin ?? null;
+  const ownerLogin = claims[plugin.id]?.ownerLogin?.trim() || null;
+  const publisherSlug = resolvePluginPublisherSlug(plugin, ownerLogin);
   const media = mediaMap?.[plugin.id] ?? plugin.media;
   const cover = media?.cover ?? media?.screenshots?.[0] ?? null;
   return {
     id: plugin.id,
     slug: plugin.slug,
     routePath: resolvePluginPublicRoutePath(plugin, ownerLogin),
+    ...(publisherSlug ? { publisherSlug } : {}),
+    ...(plugin.trust !== "official" && ownerLogin ? { verifiedOwnerLogin: ownerLogin } : {}),
     name: plugin.name,
     summary: plugin.summary,
     localizations: plugin.localizations,
@@ -573,6 +583,220 @@ export async function getLiveDirectoryListingPlugins(
   return snapshot.plugins
     .filter((plugin) => claims[plugin.id]?.hidden !== true)
     .map((plugin) => mapDirectoryListingEntry(plugin, claims, mediaMap));
+}
+
+export { OFFICIAL_PUBLISHER_SLUG, buildPublisherProfilePath, resolvePluginPublisherSlug };
+
+const OFFICIAL_PUBLISHER_DISPLAY_NAME = "Turboism";
+const OFFICIAL_PUBLISHER_GITHUB_URL = "https://github.com/turboism";
+
+export interface PublisherAggregateMetrics {
+  pluginCount: number;
+  totalDownloads: number;
+  totalLikes: number;
+  ratingCount: number;
+  ratingSum: number;
+  weightedRatingAverage: number | null;
+}
+
+export interface PublisherProfile {
+  slug: string;
+  kind: "official" | "verified-creator";
+  displayName: string;
+  aliases: string[];
+  verifiedOwnerLogin: string | null;
+  githubUrl: string;
+  latestPublishedAt: string;
+  plugins: DirectoryListingEntry[];
+  metrics: PublisherAggregateMetrics;
+}
+
+/** Computes aggregate download, like, and weighted rating metrics across a publisher's visible plugins. */
+export function computePublisherMetrics(
+  plugins: readonly Pick<DirectoryListingEntry, "id">[],
+  metricsMap: Readonly<Record<string, PluginMetricCounts>> = {},
+): PublisherAggregateMetrics {
+  let totalDownloads = 0;
+  let totalLikes = 0;
+  let ratingCount = 0;
+  let ratingSum = 0;
+
+  for (const plugin of plugins) {
+    const metric = metricsMap[plugin.id];
+    if (!metric) continue;
+    if (Number.isFinite(metric.downloads) && metric.downloads > 0) {
+      totalDownloads += Math.floor(metric.downloads);
+    }
+    if (Number.isFinite(metric.likes) && metric.likes > 0) {
+      totalLikes += Math.floor(metric.likes);
+    }
+    const count =
+      typeof metric.ratingCount === "number" &&
+      Number.isFinite(metric.ratingCount) &&
+      metric.ratingCount > 0
+        ? Math.floor(metric.ratingCount)
+        : 0;
+    if (count > 0) {
+      ratingCount += count;
+      if (
+        typeof metric.ratingSum === "number" &&
+        Number.isFinite(metric.ratingSum) &&
+        metric.ratingSum > 0
+      ) {
+        ratingSum += metric.ratingSum;
+      } else if (
+        typeof metric.ratingAverage === "number" &&
+        Number.isFinite(metric.ratingAverage) &&
+        metric.ratingAverage > 0
+      ) {
+        ratingSum += metric.ratingAverage * count;
+      }
+    }
+  }
+
+  return {
+    pluginCount: plugins.length,
+    totalDownloads,
+    totalLikes,
+    ratingCount,
+    ratingSum,
+    weightedRatingAverage: ratingCount > 0 ? Math.round((ratingSum / ratingCount) * 10) / 10 : null,
+  };
+}
+
+function compareByPublishedDesc(a: PluginEntry, b: PluginEntry): number {
+  const aTime = Date.parse(a.publishedAt);
+  const bTime = Date.parse(b.publishedAt);
+  const safeATime = Number.isNaN(aTime) ? 0 : aTime;
+  const safeBTime = Number.isNaN(bTime) ? 0 : bTime;
+  if (safeBTime !== safeATime) return safeBTime - safeATime;
+  return a.id.localeCompare(b.id);
+}
+
+/**
+ * Aggregates visible (non-hidden) plugins into canonical publisher profiles keyed by
+ * `"turboism"` (official) or case-insensitive GitHub `ownerLogin` (verified third-party).
+ */
+export function aggregatePublisherProfiles(
+  plugins: readonly PluginEntry[],
+  claims: Record<string, OwnershipClaim>,
+  metricsMap: Readonly<Record<string, PluginMetricCounts>> = {},
+  mediaMap?: Record<string, PluginMediaManifest>,
+): PublisherProfile[] {
+  const grouped = new Map<
+    string,
+    { kind: "official" | "verified-creator"; plugins: PluginEntry[] }
+  >();
+
+  for (const plugin of plugins) {
+    if (claims[plugin.id]?.hidden === true) continue;
+    const ownerLogin = claims[plugin.id]?.ownerLogin?.trim() || null;
+    const canonicalSlug = resolvePluginPublisherSlug(plugin, ownerLogin);
+    if (!canonicalSlug) continue;
+    const key = canonicalSlug.toLowerCase();
+    let bucket = grouped.get(key);
+    if (!bucket) {
+      bucket = {
+        kind: plugin.trust === "official" ? "official" : "verified-creator",
+        plugins: [],
+      };
+      grouped.set(key, bucket);
+    }
+    bucket.plugins.push(plugin);
+  }
+
+  const profiles: PublisherProfile[] = [];
+  for (const bucket of grouped.values()) {
+    const sorted = [...bucket.plugins].sort(compareByPublishedDesc);
+    const latestPlugin = sorted[0];
+    if (!latestPlugin) continue;
+
+    const isOfficial = bucket.kind === "official";
+    const canonicalOwnerLogin = isOfficial
+      ? null
+      : (claims[latestPlugin.id]?.ownerLogin?.trim() ?? null);
+    const slug = isOfficial
+      ? OFFICIAL_PUBLISHER_SLUG
+      : (canonicalOwnerLogin ?? OFFICIAL_PUBLISHER_SLUG);
+
+    const distinctNames: string[] = [];
+    const seenNames = new Set<string>();
+    for (const entry of sorted) {
+      const trimmedAuthor = typeof entry.author === "string" ? entry.author.trim() : "";
+      if (!trimmedAuthor || seenNames.has(trimmedAuthor)) continue;
+      seenNames.add(trimmedAuthor);
+      distinctNames.push(trimmedAuthor);
+    }
+
+    const displayName = isOfficial
+      ? OFFICIAL_PUBLISHER_DISPLAY_NAME
+      : (distinctNames[0] ?? canonicalOwnerLogin ?? slug);
+    const aliases = distinctNames.filter((name) => name !== displayName);
+    const listingEntries = sorted.map((plugin) =>
+      mapDirectoryListingEntry(plugin, claims, mediaMap),
+    );
+
+    profiles.push({
+      slug,
+      kind: bucket.kind,
+      displayName,
+      aliases,
+      verifiedOwnerLogin: canonicalOwnerLogin,
+      githubUrl: isOfficial
+        ? OFFICIAL_PUBLISHER_GITHUB_URL
+        : `https://github.com/${encodeURIComponent(slug)}`,
+      latestPublishedAt: latestPlugin.publishedAt,
+      plugins: listingEntries,
+      metrics: computePublisherMetrics(listingEntries, metricsMap),
+    });
+  }
+
+  return profiles.sort((a, b) => {
+    if (a.kind !== b.kind) return a.kind === "official" ? -1 : 1;
+    if (b.plugins.length !== a.plugins.length) return b.plugins.length - a.plugins.length;
+    return a.slug.localeCompare(b.slug);
+  });
+}
+
+/** Synchronously lists all active publisher profiles from the bundled catalog & ownership registry. */
+export function getDirectoryPublishers(storage?: DirectoryStorageOptions): PublisherProfile[] {
+  const { ownershipFile } = resolveStoragePaths(storage);
+  const claims = mergeVisibilityOverrides(loadBundledOwnershipClaims(ownershipFile));
+  const snapshot = loadDirectorySnapshot(storage);
+  return aggregatePublisherProfiles(snapshot.plugins, claims);
+}
+
+/** Loads a single live publisher profile (case-insensitive slug lookup) with real-time metrics. */
+export async function getLivePublisherProfile(
+  rawSlug: string,
+  storage?: DirectoryStorageOptions,
+): Promise<{
+  profile: PublisherProfile;
+  pluginMetrics: Record<string, PluginMetricCounts>;
+} | null> {
+  const normalizedTarget = typeof rawSlug === "string" ? rawSlug.trim().toLowerCase() : "";
+  if (!normalizedTarget) return null;
+
+  const env = storage?.env ?? process.env;
+  const [claims, snapshot, mediaMap, metricsMap] = await Promise.all([
+    loadLiveOwnershipClaims(storage),
+    loadLiveDirectorySnapshot(storage),
+    loadPluginMediaMap({ env }).catch((): Record<string, PluginMediaManifest> => ({})),
+    loadPluginMetricsMap({ env }).catch((): Record<string, PluginMetricCounts> => ({})),
+  ]);
+
+  const profiles = aggregatePublisherProfiles(snapshot.plugins, claims, metricsMap, mediaMap);
+  const matched = profiles.find((profile) => profile.slug.toLowerCase() === normalizedTarget);
+  if (!matched || matched.plugins.length === 0) return null;
+
+  const pluginMetrics: Record<string, PluginMetricCounts> = {};
+  for (const plugin of matched.plugins) {
+    if (Object.hasOwn(metricsMap, plugin.id)) {
+      pluginMetrics[plugin.id] = metricsMap[plugin.id];
+    }
+  }
+
+  return { profile: matched, pluginMetrics };
 }
 
 export function getDirectoryPluginBySlug(

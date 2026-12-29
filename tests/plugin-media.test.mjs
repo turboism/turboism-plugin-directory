@@ -564,21 +564,29 @@ function createMockNeonMediaSql(state, options = {}) {
 
     if (sql.includes("UNION ALL") && sql.includes("plugin_media_staging")) {
       const mediaId = String(params[0]);
+      const ifNoneMatchSha256 =
+        typeof params[1] === "string" && params[1].length > 0 ? params[1] : null;
       const candidates = [];
       for (const row of state.media) {
         if (row.media_id === mediaId) {
-          const blob = state.blobs.get(row.storage_key);
-          if (blob) candidates.push({ priority: 1, ...blob });
+          candidates.push({ priority: 1, storage_key: row.storage_key });
         }
       }
       const staged = state.staging.get(mediaId);
       if (staged) {
-        const blob = state.blobs.get(staged.storage_key);
-        if (blob) candidates.push({ priority: 2, ...blob });
+        candidates.push({ priority: 2, storage_key: staged.storage_key });
       }
       candidates.sort((a, b) => a.priority - b.priority);
       if (candidates.length === 0) return [];
-      const top = candidates[0];
+      const topCandidate = candidates[0];
+      const top = state.blobs.get(topCandidate.storage_key);
+      if (!top) return [];
+
+      const hasConditionalSkip =
+        sql.includes("CASE") && sql.includes("b.sha256 = $2") && sql.includes("THEN NULL");
+      const shouldSkipEncode =
+        hasConditionalSkip && ifNoneMatchSha256 !== null && top.sha256 === ifNoneMatchSha256;
+
       return [
         {
           content_type: top.content_type,
@@ -586,7 +594,7 @@ function createMockNeonMediaSql(state, options = {}) {
           width: top.width,
           height: top.height,
           sha256: top.sha256,
-          bytes_b64: top.bytes_b64,
+          bytes_b64: shouldSkipEncode ? null : top.bytes_b64,
         },
       ];
     }
@@ -683,7 +691,7 @@ function createMockNeonMediaSql(state, options = {}) {
     }
   };
 
-  const trackDataCall = (kind, sqlList, fn) => {
+  const trackDataCall = (kind, sqlList, fn, paramsList = []) => {
     const isInitOnly = sqlList.every(
       (s) =>
         isInitStatement(s) ||
@@ -702,7 +710,7 @@ function createMockNeonMediaSql(state, options = {}) {
       pendingWave = { record: waveRecord, entries: [] };
       setImmediate(flushPendingWave);
     }
-    pendingWave.record.calls.push({ kind, sqls: sqlList });
+    pendingWave.record.calls.push({ kind, sqls: sqlList, paramsList });
     for (const s of sqlList) statements.push(s);
 
     return new Promise((resolve, reject) => {
@@ -713,7 +721,9 @@ function createMockNeonMediaSql(state, options = {}) {
   const sqlImpl = {
     async query(rawSql, params = []) {
       const normalized = String(rawSql).trim();
-      return trackDataCall("query", [normalized], () => executeStatement(normalized, params));
+      return trackDataCall("query", [normalized], () => executeStatement(normalized, params), [
+        params,
+      ]);
     },
   };
 
@@ -1243,6 +1253,286 @@ test("handleSubmissionsMetadata Neon paths deduplicate ownership and parallelize
       mock.statements.some((s) => s.startsWith("DELETE FROM") || s.startsWith("INSERT INTO")),
       false,
     );
+  } finally {
+    fixture.cleanup();
+  }
+});
+
+const MEDIA_SERVE_HEADER_NAMES = [
+  "etag",
+  "content-type",
+  "content-length",
+  "cache-control",
+  "x-content-type-options",
+  "content-security-policy",
+];
+
+function pickMediaServeHeaders(response) {
+  return Object.fromEntries(
+    MEDIA_SERVE_HEADER_NAMES.map((name) => [name, response.headers.get(name)]),
+  );
+}
+
+test("loadPluginMediaBlob pushes LIMIT 1 before blob join, encodes once, and short-circuits 304 in SQL mode", async () => {
+  const fixture = createSignedNeonFixture();
+  try {
+    const mock = createMockNeonMediaSql(fixture.state, { latencyMs: 5 });
+    const stagedImg = processUploadedImage(createSyntheticPng(320, 180));
+    const publishedImg = processUploadedImage(createSyntheticPng(640, 360));
+    assert.equal(stagedImg.ok && publishedImg.ok, true);
+
+    const staged = await stagePluginMediaUpload({
+      ownerGithubId: 4242,
+      pluginId: "dev.aria.neon",
+      ...stagedImg,
+      env: fixture.env,
+      sqlImpl: mock.sqlImpl,
+    });
+
+    // Staged-only 304 short-circuit skips base64 payload and Buffer allocation
+    mock.resetTelemetry();
+    const staged304 = await loadPluginMediaBlob(staged.mediaId, {
+      env: fixture.env,
+      sqlImpl: mock.sqlImpl,
+      ifNoneMatchSha256: stagedImg.sha256,
+    });
+    assert.ok(staged304);
+    assert.equal(staged304.notModified, true);
+    assert.equal(staged304.bytes, null);
+    assert.equal(staged304.byteSize, stagedImg.byteSize);
+    assert.equal(staged304.sha256, stagedImg.sha256);
+    assert.equal(mock.waves.length, 1);
+
+    const executedSql = mock.waves[0].calls[0].sqls[0];
+    const encodeOccurrences = executedSql.match(/encode\(b\.bytes,\s*'base64'\)/g) ?? [];
+    assert.equal(
+      encodeOccurrences.length,
+      1,
+      "Expected encode(b.bytes, 'base64') to appear exactly once in SQL",
+    );
+    const limitIndex = executedSql.indexOf("LIMIT 1");
+    const joinIndex = executedSql.indexOf("INNER JOIN plugin_media_blobs");
+    assert.ok(limitIndex > 0 && joinIndex > 0 && limitIndex < joinIndex);
+    assert.ok(executedSql.includes("WHEN $2::text IS NOT NULL AND b.sha256 = $2 THEN NULL"));
+    assert.deepEqual(mock.waves[0].calls[0].paramsList[0], [staged.mediaId, stagedImg.sha256]);
+
+    // Add published row with same mediaId (simulating published asset still present in staging)
+    fixture.state.blobs.set(publishedImg.storageKey, {
+      storage_key: publishedImg.storageKey,
+      content_type: publishedImg.contentType,
+      byte_size: publishedImg.byteSize,
+      width: publishedImg.width,
+      height: publishedImg.height,
+      sha256: publishedImg.sha256,
+      bytes_b64: publishedImg.bytes.toString("base64"),
+      owner_github_id: 4242,
+    });
+    fixture.state.media.push({
+      media_id: staged.mediaId,
+      plugin_id: "dev.aria.neon",
+      kind: "cover",
+      content_type: publishedImg.contentType,
+      width: publishedImg.width,
+      height: publishedImg.height,
+      sha256: publishedImg.sha256,
+      alt_text: "Published",
+      storage_key: publishedImg.storageKey,
+      sort_order: 0,
+    });
+
+    // Published 200 OK when If-None-Match does not match published sha256 (even if it matches stale staged sha256)
+    mock.resetTelemetry();
+    const published200 = await loadPluginMediaBlob(staged.mediaId, {
+      env: fixture.env,
+      sqlImpl: mock.sqlImpl,
+      ifNoneMatchSha256: stagedImg.sha256,
+    });
+    assert.ok(published200);
+    assert.equal(published200.notModified, false);
+    assert.ok(Buffer.isBuffer(published200.bytes));
+    assert.deepEqual(published200.bytes, publishedImg.bytes);
+    assert.equal(published200.sha256, publishedImg.sha256);
+    assert.equal(mock.waves.length, 1);
+
+    // Published 304 short-circuit in 1 wave without Buffer.from(..., "base64")
+    mock.resetTelemetry();
+    const origBufferFrom = Buffer.from;
+    let base64DecodeCalls = 0;
+    Buffer.from = function patchedBufferFrom(...args) {
+      if (args[1] === "base64") base64DecodeCalls += 1;
+      return origBufferFrom.apply(Buffer, args);
+    };
+    try {
+      const published304 = await loadPluginMediaBlob(staged.mediaId, {
+        env: fixture.env,
+        sqlImpl: mock.sqlImpl,
+        ifNoneMatchSha256: publishedImg.sha256,
+      });
+      assert.ok(published304);
+      assert.equal(published304.notModified, true);
+      assert.equal(published304.bytes, null);
+      assert.equal(published304.byteSize, publishedImg.byteSize);
+      assert.equal(base64DecodeCalls, 0);
+      assert.equal(mock.waves.length, 1);
+    } finally {
+      Buffer.from = origBufferFrom;
+    }
+  } finally {
+    fixture.cleanup();
+  }
+});
+
+test("handleMediaServe supports 200/304 parity, ETag edge cases, and short-circuit in both Neon SQL and memory modes", async () => {
+  const otherSha = "b".repeat(64);
+
+  // 1) Memory mode: staged + published, 200/304 header parity, ETag formats, and 404
+  resetMemoryMediaForTest();
+  const memEnv = {
+    AUTH_SESSION_SECRET: TEST_SESSION_SECRET,
+    PUBLIC_APP_ORIGIN: TEST_ORIGIN,
+    ALLOW_DEV_MOCK_AUTH: "1",
+  };
+  const memImg = processUploadedImage(createSyntheticPng(320, 180));
+  assert.equal(memImg.ok, true);
+  const memStaged = await stagePluginMediaUpload({
+    ownerGithubId: 4242,
+    pluginId: "dev.aria.demo",
+    ...memImg,
+    env: memEnv,
+  });
+
+  // Direct loadPluginMediaBlob memory short-circuit skips Buffer.from copy
+  const origBufferFromMem = Buffer.from;
+  let memBufferCopies = 0;
+  Buffer.from = function patchedMemBufferFrom(...args) {
+    memBufferCopies += 1;
+    return origBufferFromMem.apply(Buffer, args);
+  };
+  try {
+    const memHit = await loadPluginMediaBlob(memStaged.mediaId, {
+      env: memEnv,
+      ifNoneMatchSha256: memImg.sha256,
+    });
+    assert.ok(memHit);
+    assert.equal(memHit.notModified, true);
+    assert.equal(memHit.bytes, null);
+    assert.equal(memHit.byteSize, memImg.byteSize);
+    assert.equal(memBufferCopies, 0);
+  } finally {
+    Buffer.from = origBufferFromMem;
+  }
+
+  const mem200 = await handleMediaServe(
+    new Request(`${TEST_ORIGIN}${memStaged.url}`, { method: "GET" }),
+    memStaged.mediaId,
+    { env: memEnv },
+  );
+  assert.equal(mem200.status, 200);
+  const mem200Headers = pickMediaServeHeaders(mem200);
+  assert.equal(mem200Headers.etag, `"${memImg.sha256}"`);
+  assert.equal(mem200Headers["content-type"], "image/png");
+  assert.equal(mem200Headers["content-length"], String(memImg.byteSize));
+  assert.equal(mem200Headers["cache-control"], "public, max-age=31536000, immutable");
+  assert.equal(mem200Headers["x-content-type-options"], "nosniff");
+  assert.equal(mem200Headers["content-security-policy"], "default-src 'none'; sandbox");
+  assert.deepEqual(Buffer.from(await mem200.arrayBuffer()), memImg.bytes);
+
+  const etagVariants = [
+    `"${memImg.sha256}"`,
+    `W/"${memImg.sha256}"`,
+    `"${memImg.sha256}", "${otherSha}"`,
+    `"${otherSha}", "${memImg.sha256}"`,
+    `"not-a-sha", W/"${memImg.sha256}"`,
+    "*",
+  ];
+  for (const headerValue of etagVariants) {
+    const res304 = await handleMediaServe(
+      new Request(`${TEST_ORIGIN}${memStaged.url}`, {
+        method: "GET",
+        headers: { "if-none-match": headerValue },
+      }),
+      memStaged.mediaId,
+      { env: memEnv },
+    );
+    assert.equal(res304.status, 304, `Expected 304 for If-None-Match: ${headerValue}`);
+    assert.deepEqual(
+      pickMediaServeHeaders(res304),
+      mem200Headers,
+      `Header mismatch for If-None-Match: ${headerValue}`,
+    );
+    assert.equal((await res304.arrayBuffer()).byteLength, 0);
+  }
+
+  // Non-matching and malformed (unquoted) If-None-Match return 200 OK
+  for (const missHeader of [`"${otherSha}"`, memImg.sha256, `""`, "invalid"]) {
+    const res200 = await handleMediaServe(
+      new Request(`${TEST_ORIGIN}${memStaged.url}`, {
+        method: "GET",
+        headers: { "if-none-match": missHeader },
+      }),
+      memStaged.mediaId,
+      { env: memEnv },
+    );
+    assert.equal(res200.status, 200, `Expected 200 for If-None-Match: ${missHeader}`);
+    assert.deepEqual(pickMediaServeHeaders(res200), mem200Headers);
+    assert.deepEqual(Buffer.from(await res200.arrayBuffer()), memImg.bytes);
+  }
+
+  // Missing and malformed mediaId return 404 media_not_found even with If-None-Match: *
+  for (const badId of ["med_000000000000000000000000", "not-a-valid-media-id"]) {
+    const res404 = await handleMediaServe(
+      new Request(`${TEST_ORIGIN}/plugins/api/media/${badId}`, {
+        method: "GET",
+        headers: { "if-none-match": "*" },
+      }),
+      badId,
+      { env: memEnv },
+    );
+    assert.equal(res404.status, 404);
+    const body404 = await res404.json();
+    assert.equal(body404.error?.code, "media_not_found");
+  }
+
+  // 2) Neon SQL mode: single wave for 200 and 304, identical 6 headers, no base64 decode on 304
+  const fixture = createSignedNeonFixture();
+  try {
+    const mock = createMockNeonMediaSql(fixture.state, { latencyMs: 5 });
+    const sqlImg = processUploadedImage(createSyntheticPng(400, 225));
+    assert.equal(sqlImg.ok, true);
+    const staged = await stagePluginMediaUpload({
+      ownerGithubId: 4242,
+      pluginId: "dev.aria.neon",
+      ...sqlImg,
+      env: fixture.env,
+      sqlImpl: mock.sqlImpl,
+    });
+
+    mock.resetTelemetry();
+    const sql200 = await handleMediaServe(
+      new Request(`${TEST_ORIGIN}${staged.url}`, { method: "GET" }),
+      staged.mediaId,
+      { env: fixture.env, sqlImpl: mock.sqlImpl },
+    );
+    assert.equal(sql200.status, 200);
+    assert.equal(mock.waves.length, 1);
+    assert.deepEqual(mock.waves[0].calls[0].paramsList[0], [staged.mediaId, null]);
+    const sql200Headers = pickMediaServeHeaders(sql200);
+    assert.deepEqual(Buffer.from(await sql200.arrayBuffer()), sqlImg.bytes);
+
+    mock.resetTelemetry();
+    const sql304 = await handleMediaServe(
+      new Request(`${TEST_ORIGIN}${staged.url}`, {
+        method: "GET",
+        headers: { "if-none-match": `W/"${sqlImg.sha256}"` },
+      }),
+      staged.mediaId,
+      { env: fixture.env, sqlImpl: mock.sqlImpl },
+    );
+    assert.equal(sql304.status, 304);
+    assert.equal(mock.waves.length, 1);
+    assert.deepEqual(mock.waves[0].calls[0].paramsList[0], [staged.mediaId, sqlImg.sha256]);
+    assert.deepEqual(pickMediaServeHeaders(sql304), sql200Headers);
+    assert.equal((await sql304.arrayBuffer()).byteLength, 0);
   } finally {
     fixture.cleanup();
   }

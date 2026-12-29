@@ -396,7 +396,7 @@ export interface RelatedPluginMatch<T extends RelatedPluginCandidate> {
 export interface SelectRelatedPluginsOptions {
   maxRelated?: number;
   maxSameAuthor?: number;
-  claims?: Readonly<Record<string, { hidden?: boolean }>> | null;
+  claims?: Readonly<Record<string, { hidden?: boolean; ownerLogin?: string | null }>> | null;
   excludeSameAuthorFromRelated?: boolean;
 }
 

@@ -498,7 +498,7 @@ function collectListingCompatibility(plugin: PluginEntry): PluginHostCompatibili
 function mapDirectoryListingEntry(
   plugin: PluginEntry,
   claims: Record<string, OwnershipClaim>,
-  mediaMap?: Record<string, PluginMediaManifest>,
+  mediaMap?: Readonly<Record<string, Readonly<PluginMediaManifest>>>,
 ): DirectoryListingEntry {
   const ownerLogin = claims[plugin.id]?.ownerLogin?.trim() || null;
   const publisherSlug = resolvePluginPublisherSlug(plugin, ownerLogin);
@@ -592,7 +592,9 @@ export async function getLiveDirectoryListingPlugins(
   const [claims, snapshot, mediaMap] = await Promise.all([
     loadLiveOwnershipClaims(storage),
     loadLiveDirectorySnapshot(storage),
-    loadPluginMediaMap({ env }).catch(() => ({})),
+    loadPluginMediaMap({ env, readonly: true }).catch(
+      (): Readonly<Record<string, Readonly<PluginMediaManifest>>> => ({}),
+    ),
   ]);
   return snapshot.plugins
     .filter((plugin) => claims[plugin.id]?.hidden !== true)
@@ -678,13 +680,72 @@ export function computePublisherMetrics(
   };
 }
 
-function compareByPublishedDesc(a: PluginEntry, b: PluginEntry): number {
-  const aTime = Date.parse(a.publishedAt);
-  const bTime = Date.parse(b.publishedAt);
-  const safeATime = Number.isNaN(aTime) ? 0 : aTime;
-  const safeBTime = Number.isNaN(bTime) ? 0 : bTime;
-  if (safeBTime !== safeATime) return safeBTime - safeATime;
-  return a.id.localeCompare(b.id);
+function parsePublishedTimestampMs(publishedAt: string | null | undefined): number {
+  if (typeof publishedAt !== "string") return 0;
+  const parsed = Date.parse(publishedAt);
+  return Number.isNaN(parsed) ? 0 : parsed;
+}
+
+function sortPluginsByPublishedDesc(plugins: readonly PluginEntry[]): PluginEntry[] {
+  if (plugins.length <= 1) return [...plugins];
+  const decorated = plugins.map((plugin) => ({
+    plugin,
+    publishedMs: parsePublishedTimestampMs(plugin.publishedAt),
+  }));
+  decorated.sort((a, b) => {
+    if (b.publishedMs !== a.publishedMs) return b.publishedMs - a.publishedMs;
+    return a.plugin.id.localeCompare(b.plugin.id);
+  });
+  return decorated.map((entry) => entry.plugin);
+}
+
+function buildPublisherProfileFromBucket(
+  kind: "official" | "verified-creator",
+  plugins: readonly PluginEntry[],
+  claims: Record<string, OwnershipClaim>,
+  metricsMap: Readonly<Record<string, Readonly<PluginMetricCounts>>>,
+  mediaMap?: Readonly<Record<string, Readonly<PluginMediaManifest>>>,
+): PublisherProfile | null {
+  const sorted = sortPluginsByPublishedDesc(plugins);
+  const latestPlugin = sorted[0];
+  if (!latestPlugin) return null;
+
+  const isOfficial = kind === "official";
+  const canonicalOwnerLogin = isOfficial
+    ? null
+    : (claims[latestPlugin.id]?.ownerLogin?.trim() ?? null);
+  const slug = isOfficial
+    ? OFFICIAL_PUBLISHER_SLUG
+    : (canonicalOwnerLogin ?? OFFICIAL_PUBLISHER_SLUG);
+
+  const distinctNames: string[] = [];
+  const seenNames = new Set<string>();
+  for (const entry of sorted) {
+    const trimmedAuthor = typeof entry.author === "string" ? entry.author.trim() : "";
+    if (!trimmedAuthor || seenNames.has(trimmedAuthor)) continue;
+    seenNames.add(trimmedAuthor);
+    distinctNames.push(trimmedAuthor);
+  }
+
+  const displayName = isOfficial
+    ? OFFICIAL_PUBLISHER_DISPLAY_NAME
+    : (distinctNames[0] ?? canonicalOwnerLogin ?? slug);
+  const aliases = distinctNames.filter((name) => name !== displayName);
+  const listingEntries = sorted.map((plugin) => mapDirectoryListingEntry(plugin, claims, mediaMap));
+
+  return {
+    slug,
+    kind,
+    displayName,
+    aliases,
+    verifiedOwnerLogin: canonicalOwnerLogin,
+    githubUrl: isOfficial
+      ? OFFICIAL_PUBLISHER_GITHUB_URL
+      : `https://github.com/${encodeURIComponent(slug)}`,
+    latestPublishedAt: latestPlugin.publishedAt,
+    plugins: listingEntries,
+    metrics: computePublisherMetrics(listingEntries, metricsMap),
+  };
 }
 
 /**
@@ -694,8 +755,8 @@ function compareByPublishedDesc(a: PluginEntry, b: PluginEntry): number {
 export function aggregatePublisherProfiles(
   plugins: readonly PluginEntry[],
   claims: Record<string, OwnershipClaim>,
-  metricsMap: Readonly<Record<string, PluginMetricCounts>> = {},
-  mediaMap?: Record<string, PluginMediaManifest>,
+  metricsMap: Readonly<Record<string, Readonly<PluginMetricCounts>>> = {},
+  mediaMap?: Readonly<Record<string, Readonly<PluginMediaManifest>>>,
 ): PublisherProfile[] {
   const grouped = new Map<
     string,
@@ -721,48 +782,16 @@ export function aggregatePublisherProfiles(
 
   const profiles: PublisherProfile[] = [];
   for (const bucket of grouped.values()) {
-    const sorted = [...bucket.plugins].sort(compareByPublishedDesc);
-    const latestPlugin = sorted[0];
-    if (!latestPlugin) continue;
-
-    const isOfficial = bucket.kind === "official";
-    const canonicalOwnerLogin = isOfficial
-      ? null
-      : (claims[latestPlugin.id]?.ownerLogin?.trim() ?? null);
-    const slug = isOfficial
-      ? OFFICIAL_PUBLISHER_SLUG
-      : (canonicalOwnerLogin ?? OFFICIAL_PUBLISHER_SLUG);
-
-    const distinctNames: string[] = [];
-    const seenNames = new Set<string>();
-    for (const entry of sorted) {
-      const trimmedAuthor = typeof entry.author === "string" ? entry.author.trim() : "";
-      if (!trimmedAuthor || seenNames.has(trimmedAuthor)) continue;
-      seenNames.add(trimmedAuthor);
-      distinctNames.push(trimmedAuthor);
-    }
-
-    const displayName = isOfficial
-      ? OFFICIAL_PUBLISHER_DISPLAY_NAME
-      : (distinctNames[0] ?? canonicalOwnerLogin ?? slug);
-    const aliases = distinctNames.filter((name) => name !== displayName);
-    const listingEntries = sorted.map((plugin) =>
-      mapDirectoryListingEntry(plugin, claims, mediaMap),
+    const profile = buildPublisherProfileFromBucket(
+      bucket.kind,
+      bucket.plugins,
+      claims,
+      metricsMap,
+      mediaMap,
     );
-
-    profiles.push({
-      slug,
-      kind: bucket.kind,
-      displayName,
-      aliases,
-      verifiedOwnerLogin: canonicalOwnerLogin,
-      githubUrl: isOfficial
-        ? OFFICIAL_PUBLISHER_GITHUB_URL
-        : `https://github.com/${encodeURIComponent(slug)}`,
-      latestPublishedAt: latestPlugin.publishedAt,
-      plugins: listingEntries,
-      metrics: computePublisherMetrics(listingEntries, metricsMap),
-    });
+    if (profile) {
+      profiles.push(profile);
+    }
   }
 
   return profiles.sort((a, b) => {
@@ -770,6 +799,37 @@ export function aggregatePublisherProfiles(
     if (b.plugins.length !== a.plugins.length) return b.plugins.length - a.plugins.length;
     return a.slug.localeCompare(b.slug);
   });
+}
+
+/**
+ * Targeted single-publisher aggregation (case-insensitive slug match) that filters visible
+ * plugins before sorting, listing projection, and metrics computation.
+ */
+export function aggregatePublisherProfileBySlug(
+  rawSlug: string,
+  plugins: readonly PluginEntry[],
+  claims: Record<string, OwnershipClaim>,
+  metricsMap: Readonly<Record<string, Readonly<PluginMetricCounts>>> = {},
+  mediaMap?: Readonly<Record<string, Readonly<PluginMediaManifest>>>,
+): PublisherProfile | null {
+  const normalizedTarget = typeof rawSlug === "string" ? rawSlug.trim().toLowerCase() : "";
+  if (!normalizedTarget) return null;
+
+  let kind: "official" | "verified-creator" | null = null;
+  const matchedPlugins: PluginEntry[] = [];
+  for (const plugin of plugins) {
+    if (claims[plugin.id]?.hidden === true) continue;
+    const ownerLogin = claims[plugin.id]?.ownerLogin?.trim() || null;
+    const canonicalSlug = resolvePluginPublisherSlug(plugin, ownerLogin);
+    if (!canonicalSlug || canonicalSlug.toLowerCase() !== normalizedTarget) continue;
+    if (kind === null) {
+      kind = plugin.trust === "official" ? "official" : "verified-creator";
+    }
+    matchedPlugins.push(plugin);
+  }
+
+  if (kind === null || matchedPlugins.length === 0) return null;
+  return buildPublisherProfileFromBucket(kind, matchedPlugins, claims, metricsMap, mediaMap);
 }
 
 /** Synchronously lists all active publisher profiles from the bundled catalog & ownership registry. */
@@ -795,18 +855,27 @@ export async function getLivePublisherProfile(
   const [claims, snapshot, mediaMap, metricsMap] = await Promise.all([
     loadLiveOwnershipClaims(storage),
     loadLiveDirectorySnapshot(storage),
-    loadPluginMediaMap({ env }).catch((): Record<string, PluginMediaManifest> => ({})),
-    loadPluginMetricsMap({ env }).catch((): Record<string, PluginMetricCounts> => ({})),
+    loadPluginMediaMap({ env, readonly: true }).catch(
+      (): Readonly<Record<string, Readonly<PluginMediaManifest>>> => ({}),
+    ),
+    loadPluginMetricsMap({ env, readonly: true }).catch(
+      (): Readonly<Record<string, Readonly<PluginMetricCounts>>> => ({}),
+    ),
   ]);
 
-  const profiles = aggregatePublisherProfiles(snapshot.plugins, claims, metricsMap, mediaMap);
-  const matched = profiles.find((profile) => profile.slug.toLowerCase() === normalizedTarget);
+  const matched = aggregatePublisherProfileBySlug(
+    normalizedTarget,
+    snapshot.plugins,
+    claims,
+    metricsMap,
+    mediaMap,
+  );
   if (!matched || matched.plugins.length === 0) return null;
 
   const pluginMetrics: Record<string, PluginMetricCounts> = {};
   for (const plugin of matched.plugins) {
     if (Object.hasOwn(metricsMap, plugin.id)) {
-      pluginMetrics[plugin.id] = metricsMap[plugin.id];
+      pluginMetrics[plugin.id] = { ...metricsMap[plugin.id] };
     }
   }
 
@@ -846,11 +915,9 @@ export interface RelatedPluginCardItem {
 }
 
 function mapRelatedPluginCardItem(
-  match: RelatedPluginMatch<
-    PluginEntry & { publisherSlug?: string | null; verifiedOwnerLogin?: string | null }
-  >,
+  match: RelatedPluginMatch<PluginEntry>,
   claims: Record<string, OwnershipClaim>,
-  mediaMap?: Record<string, PluginMediaManifest>,
+  mediaMap?: Readonly<Record<string, Readonly<PluginMediaManifest>>>,
 ): RelatedPluginCardItem {
   const { plugin, reasons, sharedTags } = match;
   const ownerLogin = claims[plugin.id]?.ownerLogin?.trim() || null;
@@ -882,7 +949,7 @@ function buildPluginDetailWithClaims(
   claims: Record<string, OwnershipClaim>,
   storage?: DirectoryStorageOptions,
   preloadedSnapshot?: DirectorySnapshot,
-  mediaMap?: Record<string, PluginMediaManifest>,
+  mediaMap?: Readonly<Record<string, Readonly<PluginMediaManifest>>>,
 ):
   | {
       plugin: PluginEntry;
@@ -902,38 +969,33 @@ function buildPluginDetailWithClaims(
   if (claims[plugin.id]?.hidden === true) return undefined;
   const verifiedOwnerLogin = claims[plugin.id]?.ownerLogin ?? null;
 
-  const byId = new Map(snapshot.plugins.map((entry) => [entry.id, entry]));
   const dependencyPlugins: Record<string, DependencyPluginTarget> = {};
-  for (const dep of [
-    ...plugin.dependencies,
-    ...plugin.releases.flatMap((release) => release.dependencies),
-  ]) {
-    if (dependencyPlugins[dep.id]) continue;
-    const target = byId.get(dep.id);
-    if (!target) continue;
-    dependencyPlugins[dep.id] = {
-      slug: target.slug,
-      name: target.name,
-      localizations: target.localizations,
+  const hasDependencies =
+    plugin.dependencies.length > 0 ||
+    plugin.releases.some((release) => release.dependencies.length > 0);
+  if (hasDependencies) {
+    const byId = new Map(snapshot.plugins.map((entry) => [entry.id, entry]));
+    const recordDependency = (depId: string) => {
+      if (dependencyPlugins[depId]) return;
+      const target = byId.get(depId);
+      if (!target) return;
+      dependencyPlugins[depId] = {
+        slug: target.slug,
+        name: target.name,
+        localizations: target.localizations,
+      };
     };
+    for (const dep of plugin.dependencies) {
+      recordDependency(dep.id);
+    }
+    for (const release of plugin.releases) {
+      for (const dep of release.dependencies) {
+        recordDependency(dep.id);
+      }
+    }
   }
 
-  const enrichedCandidates = snapshot.plugins
-    .filter((entry) => claims[entry.id]?.hidden !== true)
-    .map((entry) => {
-      const ownerLogin = claims[entry.id]?.ownerLogin?.trim() || null;
-      return {
-        ...entry,
-        publisherSlug: resolvePluginPublisherSlug(entry, ownerLogin),
-        verifiedOwnerLogin: entry.trust !== "official" ? ownerLogin : null,
-      };
-    });
-  const currentEnriched = {
-    ...plugin,
-    publisherSlug: resolvePluginPublisherSlug(plugin, verifiedOwnerLogin),
-    verifiedOwnerLogin: plugin.trust !== "official" ? verifiedOwnerLogin : null,
-  };
-  const { sameAuthor, related } = selectRelatedPlugins(currentEnriched, enrichedCandidates, {
+  const { sameAuthor, related } = selectRelatedPlugins(plugin, snapshot.plugins, {
     maxSameAuthor: 4,
     maxRelated: 4,
     claims,
@@ -961,7 +1023,9 @@ export async function getLivePluginDetail(slug: string, storage?: DirectoryStora
   const [claims, snapshot, mediaMap] = await Promise.all([
     loadLiveOwnershipClaims(storage),
     loadLiveDirectorySnapshot(storage),
-    loadPluginMediaMap({ env }).catch((): Record<string, PluginMediaManifest> => ({})),
+    loadPluginMediaMap({ env, readonly: true }).catch(
+      (): Readonly<Record<string, Readonly<PluginMediaManifest>>> => ({}),
+    ),
   ]);
   const detail = buildPluginDetailWithClaims(slug, claims, storage, snapshot, mediaMap);
   if (!detail) return undefined;
@@ -1002,7 +1066,7 @@ function resolvePluginDetailByOwnerAndSlugWithClaims(
   claims: Record<string, OwnershipClaim>,
   storage?: DirectoryStorageOptions,
   preloadedSnapshot?: DirectorySnapshot,
-  mediaMap?: Record<string, PluginMediaManifest>,
+  mediaMap?: Readonly<Record<string, Readonly<PluginMediaManifest>>>,
 ) {
   const namespacedCandidate = buildNamespacedThirdPartySlug(owner, localSlug);
   const detail = buildPluginDetailWithClaims(
@@ -1043,7 +1107,9 @@ export async function getLivePluginDetailByOwnerAndSlug(
   const [claims, snapshot, mediaMap] = await Promise.all([
     loadLiveOwnershipClaims(storage),
     loadLiveDirectorySnapshot(storage),
-    loadPluginMediaMap({ env }).catch((): Record<string, PluginMediaManifest> => ({})),
+    loadPluginMediaMap({ env, readonly: true }).catch(
+      (): Readonly<Record<string, Readonly<PluginMediaManifest>>> => ({}),
+    ),
   ]);
   const detail = resolvePluginDetailByOwnerAndSlugWithClaims(
     owner,

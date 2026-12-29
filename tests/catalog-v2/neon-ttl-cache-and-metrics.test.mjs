@@ -530,6 +530,27 @@ test("loadPluginMetricsMap caches by connection key within TTL, invalidates on d
       ratingAverage: null,
     });
 
+    // Readonly mode returns the exact cached frozen view without deep-cloning or allowing mutation.
+    const readonlyMap1 = await loadPluginMetricsMap({ env: envA, readonly: true, ...fixture });
+    const readonlyMap2 = await loadPluginMetricsMap({ env: envA, readonly: true, ...fixture });
+    assert.equal(harness.counts.metricsMapSelects, 1);
+    assert.equal(readonlyMap1, readonlyMap2);
+    assert.equal(Object.isFrozen(readonlyMap1), true);
+    assert.equal(Object.isFrozen(readonlyMap1["com.acme.ttl-plugin"]), true);
+    assert.throws(() => {
+      readonlyMap1["com.acme.ttl-plugin"].downloads = 12345;
+    }, TypeError);
+    assert.throws(() => {
+      readonlyMap1["com.acme.injected"] = {
+        downloads: 1,
+        likes: 0,
+        ratingCount: 0,
+        ratingSum: 0,
+        ratingAverage: null,
+      };
+    }, TypeError);
+    assert.equal(readonlyMap1["com.acme.ttl-plugin"].downloads, 10);
+
     // Separate connection key does not share cache with envA.
     await loadPluginMetricsMap({ env: envB, ...fixture });
     assert.equal(harness.counts.metricsMapSelects, 2);
@@ -1021,6 +1042,27 @@ test("loadPluginMedia reuses shared Neon TTL cache, coalesces with loadPluginMed
       screenshots: [],
     });
     assert.equal(harness.counts.mediaMapSelects, 1);
+
+    // Readonly mode returns the exact cached frozen media map without deep-cloning or allowing mutation.
+    const readonlyMedia1 = await loadPluginMediaMap({ env: envA, readonly: true });
+    const readonlyMedia2 = await loadPluginMediaMap({ env: envA, readonly: true });
+    assert.equal(harness.counts.mediaMapSelects, 1);
+    assert.equal(readonlyMedia1, readonlyMedia2);
+    assert.equal(Object.isFrozen(readonlyMedia1), true);
+    assert.equal(Object.isFrozen(readonlyMedia1["com.acme.ttl-plugin"]), true);
+    assert.equal(Object.isFrozen(readonlyMedia1["com.acme.ttl-plugin"].cover), true);
+    assert.equal(Object.isFrozen(readonlyMedia1["com.acme.ttl-plugin"].screenshots), true);
+    assert.equal(Object.isFrozen(readonlyMedia1["com.acme.ttl-plugin"].screenshots[0]), true);
+    assert.throws(() => {
+      readonlyMedia1["com.acme.ttl-plugin"].cover.altText = "polluted";
+    }, TypeError);
+    assert.throws(() => {
+      readonlyMedia1["com.acme.ttl-plugin"].screenshots.push(
+        readonlyMedia1["com.acme.ttl-plugin"].screenshots[0],
+      );
+    }, TypeError);
+    assert.equal(readonlyMedia1["com.acme.ttl-plugin"].cover.altText, "TTL cover");
+    assert.equal(readonlyMedia1["com.acme.ttl-plugin"].screenshots.length, 1);
 
     // savePluginMediaManifest invalidates cache immediately so next reads return updated manifest.
     const saved = await savePluginMediaManifest({

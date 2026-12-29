@@ -77,8 +77,8 @@ test("all canonical SDK permission IDs and live catalog IDs are classified in ta
   const snapshotPath = path.join(REPO_ROOT, "lib/permissions/permission-ids.txt");
   const snapshotIds = parsePermissionIdsText(readFileSync(snapshotPath, "utf8"), snapshotPath);
   assert.ok(
-    snapshotIds.length >= 81,
-    `expected at least 81 canonical SDK permission IDs, got ${snapshotIds.length}`,
+    snapshotIds.length >= 82,
+    `expected at least 82 canonical SDK permission IDs, got ${snapshotIds.length}`,
   );
   assert.equal(
     CANONICAL_PERMISSION_IDS.length,
@@ -355,6 +355,7 @@ const NEW_CUBISM_PERMISSIONS = Object.freeze([
   "turboism.cubism.mirror-relation.intercept",
   "turboism.cubism.archive.read",
   "turboism.cubism.archive.write",
+  "turboism.cubism.archive.intercept",
 ]);
 
 const NEW_PLUGIN_PERMISSIONS = Object.freeze([

@@ -105,3 +105,46 @@ export function buildPluginJsonLd(plugin: PluginJsonLdInput) {
     },
   };
 }
+
+export interface PublisherJsonLdInput {
+  displayName: string;
+  description: string;
+  canonicalPath: string;
+  kind: "official" | "verified-creator";
+  githubUrl: string;
+  verifiedOwnerLogin?: string | null;
+  aliases?: readonly string[];
+}
+
+/** Builds ProfilePage JSON-LD (with Organization or Person mainEntity) for a publisher profile page. */
+export function buildPublisherJsonLd(publisher: PublisherJsonLdInput) {
+  const url = `${SITE_ORIGIN}${publisher.canonicalPath}`;
+  const alternateNames = [
+    ...(publisher.verifiedOwnerLogin ? [`@${publisher.verifiedOwnerLogin}`] : []),
+    ...(Array.isArray(publisher.aliases)
+      ? publisher.aliases.filter((alias) => typeof alias === "string" && alias.trim().length > 0)
+      : []),
+  ];
+  const uniqueAlternateNames = [...new Set(alternateNames)];
+
+  return {
+    "@context": "https://schema.org",
+    "@type": "ProfilePage",
+    name: publisher.displayName,
+    description: publisher.description,
+    url,
+    mainEntity: {
+      "@type": publisher.kind === "official" ? "Organization" : "Person",
+      name: publisher.displayName,
+      url,
+      sameAs: [publisher.githubUrl],
+      ...(uniqueAlternateNames.length > 0 ? { alternateName: uniqueAlternateNames } : {}),
+    },
+    isPartOf: {
+      "@type": "CollectionPage",
+      name: SITE_NAME,
+      url: BASE_URL,
+    },
+    inLanguage: ["en", "zh-CN"],
+  };
+}

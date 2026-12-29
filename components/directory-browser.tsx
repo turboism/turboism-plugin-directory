@@ -10,6 +10,8 @@ import {
   Check,
   ChevronDown,
   Download,
+  Heart,
+  Loader2,
   PlusCircle,
   Search,
   SlidersHorizontal,
@@ -102,6 +104,7 @@ const RE_CUBISM_MINOR = /^[0-9]+\.[0-9]+$/;
 
 type ActiveFilterChipKind =
   | "query"
+  | "liked"
   | "trust"
   | "runtime"
   | "cubism"
@@ -208,8 +211,11 @@ export function DirectoryBrowser({
     useState<Record<string, PluginMetricCounts>>(initialMetrics);
   const metricsByIdRef = useRef<Record<string, PluginMetricCounts>>(metricsById);
   const [likedIds, setLikedIds] = useState<Set<string>>(() => new Set());
+  const [likedMetricsSynced, setLikedMetricsSynced] = useState(false);
   const [togglingLikeId, setTogglingLikeId] = useState<string | null>(null);
   const [likeErrorById, setLikeErrorById] = useState<Record<string, boolean>>({});
+  const likedOnly = searchParams.get("liked") === "1";
+  const likedSyncPending = likedOnly && !likedMetricsSynced;
 
   useEffect(() => {
     metricsByIdRef.current = metricsById;
@@ -217,16 +223,16 @@ export function DirectoryBrowser({
   }, [metricsById, onMetricsChange]);
 
   const hasInitialMetrics = Object.keys(initialMetrics).length > 0;
+  const hasSyncedMetricsRef = useRef(false);
 
   useEffect(() => {
     let activeController: AbortController | null = null;
-    let hasSynced = false;
 
     const syncMetrics = () => {
       activeController?.abort();
       const controller = new AbortController();
       activeController = controller;
-      hasSynced = true;
+      hasSyncedMetricsRef.current = true;
       void fetchPluginMetrics(controller.signal)
         .then((payload) => {
           if (controller.signal.aborted) return;
@@ -235,13 +241,19 @@ export function DirectoryBrowser({
             setSortMetricsSnapshot((prev) => ({ ...prev, ...payload.metrics }));
           }
           setLikedIds(new Set(payload.likedIds));
+          setLikedMetricsSynced(true);
         })
         .catch(() => {
-          // Keep SSR metrics when client refresh fails.
+          if (controller.signal.aborted) return;
+          // Keep SSR metrics when client refresh fails, but unblock liked filter empty state.
+          setLikedMetricsSynced(true);
         });
     };
 
-    if (!hasInitialMetrics || hasClientLikeIdentity() || getLastKnownAuthenticated()) {
+    if (
+      !hasSyncedMetricsRef.current &&
+      (!hasInitialMetrics || hasClientLikeIdentity() || getLastKnownAuthenticated() || likedOnly)
+    ) {
       syncMetrics();
     }
 
@@ -249,12 +261,11 @@ export function DirectoryBrowser({
       const authenticated = Boolean(
         (event as CustomEvent<{ authenticated?: boolean }>).detail?.authenticated,
       );
-      if (authenticated) {
-        if (!hasSynced) {
-          syncMetrics();
-        }
-      } else if (!hasClientLikeIdentity()) {
+      if (authenticated || hasClientLikeIdentity()) {
+        syncMetrics();
+      } else {
         setLikedIds((prev) => (prev.size === 0 ? prev : new Set()));
+        setLikedMetricsSynced(true);
       }
     };
 
@@ -263,7 +274,7 @@ export function DirectoryBrowser({
       activeController?.abort();
       window.removeEventListener(AUTH_SESSION_SYNCED_EVENT, handleAuthSessionSync);
     };
-  }, [hasInitialMetrics]);
+  }, [hasInitialMetrics, likedOnly]);
 
   const handleTrackDownload = useCallback((pluginId: string) => {
     setMetricsById((prev) => {
@@ -559,6 +570,11 @@ export function DirectoryBrowser({
     return [selectedCubismVersion, ...availableCubismVersions];
   }, [availableCubismVersions, selectedCubismVersion]);
 
+  const likedPluginCount = useMemo(
+    () => plugins.reduce((count, plugin) => count + (likedIds.has(plugin.id) ? 1 : 0), 0),
+    [plugins, likedIds],
+  );
+
   const categoryBasePlugins = useMemo(
     () =>
       filterPlugins(
@@ -575,6 +591,8 @@ export function DirectoryBrowser({
           cubismVersion: selectedCubismVersion,
           selectedCubism,
           turboismApi: selectedTurboismApi,
+          likedOnly,
+          likedIds,
         },
       ),
     [
@@ -589,6 +607,8 @@ export function DirectoryBrowser({
       selectedCubism,
       selectedCubismVersion,
       selectedTurboismApi,
+      likedOnly,
+      likedIds,
     ],
   );
 
@@ -679,6 +699,7 @@ export function DirectoryBrowser({
       JSON.stringify([
         selectedSort,
         trimmedQuery,
+        likedOnly,
         selectedTags,
         selectedCategory,
         selectedAuthor,
@@ -692,6 +713,7 @@ export function DirectoryBrowser({
     [
       selectedSort,
       trimmedQuery,
+      likedOnly,
       selectedTags,
       selectedCategory,
       selectedAuthor,
@@ -852,6 +874,7 @@ export function DirectoryBrowser({
 
   const activeFacetCount =
     [
+      likedOnly ? "liked" : null,
       hideSourceFilter ? null : selectedTrust,
       selectedRuntime,
       selectedCubism,
@@ -869,6 +892,16 @@ export function DirectoryBrowser({
             kind: "query" as const,
             label: `${copy.searchFilterLabel}: ${trimmedQuery}`,
             removeLabel: copy.removeFilterLabel.replace("{filter}", copy.searchFilterLabel),
+          },
+        ]
+      : []),
+    ...(likedOnly
+      ? [
+          {
+            key: "liked",
+            kind: "liked" as const,
+            label: copy.likedOnlyFilterLabel,
+            removeLabel: copy.removeFilterLabel.replace("{filter}", copy.likedOnlyFilterLabel),
           },
         ]
       : []),
@@ -956,6 +989,9 @@ export function DirectoryBrowser({
       case "query":
         clearSearchQuery();
         break;
+      case "liked":
+        updateParam("liked", null);
+        break;
       case "trust":
         updateParam("trust", null);
         break;
@@ -985,6 +1021,7 @@ export function DirectoryBrowser({
 
   const hasActiveFilters = Boolean(
     trimmedQuery ||
+    likedOnly ||
     selectedAuthor ||
     selectedLicense ||
     selectedCategory ||
@@ -997,18 +1034,22 @@ export function DirectoryBrowser({
   );
   const hasAnyFilter = Boolean(query || hasActiveFilters);
   const liveStatusMessage =
-    filteredPlugins.length === 0
-      ? hasAnyFilter
-        ? copy.noMatchTitle
-        : copy.emptyTitle
-      : paginated.totalPages > FIRST_PAGE
-        ? `${copy.paginationRangeSummary
-            .replace("{start}", String(paginated.startItem))
-            .replace("{end}", String(paginated.endItem))
-            .replace("{total}", String(paginated.totalItems))} · ${copy.paginationPageStatus
-            .replace("{page}", String(paginated.page))
-            .replace("{total}", String(paginated.totalPages))}`
-        : copy.filteredResultsCount.replace("{count}", String(filteredPlugins.length));
+    likedSyncPending && filteredPlugins.length === 0
+      ? copy.likedSyncLoading
+      : filteredPlugins.length === 0
+        ? likedOnly && likedPluginCount === 0
+          ? copy.noLikedPluginsTitle
+          : hasAnyFilter
+            ? copy.noMatchTitle
+            : copy.emptyTitle
+        : paginated.totalPages > FIRST_PAGE
+          ? `${copy.paginationRangeSummary
+              .replace("{start}", String(paginated.startItem))
+              .replace("{end}", String(paginated.endItem))
+              .replace("{total}", String(paginated.totalItems))} · ${copy.paginationPageStatus
+              .replace("{page}", String(paginated.page))
+              .replace("{total}", String(paginated.totalPages))}`
+          : copy.filteredResultsCount.replace("{count}", String(filteredPlugins.length));
 
   return (
     <section
@@ -1063,6 +1104,35 @@ export function DirectoryBrowser({
         </label>
 
         <div className="flex flex-wrap sm:flex-nowrap items-center justify-end gap-2.5 shrink-0">
+          <button
+            type="button"
+            aria-pressed={likedOnly}
+            onClick={() => updateParam("liked", likedOnly ? null : "1")}
+            className={`tb-focus-ring inline-flex items-center gap-2 h-11 px-4 rounded-full bg-white text-sm font-medium transition-colors cursor-pointer whitespace-nowrap ${
+              likedOnly
+                ? "border-2 border-rose-500 text-rose-700 bg-rose-50/70 shadow-sm"
+                : "border border-[var(--tb-border)] text-[var(--tb-ink)] hover:border-rose-400 hover:text-rose-700"
+            }`}
+          >
+            <Heart
+              size={15}
+              aria-hidden="true"
+              className={`shrink-0 ${likedOnly ? "fill-rose-500 text-rose-500" : ""}`}
+            />
+            <span>{copy.likedFilterLabel}</span>
+            {(likedPluginCount > 0 || likedOnly) && (
+              <span
+                className={`inline-flex items-center justify-center min-w-5 px-1.5 py-0.5 rounded-full font-mono text-xs font-semibold ${
+                  likedOnly
+                    ? "bg-rose-100 text-rose-700"
+                    : "bg-[var(--tb-soft)] text-[var(--tb-violet)]"
+                }`}
+              >
+                {likedPluginCount}
+              </span>
+            )}
+          </button>
+
           <Popover.Root open={sortOpen} onOpenChange={setSortOpen} modal="trap-focus">
             <Popover.Trigger
               aria-label={sortTriggerAriaLabel}
@@ -1202,6 +1272,32 @@ export function DirectoryBrowser({
                   aria-label={copy.filter}
                   className="w-full max-h-[85dvh] overflow-y-auto rounded-t-2xl border-t border-[var(--tb-border)] bg-white p-5 shadow-2xl md:w-[380px] md:max-h-[min(78dvh,640px)] md:overflow-y-auto md:rounded-2xl md:border md:shadow-[0_12px_28px_rgba(48,41,75,0.12)]"
                 >
+                  <div className="mb-5">
+                    <div className="font-mono text-[11px] font-bold uppercase tracking-wider text-[var(--tb-muted)] mb-2.5">
+                      {copy.likedFilterLabel}
+                    </div>
+                    <button
+                      type="button"
+                      aria-pressed={likedOnly}
+                      onClick={() => updateParam("liked", likedOnly ? null : "1")}
+                      className={`tb-focus-ring flex w-full items-center justify-between gap-2 px-3.5 py-2 rounded-xl text-xs font-medium border transition-colors cursor-pointer ${
+                        likedOnly
+                          ? "bg-rose-50 border-rose-400 text-rose-700 font-semibold"
+                          : "bg-[var(--tb-paper)] border-[var(--tb-border)] text-[var(--tb-ink)] hover:border-rose-300 hover:text-rose-700"
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-2">
+                        <Heart
+                          size={14}
+                          aria-hidden="true"
+                          className={`shrink-0 ${likedOnly ? "fill-rose-500 text-rose-500" : ""}`}
+                        />
+                        <span>{copy.likedOnlyFilterLabel}</span>
+                      </span>
+                      <span className="font-mono text-[11px] opacity-80">{likedPluginCount}</span>
+                    </button>
+                  </div>
+
                   {!hideSourceFilter && (
                     <div className="mb-5">
                       <div className="font-mono text-[11px] font-bold uppercase tracking-wider text-[var(--tb-muted)] mb-2.5">
@@ -1631,6 +1727,9 @@ export function DirectoryBrowser({
           <EmptyDirectory
             query={query}
             activeFilters={activeFilterChips}
+            likedOnly={likedOnly}
+            likedSyncPending={likedSyncPending}
+            hasAnyLikes={likedPluginCount > 0}
             onRemoveFilter={handleRemoveActiveFilter}
             onClearQuery={clearSearchQuery}
             onReset={clearAllFilters}
@@ -1723,12 +1822,18 @@ function ActiveFilterChip({
 function EmptyDirectory({
   query,
   activeFilters,
+  likedOnly = false,
+  likedSyncPending = false,
+  hasAnyLikes = false,
   onRemoveFilter,
   onClearQuery,
   onReset,
 }: {
   query: string;
   activeFilters: readonly ActiveFilterChipItem[];
+  likedOnly?: boolean;
+  likedSyncPending?: boolean;
+  hasAnyLikes?: boolean;
   onRemoveFilter: (item: ActiveFilterChipItem) => void;
   onClearQuery?: () => void;
   onReset?: () => void;
@@ -1736,8 +1841,34 @@ function EmptyDirectory({
   const { copy } = useLanguage();
   const hasQuery = query.trim().length > 0;
   const hasOtherFilters = activeFilters.some((item) => item.key !== "query");
+  const hasNonLikedFilters = hasQuery || activeFilters.some((item) => item.key !== "liked");
   const hasFilter = hasQuery || activeFilters.length > 0;
   const canClearQueryOnly = Boolean(hasQuery && hasOtherFilters && onClearQuery);
+
+  if (likedSyncPending) {
+    return (
+      <StatusBanner
+        tone="loading"
+        layout="custom"
+        className="flex flex-col items-center justify-center p-12 text-center rounded-3xl border border-dashed border-[var(--tb-border)] bg-white max-w-xl mx-auto my-12"
+      >
+        <div className="w-12 h-12 rounded-full bg-[var(--tb-soft)] flex items-center justify-center text-[var(--tb-violet)] mb-4">
+          <Loader2 size={20} className="animate-spin" aria-hidden="true" />
+        </div>
+        <p className="text-sm font-medium text-[var(--tb-ink)]">{copy.likedSyncLoading}</p>
+      </StatusBanner>
+    );
+  }
+
+  const isEmptyLikedOnly = likedOnly && !hasAnyLikes && !hasNonLikedFilters;
+  const isNoLikedMatch = likedOnly && (hasAnyLikes || hasNonLikedFilters);
+  const description = isEmptyLikedOnly
+    ? copy.noLikedPluginsGuidance
+    : isNoLikedMatch
+      ? copy.noLikedMatchGuidance
+      : hasFilter
+        ? copy.noMatchGuidance
+        : copy.emptyExplanation;
 
   return (
     <StatusBanner
@@ -1745,15 +1876,27 @@ function EmptyDirectory({
       layout="custom"
       className="flex flex-col items-center justify-center p-12 text-center rounded-3xl border border-dashed border-[var(--tb-border)] bg-white max-w-xl mx-auto my-12"
     >
-      <div className="w-12 h-12 rounded-full bg-[var(--tb-soft)] flex items-center justify-center text-[var(--tb-violet)] mb-4">
-        <Search size={20} />
+      <div
+        className={`w-12 h-12 rounded-full flex items-center justify-center mb-4 ${
+          likedOnly ? "bg-rose-50 text-rose-600" : "bg-[var(--tb-soft)] text-[var(--tb-violet)]"
+        }`}
+      >
+        {likedOnly ? (
+          <Heart size={20} aria-hidden="true" />
+        ) : (
+          <Search size={20} aria-hidden="true" />
+        )}
       </div>
       <h2 className="text-xl font-bold text-[var(--tb-ink)] mb-2">
-        {hasFilter ? copy.noMatchTitle : copy.emptyTitle}
+        {isEmptyLikedOnly ? (
+          copy.noLikedPluginsTitle
+        ) : isNoLikedMatch ? (
+          copy.noLikedMatchTitle
+        ) : (
+          <>{hasFilter ? copy.noMatchTitle : copy.emptyTitle}</>
+        )}
       </h2>
-      <p className="text-[var(--tb-muted)] text-sm max-w-md mb-6 leading-relaxed">
-        {hasFilter ? copy.noMatchGuidance : copy.emptyExplanation}
-      </p>
+      <p className="text-[var(--tb-muted)] text-sm max-w-md mb-6 leading-relaxed">{description}</p>
       {activeFilters.length > 0 && (
         <div
           role="group"

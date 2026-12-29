@@ -123,6 +123,8 @@ export default async function PluginDetailPage({ params }: { params: Promise<Plu
     changelogBasePath,
     dependencyPlugins,
     verifiedOwnerLogin,
+    sameAuthorPlugins,
+    relatedPlugins,
   } = detail;
   const [frameworkChannels, initialMetric] = await Promise.all([
     frameworkChannelsPromise,
@@ -163,6 +165,8 @@ export default async function PluginDetailPage({ params }: { params: Promise<Plu
         dependencyPlugins={dependencyPlugins}
         verifiedOwnerLogin={verifiedOwnerLogin}
         initialMetric={initialMetric}
+        sameAuthorPlugins={sameAuthorPlugins}
+        relatedPlugins={relatedPlugins}
       />
     </>
   );

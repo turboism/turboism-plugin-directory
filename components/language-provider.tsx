@@ -19,6 +19,7 @@ export type AuthCopy = {
   devPreviewSignIn: string;
   devPreviewBadge: string;
   mySubmissions: string;
+  likedPlugins: string;
   submitPluginAction: string;
   signOut: string;
   signingOut: string;
@@ -218,6 +219,21 @@ export type Copy = {
   downloadsCountLabel: string;
   likePluginLabel: string;
   likeToggleFailed: string;
+  likedFilterLabel: string;
+  likedOnlyFilterLabel: string;
+  likedSyncLoading: string;
+  noLikedPluginsTitle: string;
+  noLikedPluginsGuidance: string;
+  noLikedMatchTitle: string;
+  noLikedMatchGuidance: string;
+  sameAuthorPluginsTitle: string;
+  relatedPluginsTitle: string;
+  browseAuthorPlugins: string;
+  browseCategoryPlugins: string;
+  relationReasonSameAuthor: string;
+  relationReasonSameCategory: string;
+  relationReasonSharedTags: string;
+  relationReasonSameRuntime: string;
   retryAction: string;
   categoryNames: Record<string, string>;
   auth: AuthCopy;
@@ -441,6 +457,21 @@ const copy: Record<Language, Copy> = {
     downloadsCountLabel: "다운로드: {count}",
     likePluginLabel: "{name} 좋아요",
     likeToggleFailed: "좋아요 상태를 업데이트하지 못했습니다. 다시 시도해 주세요.",
+    likedFilterLabel: "좋아요",
+    likedOnlyFilterLabel: "좋아요한 플러그인만",
+    likedSyncLoading: "좋아요 목록을 동기화하는 중...",
+    noLikedPluginsTitle: "아직 좋아요한 플러그인이 없습니다.",
+    noLikedPluginsGuidance: "플러그인 카드나 상세 페이지에서 하트를 눌러 즐겨찾기를 모아보세요.",
+    noLikedMatchTitle: "현재 필터와 일치하는 좋아요한 플러그인이 없습니다.",
+    noLikedMatchGuidance: "일부 필터를 해제하거나 검색어를 변경해 보세요.",
+    sameAuthorPluginsTitle: "{author}의 다른 플러그인",
+    relatedPluginsTitle: "관련 플러그인",
+    browseAuthorPlugins: "{author}의 모든 플러그인 보기",
+    browseCategoryPlugins: "{category} 전체 보기",
+    relationReasonSameAuthor: "같은 작성자",
+    relationReasonSameCategory: "같은 카테고리",
+    relationReasonSharedTags: "공통 태그",
+    relationReasonSameRuntime: "같은 런타임",
     retryAction: "다시 시도",
     categoryNames: {
       modeling: "모델링",
@@ -463,6 +494,7 @@ const copy: Record<Language, Copy> = {
       devPreviewSignIn: "데모 계정 체험 (Dev Preview)",
       devPreviewBadge: "개발 프리뷰",
       mySubmissions: "내 제출 현황",
+      likedPlugins: "좋아요",
       submitPluginAction: "플러그인 제출",
       signOut: "로그아웃",
       signingOut: "로그아웃 중...",
@@ -708,6 +740,22 @@ const copy: Record<Language, Copy> = {
     downloadsCountLabel: "Downloads: {count}",
     likePluginLabel: "Like {name}",
     likeToggleFailed: "Couldn't update like. Please try again.",
+    likedFilterLabel: "Liked",
+    likedOnlyFilterLabel: "Liked only",
+    likedSyncLoading: "Syncing your liked plugins...",
+    noLikedPluginsTitle: "No liked plugins yet.",
+    noLikedPluginsGuidance:
+      "Click the heart on any plugin card or detail page to save it here for quick access.",
+    noLikedMatchTitle: "No liked plugins match these filters.",
+    noLikedMatchGuidance: "Try removing some active filters or adjusting your search query.",
+    sameAuthorPluginsTitle: "More from {author}",
+    relatedPluginsTitle: "Related plugins",
+    browseAuthorPlugins: "Browse all from {author}",
+    browseCategoryPlugins: "Browse all in {category}",
+    relationReasonSameAuthor: "Same author",
+    relationReasonSameCategory: "Same category",
+    relationReasonSharedTags: "Shared tags",
+    relationReasonSameRuntime: "Same runtime",
     retryAction: "Retry",
     categoryNames: {
       modeling: "Modeling",
@@ -730,6 +778,7 @@ const copy: Record<Language, Copy> = {
       devPreviewSignIn: "Demo Sign-In (Dev Preview)",
       devPreviewBadge: "Dev Preview",
       mySubmissions: "My submissions",
+      likedPlugins: "Liked",
       submitPluginAction: "Submit plugin",
       signOut: "Sign out",
       signingOut: "Signing out...",
@@ -969,6 +1018,21 @@ const copy: Record<Language, Copy> = {
     downloadsCountLabel: "下载量：{count}",
     likePluginLabel: "点赞 {name}",
     likeToggleFailed: "点赞状态更新失败，请重试。",
+    likedFilterLabel: "已点赞",
+    likedOnlyFilterLabel: "仅看已点赞",
+    likedSyncLoading: "正在同步已点赞插件...",
+    noLikedPluginsTitle: "暂无已点赞插件",
+    noLikedPluginsGuidance: "在插件卡片或详情页点击点赞按钮后，即可在此快速回看收藏的插件。",
+    noLikedMatchTitle: "当前筛选条件下没有已点赞插件",
+    noLikedMatchGuidance: "尝试清除部分筛选条件或调整搜索关键词。",
+    sameAuthorPluginsTitle: "同作者其他插件",
+    relatedPluginsTitle: "相关插件推荐",
+    browseAuthorPlugins: "查看 {author} 全部插件",
+    browseCategoryPlugins: "浏览 {category} 全部插件",
+    relationReasonSameAuthor: "同作者",
+    relationReasonSameCategory: "同分类",
+    relationReasonSharedTags: "共同标签",
+    relationReasonSameRuntime: "同运行时",
     retryAction: "重试",
     categoryNames: {
       modeling: "建模",
@@ -991,6 +1055,7 @@ const copy: Record<Language, Copy> = {
       devPreviewSignIn: "演示账号一键体验 (Dev Preview)",
       devPreviewBadge: "开发预览",
       mySubmissions: "我的插件",
+      likedPlugins: "已点赞",
       submitPluginAction: "提交插件",
       signOut: "退出",
       signingOut: "正在退出...",
@@ -1230,6 +1295,22 @@ const copy: Record<Language, Copy> = {
     downloadsCountLabel: "ダウンロード数：{count}",
     likePluginLabel: "{name}にいいね",
     likeToggleFailed: "いいねの更新に失敗しました。もう一度お試しください。",
+    likedFilterLabel: "いいね済み",
+    likedOnlyFilterLabel: "いいね済みのみ",
+    likedSyncLoading: "いいね済みプラグインを同期中...",
+    noLikedPluginsTitle: "いいね済みのプラグインはまだありません。",
+    noLikedPluginsGuidance:
+      "プラグインカードや詳細ページでハートを押すと、ここにまとめて表示されます。",
+    noLikedMatchTitle: "現在の条件に一致するいいね済みプラグインがありません。",
+    noLikedMatchGuidance: "一部のフィルターを解除するか、検索キーワードを変更してください。",
+    sameAuthorPluginsTitle: "{author} の他のプラグイン",
+    relatedPluginsTitle: "関連プラグイン",
+    browseAuthorPlugins: "{author} のプラグイン一覧",
+    browseCategoryPlugins: "{category} をすべて見る",
+    relationReasonSameAuthor: "同じ作者",
+    relationReasonSameCategory: "同じカテゴリ",
+    relationReasonSharedTags: "共通タグ",
+    relationReasonSameRuntime: "同じランタイム",
     retryAction: "再試行",
     categoryNames: {
       modeling: "モデリング",
@@ -1252,6 +1333,7 @@ const copy: Record<Language, Copy> = {
       devPreviewSignIn: "デモアカウントで体験 (Dev Preview)",
       devPreviewBadge: "開発プレビュー",
       mySubmissions: "マイ提出一覧",
+      likedPlugins: "いいね済み",
       submitPluginAction: "プラグインを提出",
       signOut: "サインアウト",
       signingOut: "サインアウト中...",

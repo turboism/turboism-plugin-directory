@@ -3,8 +3,8 @@
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { FolderGit2, LogIn, LogOut, PlusCircle, Sparkles, User, X } from "lucide-react";
-import { useRef, useState } from "react";
+import { FolderGit2, Heart, LogIn, LogOut, PlusCircle, Sparkles, User, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { DiscordIcon, GitHubIcon, GoogleIcon } from "@/components/auth-provider-icons";
 import { useLanguage } from "@/components/language-provider";
 import { OAuthErrorBanner } from "@/components/oauth-error-banner";
@@ -12,6 +12,7 @@ import { usePublisherAuthSession } from "@/components/use-publisher-auth-session
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { StatusBanner } from "@/components/ui/status-banner";
 import {
+  AUTH_SESSION_SYNCED_EVENT,
   buildDiscordLoginHref,
   buildGitHubLoginHref,
   buildGoogleLoginHref,
@@ -19,6 +20,7 @@ import {
   isSafeAvatarUrl,
   logoutAuthSession,
 } from "@/lib/auth/client";
+import { CLIENT_LIKE_IDENTITY_CHANGED_EVENT, hasClientLikeIdentity } from "@/lib/metrics/client";
 
 /**
  * Renders the global Directory Publisher Bar with a unified Sign-In button
@@ -31,9 +33,25 @@ export function PublisherAuthBar() {
   const [signingOut, setSigningOut] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   const [signInReturnPath, setSignInReturnPath] = useState<string | null>(null);
+  const [hasLikeIdentity, setHasLikeIdentity] = useState(false);
   const signInButtonRef = useRef<HTMLButtonElement | null>(null);
   const nominateButtonRef = useRef<HTMLButtonElement | null>(null);
   const finalFocusRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    const refreshLikeIdentity = () => {
+      setHasLikeIdentity(hasClientLikeIdentity());
+    };
+    refreshLikeIdentity();
+    window.addEventListener(CLIENT_LIKE_IDENTITY_CHANGED_EVENT, refreshLikeIdentity);
+    window.addEventListener(AUTH_SESSION_SYNCED_EVENT, refreshLikeIdentity);
+    window.addEventListener("storage", refreshLikeIdentity);
+    return () => {
+      window.removeEventListener(CLIENT_LIKE_IDENTITY_CHANGED_EVENT, refreshLikeIdentity);
+      window.removeEventListener(AUTH_SESSION_SYNCED_EVENT, refreshLikeIdentity);
+      window.removeEventListener("storage", refreshLikeIdentity);
+    };
+  }, [pathname]);
 
   const handleSignOut = async () => {
     setSigningOut(true);
@@ -114,6 +132,11 @@ export function PublisherAuthBar() {
               <span className="font-mono">@{session.user.login}</span>
             </span>
 
+            <Link href="/?liked=1" className="tb-action text-xs">
+              <Heart size={14} className="text-rose-500" aria-hidden="true" />
+              {copy.auth.likedPlugins}
+            </Link>
+
             <Link
               href="/dashboard"
               className={`tb-action ${pathname === "/dashboard" ? "bg-[var(--tb-soft)] border-[var(--tb-violet)] font-semibold" : ""}`}
@@ -142,6 +165,12 @@ export function PublisherAuthBar() {
           </div>
         ) : (
           <div className="flex flex-wrap items-center gap-2">
+            {hasLikeIdentity && (
+              <Link href="/?liked=1" className="tb-action text-xs">
+                <Heart size={14} className="text-rose-500" aria-hidden="true" />
+                {copy.auth.likedPlugins}
+              </Link>
+            )}
             <button
               ref={nominateButtonRef}
               type="button"

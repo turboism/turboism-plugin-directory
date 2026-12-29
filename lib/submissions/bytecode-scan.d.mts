@@ -56,4 +56,9 @@ export function scanJarBytecode(
   declaredPermissions?: readonly DeclaredPermissionInput[],
 ): BytecodeAuditReport;
 
+export function scanJarBytecodeAsync(
+  jarPathOrBytes: string | Buffer | Uint8Array | Record<string, unknown>,
+  declaredPermissions?: readonly DeclaredPermissionInput[],
+): Promise<BytecodeAuditReport>;
+
 export function formatBytecodeAuditMarkdown(report: BytecodeAuditReport): string;

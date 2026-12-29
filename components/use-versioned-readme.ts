@@ -1,7 +1,7 @@
 "use client";
 
 import { useVersionedDoc } from "@/components/use-versioned-doc";
-import { README_LOCALE_FILES } from "@/lib/versioned-readme-loader.mjs";
+import { README_LOCALE_FILES } from "@/lib/versioned-doc-loader.mjs";
 
 export type VersionedReadmeStatus = "idle" | "loading" | "ready" | "error";
 

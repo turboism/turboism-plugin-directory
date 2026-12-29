@@ -1,5 +1,9 @@
 export type DocLocale = "en" | "zh" | "ja" | "ko";
 
+export declare const CHANGELOG_LOCALE_FILES: Record<DocLocale, string>;
+
+export declare const README_LOCALE_FILES: Record<DocLocale, string>;
+
 export declare function docLocaleOf(catalogLocale: string): DocLocale;
 
 export declare function buildVersionedDocCacheKey(

@@ -95,6 +95,15 @@ export type DashboardCopy = {
   unrepliedReviewsBadge: string;
   unrepliedReviewsJumpTitle: string;
   viewReviewsJumpTitle: string;
+  unrepliedFilterHint: string;
+  unrepliedFilterActiveLabel: string;
+  unrepliedFilterClearButton: string;
+  unrepliedFilterEmptyNotice: string;
+  summaryHiddenUnrepliedHint: string;
+  hiddenPluginUnrepliedHint: string;
+  statsDegradedAllNotice: string;
+  statsDegradedMetricsNotice: string;
+  statsDegradedReviewsNotice: string;
   metadataEditor: MetadataEditorCopy;
 };
 
@@ -165,6 +174,19 @@ const dashboardCopy: Record<Language, DashboardCopy> = {
     unrepliedReviewsBadge: "미답변 {count}건",
     unrepliedReviewsJumpTitle: "{name}의 미답변 리뷰 {count}건 확인 및 답변하기",
     viewReviewsJumpTitle: "{name} 리뷰 보기",
+    unrepliedFilterHint: "클릭하여 미답변 리뷰가 있는 플러그인만 보기",
+    unrepliedFilterActiveLabel: "미답변 리뷰가 있는 플러그인만 표시 중",
+    unrepliedFilterClearButton: "필터 해제",
+    unrepliedFilterEmptyNotice: "공개 플러그인 중 미답변 리뷰가 있는 항목이 없습니다.",
+    summaryHiddenUnrepliedHint: "숨김 플러그인에 미답변 {count}건 포함",
+    hiddenPluginUnrepliedHint:
+      "숨김 상태의 플러그인입니다. 다시 표시하면 공개 리뷰 페이지에서 답변할 수 있습니다.",
+    statsDegradedAllNotice:
+      "다운로드·평점 및 리뷰 통계 서비스를 일시적으로 불러올 수 없습니다. 일부 지표가 제한되지만 플러그인 관리는 정상적으로 이용할 수 있습니다.",
+    statsDegradedMetricsNotice:
+      "다운로드·좋아요·평점 통계 서비스를 일시적으로 불러올 수 없습니다. 플러그인 관리 기능은 정상적으로 이용할 수 있습니다.",
+    statsDegradedReviewsNotice:
+      "미답변 리뷰 집계 서비스를 일시적으로 불러올 수 없습니다. 플러그인 관리 기능은 정상적으로 이용할 수 있습니다.",
     metadataEditor: {
       requiredIndicator: "필수",
       authorLabel: "표시 작성자 / 스튜디오 이름",
@@ -278,6 +300,19 @@ const dashboardCopy: Record<Language, DashboardCopy> = {
     unrepliedReviewsBadge: "{count} unreplied",
     unrepliedReviewsJumpTitle: "View and reply to {count} unreplied reviews for {name}",
     viewReviewsJumpTitle: "View reviews for {name}",
+    unrepliedFilterHint: "Click to filter plugins with unreplied reviews",
+    unrepliedFilterActiveLabel: "Showing plugins with unreplied reviews",
+    unrepliedFilterClearButton: "Clear filter",
+    unrepliedFilterEmptyNotice: "No visible plugins currently have unreplied reviews.",
+    summaryHiddenUnrepliedHint: "+{count} in hidden plugins",
+    hiddenPluginUnrepliedHint:
+      "Hidden plugin. Make it visible again to reply on its public reviews page.",
+    statsDegradedAllNotice:
+      "Metrics and review statistics are temporarily unavailable. Some counts cannot be displayed right now, but plugin management remains available.",
+    statsDegradedMetricsNotice:
+      "Download, like, and rating metrics are temporarily unavailable. Plugin management remains available.",
+    statsDegradedReviewsNotice:
+      "Unreplied review statistics are temporarily unavailable. Plugin management remains available.",
     metadataEditor: {
       requiredIndicator: "Required",
       authorLabel: "Display author / studio name",
@@ -388,6 +423,16 @@ const dashboardCopy: Record<Language, DashboardCopy> = {
     unrepliedReviewsBadge: "{count} 条待回复",
     unrepliedReviewsJumpTitle: "前往查看并回复 {name} 的 {count} 条未回复评论",
     viewReviewsJumpTitle: "查看 {name} 的用户评价",
+    unrepliedFilterHint: "点击筛选有待回复评论的插件",
+    unrepliedFilterActiveLabel: "仅展示有待回复评论的插件",
+    unrepliedFilterClearButton: "清除筛选",
+    unrepliedFilterEmptyNotice: "当前没有存在待回复评论的公开插件。",
+    summaryHiddenUnrepliedHint: "另有 {count} 条位于已隐藏插件",
+    hiddenPluginUnrepliedHint: "插件已隐藏，恢复公开显示后可前往评价区回复。",
+    statsDegradedAllNotice:
+      "指标与评论统计服务暂时不可用，部分数据暂无法展示，但您仍可正常管理插件可见性、编辑信息或提交新版本。",
+    statsDegradedMetricsNotice: "下载量、点赞数与评分统计服务暂时不可用，但不影响您正常管理插件。",
+    statsDegradedReviewsNotice: "待回复评论统计服务暂时不可用，但不影响您正常管理插件。",
     metadataEditor: {
       requiredIndicator: "必填",
       authorLabel: "展示作者 / 工作室名称",
@@ -498,6 +543,19 @@ const dashboardCopy: Record<Language, DashboardCopy> = {
     unrepliedReviewsBadge: "{count} 件未返信",
     unrepliedReviewsJumpTitle: "{name} の未返信レビュー {count} 件を確認して返信する",
     viewReviewsJumpTitle: "{name} のレビューを見る",
+    unrepliedFilterHint: "クリックして未返信レビューがあるプラグインのみ表示",
+    unrepliedFilterActiveLabel: "未返信レビューがあるプラグインのみ表示中",
+    unrepliedFilterClearButton: "フィルターを解除",
+    unrepliedFilterEmptyNotice: "未返信レビューがある公開プラグインはありません。",
+    summaryHiddenUnrepliedHint: "非表示プラグインに未返信 {count} 件",
+    hiddenPluginUnrepliedHint:
+      "非表示のプラグインです。再表示すると公開レビューページから返信できます。",
+    statsDegradedAllNotice:
+      "統計およびレビュー集計サービスが一時的に利用できません。一部の数値は表示できませんが、プラグイン管理機能は引き続き利用できます。",
+    statsDegradedMetricsNotice:
+      "ダウンロード・いいね・評価の統計が一時的に利用できません。プラグイン管理機能は引き続き利用できます。",
+    statsDegradedReviewsNotice:
+      "未返信レビューの集計が一時的に利用できません。プラグイン管理機能は引き続き利用できます。",
     metadataEditor: {
       requiredIndicator: "必須",
       authorLabel: "表示作成者 / スタジオ名",

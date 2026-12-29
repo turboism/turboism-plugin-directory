@@ -1685,3 +1685,186 @@ test("loadPluginReviewStatsMap aggregates visible review counts, unreplied count
     },
   });
 });
+
+test("handleGetPluginReviews and loadPluginReviewsPage support unreplied=true/false filtering, SQL join count, validation, and anonymous caching", async () => {
+  resetMemoryMetricsForTest();
+  resetMemoryReviewsForTest();
+
+  const pluginId = "com.example.unreplied-filter";
+  const env = {
+    AUTH_SESSION_SECRET: TEST_SESSION_SECRET,
+    PUBLIC_APP_ORIGIN: TEST_PUBLIC_ORIGIN,
+  };
+
+  const r1 = await upsertPluginReview({
+    pluginId,
+    authorKey: "u:github:201",
+    authorGithubId: 201,
+    authorLogin: "alice",
+    rating: 5,
+    body: "Replied review",
+    pluginVersion: "1.0.0",
+    env,
+  });
+  const r2 = await upsertPluginReview({
+    pluginId,
+    authorKey: "u:github:202",
+    authorGithubId: 202,
+    authorLogin: "bob",
+    rating: 3,
+    body: "Unreplied review 1",
+    pluginVersion: "1.0.0",
+    env,
+  });
+  const r3 = await upsertPluginReview({
+    pluginId,
+    authorKey: "u:github:203",
+    authorGithubId: 203,
+    authorLogin: "carol",
+    rating: 2,
+    body: "Unreplied review 2",
+    pluginVersion: "1.1.0",
+    env,
+  });
+  await upsertPluginReviewReply({
+    pluginId,
+    reviewId: r1.review.reviewId,
+    authorGithubId: 9001,
+    authorLogin: "maintainer",
+    body: "Thanks Alice!",
+    env,
+  });
+
+  // unreplied=true returns only reviews where reply === null and accurate pagination.totalItems
+  const unrepliedRes = await handleGetPluginReviews(
+    makeRequest(`${TEST_PUBLIC_ORIGIN}/api/v2/reviews?pluginId=${pluginId}&unreplied=true`),
+    { env },
+  );
+  assert.equal(unrepliedRes.status, 200);
+  assert.equal(
+    unrepliedRes.headers.get("cache-control"),
+    "public, s-maxage=30, stale-while-revalidate=60",
+  );
+  assert.equal(unrepliedRes.headers.get("vary"), "Cookie");
+  const unrepliedJson = await unrepliedRes.json();
+  assert.equal(unrepliedJson.filters.unreplied, true);
+  assert.equal(unrepliedJson.pagination.totalItems, 2);
+  assert.equal(unrepliedJson.reviews.length, 2);
+  assert.ok(unrepliedJson.reviews.every((item) => item.reply === null));
+  assert.deepEqual(
+    unrepliedJson.reviews.map((item) => item.reviewId).sort(),
+    [r2.review.reviewId, r3.review.reviewId].sort(),
+  );
+  assert.equal(unrepliedJson.viewer.authenticated, false);
+  assert.equal(unrepliedJson.viewer.canReply, false);
+  assert.equal(unrepliedJson.viewer.ownReview, null);
+
+  // unreplied=false returns all 3 reviews with filters.unreplied: false
+  const allRes = await handleGetPluginReviews(
+    makeRequest(`${TEST_PUBLIC_ORIGIN}/api/v2/reviews?pluginId=${pluginId}&unreplied=false`),
+    { env },
+  );
+  assert.equal(allRes.status, 200);
+  const allJson = await allRes.json();
+  assert.equal(allJson.filters.unreplied, false);
+  assert.equal(allJson.pagination.totalItems, 3);
+  assert.equal(allJson.reviews.length, 3);
+
+  // Invalid unreplied value returns 400 invalid_unreplied_filter
+  const badRes = await handleGetPluginReviews(
+    makeRequest(`${TEST_PUBLIC_ORIGIN}/api/v2/reviews?pluginId=${pluginId}&unreplied=yes`),
+    { env },
+  );
+  assert.equal(badRes.status, 400);
+  const badJson = await badRes.json();
+  assert.equal(badJson.error.code, "invalid_unreplied_filter");
+
+  // SQL path uses LEFT JOIN plugin_review_replies and rr.review_id IS NULL in both COUNT(*) and SELECT
+  resetNeonSnapshotCacheForTest();
+  const sqlCalls = [];
+  const mockSql = {
+    async query(statement, params = []) {
+      sqlCalls.push({ statement: String(statement), params });
+      if (statement.includes("COUNT(*)::bigint AS total")) {
+        return [{ total: "1" }];
+      }
+      if (statement.includes("GROUP BY rating")) {
+        return [{ rating: 4, count: "2" }];
+      }
+      if (statement.includes("SELECT DISTINCT plugin_version")) {
+        return [{ plugin_version: "1.0.0" }];
+      }
+      if (statement.includes("SELECT DISTINCT cubism_version")) {
+        return [];
+      }
+      if (statement.includes("ORDER BY")) {
+        return [
+          {
+            review_id: "rev_sql_unreplied",
+            plugin_id: pluginId,
+            author_provider: "github",
+            author_login: "bob",
+            author_name: "Bob",
+            author_avatar_url: "",
+            rating: 4,
+            body: "Pending reply",
+            plugin_version: "1.0.0",
+            cubism_version: null,
+            created_at: "2026-12-01T00:00:00.000Z",
+            updated_at: "2026-12-01T00:00:00.000Z",
+            reply_author_github_id: null,
+          },
+        ];
+      }
+      return [];
+    },
+  };
+  const sqlPage = await loadPluginReviewsPage({
+    pluginId,
+    unreplied: true,
+    env: { DATABASE_URL: "postgres://user:pass@ep-unreplied-sql.neon.tech/neondb" },
+    sqlImpl: mockSql,
+  });
+  assert.equal(sqlPage.pagination.totalItems, 1);
+  assert.equal(sqlPage.reviews.length, 1);
+  assert.equal(sqlPage.reviews[0].reply, null);
+
+  const countCall = sqlCalls.find((c) => c.statement.includes("COUNT(*)::bigint AS total"));
+  assert.ok(countCall, "Expected COUNT(*) query when unreplied=true");
+  assert.match(
+    countCall.statement,
+    /LEFT JOIN plugin_review_replies rr ON rr\.review_id = r\.review_id/,
+  );
+  assert.match(countCall.statement, /rr\.review_id IS NULL/);
+
+  const pageCall = sqlCalls.find((c) => c.statement.includes("ORDER BY"));
+  assert.ok(pageCall, "Expected paginated SELECT query when unreplied=true");
+  assert.match(pageCall.statement, /rr\.review_id IS NULL/);
+});
+
+test("PluginReviewsSection and i18n implement unreplied filter toggle, URL sync, empty reset, and 4-locale keys", () => {
+  const section = readFileSync(
+    path.join(REPO_ROOT, "components/plugin-reviews-section.tsx"),
+    "utf8",
+  );
+  const reviewsClient = readFileSync(path.join(REPO_ROOT, "lib/reviews/client.ts"), "utf8");
+  const reviewsI18n = readFileSync(path.join(REPO_ROOT, "lib/i18n/plugin-reviews.ts"), "utf8");
+
+  assert.match(section, /useSearchParams/);
+  assert.match(section, /searchParams\.get\("unreplied"\) === "true"/);
+  assert.match(section, /window\.history\.replaceState/);
+  assert.match(section, /aria-pressed=\{unrepliedOnly\}/);
+  assert.match(section, /reviewsCopy\.filterUnrepliedOnly/);
+  assert.match(section, /reviewsCopy\.noUnrepliedReviews/);
+  assert.match(section, /unreplied:\s*unrepliedOnly/);
+  assert.match(reviewsClient, /if \(params\.unreplied\) search\.set\("unreplied", "true"\);/);
+
+  for (const key of ["filterUnrepliedOnly", "noUnrepliedReviews"]) {
+    const matches = reviewsI18n.match(new RegExp(`\\b${key}:`, "g")) ?? [];
+    assert.equal(
+      matches.length,
+      5,
+      `Expected ${key} in PluginReviewsCopy interface plus all 4 locales (en, zh, ja, ko), found ${matches.length}`,
+    );
+  }
+});

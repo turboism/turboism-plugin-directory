@@ -4338,6 +4338,7 @@ test("handleSubmissionsMine aggregates author-scoped metrics, weighted rating, a
     totalRatingCount: 3,
     weightedRatingAverage: 4,
     totalUnrepliedReviewCount: 2,
+    hiddenUnrepliedReviewCount: 0,
     metricsAvailable: true,
     reviewStatsAvailable: true,
   });
@@ -4408,7 +4409,116 @@ test("handleSubmissionsMine degrades gracefully when metrics and review stats SQ
     totalRatingCount: 0,
     weightedRatingAverage: null,
     totalUnrepliedReviewCount: 0,
+    hiddenUnrepliedReviewCount: 0,
     metricsAvailable: false,
     reviewStatsAvailable: false,
   });
+});
+
+test("handleSubmissionsMine separates visible totalUnrepliedReviewCount from hiddenUnrepliedReviewCount", async () => {
+  resetMemoryMetricsForTest();
+  resetMemoryReviewsForTest();
+
+  const sessionToken = sealSession(TEST_USER, TEST_SESSION_SECRET);
+  const env = {
+    NODE_ENV: "production",
+    PUBLIC_APP_ORIGIN: PUBLIC_ORIGIN,
+    AUTH_SESSION_SECRET: TEST_SESSION_SECRET,
+  };
+  const visiblePlugin = "com.acme.visible-unreplied";
+  const hiddenPlugin = "com.acme.hidden-unreplied";
+
+  const catalog = makeV2Catalog({
+    plugins: [
+      makeV2Plugin({
+        id: visiblePlugin,
+        slug: "visible-unreplied",
+        name: "Visible Plugin",
+        trust: "reviewed-third-party",
+        releases: [makeV2Release({ version: "1.0.0" })],
+      }),
+      makeV2Plugin({
+        id: hiddenPlugin,
+        slug: "hidden-unreplied",
+        name: "Hidden Plugin",
+        trust: "reviewed-third-party",
+        releases: [makeV2Release({ version: "1.0.0" })],
+      }),
+    ],
+  });
+  const ownership = {
+    format: OWNERSHIP_FORMAT,
+    schemaVersion: OWNERSHIP_SCHEMA_VERSION,
+    claims: {
+      [visiblePlugin]: {
+        slug: "visible-unreplied",
+        ownerGithubId: TEST_USER.githubId,
+        ownerLogin: TEST_USER.login,
+        repoId: TEST_REPO_ID,
+        repository: TEST_REPO_URL,
+        claimedAt: TEST_PUBLISHED_AT,
+        hidden: false,
+      },
+      [hiddenPlugin]: {
+        slug: "hidden-unreplied",
+        ownerGithubId: TEST_USER.githubId,
+        ownerLogin: TEST_USER.login,
+        repoId: TEST_REPO_ID + 1,
+        repository: "https://github.com/alice/hidden-unreplied",
+        claimedAt: TEST_PUBLISHED_AT,
+        hidden: true,
+      },
+    },
+  };
+
+  await upsertPluginReview({
+    pluginId: visiblePlugin,
+    authorKey: "u:github:601",
+    authorGithubId: 601,
+    authorLogin: "u601",
+    rating: 5,
+    body: "Visible pending",
+    pluginVersion: "1.0.0",
+    env,
+  });
+  await upsertPluginReview({
+    pluginId: hiddenPlugin,
+    authorKey: "u:github:602",
+    authorGithubId: 602,
+    authorLogin: "u602",
+    rating: 4,
+    body: "Hidden pending 1",
+    pluginVersion: "1.0.0",
+    env,
+  });
+  await upsertPluginReview({
+    pluginId: hiddenPlugin,
+    authorKey: "u:github:603",
+    authorGithubId: 603,
+    authorLogin: "u603",
+    rating: 3,
+    body: "Hidden pending 2",
+    pluginVersion: "1.0.0",
+    env,
+  });
+
+  const res = await handleSubmissionsMine(
+    new Request(`${PUBLIC_ORIGIN}/plugins/api/submissions/mine`, {
+      headers: { cookie: `${SESSION_COOKIE_NAME}=${sessionToken}` },
+    }),
+    { env, catalog, ownership },
+  );
+  assert.equal(res.status, 200);
+  const json = await res.json();
+
+  const visibleEntry = json.catalogedPlugins.find((p) => p.pluginId === visiblePlugin);
+  const hiddenEntry = json.catalogedPlugins.find((p) => p.pluginId === hiddenPlugin);
+  assert.equal(visibleEntry.hidden, false);
+  assert.equal(visibleEntry.unrepliedReviewCount, 1);
+  assert.equal(hiddenEntry.hidden, true);
+  assert.equal(hiddenEntry.unrepliedReviewCount, 2);
+
+  assert.equal(json.summary.totalUnrepliedReviewCount, 1);
+  assert.equal(json.summary.hiddenUnrepliedReviewCount, 2);
+  assert.equal(json.summary.reviewStatsAvailable, true);
 });

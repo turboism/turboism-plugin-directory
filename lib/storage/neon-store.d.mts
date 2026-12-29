@@ -252,6 +252,7 @@ export function loadPluginReviewsPage(params: {
   rating?: number | null;
   pluginVersion?: string | null;
   cubismVersion?: string | null;
+  unreplied?: boolean;
   viewerAuthorKey?: string | null;
   env?: Record<string, string | undefined>;
   sqlImpl?: NeonStoreOptions["sqlImpl"];

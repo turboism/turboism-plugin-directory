@@ -8,7 +8,9 @@ export interface PluginReviewsCopy {
   reviewsCount: string;
   noReviewsYet: string;
   noFilteredReviews: string;
+  noUnrepliedReviews: string;
   clearFilters: string;
+  filterUnrepliedOnly: string;
   starRowLabel: string;
   filterByStarHint: string;
   sortLabel: string;
@@ -101,7 +103,9 @@ const PLUGIN_REVIEWS_COPY: Record<Language, PluginReviewsCopy> = {
     reviewsCount: "{count} reviews",
     noReviewsYet: "No reviews yet. Be the first to share your experience with this plugin.",
     noFilteredReviews: "No reviews match the selected filters.",
+    noUnrepliedReviews: "All reviews have been replied to.",
     clearFilters: "Clear filters",
+    filterUnrepliedOnly: "Unreplied only",
     starRowLabel: "{star} stars",
     filterByStarHint: "Filter by {star}-star reviews",
     sortLabel: "Sort reviews",
@@ -200,7 +204,9 @@ const PLUGIN_REVIEWS_COPY: Record<Language, PluginReviewsCopy> = {
     reviewsCount: "{count} 条评价",
     noReviewsYet: "暂无评价，欢迎成为第一位分享该插件实测体验的创作者。",
     noFilteredReviews: "没有符合当前筛选条件的评价。",
+    noUnrepliedReviews: "当前所有评价均已回复。",
     clearFilters: "清除筛选",
+    filterUnrepliedOnly: "仅看未回复",
     starRowLabel: "{star} 星",
     filterByStarHint: "仅查看 {star} 星评价",
     sortLabel: "评价排序",
@@ -293,7 +299,9 @@ const PLUGIN_REVIEWS_COPY: Record<Language, PluginReviewsCopy> = {
     reviewsCount: "{count} 件のレビュー",
     noReviewsYet: "まだレビューはありません。最初のレビューを投稿しましょう。",
     noFilteredReviews: "条件に一致するレビューがありません。",
+    noUnrepliedReviews: "すべてのレビューに返信済みです。",
     clearFilters: "フィルターを解除",
+    filterUnrepliedOnly: "未返信のみ",
     starRowLabel: "星 {star}",
     filterByStarHint: "星 {star} のレビューで絞り込む",
     sortLabel: "並び替え",
@@ -391,7 +399,9 @@ const PLUGIN_REVIEWS_COPY: Record<Language, PluginReviewsCopy> = {
     reviewsCount: "리뷰 {count}개",
     noReviewsYet: "아직 리뷰가 없습니다. 첫 번째 사용 후기를 남겨 보세요.",
     noFilteredReviews: "선택한 필터와 일치하는 리뷰가 없습니다.",
+    noUnrepliedReviews: "모든 리뷰에 답변이 완료되었습니다.",
     clearFilters: "필터 초기화",
+    filterUnrepliedOnly: "미답변만 보기",
     starRowLabel: "별 {star}개",
     filterByStarHint: "별 {star}개 리뷰만 보기",
     sortLabel: "리뷰 정렬",

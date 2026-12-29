@@ -3,12 +3,14 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  AlertTriangle,
   ArrowDown,
   ArrowLeft,
   ArrowUpRight,
   CheckCircle2,
   Eye,
   EyeOff,
+  Filter,
   FolderGit2,
   GitPullRequest,
   Heart,
@@ -85,16 +87,36 @@ function extractTargetVersion(title: string): string | null {
   return match ? match[1] : null;
 }
 
-function resolveDashboardSummary(data: SubmissionsMineResponse | null): AuthorDashboardSummary {
-  if (data?.summary) {
-    return data.summary;
+function computeUnrepliedBreakdown(plugins: AuthorCatalogedPlugin[]): {
+  visibleUnreplied: number;
+  hiddenUnreplied: number;
+} {
+  let visibleUnreplied = 0;
+  let hiddenUnreplied = 0;
+  for (const plugin of plugins) {
+    const count = plugin.unrepliedReviewCount ?? 0;
+    if (plugin.hidden) {
+      hiddenUnreplied += count;
+    } else {
+      visibleUnreplied += count;
+    }
   }
+  return { visibleUnreplied, hiddenUnreplied };
+}
+
+function resolveDashboardSummary(data: SubmissionsMineResponse | null): AuthorDashboardSummary {
   const plugins = data?.catalogedPlugins ?? [];
+  const { visibleUnreplied, hiddenUnreplied } = computeUnrepliedBreakdown(plugins);
+  if (data?.summary) {
+    return {
+      ...data.summary,
+      hiddenUnrepliedReviewCount: data.summary.hiddenUnrepliedReviewCount ?? hiddenUnreplied,
+    };
+  }
   let totalDownloads = 0;
   let totalLikes = 0;
   let totalRatingCount = 0;
   let weightedSum = 0;
-  let totalUnrepliedReviewCount = 0;
   for (const plugin of plugins) {
     totalDownloads += plugin.downloads ?? 0;
     totalLikes += plugin.likes ?? 0;
@@ -103,7 +125,6 @@ function resolveDashboardSummary(data: SubmissionsMineResponse | null): AuthorDa
     if (count > 0 && typeof plugin.ratingAverage === "number") {
       weightedSum += plugin.ratingAverage * count;
     }
-    totalUnrepliedReviewCount += plugin.unrepliedReviewCount ?? 0;
   }
   return {
     totalDownloads,
@@ -111,7 +132,8 @@ function resolveDashboardSummary(data: SubmissionsMineResponse | null): AuthorDa
     totalRatingCount,
     weightedRatingAverage:
       totalRatingCount > 0 ? Math.round((weightedSum / totalRatingCount) * 100) / 100 : null,
-    totalUnrepliedReviewCount,
+    totalUnrepliedReviewCount: visibleUnreplied,
+    hiddenUnrepliedReviewCount: hiddenUnreplied,
     metricsAvailable: true,
     reviewStatsAvailable: true,
   };
@@ -135,6 +157,7 @@ export function PublisherDashboard() {
   const [visibilityNotice, setVisibilityNotice] = useState<VisibilityNoticeState | null>(null);
   const [confirmHidePlugin, setConfirmHidePlugin] = useState<AuthorCatalogedPlugin | null>(null);
   const [editingPlugin, setEditingPlugin] = useState<AuthorCatalogedPlugin | null>(null);
+  const [unrepliedOnlyFilter, setUnrepliedOnlyFilter] = useState(false);
   const hideTriggerRef = useRef<HTMLButtonElement | null>(null);
   const editTriggerRef = useRef<HTMLButtonElement | null>(null);
   const noticeTriggerRef = useRef<HTMLElement | null>(null);
@@ -212,11 +235,20 @@ export function PublisherDashboard() {
         const payload = (await response.json()) as PluginVisibilityUpdateResponse;
         setData((prev) => {
           if (!prev) return prev;
+          const nextPlugins = prev.catalogedPlugins.map((entry) =>
+            entry.pluginId === plugin.pluginId ? { ...entry, hidden: payload.hidden } : entry,
+          );
+          const { visibleUnreplied, hiddenUnreplied } = computeUnrepliedBreakdown(nextPlugins);
           return {
             ...prev,
-            catalogedPlugins: prev.catalogedPlugins.map((entry) =>
-              entry.pluginId === plugin.pluginId ? { ...entry, hidden: payload.hidden } : entry,
-            ),
+            catalogedPlugins: nextPlugins,
+            summary: prev.summary
+              ? {
+                  ...prev.summary,
+                  totalUnrepliedReviewCount: visibleUnreplied,
+                  hiddenUnrepliedReviewCount: hiddenUnreplied,
+                }
+              : prev.summary,
           };
         });
         const baseMessage = payload.hidden
@@ -299,6 +331,19 @@ export function PublisherDashboard() {
   const dashboardSummary = resolveDashboardSummary(activeData);
   const metricsAvailable = dashboardSummary.metricsAvailable !== false;
   const reviewStatsAvailable = dashboardSummary.reviewStatsAvailable !== false;
+  const hiddenUnrepliedCount = dashboardSummary.hiddenUnrepliedReviewCount ?? 0;
+  const isUnrepliedFilterActive = unrepliedOnlyFilter && reviewStatsAvailable;
+  const displayedPlugins = isUnrepliedFilterActive
+    ? catalogedPlugins.filter((plugin) => !plugin.hidden && (plugin.unrepliedReviewCount ?? 0) > 0)
+    : catalogedPlugins;
+  const statsDegradedMessage =
+    !metricsAvailable && !reviewStatsAvailable
+      ? dashboardCopy.statsDegradedAllNotice
+      : !metricsAvailable
+        ? dashboardCopy.statsDegradedMetricsNotice
+        : !reviewStatsAvailable
+          ? dashboardCopy.statsDegradedReviewsNotice
+          : null;
   const isConfirmingHide =
     confirmHidePlugin !== null && togglingPluginId === confirmHidePlugin.pluginId;
 
@@ -357,14 +402,81 @@ export function PublisherDashboard() {
           cardClassName="max-w-3xl"
         />
       ) : !activeData && !error ? (
-        <StatusBanner
-          tone="loading"
-          layout="custom"
-          className="rounded-2xl border border-[var(--tb-border)] bg-white p-8 flex items-center gap-3 text-sm text-[var(--tb-muted)]"
+        <div
+          role="status"
+          aria-busy="true"
+          aria-label={dashboardCopy.loadingDashboard}
+          className="space-y-6"
         >
-          <Loader2 size={18} className="animate-spin text-[var(--tb-violet)]" />
-          {dashboardCopy.loadingDashboard}
-        </StatusBanner>
+          <span className="sr-only">{dashboardCopy.loadingDashboard}</span>
+          <div aria-hidden="true" className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+            {[0, 1, 2, 3].map((idx) => (
+              <div
+                key={idx}
+                className="rounded-2xl border border-[var(--tb-border)] bg-white px-4 py-3.5 sm:px-5 sm:py-4 shadow-sm animate-pulse"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="h-3.5 w-24 rounded bg-[var(--tb-soft)]" />
+                  <div className="h-3.5 w-3.5 rounded-full bg-[var(--tb-soft)]" />
+                </div>
+                <div className="mt-2.5 h-7 w-20 rounded bg-[var(--tb-soft)]" />
+              </div>
+            ))}
+          </div>
+
+          <div aria-hidden="true" className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            <div className="lg:col-span-5 rounded-2xl border border-[var(--tb-border)] bg-white p-6 shadow-sm space-y-5 animate-pulse">
+              <div className="flex items-center justify-between gap-3 pb-3 border-b border-[var(--tb-border)]">
+                <div className="h-5 w-32 rounded bg-[var(--tb-soft)]" />
+                <div className="h-5 w-8 rounded-full bg-[var(--tb-soft)]" />
+              </div>
+              <div className="space-y-4">
+                {[0, 1, 2].map((idx) => (
+                  <div key={idx} className="space-y-2 py-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="h-4 w-28 rounded-full bg-[var(--tb-soft)]" />
+                      <div className="h-6 w-20 rounded-full bg-[var(--tb-soft)]" />
+                    </div>
+                    <div className="h-4 w-3/4 rounded bg-[var(--tb-soft)]" />
+                    <div className="h-3 w-24 rounded bg-[var(--tb-soft)]" />
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="lg:col-span-7 rounded-2xl border border-[var(--tb-border)] bg-white p-6 shadow-sm space-y-5 animate-pulse">
+              <div className="flex items-center justify-between gap-3 pb-3 border-b border-[var(--tb-border)]">
+                <div className="h-5 w-36 rounded bg-[var(--tb-soft)]" />
+                <div className="h-5 w-8 rounded-full bg-[var(--tb-soft)]" />
+              </div>
+              <div className="space-y-3">
+                {[0, 1].map((idx) => (
+                  <div
+                    key={idx}
+                    className="rounded-2xl border border-[var(--tb-border)] bg-[var(--tb-paper)] p-4 sm:p-5 space-y-3.5"
+                  >
+                    <div className="flex flex-wrap items-center gap-2">
+                      <div className="h-5 w-40 rounded bg-[var(--tb-soft)]" />
+                      <div className="h-5 w-20 rounded-full bg-[var(--tb-soft)]" />
+                      <div className="h-5 w-14 rounded-full bg-[var(--tb-soft)]" />
+                    </div>
+                    <div className="h-3.5 w-2/3 rounded bg-[var(--tb-soft)]" />
+                    <div className="flex flex-wrap gap-2">
+                      <div className="h-5 w-16 rounded-full bg-[var(--tb-soft)]" />
+                      <div className="h-5 w-14 rounded-full bg-[var(--tb-soft)]" />
+                      <div className="h-5 w-24 rounded-full bg-[var(--tb-soft)]" />
+                    </div>
+                    <div className="flex flex-wrap gap-2 pt-3 border-t border-[var(--tb-border)]">
+                      <div className="h-7 w-28 rounded-full bg-[var(--tb-soft)]" />
+                      <div className="h-7 w-24 rounded-full bg-[var(--tb-soft)]" />
+                      <div className="h-7 w-24 rounded-full bg-[var(--tb-soft)]" />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
       ) : (
         <div className="space-y-6">
           {error && (
@@ -425,6 +537,22 @@ export function PublisherDashboard() {
             </StatusBanner>
           )}
 
+          {activeData && statsDegradedMessage && (
+            <StatusBanner
+              tone="warning"
+              className="text-xs sm:text-sm leading-relaxed text-amber-950"
+            >
+              <div className="flex items-start gap-2.5">
+                <AlertTriangle
+                  size={16}
+                  className="mt-0.5 shrink-0 text-amber-700"
+                  aria-hidden="true"
+                />
+                <span>{statsDegradedMessage}</span>
+              </div>
+            </StatusBanner>
+          )}
+
           {activeData && (
             <section
               aria-label={dashboardCopy.metricsSummaryHeading}
@@ -439,9 +567,18 @@ export function PublisherDashboard() {
                     aria-hidden="true"
                   />
                 </div>
-                <p className="mt-1.5 font-mono text-xl sm:text-2xl font-bold text-[var(--tb-ink)]">
-                  {metricsAvailable ? formatMetricCount(dashboardSummary.totalDownloads) : "—"}
-                </p>
+                {metricsAvailable ? (
+                  <p className="mt-1.5 font-mono text-xl sm:text-2xl font-bold text-[var(--tb-ink)]">
+                    {formatMetricCount(dashboardSummary.totalDownloads)}
+                  </p>
+                ) : (
+                  <p
+                    title={statsDegradedMessage ?? dashboardCopy.metricUnavailablePlaceholder}
+                    className="mt-1.5 text-sm font-semibold text-[var(--tb-muted)]"
+                  >
+                    {dashboardCopy.metricUnavailablePlaceholder}
+                  </p>
+                )}
               </div>
 
               <div className="rounded-2xl border border-[var(--tb-border)] bg-white px-4 py-3.5 sm:px-5 sm:py-4 shadow-sm">
@@ -449,9 +586,18 @@ export function PublisherDashboard() {
                   <span>{dashboardCopy.summaryTotalLikesLabel}</span>
                   <Heart size={14} className="shrink-0 text-rose-500" aria-hidden="true" />
                 </div>
-                <p className="mt-1.5 font-mono text-xl sm:text-2xl font-bold text-[var(--tb-ink)]">
-                  {metricsAvailable ? formatMetricCount(dashboardSummary.totalLikes) : "—"}
-                </p>
+                {metricsAvailable ? (
+                  <p className="mt-1.5 font-mono text-xl sm:text-2xl font-bold text-[var(--tb-ink)]">
+                    {formatMetricCount(dashboardSummary.totalLikes)}
+                  </p>
+                ) : (
+                  <p
+                    title={statsDegradedMessage ?? dashboardCopy.metricUnavailablePlaceholder}
+                    className="mt-1.5 text-sm font-semibold text-[var(--tb-muted)]"
+                  >
+                    {dashboardCopy.metricUnavailablePlaceholder}
+                  </p>
+                )}
               </div>
 
               <div className="rounded-2xl border border-[var(--tb-border)] bg-white px-4 py-3.5 sm:px-5 sm:py-4 shadow-sm">
@@ -468,8 +614,11 @@ export function PublisherDashboard() {
                   />
                 </div>
                 {!metricsAvailable ? (
-                  <p className="mt-1.5 font-mono text-xl sm:text-2xl font-bold text-[var(--tb-muted)]">
-                    —
+                  <p
+                    title={statsDegradedMessage ?? dashboardCopy.metricUnavailablePlaceholder}
+                    className="mt-1.5 text-sm font-semibold text-[var(--tb-muted)]"
+                  >
+                    {dashboardCopy.metricUnavailablePlaceholder}
                   </p>
                 ) : dashboardSummary.totalRatingCount > 0 &&
                   typeof dashboardSummary.weightedRatingAverage === "number" ? (
@@ -491,19 +640,34 @@ export function PublisherDashboard() {
                 )}
               </div>
 
-              <div
-                className={`rounded-2xl border px-4 py-3.5 sm:px-5 sm:py-4 shadow-sm ${
-                  reviewStatsAvailable && dashboardSummary.totalUnrepliedReviewCount > 0
-                    ? "border-amber-300 bg-amber-50/60"
-                    : "border-[var(--tb-border)] bg-white"
+              <button
+                type="button"
+                onClick={() => setUnrepliedOnlyFilter((prev) => !prev)}
+                disabled={!reviewStatsAvailable}
+                aria-pressed={isUnrepliedFilterActive}
+                title={
+                  reviewStatsAvailable
+                    ? dashboardCopy.unrepliedFilterHint
+                    : (statsDegradedMessage ?? dashboardCopy.metricUnavailablePlaceholder)
+                }
+                className={`tb-focus-ring w-full text-left rounded-2xl border px-4 py-3.5 sm:px-5 sm:py-4 shadow-sm transition-all ${
+                  !reviewStatsAvailable
+                    ? "border-[var(--tb-border)] bg-white opacity-80 cursor-not-allowed"
+                    : isUnrepliedFilterActive
+                      ? "border-[var(--tb-violet)] bg-[var(--tb-soft)] ring-2 ring-[var(--tb-violet)]/30 cursor-pointer"
+                      : dashboardSummary.totalUnrepliedReviewCount > 0
+                        ? "border-amber-300 bg-amber-50/60 hover:border-amber-400 hover:bg-amber-50 cursor-pointer"
+                        : "border-[var(--tb-border)] bg-white hover:border-[var(--tb-violet)] cursor-pointer"
                 }`}
               >
                 <div className="flex items-center justify-between gap-2 text-xs font-medium text-[var(--tb-muted)]">
                   <span
                     className={
-                      reviewStatsAvailable && dashboardSummary.totalUnrepliedReviewCount > 0
-                        ? "text-amber-900"
-                        : undefined
+                      isUnrepliedFilterActive
+                        ? "text-[var(--tb-violet)] font-semibold"
+                        : reviewStatsAvailable && dashboardSummary.totalUnrepliedReviewCount > 0
+                          ? "text-amber-900"
+                          : undefined
                     }
                   >
                     {dashboardCopy.summaryUnrepliedReviewsLabel}
@@ -512,24 +676,42 @@ export function PublisherDashboard() {
                     size={14}
                     aria-hidden="true"
                     className={
-                      reviewStatsAvailable && dashboardSummary.totalUnrepliedReviewCount > 0
-                        ? "shrink-0 text-amber-600"
-                        : "shrink-0 text-[var(--tb-muted)]"
+                      isUnrepliedFilterActive
+                        ? "shrink-0 text-[var(--tb-violet)]"
+                        : reviewStatsAvailable && dashboardSummary.totalUnrepliedReviewCount > 0
+                          ? "shrink-0 text-amber-600"
+                          : "shrink-0 text-[var(--tb-muted)]"
                     }
                   />
                 </div>
-                <p
-                  className={`mt-1.5 font-mono text-xl sm:text-2xl font-bold ${
-                    reviewStatsAvailable && dashboardSummary.totalUnrepliedReviewCount > 0
-                      ? "text-amber-950"
-                      : "text-[var(--tb-ink)]"
-                  }`}
-                >
-                  {reviewStatsAvailable
-                    ? formatMetricCount(dashboardSummary.totalUnrepliedReviewCount)
-                    : "—"}
-                </p>
-              </div>
+                {reviewStatsAvailable ? (
+                  <>
+                    <p
+                      className={`mt-1.5 font-mono text-xl sm:text-2xl font-bold ${
+                        isUnrepliedFilterActive
+                          ? "text-[var(--tb-violet)]"
+                          : dashboardSummary.totalUnrepliedReviewCount > 0
+                            ? "text-amber-950"
+                            : "text-[var(--tb-ink)]"
+                      }`}
+                    >
+                      {formatMetricCount(dashboardSummary.totalUnrepliedReviewCount)}
+                    </p>
+                    {hiddenUnrepliedCount > 0 && (
+                      <p className="mt-1 text-[11px] font-medium text-amber-900/80">
+                        {dashboardCopy.summaryHiddenUnrepliedHint.replace(
+                          "{count}",
+                          formatMetricCount(hiddenUnrepliedCount),
+                        )}
+                      </p>
+                    )}
+                  </>
+                ) : (
+                  <p className="mt-1.5 text-sm font-semibold text-[var(--tb-muted)]">
+                    {dashboardCopy.metricUnavailablePlaceholder}
+                  </p>
+                )}
+              </button>
             </section>
           )}
 
@@ -623,9 +805,28 @@ export function PublisherDashboard() {
                     </h2>
                   </div>
                   <span className="inline-flex items-center rounded-full border border-[var(--tb-border)] bg-[var(--tb-paper)] px-2.5 py-0.5 font-mono text-xs font-semibold text-[var(--tb-muted)]">
-                    {catalogedPlugins.length}
+                    {isUnrepliedFilterActive
+                      ? `${displayedPlugins.length} / ${catalogedPlugins.length}`
+                      : catalogedPlugins.length}
                   </span>
                 </div>
+
+                {isUnrepliedFilterActive && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--tb-border)] bg-[var(--tb-soft)]/70 px-3.5 py-2 text-xs">
+                    <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--tb-violet)]">
+                      <Filter size={13} aria-hidden="true" />
+                      <span>{dashboardCopy.unrepliedFilterActiveLabel}</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setUnrepliedOnlyFilter(false)}
+                      className="tb-focus-ring inline-flex items-center gap-1 rounded-full border border-[var(--tb-border)] bg-white px-2.5 py-1 text-xs font-semibold text-[var(--tb-ink)] hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)] transition-colors cursor-pointer"
+                    >
+                      <X size={12} aria-hidden="true" />
+                      <span>{dashboardCopy.unrepliedFilterClearButton}</span>
+                    </button>
+                  </div>
+                )}
 
                 {activeData && catalogedPlugins.length === 0 ? (
                   <div className="rounded-xl border border-dashed border-[var(--tb-border)] bg-[var(--tb-paper)] p-8 text-center space-y-4">
@@ -640,9 +841,30 @@ export function PublisherDashboard() {
                       {dashboardCopy.submitFirstPluginButton}
                     </Link>
                   </div>
+                ) : displayedPlugins.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-[var(--tb-border)] bg-[var(--tb-paper)] p-8 text-center space-y-3">
+                    <p className="text-sm text-[var(--tb-muted)]">
+                      {dashboardCopy.unrepliedFilterEmptyNotice}
+                    </p>
+                    {hiddenUnrepliedCount > 0 && (
+                      <p className="text-xs font-medium text-amber-900">
+                        {dashboardCopy.summaryHiddenUnrepliedHint.replace(
+                          "{count}",
+                          formatMetricCount(hiddenUnrepliedCount),
+                        )}
+                      </p>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setUnrepliedOnlyFilter(false)}
+                      className="tb-focus-ring inline-flex items-center justify-center rounded-full border border-[var(--tb-border)] bg-white px-4 py-1.5 text-xs font-semibold text-[var(--tb-violet)] hover:border-[var(--tb-violet)] hover:bg-[var(--tb-soft)] transition-colors cursor-pointer"
+                    >
+                      {dashboardCopy.unrepliedFilterClearButton}
+                    </button>
+                  </div>
                 ) : (
                   <div className="flex flex-col gap-3">
-                    {catalogedPlugins.map((plugin) => {
+                    {displayedPlugins.map((plugin) => {
                       const hostRepo = plugin.releaseHostRepository ?? plugin.repository;
                       const ownerRepo = extractRepoFullName(hostRepo);
                       const isDirectHosted =
@@ -660,6 +882,7 @@ export function PublisherDashboard() {
                         activeData?.user?.login,
                       );
                       const reviewsHref = `${publicHref}#plugin-reviews`;
+                      const unrepliedReviewsHref = `${publicHref}?unreplied=true#plugin-reviews`;
                       const pluginDownloads = plugin.downloads ?? 0;
                       const pluginLikes = plugin.likes ?? 0;
                       const pluginRatingCount = plugin.ratingCount ?? 0;
@@ -736,12 +959,21 @@ export function PublisherDashboard() {
 
                             <div className="flex flex-wrap items-center gap-2 pt-0.5">
                               <span
-                                title={dashboardCopy.metricDownloadsLabel}
+                                title={
+                                  metricsAvailable
+                                    ? dashboardCopy.metricDownloadsLabel
+                                    : (statsDegradedMessage ??
+                                      dashboardCopy.metricUnavailablePlaceholder)
+                                }
                                 className="inline-flex items-center gap-1 rounded-full border border-[var(--tb-border)] bg-white px-2.5 py-0.5 font-mono text-[11px] font-semibold text-[var(--tb-muted)]"
                               >
                                 <ArrowDown size={11} aria-hidden="true" />
-                                <span>
-                                  {metricsAvailable ? formatMetricCount(pluginDownloads) : "—"}
+                                <span
+                                  className={metricsAvailable ? undefined : "font-sans font-medium"}
+                                >
+                                  {metricsAvailable
+                                    ? formatMetricCount(pluginDownloads)
+                                    : dashboardCopy.metricUnavailablePlaceholder}
                                 </span>
                                 <span className="sr-only">
                                   {dashboardCopy.metricDownloadsLabel}
@@ -749,12 +981,21 @@ export function PublisherDashboard() {
                               </span>
 
                               <span
-                                title={dashboardCopy.metricLikesLabel}
+                                title={
+                                  metricsAvailable
+                                    ? dashboardCopy.metricLikesLabel
+                                    : (statsDegradedMessage ??
+                                      dashboardCopy.metricUnavailablePlaceholder)
+                                }
                                 className="inline-flex items-center gap-1 rounded-full border border-[var(--tb-border)] bg-white px-2.5 py-0.5 font-mono text-[11px] font-semibold text-[var(--tb-muted)]"
                               >
                                 <Heart size={11} aria-hidden="true" className="text-rose-500" />
-                                <span>
-                                  {metricsAvailable ? formatMetricCount(pluginLikes) : "—"}
+                                <span
+                                  className={metricsAvailable ? undefined : "font-sans font-medium"}
+                                >
+                                  {metricsAvailable
+                                    ? formatMetricCount(pluginLikes)
+                                    : dashboardCopy.metricUnavailablePlaceholder}
                                 </span>
                                 <span className="sr-only">{dashboardCopy.metricLikesLabel}</span>
                               </span>
@@ -762,6 +1003,12 @@ export function PublisherDashboard() {
                               {!isHidden ? (
                                 <Link
                                   href={reviewsHref}
+                                  title={
+                                    metricsAvailable
+                                      ? undefined
+                                      : (statsDegradedMessage ??
+                                        dashboardCopy.metricUnavailablePlaceholder)
+                                  }
                                   aria-label={dashboardCopy.viewReviewsJumpTitle.replace(
                                     "{name}",
                                     plugin.name,
@@ -778,7 +1025,9 @@ export function PublisherDashboard() {
                                     }
                                   />
                                   {!metricsAvailable ? (
-                                    <span className="text-[var(--tb-muted)]">—</span>
+                                    <span className="font-sans font-medium text-[var(--tb-muted)]">
+                                      {dashboardCopy.metricUnavailablePlaceholder}
+                                    </span>
                                   ) : pluginRatingCount > 0 &&
                                     typeof pluginRatingAverage === "number" ? (
                                     <span>
@@ -793,7 +1042,12 @@ export function PublisherDashboard() {
                                 </Link>
                               ) : (
                                 <span
-                                  title={dashboardCopy.metricRatingLabel}
+                                  title={
+                                    metricsAvailable
+                                      ? dashboardCopy.metricRatingLabel
+                                      : (statsDegradedMessage ??
+                                        dashboardCopy.metricUnavailablePlaceholder)
+                                  }
                                   className="inline-flex items-center gap-1 rounded-full border border-[var(--tb-border)] bg-white px-2.5 py-0.5 font-mono text-[11px] font-semibold text-[var(--tb-muted)]"
                                 >
                                   <Star
@@ -806,7 +1060,9 @@ export function PublisherDashboard() {
                                     }
                                   />
                                   {!metricsAvailable ? (
-                                    <span>—</span>
+                                    <span className="font-sans font-medium">
+                                      {dashboardCopy.metricUnavailablePlaceholder}
+                                    </span>
                                   ) : pluginRatingCount > 0 &&
                                     typeof pluginRatingAverage === "number" ? (
                                     <span>
@@ -823,7 +1079,7 @@ export function PublisherDashboard() {
 
                               {!isHidden && reviewStatsAvailable && pluginUnrepliedCount > 0 && (
                                 <Link
-                                  href={reviewsHref}
+                                  href={unrepliedReviewsHref}
                                   aria-label={dashboardCopy.unrepliedReviewsJumpTitle
                                     .replace("{name}", plugin.name)
                                     .replace("{count}", String(pluginUnrepliedCount))}
@@ -838,6 +1094,21 @@ export function PublisherDashboard() {
                                   </span>
                                   <ArrowUpRight size={11} aria-hidden="true" />
                                 </Link>
+                              )}
+
+                              {isHidden && reviewStatsAvailable && pluginUnrepliedCount > 0 && (
+                                <span
+                                  title={dashboardCopy.hiddenPluginUnrepliedHint}
+                                  className="inline-flex items-center gap-1 rounded-full border border-dashed border-amber-300 bg-amber-50/80 px-2.5 py-0.5 text-[11px] font-semibold text-amber-900"
+                                >
+                                  <MessageSquare size={11} aria-hidden="true" />
+                                  <span>
+                                    {dashboardCopy.unrepliedReviewsBadge.replace(
+                                      "{count}",
+                                      formatMetricCount(pluginUnrepliedCount),
+                                    )}
+                                  </span>
+                                </span>
                               )}
                             </div>
 

@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import {
   ChevronDown,
   Loader2,
@@ -113,6 +113,8 @@ export function PluginReviewsSection({
   const { copy, language } = useLanguage();
   const reviewsCopy = useMemo(() => getPluginReviewsCopy(language), [language]);
   const pathname = usePathname() || `/${plugin.slug}`;
+  const searchParams = useSearchParams();
+  const urlUnrepliedParam = searchParams.get("unreplied") === "true";
   const { session, loading: authLoading } = usePublisherAuthSession();
   const viewerIdentityKey = getViewerIdentityKey(session);
   const defaultPluginVersion = selectedVersion || plugin.recommendedVersion || plugin.latestVersion;
@@ -143,7 +145,27 @@ export function PluginReviewsSection({
   const [ratingFilter, setRatingFilter] = useState<number | null>(null);
   const [pluginVersionFilter, setPluginVersionFilter] = useState<string>("");
   const [cubismVersionFilter, setCubismVersionFilter] = useState<string>("");
+  const [unrepliedOnly, setUnrepliedOnly] = useState<boolean>(urlUnrepliedParam);
   const [page, setPage] = useState(1);
+
+  const syncUnrepliedQueryParam = useCallback((nextUnreplied: boolean) => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    if (nextUnreplied) {
+      params.set("unreplied", "true");
+    } else {
+      params.delete("unreplied");
+    }
+    const qs = params.toString();
+    const hash = window.location.hash || "";
+    const nextUrl = `${window.location.pathname}${qs ? `?${qs}` : ""}${hash}`;
+    window.history.replaceState(window.history.state, "", nextUrl);
+  }, []);
+
+  useEffect(() => {
+    setUnrepliedOnly(urlUnrepliedParam);
+    setPage(1);
+  }, [urlUnrepliedParam]);
 
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<ReviewErrorDescriptor | null>(null);
@@ -357,6 +379,7 @@ export function PluginReviewsSection({
         rating: ratingFilter,
         pluginVersion: pluginVersionFilter || null,
         cubismVersion: cubismVersionFilter || null,
+        unreplied: unrepliedOnly,
       },
       controller.signal,
     )
@@ -365,6 +388,9 @@ export function PluginReviewsSection({
         setSummary(data.summary);
         setReviews(data.reviews);
         setPagination(data.pagination);
+        if (data.pagination.page !== page) {
+          setPage(data.pagination.page);
+        }
         setCanReply(Boolean(data.viewer.canReply));
         setOwnReview(data.viewer.ownReview);
         if (data.viewer.ownReview && !initializedFromOwnRef.current) {
@@ -386,7 +412,16 @@ export function PluginReviewsSection({
       });
 
     return () => controller.abort();
-  }, [plugin.id, page, sort, ratingFilter, pluginVersionFilter, cubismVersionFilter, refreshToken]);
+  }, [
+    plugin.id,
+    page,
+    sort,
+    ratingFilter,
+    pluginVersionFilter,
+    cubismVersionFilter,
+    unrepliedOnly,
+    refreshToken,
+  ]);
 
   const handleSubmitReview = useCallback(
     async (event: React.FormEvent) => {
@@ -473,11 +508,16 @@ export function PluginReviewsSection({
           reviewId,
           body: trimmed,
         });
-        setReviews((prev) =>
-          prev.map((item) =>
-            item.reviewId === reviewId ? { ...item, reply: result.reply } : item,
-          ),
-        );
+        if (unrepliedOnly) {
+          setReviews((prev) => prev.filter((item) => item.reviewId !== reviewId));
+          setRefreshToken((n) => n + 1);
+        } else {
+          setReviews((prev) =>
+            prev.map((item) =>
+              item.reviewId === reviewId ? { ...item, reply: result.reply } : item,
+            ),
+          );
+        }
         setReplyingReviewId(null);
         setReplyDraft("");
         setReplyNoticeKindById((prev) => ({ ...prev, [reviewId]: "saved" }));
@@ -490,7 +530,7 @@ export function PluginReviewsSection({
         setSavingReply(false);
       }
     },
-    [plugin.id, replyDraft, clearReplyFeedback],
+    [plugin.id, replyDraft, clearReplyFeedback, unrepliedOnly],
   );
 
   const handleDeleteReply = useCallback(
@@ -515,12 +555,26 @@ export function PluginReviewsSection({
   );
 
   const hasActiveFilters =
-    ratingFilter !== null || pluginVersionFilter !== "" || cubismVersionFilter !== "";
+    ratingFilter !== null ||
+    pluginVersionFilter !== "" ||
+    cubismVersionFilter !== "" ||
+    unrepliedOnly;
+
+  const handleToggleUnreplied = useCallback(() => {
+    setUnrepliedOnly((prev) => {
+      const next = !prev;
+      syncUnrepliedQueryParam(next);
+      return next;
+    });
+    setPage(1);
+  }, [syncUnrepliedQueryParam]);
 
   const clearFilters = () => {
     setRatingFilter(null);
     setPluginVersionFilter("");
     setCubismVersionFilter("");
+    setUnrepliedOnly(false);
+    syncUnrepliedQueryParam(false);
     setPage(1);
   };
 
@@ -1006,6 +1060,20 @@ export function PluginReviewsSection({
           </div>
         )}
 
+        <button
+          type="button"
+          onClick={handleToggleUnreplied}
+          aria-pressed={unrepliedOnly}
+          className={`tb-focus-ring inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+            unrepliedOnly
+              ? "border-amber-400 bg-amber-50 text-amber-950 font-semibold"
+              : "border-[var(--tb-border)] bg-white text-[var(--tb-ink)] hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)]"
+          }`}
+        >
+          <MessageSquare size={12} aria-hidden="true" />
+          <span>{reviewsCopy.filterUnrepliedOnly}</span>
+        </button>
+
         {hasActiveFilters && (
           <button
             type="button"
@@ -1049,8 +1117,26 @@ export function PluginReviewsSection({
             <span>{loadErrorMessage}</span>
           </StatusBanner>
         ) : reviews.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-[var(--tb-border)] bg-white/70 p-8 text-center text-sm text-[var(--tb-muted)]">
-            <p>{hasActiveFilters ? reviewsCopy.noFilteredReviews : reviewsCopy.noReviewsYet}</p>
+          <div className="rounded-2xl border border-dashed border-[var(--tb-border)] bg-white/70 p-8 text-center text-sm text-[var(--tb-muted)] space-y-3">
+            <p>
+              {unrepliedOnly &&
+              ratingFilter === null &&
+              pluginVersionFilter === "" &&
+              cubismVersionFilter === ""
+                ? reviewsCopy.noUnrepliedReviews
+                : hasActiveFilters
+                  ? reviewsCopy.noFilteredReviews
+                  : reviewsCopy.noReviewsYet}
+            </p>
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={clearFilters}
+                className="tb-focus-ring inline-flex items-center justify-center rounded-full border border-[var(--tb-border)] bg-white px-4 py-1.5 text-xs font-semibold text-[var(--tb-violet)] hover:border-[var(--tb-violet)] hover:bg-[var(--tb-soft)] transition-colors cursor-pointer"
+              >
+                {reviewsCopy.clearFilters}
+              </button>
+            )}
           </div>
         ) : (
           <div className="space-y-4">

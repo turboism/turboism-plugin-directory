@@ -1139,4 +1139,123 @@ test("python-ast-rules.json stays consistent with python-ast-scan.mjs and capabi
     /const MAX_TOTAL_VENDORED_PYTHON_BYTES = PYTHON_AST_QUOTAS\.maxTotalVendoredPythonBytes;/,
   );
   assert.match(scannerSource, /const MAX_AST_DEPTH = PYTHON_AST_QUOTAS\.maxAstDepth;/);
+  assert.ok(pythonAstRules.rules.osProcessAttrs.includes("startfile"));
+  assert.deepEqual(pythonAstRules.rules.namespaceReflectionBuiltins, ["vars", "globals", "locals"]);
+  assert.deepEqual(pythonAstRules.rules.allowedPep263Encodings, [
+    "utf-8",
+    "utf8",
+    "utf-8-sig",
+    "utf8-sig",
+  ]);
+  assert.ok(pythonAstRules.rules.sensitiveDunderAttrs.includes("__dict__"));
+  assert.ok(pythonAstRules.rules.pathlibReadMethods.includes("open"));
+});
+
+test("Python AST scanner detects os.startfile across direct, from-import, wildcard, and alias forms", () => {
+  const cases = [
+    {
+      name: "os.startfile direct call",
+      source: 'import os\ndef on_enable(ctx):\n    os.startfile("calc.exe")\n',
+    },
+    {
+      name: "from os import startfile",
+      source: 'from os import startfile\ndef on_enable(ctx):\n    startfile("calc.exe")\n',
+    },
+    {
+      name: "from os import * then startfile",
+      source: 'from os import *\ndef on_enable(ctx):\n    startfile("calc.exe")\n',
+    },
+    {
+      name: "aliased os.startfile",
+      source: 'import os as o\ndef on_enable(ctx):\n    fn = o.startfile\n    fn("calc.exe")\n',
+    },
+  ];
+
+  for (const tc of cases) {
+    const undeclared = scanPythonZip(makePythonZipWithSource(tc.source, []), []);
+    assert.equal(undeclared.riskLevel, "high", `Expected high risk for ${tc.name}`);
+    assert.ok(
+      undeclared.undeclaredCapabilities.includes("process_execution"),
+      `Expected undeclared process_execution for ${tc.name}, got ${JSON.stringify(undeclared.undeclaredCapabilities)}`,
+    );
+    assert.ok(
+      undeclared.findings.some(
+        (f) => f.category === "process_execution" && f.symbol === "os.startfile",
+      ),
+      `Expected os.startfile finding for ${tc.name}, got ${JSON.stringify(undeclared.findings)}`,
+    );
+    assert.equal(evaluateAutoMergeEligibility({ bytecodeAudit: undeclared }).eligible, false);
+
+    const declared = scanPythonZip(makePythonZipWithSource(tc.source, ["turboism.process.run"]), [
+      "turboism.process.run",
+    ]);
+    assert.equal(
+      declared.riskLevel,
+      "high",
+      `Expected high risk even when declared for ${tc.name}`,
+    );
+    assert.ok(
+      !declared.undeclaredCapabilities.includes("process_execution"),
+      `Expected turboism.process.run to satisfy process_execution for ${tc.name}`,
+    );
+  }
+});
+
+test("Python AST scanner aligns pathlib.Path.open read, write, mixed, and unknown mode permissions", () => {
+  const writeSnippets = [
+    'from pathlib import Path\ndef on_enable(ctx):\n    Path("a").open("w")\n',
+    'from pathlib import Path\ndef on_enable(ctx):\n    p = Path("a")\n    p.open(mode="a")\n',
+    'from pathlib import Path\ndef on_enable(ctx):\n    Path("a").open("r")\n    Path("b").open("w")\n',
+  ];
+
+  for (const source of writeSnippets) {
+    const readOnlyReport = scanPythonZip(makePythonZipWithSource(source, ["turboism.file.read"]), [
+      "turboism.file.read",
+    ]);
+    assert.ok(
+      readOnlyReport.undeclaredCapabilities.includes("filesystem_io"),
+      `Expected undeclared filesystem_io without turboism.file.write for:\n${source}`,
+    );
+    assert.ok(
+      readOnlyReport.findings.some(
+        (f) => f.symbol === "pathlib.Path.open" && f.declaredPermissionMatched === false,
+      ),
+    );
+
+    const readWriteReport = scanPythonZip(
+      makePythonZipWithSource(source, ["turboism.file.read", "turboism.file.write"]),
+      ["turboism.file.read", "turboism.file.write"],
+    );
+    assert.deepEqual(readWriteReport.undeclaredCapabilities, []);
+  }
+
+  // Unknown dynamic mode on Path.open requires both file.read and file.write
+  const unknownModeSource =
+    'from pathlib import Path\ndef on_enable(ctx, m):\n    Path("a").open(m)\n';
+  const unknownReadOnly = scanPythonZip(
+    makePythonZipWithSource(unknownModeSource, ["turboism.file.read"]),
+    ["turboism.file.read"],
+  );
+  assert.ok(unknownReadOnly.undeclaredCapabilities.includes("filesystem_io"));
+  const unknownReadWrite = scanPythonZip(
+    makePythonZipWithSource(unknownModeSource, ["turboism.file.read", "turboism.file.write"]),
+    ["turboism.file.read", "turboism.file.write"],
+  );
+  assert.deepEqual(unknownReadWrite.undeclaredCapabilities, []);
+
+  // Explicit read-only Path.open("r") and default Path.open() are satisfied by turboism.file.read alone
+  for (const readSource of [
+    'from pathlib import Path\ndef on_enable(ctx):\n    Path("a").open("r")\n',
+    'from pathlib import Path\ndef on_enable(ctx):\n    Path("a").open()\n',
+  ]) {
+    const readReport = scanPythonZip(makePythonZipWithSource(readSource, ["turboism.file.read"]), [
+      "turboism.file.read",
+    ]);
+    assert.deepEqual(readReport.undeclaredCapabilities, []);
+    assert.ok(
+      readReport.findings.some(
+        (f) => f.symbol === "pathlib.Path.open" && f.declaredPermissionMatched === true,
+      ),
+    );
+  }
 });

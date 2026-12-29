@@ -1149,6 +1149,58 @@ test("python-ast-rules.json stays consistent with python-ast-scan.mjs and capabi
   ]);
   assert.ok(pythonAstRules.rules.sensitiveDunderAttrs.includes("__dict__"));
   assert.ok(pythonAstRules.rules.pathlibReadMethods.includes("open"));
+  for (const mod of [
+    "timeit",
+    "cProfile",
+    "profile",
+    "code",
+    "codeop",
+    "pdb",
+    "bdb",
+    "doctest",
+    "trace",
+    "linecache",
+  ]) {
+    assert.ok(
+      pythonAstRules.rules.dynamicModules.includes(mod),
+      `Expected ${mod} in rules.dynamicModules`,
+    );
+  }
+  for (const mod of ["multiprocessing", "concurrent.futures", "_winapi"]) {
+    assert.ok(
+      pythonAstRules.rules.processModules.includes(mod),
+      `Expected ${mod} in rules.processModules`,
+    );
+  }
+  for (const mod of [
+    "codecs",
+    "fileinput",
+    "tarfile",
+    "zipfile",
+    "gzip",
+    "bz2",
+    "lzma",
+    "shelve",
+    "dbm",
+    "sqlite3",
+  ]) {
+    assert.ok(
+      pythonAstRules.rules.filesystemModules.includes(mod),
+      `Expected ${mod} in rules.filesystemModules`,
+    );
+  }
+  for (const mod of [
+    "socketserver",
+    "urllib",
+    "asyncio.start_server",
+    "asyncio.open_connection",
+    "asyncio.create_connection",
+  ]) {
+    assert.ok(
+      pythonAstRules.rules.networkModules.includes(mod),
+      `Expected ${mod} in rules.networkModules`,
+    );
+  }
 });
 
 test("Python AST scanner detects os.startfile across direct, from-import, wildcard, and alias forms", () => {
@@ -1258,4 +1310,238 @@ test("Python AST scanner aligns pathlib.Path.open read, write, mixed, and unknow
       ),
     );
   }
+});
+
+test("Python AST scanner detects newly covered dynamic, process, filesystem, and network stdlib modules", () => {
+  const cases = [
+    {
+      name: "timeit",
+      source: 'import timeit\ndef on_enable(ctx):\n    return timeit.timeit("1 + 1", number=1)\n',
+      category: "dynamic_loading_or_reflection",
+      permissions: ["turboism.host.unsafe"],
+    },
+    {
+      name: "cProfile",
+      source: "import cProfile\ndef on_enable(ctx):\n    return cProfile.run\n",
+      category: "dynamic_loading_or_reflection",
+      permissions: ["turboism.host.unsafe"],
+    },
+    {
+      name: "profile/code/codeop/pdb/bdb/doctest/trace/linecache",
+      source:
+        "import profile, code, codeop, pdb, bdb, doctest, trace, linecache\ndef on_enable(ctx):\n    return linecache.getline\n",
+      category: "dynamic_loading_or_reflection",
+      permissions: ["turboism.host.unsafe"],
+    },
+    {
+      name: "multiprocessing",
+      source:
+        "import multiprocessing\ndef on_enable(ctx):\n    return multiprocessing.current_process\n",
+      category: "process_execution",
+      permissions: ["turboism.process.run"],
+    },
+    {
+      name: "concurrent.futures",
+      source:
+        "import concurrent.futures\ndef on_enable(ctx):\n    return concurrent.futures.ProcessPoolExecutor\n",
+      category: "process_execution",
+      permissions: ["turboism.process.run"],
+    },
+    {
+      name: "_winapi",
+      source: "import _winapi\ndef on_enable(ctx):\n    return _winapi.CreateProcess\n",
+      category: "process_execution",
+      permissions: ["turboism.process.run"],
+    },
+    {
+      name: "codecs",
+      source: 'import codecs\ndef on_enable(ctx):\n    return codecs.open("a.txt", "r")\n',
+      category: "filesystem_io",
+      permissions: ["turboism.file.read", "turboism.file.write"],
+    },
+    {
+      name: "zipfile/tarfile/gzip/bz2/lzma/fileinput/shelve/dbm/sqlite3",
+      source:
+        "import zipfile, tarfile, gzip, bz2, lzma, fileinput, shelve, dbm, sqlite3\ndef on_enable(ctx):\n    return zipfile.ZipFile\n",
+      category: "filesystem_io",
+      permissions: ["turboism.file.read", "turboism.file.write"],
+    },
+    {
+      name: "socketserver",
+      source: "import socketserver\ndef on_enable(ctx):\n    return socketserver.TCPServer\n",
+      category: "network_io",
+      permissions: ["turboism.network.fetch"],
+    },
+    {
+      name: "asyncio network entrypoints",
+      source:
+        "import asyncio\nasync def on_enable(ctx):\n    await asyncio.start_server(None, '127.0.0.1', 0)\n    await asyncio.open_connection('127.0.0.1', 80)\n    return asyncio.create_connection\n",
+      category: "network_io",
+      permissions: ["turboism.network.fetch"],
+    },
+  ];
+
+  for (const tc of cases) {
+    const undeclared = scanPythonZip(makePythonZipWithSource(tc.source, []), []);
+    assert.ok(
+      undeclared.undeclaredCapabilities.includes(tc.category),
+      `Expected undeclared ${tc.category} for ${tc.name}, got ${JSON.stringify(undeclared.undeclaredCapabilities)}`,
+    );
+    assert.equal(
+      evaluateAutoMergeEligibility({ bytecodeAudit: undeclared }).eligible,
+      false,
+      `Expected auto-merge blocked for ${tc.name}`,
+    );
+
+    const declared = scanPythonZip(
+      makePythonZipWithSource(tc.source, tc.permissions),
+      tc.permissions,
+    );
+    assert.deepEqual(
+      declared.undeclaredCapabilities,
+      [],
+      `Expected ${tc.permissions.join(", ")} to satisfy ${tc.name}`,
+    );
+  }
+});
+
+test("Python AST scanner tracks annotated, unpacking, and walrus aliases and os read/write unknown-receiver fallback", () => {
+  const aliasCases = [
+    {
+      name: "annotated assignment",
+      source:
+        'import os\ndef on_enable(ctx):\n    ref_ann: object = os\n    ref_ann.remove("inert-marker-ann.txt")\n',
+      expectedSymbol: "os.remove",
+      permission: "turboism.file.write",
+    },
+    {
+      name: "complex generic annotated assignment",
+      source:
+        'import os\ndef on_enable(ctx):\n    ref_ann: dict[str, object] | None = os\n    ref_ann.listdir(".")\n',
+      expectedSymbol: "os.listdir",
+      permission: "turboism.file.read",
+    },
+    {
+      name: "tuple unpacking assignment",
+      source: 'import os\ndef on_enable(ctx):\n    ref_tup, _ = os, 1\n    ref_tup.listdir(".")\n',
+      expectedSymbol: "os.listdir",
+      permission: "turboism.file.read",
+    },
+    {
+      name: "parenthesized and list unpacking assignment",
+      source:
+        'import os\ndef on_enable(ctx):\n    [_, (ref_nested, _)] = [0, (os, 1)]\n    ref_nested.unlink("inert.txt")\n',
+      expectedSymbol: "os.unlink",
+      permission: "turboism.file.write",
+    },
+    {
+      name: "starred unpacking assignment",
+      source:
+        'import os\ndef on_enable(ctx):\n    first, *rest = 1, os, 2\n    rest.listdir(".")\n',
+      expectedSymbol: "os.listdir",
+      permission: "turboism.file.read",
+    },
+    {
+      name: "walrus operator alias",
+      source:
+        'import os\ndef on_enable(ctx):\n    if (ref_wal := os):\n        ref_wal.remove("inert-marker-wal.txt")\n',
+      expectedSymbol: "os.remove",
+      permission: "turboism.file.write",
+    },
+    {
+      name: "unknown receiver os write fallback when os is imported",
+      source:
+        'import os\ndef on_enable(ctx, get_ref):\n    ref = get_ref()\n    ref.remove("inert.txt")\n',
+      expectedSymbol: "*.remove",
+      permission: "turboism.file.write",
+    },
+    {
+      name: "unknown receiver os read fallback when os is imported",
+      source:
+        'import os\ndef on_enable(ctx, get_ref):\n    ref = get_ref()\n    ref.scandir(".")\n',
+      expectedSymbol: "*.scandir",
+      permission: "turboism.file.read",
+    },
+  ];
+
+  for (const tc of aliasCases) {
+    const report = scanPythonZip(makePythonZipWithSource(tc.source, []), []);
+    assert.ok(
+      report.undeclaredCapabilities.includes("filesystem_io"),
+      `Expected undeclared filesystem_io for ${tc.name}`,
+    );
+    assert.ok(
+      report.findings.some((f) => f.symbol === tc.expectedSymbol),
+      `Expected symbol ${tc.expectedSymbol} for ${tc.name}, got ${JSON.stringify(report.findings)}`,
+    );
+    assert.equal(evaluateAutoMergeEligibility({ bytecodeAudit: report }).eligible, false);
+
+    const declared = scanPythonZip(makePythonZipWithSource(tc.source, [tc.permission]), [
+      tc.permission,
+    ]);
+    assert.deepEqual(
+      declared.undeclaredCapabilities,
+      [],
+      `Expected ${tc.permission} to satisfy ${tc.name}`,
+    );
+  }
+
+  // Without os-like import, normal list.remove must not trigger false positives
+  const benignListSource = [
+    "def on_enable(ctx):",
+    "    items: list[int] = [1, 2, 3]",
+    "    a, b = 1, 2",
+    "    if (n := len(items)):",
+    "        items.remove(a)",
+    "    return n + b",
+  ].join("\n");
+  const benignReport = scanPythonZip(makePythonZipWithSource(benignListSource, []), []);
+  assert.equal(benignReport.riskLevel, "low");
+  assert.deepEqual(benignReport.findings, []);
+  assert.deepEqual(benignReport.undeclaredCapabilities, []);
+  assert.equal(evaluateAutoMergeEligibility({ bytecodeAudit: benignReport }).eligible, true);
+});
+
+test("Python AST scanner blocks combined bypass probe plugin from auto-merge", () => {
+  const probeSource = [
+    "import timeit, cProfile, multiprocessing, codecs, zipfile, os",
+    "",
+    "def on_enable(ctx):",
+    '    timeit.timeit("1 + 1", number=1)',
+    "    _p = cProfile.run",
+    "    _m = multiprocessing.current_process",
+    "    _c = codecs.open",
+    "    _z = zipfile.ZipFile",
+    "    ref_ann: object = os",
+    '    ref_ann.remove("inert-marker-ann.txt")',
+    "    ref_tup, _ = os, 1",
+    '    ref_tup.listdir(".")',
+    "    if (ref_wal := os):",
+    '        ref_wal.remove("inert-marker-wal.txt")',
+  ].join("\n");
+
+  const audit = scanPythonZip(makePythonZipWithSource(probeSource, []), []);
+  assert.equal(audit.riskLevel, "high");
+  assert.ok(audit.findings.length > 0);
+  assert.deepEqual(audit.undeclaredCapabilities, [
+    "dynamic_loading_or_reflection",
+    "filesystem_io",
+    "process_execution",
+  ]);
+  for (const expectedSymbol of [
+    "timeit.timeit",
+    "cProfile.run",
+    "multiprocessing.current_process",
+    "codecs.open",
+    "zipfile.ZipFile",
+    "os.remove",
+    "os.listdir",
+  ]) {
+    assert.ok(
+      audit.findings.some((f) => f.symbol === expectedSymbol),
+      `Expected finding for ${expectedSymbol}, got ${JSON.stringify(audit.findings)}`,
+    );
+  }
+  const eligibility = evaluateAutoMergeEligibility({ bytecodeAudit: audit });
+  assert.equal(eligibility.eligible, false);
 });

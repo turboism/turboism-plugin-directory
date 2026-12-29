@@ -1,0 +1,58 @@
+name: Check Upstream Publish Contract
+
+on:
+  repository_dispatch:
+    types: [upstream-publish-contract-updated]
+  workflow_dispatch:
+    inputs:
+      upstream_ref:
+        description: "Git ref in turboism/Turboism to compare against"
+        required: false
+        default: "main"
+        type: string
+  workflow_call:
+    inputs:
+      upstream_ref:
+        description: "Git ref in turboism/Turboism to compare against"
+        required: false
+        default: "main"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-upstream-publish-contract-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  check-upstream-publish-contract:
+    name: Compare publish-contract.json with upstream Turboism
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out plugin directory
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Check out upstream Turboism publish-contract.json
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.0.2
+        with:
+          repository: turboism/Turboism
+          ref: ${{ github.event.client_payload.upstream_ref || inputs.upstream_ref || 'main' }}
+          path: upstream-turboism
+          fetch-depth: 1
+          sparse-checkout: scripts/python_sdk_template/publish-contract.json
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Set up Node 22
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.1.0
+        with:
+          node-version: "22"
+
+      - name: Verify publish-contract.json alignment with upstream Turboism
+        run: |
+          set -euo pipefail
+          node scripts/sync-publish-contract.mjs --upstream upstream-turboism

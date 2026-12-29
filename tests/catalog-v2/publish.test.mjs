@@ -1320,6 +1320,10 @@ test("17-32 MiB submission succeeds end to end through normalize, preflight, ing
       workflow,
       /CATALOG_PUBLISH_MAX_ARTIFACT_BYTES:\s*\$\{\{\s*vars\.CATALOG_PUBLISH_MAX_ARTIFACT_BYTES\s*\|\|\s*'33554432'\s*\}\}/,
     );
+    assert.match(
+      workflow,
+      /CATALOG_PUBLISH_MAX_CUBISM_VERSIONS:\s*\$\{\{\s*vars\.CATALOG_PUBLISH_MAX_CUBISM_VERSIONS\s*\|\|\s*'100'\s*\}\}/,
+    );
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

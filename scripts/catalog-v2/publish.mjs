@@ -42,6 +42,7 @@ import {
   checkJarBinding,
   loadTrustedKeys,
   resolvePublishMaxArtifactSize,
+  resolvePublishMaxCubismVersions,
   signCatalogBytes,
   stringifyCanonical,
   validateCatalogBytes,
@@ -70,11 +71,12 @@ const keysPath = argValue("--keys");
 const outDir = argValue("--out");
 const submissionsDirArg = argValue("--submissions-dir");
 const maxArtifactBytesArg = argValue("--max-artifact-bytes");
+const maxCubismVersionsArg = argValue("--max-cubism-versions");
 const dryRun = args.includes("--dry-run");
 
 if (!catalogPath || !jarsPath || !keyPath || !keyId || !keysPath || !outDir) {
   console.error(
-    "usage: node scripts/catalog-v2/publish.mjs --catalog <source.json> --jars <manifest.json> --key <private.pem> --key-id <key-id> --keys <allowlist.json> --out <dir> [--max-artifact-bytes <bytes>] [--dry-run]",
+    "usage: node scripts/catalog-v2/publish.mjs --catalog <source.json> --jars <manifest.json> --key <private.pem> --key-id <key-id> --keys <allowlist.json> --out <dir> [--max-artifact-bytes <bytes>] [--max-cubism-versions <count>] [--dry-run]",
   );
   process.exit(2);
 }
@@ -91,6 +93,14 @@ if (!publishLimit.ok) {
   fail("configuration", publishLimit.message);
 }
 const publishMaxArtifactBytes = publishLimit.maxBytes;
+
+const cubismLimit = resolvePublishMaxCubismVersions(
+  maxCubismVersionsArg ?? process.env.CATALOG_PUBLISH_MAX_CUBISM_VERSIONS,
+);
+if (!cubismLimit.ok) {
+  fail("configuration", cubismLimit.message);
+}
+const publishMaxCubismVersions = cubismLimit.maxCubismVersions;
 
 /**
  * Frozen catalogVersion publication invariant (contract 8, section 8).
@@ -194,7 +204,10 @@ function checkPublicationInvariant(outDir, canonicalBuf, keyId, trustedKeys, sou
 
 // Stage 1: strict schema v2 validation of the source catalog (with active publish size gate).
 const sourceBytes = readFileSync(catalogPath);
-const validated = validateCatalogBytes(sourceBytes, { maxArtifactSize: publishMaxArtifactBytes });
+const validated = validateCatalogBytes(sourceBytes, {
+  maxArtifactSize: publishMaxArtifactBytes,
+  maxCubismVersions: publishMaxCubismVersions,
+});
 if (!validated.ok) {
   for (const issue of validated.errors) {
     console.error(`catalog error: ${issue.path}: ${issue.message}`);

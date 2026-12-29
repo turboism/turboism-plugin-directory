@@ -240,6 +240,7 @@ jobs:
         env:
           PLUGIN_CATALOG_ED25519_PRIVATE_KEY_PEM: ${{ secrets.PLUGIN_CATALOG_ED25519_PRIVATE_KEY_PEM }}
           CATALOG_PUBLISH_MAX_ARTIFACT_BYTES: ${{ vars.CATALOG_PUBLISH_MAX_ARTIFACT_BYTES || '33554432' }}
+          CATALOG_PUBLISH_MAX_CUBISM_VERSIONS: ${{ vars.CATALOG_PUBLISH_MAX_CUBISM_VERSIONS || '100' }}
         run: |
           set -euo pipefail
           umask 077

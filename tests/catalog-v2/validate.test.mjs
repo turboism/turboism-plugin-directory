@@ -2,8 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   DEFAULT_PUBLISH_MAX_ARTIFACT_SIZE,
+  DEFAULT_PUBLISH_MAX_CUBISM_VERSIONS,
   MAX_ARTIFACT_SIZE,
   MAX_CATALOG_BYTES,
+  MAX_CUBISM_VERSIONS,
   MAX_SIGNATURE_BYTES,
   OFFICIAL_CATEGORIES,
   decodeUtf8Fatal,
@@ -11,6 +13,7 @@ import {
   parseStrictJson,
   parseStrictJsonBytes,
   resolvePublishMaxArtifactSize,
+  resolvePublishMaxCubismVersions,
   validateCatalogBytes,
   validateEnvelopeBytes,
   validateParsedCatalog,
@@ -435,6 +438,49 @@ test("artifact size contract is unified at 32 MiB with optional lower publish ga
     validateCatalogBytes(makeSizedBytes(sixteenMiB + 1), { maxArtifactSize: sixteenMiB }).ok,
     false,
   );
+});
+
+test("cubismVersions cap is 256 by default and supports phased publish maxCubismVersions gate", () => {
+  assert.equal(MAX_CUBISM_VERSIONS, 256);
+  assert.equal(DEFAULT_PUBLISH_MAX_CUBISM_VERSIONS, 256);
+
+  assert.deepEqual(resolvePublishMaxCubismVersions(undefined), {
+    ok: true,
+    maxCubismVersions: 256,
+  });
+  assert.deepEqual(resolvePublishMaxCubismVersions(""), { ok: true, maxCubismVersions: 256 });
+  assert.deepEqual(resolvePublishMaxCubismVersions("100"), { ok: true, maxCubismVersions: 100 });
+  assert.deepEqual(resolvePublishMaxCubismVersions("256"), { ok: true, maxCubismVersions: 256 });
+  assert.equal(resolvePublishMaxCubismVersions("257").ok, false);
+  assert.equal(resolvePublishMaxCubismVersions("0").ok, false);
+  assert.equal(resolvePublishMaxCubismVersions("abc").ok, false);
+
+  const makeCubismBytes = (count) => {
+    const versions = Array.from(
+      { length: count },
+      (_, i) => `5.${Math.floor(i / 100)}.${String(i % 100).padStart(2, "0")}`,
+    );
+    return Buffer.from(
+      JSON.stringify(
+        makeCatalog({
+          plugins: [
+            makePlugin({
+              releases: [makeRelease({ requiresCubism: true, cubismVersions: versions })],
+            }),
+          ],
+        }),
+      ),
+    );
+  };
+
+  // Default catalog validation accepts 101 and 256, rejects 257.
+  assert.equal(validateCatalogBytes(makeCubismBytes(101)).ok, true);
+  assert.equal(validateCatalogBytes(makeCubismBytes(256)).ok, true);
+  assert.equal(validateCatalogBytes(makeCubismBytes(257)).ok, false);
+
+  // Phased 100 publish gate accepts 100 and rejects 101.
+  assert.equal(validateCatalogBytes(makeCubismBytes(100), { maxCubismVersions: 100 }).ok, true);
+  assert.equal(validateCatalogBytes(makeCubismBytes(101), { maxCubismVersions: 100 }).ok, false);
 });
 
 test("publishedAt rejects rollover, non-UTC, and garbage", () => {

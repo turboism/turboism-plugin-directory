@@ -152,6 +152,18 @@ test("docs/plugin-directory-api-v2.md aligns with publish-contract.json and Open
     contract.desktopCatalogVerifierMaxBytesByChannel.beta.maxArtifactBytes,
     spec.components.schemas.Artifact.properties.size.maximum,
   );
+  assert.equal(
+    spec.components.schemas.PluginRelease.properties.cubismVersions.maxItems,
+    contract.artifacts.python.maxCubismVersions,
+  );
+  assert.equal(
+    contract.desktopCatalogVerifierMaxCubismVersionsByChannel.stable.maxCubismVersions,
+    100,
+  );
+  assert.equal(
+    contract.desktopCatalogVerifierMaxCubismVersionsByChannel.beta.maxCubismVersions,
+    spec.components.schemas.PluginRelease.properties.cubismVersions.maxItems,
+  );
   assert.deepEqual(spec.components.schemas.Artifact.properties.mediaType.enum, [
     contract.artifacts.java.mediaType,
     contract.artifacts.python.mediaType,

@@ -16,6 +16,8 @@
     "validate:directory": "node scripts/validate-directory.js",
     "check:permissions": "node scripts/sync-permissions.mjs",
     "sync:permissions": "node scripts/sync-permissions.mjs --write",
+    "check:publish-contract": "node scripts/sync-publish-contract.mjs",
+    "sync:publish-contract": "node scripts/sync-publish-contract.mjs --write",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "lint": "eslint --cache --cache-location .next/cache/.eslintcache",

@@ -257,6 +257,7 @@ export function collectCubismMinorCounts(
 ): CubismMinorCountEntry[];
 export function normalizeDirectorySort(sortBy?: string | null): DirectorySortOption;
 export function normalizeDirectoryPage(rawPage?: string | number | null): number;
+export function normalizeTurboismApiParam(rawVersion?: string | null): string | null;
 export function paginateDirectoryItems<T>(
   entries: readonly T[],
   requestedPage?: string | number | null,

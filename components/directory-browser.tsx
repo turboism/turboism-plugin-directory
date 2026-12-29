@@ -4,7 +4,8 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
   ArrowDown,
-  ArrowUpDown,
+  ArrowDownWideNarrow,
+  ArrowUpNarrowWide,
   ArrowUpRight,
   Check,
   ChevronDown,
@@ -54,6 +55,7 @@ import {
   formatFrameworkRequirement,
   normalizeDirectoryPage,
   normalizeDirectorySort,
+  normalizeTurboismApiParam,
   paginateDirectoryItems,
   resolveLocalizedPlugin,
   sortPlugins,
@@ -92,7 +94,25 @@ function normalizeTrustParam(rawTrust: string | null): PluginTrust | null {
 
 const RE_HOST_VERSION = /^[0-9]+\.[0-9]+\.[0-9]+$/;
 const RE_CUBISM_MINOR = /^[0-9]+\.[0-9]+$/;
-const RE_STRICT_SEMVER = /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/;
+
+type ActiveFilterChipKind =
+  | "query"
+  | "trust"
+  | "runtime"
+  | "cubism"
+  | "turboismApi"
+  | "author"
+  | "license"
+  | "category"
+  | "tag";
+
+interface ActiveFilterChipItem {
+  key: string;
+  kind: ActiveFilterChipKind;
+  value?: string;
+  label: string;
+  removeLabel: string;
+}
 
 function normalizeRuntimeParam(rawRuntime: string | null): PluginRuntime | null {
   if (rawRuntime === "java" || rawRuntime === "python") {
@@ -144,12 +164,6 @@ function normalizeCubismVersionParam(rawVersion: string | null): string | null {
   if (!rawVersion) return null;
   const trimmed = rawVersion.trim();
   return RE_HOST_VERSION.test(trimmed) ? trimmed : null;
-}
-
-function normalizeTurboismApiParam(rawVersion: string | null): string | null {
-  if (!rawVersion) return null;
-  const trimmed = rawVersion.trim();
-  return RE_STRICT_SEMVER.test(trimmed) ? trimmed : null;
 }
 
 function normalizeTagParams(rawTags: readonly string[]): string[] {
@@ -503,11 +517,23 @@ export function DirectoryBrowser({
     { value: "rating", label: copy.sortFieldRating },
     { value: "name", label: copy.sortFieldName },
   ] as const;
+  const selectedSortFieldLabel =
+    sortFieldOptions.find((option) => option.value === selectedSortField)?.label ??
+    copy.sortFieldPublished;
+  const selectedSortDirectionLabel =
+    selectedSortDirection === "asc" ? copy.sortAscending : copy.sortDescending;
+  const SortDirectionIcon =
+    selectedSortDirection === "asc" ? ArrowUpNarrowWide : ArrowDownWideNarrow;
+  const sortTriggerAriaLabel = `${copy.sortByLabel}: ${selectedSortFieldLabel} · ${selectedSortDirectionLabel}`;
   const applySort = (field: string, direction: "asc" | "desc") => {
     const nextSort = normalizeSortParam(`${field}-${direction}`);
     updateParam("sort", nextSort === "published-desc" ? null : nextSort);
   };
   const trimmedQuery = query.trim();
+  const trimmedTurboismApiInput = turboismApiInput.trim();
+  const normalizedTurboismApiInput = normalizeTurboismApiParam(trimmedTurboismApiInput);
+  const isTurboismApiInvalid =
+    trimmedTurboismApiInput.length > 0 && normalizedTurboismApiInput === null;
 
   const stableFrameworkApi = normalizeTurboismApiParam(frameworkChannels.stable ?? null);
   const cubismMinorCounts = useMemo(() => collectCubismMinorCounts(plugins), [plugins]);
@@ -808,6 +834,128 @@ export function DirectoryBrowser({
       selectedLicense,
     ].filter(Boolean).length + selectedTags.length;
 
+  const activeFilterChips: ActiveFilterChipItem[] = [
+    ...(trimmedQuery
+      ? [
+          {
+            key: "query",
+            kind: "query" as const,
+            label: `${copy.searchFilterLabel}: ${trimmedQuery}`,
+            removeLabel: copy.removeFilterLabel.replace("{filter}", copy.searchFilterLabel),
+          },
+        ]
+      : []),
+    ...(selectedTrust
+      ? [
+          {
+            key: "trust",
+            kind: "trust" as const,
+            label: `${copy.sourceFilterLabel}: ${selectedTrust === "official" ? copy.official : copy.reviewed}`,
+            removeLabel: copy.removeFilterLabel.replace("{filter}", copy.sourceFilterLabel),
+          },
+        ]
+      : []),
+    ...(selectedRuntime
+      ? [
+          {
+            key: "runtime",
+            kind: "runtime" as const,
+            label: `${copy.runtimeFilterLabel}: ${selectedRuntime === "python" ? copy.runtimePython : copy.runtimeJava}`,
+            removeLabel: copy.removeFilterLabel.replace("{filter}", copy.runtimeFilterLabel),
+          },
+        ]
+      : []),
+    ...(selectedCubism || selectedCubismVersion
+      ? [
+          {
+            key: "cubism",
+            kind: "cubism" as const,
+            label: `${copy.cubismVersionFilterLabel}: ${selectedCubism ? `Cubism ${selectedCubism}` : selectedCubismVersion}`,
+            removeLabel: copy.removeFilterLabel.replace("{filter}", copy.cubismVersionFilterLabel),
+          },
+        ]
+      : []),
+    ...(selectedTurboismApi
+      ? [
+          {
+            key: "turboismApi",
+            kind: "turboismApi" as const,
+            label: `${copy.turboismApiFilterLabel}: ${selectedTurboismApi}`,
+            removeLabel: copy.removeFilterLabel.replace("{filter}", copy.turboismApiFilterLabel),
+          },
+        ]
+      : []),
+    ...(selectedAuthor
+      ? [
+          {
+            key: "author",
+            kind: "author" as const,
+            label: `${copy.authorFilterLabel}: ${selectedAuthor}`,
+            removeLabel: copy.removeFilterLabel.replace("{filter}", copy.authorFilterLabel),
+          },
+        ]
+      : []),
+    ...(selectedLicense
+      ? [
+          {
+            key: "license",
+            kind: "license" as const,
+            label: `${copy.licenseFilterLabel}: ${selectedLicense}`,
+            removeLabel: copy.removeFilterLabel.replace("{filter}", copy.licenseFilterLabel),
+          },
+        ]
+      : []),
+    ...(selectedCategory
+      ? [
+          {
+            key: "category",
+            kind: "category" as const,
+            label: `${copy.categoryLabel}: ${copy.categoryNames[selectedCategory] ?? selectedCategory}`,
+            removeLabel: copy.removeFilterLabel.replace("{filter}", copy.categoryLabel),
+          },
+        ]
+      : []),
+    ...selectedTags.map((tag) => ({
+      key: `tag:${tag}`,
+      kind: "tag" as const,
+      value: tag,
+      label: `${copy.tagFilterLabel}: ${tag}`,
+      removeLabel: copy.removeFilterLabel.replace("{filter}", `${copy.tagFilterLabel}: ${tag}`),
+    })),
+  ];
+
+  const handleRemoveActiveFilter = (item: ActiveFilterChipItem) => {
+    switch (item.kind) {
+      case "query":
+        clearSearchQuery();
+        break;
+      case "trust":
+        updateParam("trust", null);
+        break;
+      case "runtime":
+        updateParam("runtime", null);
+        break;
+      case "cubism":
+        updateParams({ cubism: null, cubismVersion: null });
+        break;
+      case "turboismApi":
+        handleTurboismApiInputChange("");
+        break;
+      case "author":
+        updateParam("author", null);
+        break;
+      case "license":
+        updateParam("license", null);
+        break;
+      case "category":
+        updateParam("category", null);
+        break;
+      case "tag":
+        if (item.value) removeTag(item.value);
+        break;
+    }
+  };
+
   const hasActiveFilters = Boolean(
     trimmedQuery ||
     selectedAuthor ||
@@ -888,14 +1036,20 @@ export function DirectoryBrowser({
         <div className="flex flex-wrap sm:flex-nowrap items-center justify-end gap-2.5 shrink-0">
           <Popover.Root open={sortOpen} onOpenChange={setSortOpen} modal="trap-focus">
             <Popover.Trigger
-              className={`inline-flex items-center gap-2 h-11 px-4 rounded-full bg-white text-sm font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tb-violet)]/60 focus-visible:ring-offset-2 ${
+              aria-label={sortTriggerAriaLabel}
+              className={`inline-flex items-center gap-2 h-11 min-w-0 max-w-full px-4 rounded-full bg-white text-sm font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tb-violet)]/60 focus-visible:ring-offset-2 ${
                 selectedSort !== "published-desc" || sortOpen
                   ? "border-2 border-[var(--tb-violet)] text-[var(--tb-violet)] shadow-sm"
                   : "border border-[var(--tb-border)] text-[var(--tb-ink)] hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)]"
               }`}
             >
-              <ArrowUpDown size={16} className="shrink-0" />
-              <span>{copy.sortByLabel}</span>
+              <SortDirectionIcon size={16} className="shrink-0" aria-hidden="true" />
+              <span className="truncate max-w-[9.5rem] sm:max-w-[12rem]">
+                {selectedSortFieldLabel}
+              </span>
+              <span className="hidden sm:inline shrink-0 text-xs text-[var(--tb-muted)]">
+                · {selectedSortDirectionLabel}
+              </span>
             </Popover.Trigger>
 
             <Popover.Portal>
@@ -1191,7 +1345,15 @@ export function DirectoryBrowser({
                           onChange={(event) => handleTurboismApiInputChange(event.target.value)}
                           placeholder={copy.turboismApiFilterPlaceholder}
                           aria-label={copy.turboismApiFilterLabel}
-                          className="w-full h-9 pl-3.5 pr-8 rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] font-mono text-xs text-[var(--tb-ink)] placeholder:font-sans placeholder:text-[var(--tb-muted)] focus:outline-none focus:border-[var(--tb-violet)] focus:ring-2 focus:ring-[var(--tb-violet)]/20"
+                          aria-invalid={isTurboismApiInvalid ? "true" : undefined}
+                          aria-describedby={
+                            isTurboismApiInvalid ? "directory-turboism-api-hint" : undefined
+                          }
+                          className={`w-full h-9 pl-3.5 pr-8 rounded-xl border bg-[var(--tb-paper)] font-mono text-xs text-[var(--tb-ink)] placeholder:font-sans placeholder:text-[var(--tb-muted)] focus:outline-none focus:ring-2 ${
+                            isTurboismApiInvalid
+                              ? "border-amber-500 focus:border-amber-600 focus:ring-amber-500/20"
+                              : "border-[var(--tb-border)] focus:border-[var(--tb-violet)] focus:ring-[var(--tb-violet)]/20"
+                          }`}
                         />
                         {turboismApiInput && (
                           <button
@@ -1204,6 +1366,20 @@ export function DirectoryBrowser({
                           </button>
                         )}
                       </div>
+                      {isTurboismApiInvalid && (
+                        <p
+                          id="directory-turboism-api-hint"
+                          role="status"
+                          className="mt-1.5 text-[11px] leading-snug text-amber-800"
+                        >
+                          {selectedTurboismApi
+                            ? copy.turboismApiInvalidKeepingHint.replace(
+                                "{version}",
+                                selectedTurboismApi,
+                              )
+                            : copy.turboismApiInvalidHint}
+                        </p>
+                      )}
                     </div>
                   </div>
 
@@ -1391,146 +1567,8 @@ export function DirectoryBrowser({
             >
               {copy.activeFiltersLabel}
             </span>
-            {trimmedQuery && (
-              <span className="inline-flex items-center gap-1 pl-3 pr-1 py-0.5 rounded-full text-xs font-medium bg-[var(--tb-soft)] text-[var(--tb-violet)] border border-[var(--tb-violet)]/40">
-                <span>
-                  {copy.searchFilterLabel}: {trimmedQuery}
-                </span>
-                <IconButton
-                  onClick={clearSearchQuery}
-                  aria-label={copy.removeFilterLabel.replace("{filter}", copy.searchFilterLabel)}
-                  className="text-[var(--tb-violet)] hover:text-[var(--tb-deep)] hover:bg-white/60"
-                >
-                  <X size={12} aria-hidden="true" />
-                </IconButton>
-              </span>
-            )}
-            {selectedTrust && (
-              <span className="inline-flex items-center gap-1 pl-3 pr-1 py-0.5 rounded-full text-xs font-medium bg-[var(--tb-soft)] text-[var(--tb-violet)] border border-[var(--tb-violet)]/40">
-                <span>
-                  {copy.sourceFilterLabel}:{" "}
-                  {selectedTrust === "official" ? copy.official : copy.reviewed}
-                </span>
-                <IconButton
-                  onClick={() => updateParam("trust", null)}
-                  aria-label={copy.removeFilterLabel.replace("{filter}", copy.sourceFilterLabel)}
-                  className="text-[var(--tb-violet)] hover:text-[var(--tb-deep)] hover:bg-white/60"
-                >
-                  <X size={12} aria-hidden="true" />
-                </IconButton>
-              </span>
-            )}
-            {selectedRuntime && (
-              <span className="inline-flex items-center gap-1 pl-3 pr-1 py-0.5 rounded-full text-xs font-medium bg-[var(--tb-soft)] text-[var(--tb-violet)] border border-[var(--tb-violet)]/40">
-                <span>
-                  {copy.runtimeFilterLabel}:{" "}
-                  {selectedRuntime === "python" ? copy.runtimePython : copy.runtimeJava}
-                </span>
-                <IconButton
-                  onClick={() => updateParam("runtime", null)}
-                  aria-label={copy.removeFilterLabel.replace("{filter}", copy.runtimeFilterLabel)}
-                  className="text-[var(--tb-violet)] hover:text-[var(--tb-deep)] hover:bg-white/60"
-                >
-                  <X size={12} aria-hidden="true" />
-                </IconButton>
-              </span>
-            )}
-            {(selectedCubism || selectedCubismVersion) && (
-              <span className="inline-flex items-center gap-1 pl-3 pr-1 py-0.5 rounded-full text-xs font-medium bg-[var(--tb-soft)] text-[var(--tb-violet)] border border-[var(--tb-violet)]/40">
-                <span>
-                  {copy.cubismVersionFilterLabel}:{" "}
-                  {selectedCubism ? `Cubism ${selectedCubism}` : selectedCubismVersion}
-                </span>
-                <IconButton
-                  onClick={() => updateParams({ cubism: null, cubismVersion: null })}
-                  aria-label={copy.removeFilterLabel.replace(
-                    "{filter}",
-                    copy.cubismVersionFilterLabel,
-                  )}
-                  className="text-[var(--tb-violet)] hover:text-[var(--tb-deep)] hover:bg-white/60"
-                >
-                  <X size={12} aria-hidden="true" />
-                </IconButton>
-              </span>
-            )}
-            {selectedTurboismApi && (
-              <span className="inline-flex items-center gap-1 pl-3 pr-1 py-0.5 rounded-full text-xs font-medium bg-[var(--tb-soft)] text-[var(--tb-violet)] border border-[var(--tb-violet)]/40">
-                <span>
-                  {copy.turboismApiFilterLabel}: {selectedTurboismApi}
-                </span>
-                <IconButton
-                  onClick={() => handleTurboismApiInputChange("")}
-                  aria-label={copy.removeFilterLabel.replace(
-                    "{filter}",
-                    copy.turboismApiFilterLabel,
-                  )}
-                  className="text-[var(--tb-violet)] hover:text-[var(--tb-deep)] hover:bg-white/60"
-                >
-                  <X size={12} aria-hidden="true" />
-                </IconButton>
-              </span>
-            )}
-            {selectedAuthor && (
-              <span className="inline-flex items-center gap-1 pl-3 pr-1 py-0.5 rounded-full text-xs font-medium bg-[var(--tb-soft)] text-[var(--tb-violet)] border border-[var(--tb-violet)]/40">
-                <span>
-                  {copy.authorFilterLabel}: {selectedAuthor}
-                </span>
-                <IconButton
-                  onClick={() => updateParam("author", null)}
-                  aria-label={copy.removeFilterLabel.replace("{filter}", copy.authorFilterLabel)}
-                  className="text-[var(--tb-violet)] hover:text-[var(--tb-deep)] hover:bg-white/60"
-                >
-                  <X size={12} aria-hidden="true" />
-                </IconButton>
-              </span>
-            )}
-            {selectedLicense && (
-              <span className="inline-flex items-center gap-1 pl-3 pr-1 py-0.5 rounded-full text-xs font-medium bg-[var(--tb-soft)] text-[var(--tb-violet)] border border-[var(--tb-violet)]/40">
-                <span>
-                  {copy.licenseFilterLabel}: {selectedLicense}
-                </span>
-                <IconButton
-                  onClick={() => updateParam("license", null)}
-                  aria-label={copy.removeFilterLabel.replace("{filter}", copy.licenseFilterLabel)}
-                  className="text-[var(--tb-violet)] hover:text-[var(--tb-deep)] hover:bg-white/60"
-                >
-                  <X size={12} aria-hidden="true" />
-                </IconButton>
-              </span>
-            )}
-            {selectedCategory && (
-              <span className="inline-flex items-center gap-1 pl-3 pr-1 py-0.5 rounded-full text-xs font-medium bg-[var(--tb-soft)] text-[var(--tb-violet)] border border-[var(--tb-violet)]/40">
-                <span>
-                  {copy.categoryLabel}: {copy.categoryNames[selectedCategory] ?? selectedCategory}
-                </span>
-                <IconButton
-                  onClick={() => updateParam("category", null)}
-                  aria-label={copy.removeFilterLabel.replace("{filter}", copy.categoryLabel)}
-                  className="text-[var(--tb-violet)] hover:text-[var(--tb-deep)] hover:bg-white/60"
-                >
-                  <X size={12} aria-hidden="true" />
-                </IconButton>
-              </span>
-            )}
-            {selectedTags.map((tag) => (
-              <span
-                key={tag}
-                className="inline-flex items-center gap-1 pl-3 pr-1 py-0.5 rounded-full text-xs font-medium bg-[var(--tb-soft)] text-[var(--tb-violet)] border border-[var(--tb-violet)]/40"
-              >
-                <span>
-                  {copy.tagFilterLabel}: {tag}
-                </span>
-                <IconButton
-                  onClick={() => removeTag(tag)}
-                  aria-label={copy.removeFilterLabel.replace(
-                    "{filter}",
-                    `${copy.tagFilterLabel}: ${tag}`,
-                  )}
-                  className="text-[var(--tb-violet)] hover:text-[var(--tb-deep)] hover:bg-white/60"
-                >
-                  <X size={12} aria-hidden="true" />
-                </IconButton>
-              </span>
+            {activeFilterChips.map((item) => (
+              <ActiveFilterChip key={item.key} item={item} onRemove={handleRemoveActiveFilter} />
             ))}
           </div>
           <button
@@ -1552,15 +1590,9 @@ export function DirectoryBrowser({
         {sortedPlugins.length === 0 ? (
           <EmptyDirectory
             query={query}
-            selectedTags={selectedTags}
-            selectedCategory={selectedCategory}
-            selectedTrust={selectedTrust}
-            selectedRuntime={selectedRuntime}
-            selectedCubism={selectedCubism}
-            selectedCubismVersion={selectedCubismVersion}
-            selectedTurboismApi={selectedTurboismApi}
-            selectedAuthor={selectedAuthor}
-            selectedLicense={selectedLicense}
+            activeFilters={activeFilterChips}
+            onRemoveFilter={handleRemoveActiveFilter}
+            onClearQuery={clearSearchQuery}
             onReset={clearAllFilters}
           />
         ) : (
@@ -1627,44 +1659,45 @@ export function DirectoryBrowser({
   );
 }
 
+function ActiveFilterChip({
+  item,
+  onRemove,
+}: {
+  item: ActiveFilterChipItem;
+  onRemove: (item: ActiveFilterChipItem) => void;
+}) {
+  return (
+    <span className="inline-flex items-center gap-1 pl-3 pr-1 py-0.5 rounded-full text-xs font-medium bg-[var(--tb-soft)] text-[var(--tb-violet)] border border-[var(--tb-violet)]/40">
+      <span>{item.label}</span>
+      <IconButton
+        onClick={() => onRemove(item)}
+        aria-label={item.removeLabel}
+        className="text-[var(--tb-violet)] hover:text-[var(--tb-deep)] hover:bg-white/60"
+      >
+        <X size={12} aria-hidden="true" />
+      </IconButton>
+    </span>
+  );
+}
+
 function EmptyDirectory({
   query,
-  selectedTags,
-  selectedCategory,
-  selectedTrust,
-  selectedRuntime,
-  selectedCubism,
-  selectedCubismVersion,
-  selectedTurboismApi,
-  selectedAuthor,
-  selectedLicense,
+  activeFilters,
+  onRemoveFilter,
+  onClearQuery,
   onReset,
 }: {
   query: string;
-  selectedTags: readonly string[];
-  selectedCategory: string | null;
-  selectedTrust: PluginTrust | null;
-  selectedRuntime: PluginRuntime | null;
-  selectedCubism: string | null;
-  selectedCubismVersion: string | null;
-  selectedTurboismApi: string | null;
-  selectedAuthor: string | null;
-  selectedLicense: string | null;
+  activeFilters: readonly ActiveFilterChipItem[];
+  onRemoveFilter: (item: ActiveFilterChipItem) => void;
+  onClearQuery?: () => void;
   onReset?: () => void;
 }) {
   const { copy } = useLanguage();
-  const hasFilter = Boolean(
-    query.trim() ||
-    selectedTags.length > 0 ||
-    selectedCategory ||
-    selectedTrust ||
-    selectedRuntime ||
-    selectedCubism ||
-    selectedCubismVersion ||
-    selectedTurboismApi ||
-    selectedAuthor ||
-    selectedLicense,
-  );
+  const hasQuery = query.trim().length > 0;
+  const hasOtherFilters = activeFilters.some((item) => item.key !== "query");
+  const hasFilter = hasQuery || activeFilters.length > 0;
+  const canClearQueryOnly = Boolean(hasQuery && hasOtherFilters && onClearQuery);
 
   return (
     <StatusBanner
@@ -1681,14 +1714,39 @@ function EmptyDirectory({
       <p className="text-[var(--tb-muted)] text-sm max-w-md mb-6 leading-relaxed">
         {hasFilter ? copy.noMatchGuidance : copy.emptyExplanation}
       </p>
-      {hasFilter && onReset ? (
-        <button
-          type="button"
-          onClick={onReset}
-          className="inline-flex items-center gap-2 rounded-full bg-[var(--tb-violet)] text-white px-5 py-2.5 text-sm font-medium hover:bg-[var(--tb-deep)] transition-colors shadow-sm cursor-pointer"
+      {activeFilters.length > 0 && (
+        <div
+          role="group"
+          aria-labelledby="empty-active-filters-label"
+          className="flex flex-wrap items-center justify-center gap-2 mb-6 max-w-lg"
         >
-          {copy.clearAllFilters}
-        </button>
+          <span id="empty-active-filters-label" className="sr-only">
+            {copy.activeFiltersLabel}
+          </span>
+          {activeFilters.map((item) => (
+            <ActiveFilterChip key={item.key} item={item} onRemove={onRemoveFilter} />
+          ))}
+        </div>
+      )}
+      {hasFilter && onReset ? (
+        <div className="flex flex-wrap items-center justify-center gap-3">
+          {canClearQueryOnly && (
+            <button
+              type="button"
+              onClick={onClearQuery}
+              className="tb-focus-ring inline-flex items-center gap-2 rounded-full border border-[var(--tb-border)] bg-white text-[var(--tb-ink)] px-5 py-2.5 text-sm font-medium hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)] transition-colors cursor-pointer"
+            >
+              {copy.clearSearchOnly}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onReset}
+            className="tb-focus-ring inline-flex items-center gap-2 rounded-full bg-[var(--tb-violet)] text-white px-5 py-2.5 text-sm font-medium hover:bg-[var(--tb-deep)] transition-colors shadow-sm cursor-pointer"
+          >
+            {copy.clearAllFilters}
+          </button>
+        </div>
       ) : (
         <Link
           href="/submit"

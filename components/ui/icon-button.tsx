@@ -1,9 +1,10 @@
 "use client";
 
-import type { ButtonHTMLAttributes } from "react";
+import type { ButtonHTMLAttributes, Ref } from "react";
 
 export interface IconButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   "aria-label": string;
+  ref?: Ref<HTMLButtonElement>;
 }
 
 /**
@@ -12,6 +13,7 @@ export interface IconButtonProps extends ButtonHTMLAttributes<HTMLButtonElement>
  * (WCAG 2.2 SC 2.4.7 / Technique C40).
  */
 export function IconButton({
+  ref,
   type = "button",
   className = "",
   children,
@@ -19,6 +21,7 @@ export function IconButton({
 }: IconButtonProps) {
   return (
     <button
+      ref={ref}
       type={type}
       className={`tb-focus-ring inline-flex min-h-6 min-w-6 shrink-0 items-center justify-center rounded-full transition-colors cursor-pointer ${className}`.trim()}
       {...rest}

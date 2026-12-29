@@ -7,7 +7,12 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUpRight,
+  Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Copy as CopyIcon,
+  Crosshair,
   FileArchive,
   FileCheck2,
   FolderOpen,
@@ -317,6 +322,8 @@ export function SubmitWizard() {
   const [changelogLocaleOverride, setChangelogLocaleOverride] =
     useState<PublisherSummaryLocale | null>(null);
   const changelogLocale: PublisherSummaryLocale = changelogLocaleOverride ?? language;
+  const [overridesExpanded, setOverridesExpanded] = useState(false);
+  const [changelogEditRequestNonce, setChangelogEditRequestNonce] = useState(0);
 
   const autoLoadedRepoRef = useRef<string>("");
   const step1ContainerRef = useRef<HTMLDivElement | null>(null);
@@ -397,6 +404,7 @@ export function SubmitWizard() {
         draft: saved,
         preserveSlugOverride: Boolean(slugQueryParam),
       });
+      setOverridesExpanded(true);
     }, 0);
     return () => window.clearTimeout(timer);
   }, [slugQueryParam, dispatch]);
@@ -522,6 +530,11 @@ export function SubmitWizard() {
         }
         const data = (await response.json()) as ReleasesLookupResponse;
         dispatch({ type: "LOAD_RELEASES_SUCCESS", data });
+        const firstReleaseBody =
+          typeof data.releases[0]?.body === "string" ? data.releases[0].body.trim() : "";
+        if (firstReleaseBody.length > 0) {
+          setOverridesExpanded(true);
+        }
       } catch {
         dispatch({ type: "LOAD_RELEASES_ERROR", error: { message: submissionErrors.unknown } });
       }
@@ -557,7 +570,49 @@ export function SubmitWizard() {
 
   const handleReleaseChange = (nextTag: string) => {
     dispatch({ type: "SELECT_RELEASE", tagName: nextTag });
+    const matched = releasesData?.releases.find((item) => item.tagName === nextTag);
+    if (typeof matched?.body === "string" && matched.body.trim().length > 0) {
+      setOverridesExpanded(true);
+    }
   };
+
+  const invalidOverrideFields = useMemo(
+    () => collectInvalidOverrideFieldIds(preflightError),
+    [preflightError],
+  );
+
+  const detectedPackageRuntime: "java" | "python" = useMemo(() => {
+    if (mode === "upload") {
+      if (uploadTarget?.kind === "archive") {
+        return uploadTarget.file.name.toLowerCase().endsWith(".zip") ? "python" : "java";
+      }
+      if (uploadTarget?.kind === "directory") {
+        const hasPythonManifest = uploadTarget.entries.some(
+          (entry) =>
+            entry.relativePath === "plugin.json" ||
+            entry.relativePath.endsWith("/plugin.json") ||
+            entry.relativePath.endsWith(".py"),
+        );
+        return hasPythonManifest ? "python" : "java";
+      }
+      return "java";
+    }
+    return selectedAssetName.toLowerCase().endsWith(".zip") ? "python" : "java";
+  }, [mode, uploadTarget, selectedAssetName]);
+
+  const handleLocateOverrideField = useCallback((fieldId: string) => {
+    setOverridesExpanded(true);
+    if (fieldId === "submit-changelog-input") {
+      setChangelogEditRequestNonce((prev) => prev + 1);
+    }
+    window.requestAnimationFrame(() => {
+      const target = document.getElementById(fieldId);
+      if (target) {
+        target.scrollIntoView({ behavior: "smooth", block: "center" });
+        target.focus();
+      }
+    });
+  }, []);
 
   const handleArchiveFileSelected = (fileList: FileList | null) => {
     if (preflightLoading) return;
@@ -1143,6 +1198,12 @@ export function SubmitWizard() {
     } finally {
       if (preflightRunIdRef.current === runId) {
         preflightAbortRef.current = null;
+        if (
+          finishAction.type === "PREFLIGHT_FINISH" &&
+          hasOverridePreflightIssue(finishAction.error)
+        ) {
+          setOverridesExpanded(true);
+        }
         dispatch(finishAction);
       }
     }
@@ -1301,6 +1362,7 @@ export function SubmitWizard() {
     activeChunkFingerprintRef.current = null;
     if (archiveInputRef.current) archiveInputRef.current.value = "";
     if (folderInputRef.current) folderInputRef.current.value = "";
+    setOverridesExpanded(false);
     dispatch({ type: "RESET_FOR_ANOTHER" });
   };
 
@@ -1502,6 +1564,7 @@ export function SubmitWizard() {
                   className="tb-focus-ring"
                 >
                   <form
+                    noValidate
                     onSubmit={(event) => void handleRunPreflight(event)}
                     className="space-y-6 pt-2 border-t border-[var(--tb-border)]"
                   >
@@ -1617,9 +1680,16 @@ export function SubmitWizard() {
                       submitCopy={submitCopy}
                       sharedCopy={sharedCopy}
                       showClassificationFields={true}
+                      expanded={overridesExpanded}
+                      onExpandedChange={setOverridesExpanded}
+                      invalidFieldIds={invalidOverrideFields}
+                      changelogEditRequestNonce={changelogEditRequestNonce}
                       slugOverride={slugOverride}
                       onSlugChange={setSlugOverride}
-                      slugError={preflightError?.code === "slug_collision"}
+                      slugError={
+                        preflightError?.code === "slug_collision" ||
+                        invalidOverrideFields.has("submit-slug-override")
+                      }
                       categoryOverride={categoryOverride}
                       onCategoryChange={setCategoryOverride}
                       tagsInput={tagsInput}
@@ -1663,6 +1733,8 @@ export function SubmitWizard() {
                         id="submit-preflight-error"
                         submitCopy={submitCopy}
                         preflightError={preflightError}
+                        detectedRuntime={detectedPackageRuntime}
+                        onLocateField={handleLocateOverrideField}
                       />
                     )}
 
@@ -1811,6 +1883,7 @@ export function SubmitWizard() {
 
                   {releasesData && (
                     <form
+                      noValidate
                       onSubmit={(event) => void handleRunPreflight(event)}
                       className="space-y-6 pt-4 border-t border-[var(--tb-border)]"
                     >
@@ -1900,9 +1973,16 @@ export function SubmitWizard() {
                             submitCopy={submitCopy}
                             sharedCopy={sharedCopy}
                             showClassificationFields={false}
+                            expanded={overridesExpanded}
+                            onExpandedChange={setOverridesExpanded}
+                            invalidFieldIds={invalidOverrideFields}
+                            changelogEditRequestNonce={changelogEditRequestNonce}
                             slugOverride={slugOverride}
                             onSlugChange={setSlugOverride}
-                            slugError={preflightError?.code === "slug_collision"}
+                            slugError={
+                              preflightError?.code === "slug_collision" ||
+                              invalidOverrideFields.has("submit-slug-override")
+                            }
                             existingCatalogSlug={releasesData?.catalogedPlugin?.slug}
                             categoryOverride={categoryOverride}
                             onCategoryChange={setCategoryOverride}
@@ -1949,6 +2029,8 @@ export function SubmitWizard() {
                               id="submit-preflight-error"
                               submitCopy={submitCopy}
                               preflightError={preflightError}
+                              detectedRuntime={detectedPackageRuntime}
+                              onLocateField={handleLocateOverrideField}
                             />
                           )}
 
@@ -2300,6 +2382,10 @@ export function OptionalOverridesPanel({
   submitCopy,
   sharedCopy,
   showClassificationFields,
+  expanded,
+  onExpandedChange,
+  invalidFieldIds,
+  changelogEditRequestNonce = 0,
   slugOverride,
   onSlugChange,
   slugError = false,
@@ -2333,6 +2419,10 @@ export function OptionalOverridesPanel({
   submitCopy: SubmitWizardCopy;
   sharedCopy: PublisherSharedCopy;
   showClassificationFields: boolean;
+  expanded?: boolean;
+  onExpandedChange?: (nextExpanded: boolean) => void;
+  invalidFieldIds?: ReadonlySet<string>;
+  changelogEditRequestNonce?: number;
   slugOverride: string;
   onSlugChange: (val: string) => void;
   slugError?: boolean;
@@ -2364,7 +2454,57 @@ export function OptionalOverridesPanel({
   onChangelogLocaleChange?: (locale: PublisherSummaryLocale) => void;
   changelogPrefilledFromRelease?: boolean;
 }) {
+  const hasInvalidOverrideFields = Boolean(invalidFieldIds && invalidFieldIds.size > 0);
+  const [uncontrolledExpanded, setUncontrolledExpanded] = useState<boolean>(() =>
+    Boolean(
+      draftRestored || changelogPrefilledFromRelease || slugError || hasInvalidOverrideFields,
+    ),
+  );
+  const isExpanded = expanded ?? uncontrolledExpanded;
+  const setExpanded = (next: boolean) => {
+    if (onExpandedChange) {
+      onExpandedChange(next);
+    } else {
+      setUncontrolledExpanded(next);
+    }
+  };
   const [changelogTab, setChangelogTab] = useState<"edit" | "preview">("edit");
+  const lastChangelogEditNonceRef = useRef(changelogEditRequestNonce);
+  useEffect(() => {
+    if (changelogEditRequestNonce !== lastChangelogEditNonceRef.current) {
+      lastChangelogEditNonceRef.current = changelogEditRequestNonce;
+      const timer = window.setTimeout(() => setChangelogTab("edit"), 0);
+      return () => window.clearTimeout(timer);
+    }
+    return undefined;
+  }, [changelogEditRequestNonce]);
+
+  const configuredCount = useMemo(
+    () =>
+      countConfiguredOptionalOverrides({
+        slugOverride,
+        authorOverride,
+        categoryOverride,
+        tagsInput,
+        homepageUrl,
+        supportUrl,
+        summaryOverrides,
+        mediaManifest,
+        changelogInput,
+      }),
+    [
+      slugOverride,
+      authorOverride,
+      categoryOverride,
+      tagsInput,
+      homepageUrl,
+      supportUrl,
+      summaryOverrides,
+      mediaManifest,
+      changelogInput,
+    ],
+  );
+  const panelContentId = "submit-optional-overrides-content";
   const changelogBytes = useMemo(
     () => new TextEncoder().encode(changelogInput).byteLength,
     [changelogInput],
@@ -2376,33 +2516,93 @@ export function OptionalOverridesPanel({
         : null,
     [changelogTab, changelogInput],
   );
-  const slugDescribedBy = ["submit-slug-override-hint", slugError ? "submit-preflight-error" : null]
+
+  const isFieldInvalid = (fieldId: string) => Boolean(invalidFieldIds?.has(fieldId));
+  const slugInvalid = slugError || isFieldInvalid("submit-slug-override");
+  const authorInvalid = isFieldInvalid("submit-author-override");
+  const categoryInvalid = isFieldInvalid("submit-category-override");
+  const tagsInvalid = isFieldInvalid("submit-tags-override");
+  const homepageInvalid = isFieldInvalid("submit-homepage-url");
+  const supportInvalid = isFieldInvalid("submit-support-url");
+  const changelogInvalid = changelogBytes > 64 * 1024 || isFieldInvalid("submit-changelog-input");
+
+  const slugDescribedBy = [
+    "submit-slug-override-hint",
+    slugInvalid ? "submit-preflight-error" : null,
+  ]
+    .filter(Boolean)
+    .join(" ");
+  const changelogDescribedBy = [
+    "submit-changelog-hint",
+    isFieldInvalid("submit-changelog-input") ? "submit-preflight-error" : null,
+  ]
     .filter(Boolean)
     .join(" ");
 
+  const inputStateClassName = (invalid: boolean) =>
+    invalid
+      ? "border-rose-400 bg-rose-50/40 ring-2 ring-rose-200 focus:border-rose-500"
+      : "border-[var(--tb-border)] bg-white focus:border-[var(--tb-violet)]";
+
   return (
-    <div className="rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] p-5 space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-[var(--tb-muted)]">
-          {submitCopy.optionalFieldsTitle}
-        </h3>
-        {onClearDraft && (draftRestored || hasDraftContent) && (
+    <div
+      data-testid="optional-overrides-panel"
+      className={`rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] p-4 md:p-5 ${
+        isExpanded ? "space-y-4" : "space-y-2"
+      }`}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
+          <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-[var(--tb-muted)]">
+            {submitCopy.optionalFieldsTitle}
+          </h3>
+          <span
+            data-testid="optional-overrides-count-badge"
+            className={`inline-flex items-center rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-semibold ${
+              configuredCount > 0
+                ? "border-[var(--tb-violet)]/35 bg-[var(--tb-soft)] text-[var(--tb-violet)]"
+                : "border-[var(--tb-border)] bg-white text-[var(--tb-muted)]"
+            }`}
+          >
+            {submitCopy.optionalFieldsConfiguredBadge.replace("{count}", String(configuredCount))}
+          </span>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {onClearDraft && (draftRestored || hasDraftContent) && (
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={onClearDraft}
+              className="tb-focus-ring inline-flex items-center gap-1 rounded-full border border-[var(--tb-border)] bg-white px-3 py-1 text-xs font-medium text-[var(--tb-muted)] hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)] disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer"
+            >
+              <X size={12} aria-hidden="true" />
+              {submitCopy.clearDraftButton}
+            </button>
+          )}
           <button
             type="button"
-            disabled={disabled}
-            onClick={onClearDraft}
-            className="tb-focus-ring inline-flex items-center gap-1 rounded-full border border-[var(--tb-border)] bg-white px-3 py-1 text-xs font-medium text-[var(--tb-muted)] hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)] disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer"
+            aria-expanded={isExpanded}
+            aria-controls={panelContentId}
+            onClick={() => setExpanded(!isExpanded)}
+            className="tb-focus-ring inline-flex items-center gap-1.5 rounded-full border border-[var(--tb-border)] bg-white px-3 py-1 text-xs font-medium text-[var(--tb-ink)] hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)] transition-colors cursor-pointer"
           >
-            <X size={12} aria-hidden="true" />
-            {submitCopy.clearDraftButton}
+            {isExpanded
+              ? submitCopy.collapseOptionalFieldsButton
+              : submitCopy.expandOptionalFieldsButton}
+            {isExpanded ? (
+              <ChevronUp size={14} aria-hidden="true" />
+            ) : (
+              <ChevronDown size={14} aria-hidden="true" />
+            )}
           </button>
-        )}
+        </div>
       </div>
 
-      {draftRestored && (
-        <StatusBanner tone="info" className="text-xs">
-          {submitCopy.draftRestoredNotice}
-        </StatusBanner>
+      {!isExpanded && (
+        <p className="text-xs text-[var(--tb-muted)] leading-relaxed">
+          {submitCopy.optionalFieldsCollapsedHint}
+        </p>
       )}
 
       {draftClearedNotice && !draftRestored && (
@@ -2411,289 +2611,791 @@ export function OptionalOverridesPanel({
         </StatusBanner>
       )}
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <label className="block space-y-1.5">
-          <span
-            className={`text-xs font-medium ${slugError ? "text-rose-800 font-semibold" : "text-[var(--tb-ink)]"}`}
-          >
-            {submitCopy.slugOverrideLabel}
-          </span>
-          <input
-            id="submit-slug-override"
-            type="text"
-            maxLength={64}
-            disabled={disabled}
-            value={slugOverride}
-            onChange={(event) => onSlugChange(event.target.value)}
-            placeholder={submitCopy.slugOverridePlaceholder}
-            aria-invalid={slugError}
-            aria-describedby={slugDescribedBy}
-            className={`tb-focus-ring w-full rounded-xl border px-3 py-2 text-sm font-mono text-[var(--tb-ink)] disabled:opacity-60 disabled:cursor-not-allowed ${
-              slugError
-                ? "border-rose-400 bg-rose-50/40 ring-2 ring-rose-200 focus:border-rose-500"
-                : "border-[var(--tb-border)] bg-white focus:border-[var(--tb-violet)]"
-            }`}
-          />
-          <p
-            id="submit-slug-override-hint"
-            className={`text-[11px] leading-relaxed ${slugError ? "text-rose-700 font-medium" : "text-[var(--tb-muted)]"}`}
-          >
-            {existingCatalogSlug
-              ? submitCopy.slugExistingLockedHint.replace("{slug}", existingCatalogSlug)
-              : submitCopy.slugOverrideHint}
-          </p>
-        </label>
-
-        <label className="block space-y-1.5">
-          <span className="text-xs font-medium text-[var(--tb-ink)]">
-            {sharedCopy.authorOverrideLabel}
-          </span>
-          <input
-            type="text"
-            maxLength={120}
-            disabled={disabled}
-            value={authorOverride}
-            onChange={(event) => onAuthorChange(event.target.value)}
-            placeholder={sharedCopy.authorOverridePlaceholder}
-            className="tb-focus-ring w-full rounded-xl border border-[var(--tb-border)] bg-white px-3 py-2 text-sm text-[var(--tb-ink)] focus:border-[var(--tb-violet)] disabled:opacity-60 disabled:cursor-not-allowed"
-          />
-        </label>
-
-        {showClassificationFields && (
-          <>
-            <label className="block space-y-1.5">
-              <span className="text-xs font-medium text-[var(--tb-ink)]">
-                {sharedCopy.categorySelectLabel}
-              </span>
-              <select
-                disabled={disabled}
-                value={categoryOverride}
-                onChange={(event) => onCategoryChange(event.target.value)}
-                className="tb-focus-ring w-full rounded-xl border border-[var(--tb-border)] bg-white px-3 py-2 text-sm text-[var(--tb-ink)] focus:border-[var(--tb-violet)] disabled:opacity-60 disabled:cursor-not-allowed"
-              >
-                <option value="">{submitCopy.categoryFromManifestOption}</option>
-                {OFFICIAL_CATEGORIES.map((cat) => (
-                  <option key={cat} value={cat}>
-                    {categoryNames[cat] ?? cat} ({cat})
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <label className="block space-y-1.5">
-              <span className="text-xs font-medium text-[var(--tb-ink)]">
-                {sharedCopy.tagsInputLabel}
-              </span>
-              <input
-                type="text"
-                disabled={disabled}
-                value={tagsInput}
-                onChange={(event) => onTagsInputChange(event.target.value)}
-                placeholder={sharedCopy.tagsInputPlaceholder}
-                className="tb-focus-ring w-full rounded-xl border border-[var(--tb-border)] bg-white px-3 py-2 text-sm font-mono text-[var(--tb-ink)] focus:border-[var(--tb-violet)] disabled:opacity-60 disabled:cursor-not-allowed"
-              />
-            </label>
-          </>
+      <div
+        id={panelContentId}
+        hidden={!isExpanded}
+        className={isExpanded ? "space-y-4 pt-3 border-t border-[var(--tb-border)]" : "hidden"}
+      >
+        {draftRestored && (
+          <StatusBanner tone="info" className="text-xs">
+            {submitCopy.draftRestoredNotice}
+          </StatusBanner>
         )}
 
-        <label className="block space-y-1.5">
-          <span className="text-xs font-medium text-[var(--tb-ink)]">
-            {sharedCopy.homepageUrlLabel}
-          </span>
-          <input
-            type="url"
-            disabled={disabled}
-            value={homepageUrl}
-            onChange={(event) => onHomepageUrlChange(event.target.value)}
-            placeholder={sharedCopy.homepageUrlPlaceholder}
-            className="tb-focus-ring w-full rounded-xl border border-[var(--tb-border)] bg-white px-3 py-2 text-sm font-mono text-[var(--tb-ink)] focus:border-[var(--tb-violet)] disabled:opacity-60 disabled:cursor-not-allowed"
-          />
-        </label>
-
-        <label className="block space-y-1.5">
-          <span className="text-xs font-medium text-[var(--tb-ink)]">
-            {sharedCopy.supportUrlLabel}
-          </span>
-          <input
-            type="url"
-            disabled={disabled}
-            value={supportUrl}
-            onChange={(event) => onSupportUrlChange(event.target.value)}
-            placeholder="https://..."
-            className="tb-focus-ring w-full rounded-xl border border-[var(--tb-border)] bg-white px-3 py-2 text-sm font-mono text-[var(--tb-ink)] focus:border-[var(--tb-violet)] disabled:opacity-60 disabled:cursor-not-allowed"
-          />
-        </label>
-      </div>
-
-      <fieldset disabled={disabled} className="border-0 p-0 m-0">
-        <legend className="block text-xs font-medium text-[var(--tb-ink)] mb-2.5">
-          {sharedCopy.summaryOverridesLabel}
-        </legend>
-        <div className="space-y-2.5">
-          {PUBLISHER_SUMMARY_LOCALES.map((loc) => (
-            <label key={loc} className="flex items-center gap-3">
-              <span className="w-16 shrink-0 text-xs font-medium text-[var(--tb-ink)]">
-                {sharedCopy.summaryLocaleLabels[loc]}
-              </span>
-              <input
-                type="text"
-                maxLength={500}
-                disabled={disabled}
-                value={summaryOverrides[loc]}
-                onChange={(event) =>
-                  onSummaryOverridesChange((prev) => ({
-                    ...prev,
-                    [loc]: event.target.value,
-                  }))
-                }
-                placeholder={sharedCopy.summaryLocalePlaceholders[loc]}
-                className="tb-focus-ring flex-1 rounded-xl border border-[var(--tb-border)] bg-white px-3 py-2 text-sm text-[var(--tb-ink)] focus:border-[var(--tb-violet)] disabled:opacity-60 disabled:cursor-not-allowed"
-              />
-            </label>
-          ))}
-        </div>
-      </fieldset>
-
-      <PluginMediaManager
-        value={mediaManifest}
-        onChange={onMediaManifestChange}
-        disabled={disabled}
-      />
-      {onChangelogChange && (
-        <div className="space-y-2 pt-2 border-t border-[var(--tb-border)]">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <label
-              htmlFor="submit-changelog-input"
-              className="text-xs font-medium text-[var(--tb-ink)]"
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <label className="block space-y-1.5">
+            <span
+              className={`text-xs font-medium ${slugInvalid ? "text-rose-800 font-semibold" : "text-[var(--tb-ink)]"}`}
             >
-              {submitCopy.changelogFieldLabel}
-            </label>
-            <div className="flex flex-wrap items-center gap-2">
-              {onChangelogLocaleChange && (
-                <select
-                  id="submit-changelog-locale"
-                  aria-label={submitCopy.changelogFieldLabel}
-                  value={changelogLocale}
-                  disabled={disabled}
-                  onChange={(event) =>
-                    onChangelogLocaleChange(event.target.value as PublisherSummaryLocale)
-                  }
-                  className="tb-focus-ring rounded-lg border border-[var(--tb-border)] bg-white px-2 py-0.5 text-[11px] font-medium text-[var(--tb-ink)] focus:border-[var(--tb-violet)] disabled:opacity-50"
+              {submitCopy.slugOverrideLabel}
+            </span>
+            <input
+              id="submit-slug-override"
+              type="text"
+              maxLength={64}
+              disabled={disabled}
+              value={slugOverride}
+              onChange={(event) => onSlugChange(event.target.value)}
+              placeholder={submitCopy.slugOverridePlaceholder}
+              aria-invalid={slugInvalid}
+              aria-describedby={slugDescribedBy}
+              className={`tb-focus-ring w-full rounded-xl border px-3 py-2 text-sm font-mono text-[var(--tb-ink)] disabled:opacity-60 disabled:cursor-not-allowed ${inputStateClassName(slugInvalid)}`}
+            />
+            <p
+              id="submit-slug-override-hint"
+              className={`text-[11px] leading-relaxed ${slugInvalid ? "text-rose-700 font-medium" : "text-[var(--tb-muted)]"}`}
+            >
+              {existingCatalogSlug
+                ? submitCopy.slugExistingLockedHint.replace("{slug}", existingCatalogSlug)
+                : submitCopy.slugOverrideHint}
+            </p>
+          </label>
+
+          <label className="block space-y-1.5">
+            <span
+              className={`text-xs font-medium ${authorInvalid ? "text-rose-800 font-semibold" : "text-[var(--tb-ink)]"}`}
+            >
+              {sharedCopy.authorOverrideLabel}
+            </span>
+            <input
+              id="submit-author-override"
+              type="text"
+              maxLength={120}
+              disabled={disabled}
+              value={authorOverride}
+              onChange={(event) => onAuthorChange(event.target.value)}
+              placeholder={sharedCopy.authorOverridePlaceholder}
+              aria-invalid={authorInvalid}
+              aria-describedby={authorInvalid ? "submit-preflight-error" : undefined}
+              className={`tb-focus-ring w-full rounded-xl border px-3 py-2 text-sm text-[var(--tb-ink)] disabled:opacity-60 disabled:cursor-not-allowed ${inputStateClassName(authorInvalid)}`}
+            />
+          </label>
+
+          {showClassificationFields && (
+            <>
+              <label className="block space-y-1.5">
+                <span
+                  className={`text-xs font-medium ${categoryInvalid ? "text-rose-800 font-semibold" : "text-[var(--tb-ink)]"}`}
                 >
-                  {PUBLISHER_SUMMARY_LOCALES.map((loc) => (
-                    <option key={loc} value={loc}>
-                      {sharedCopy.summaryLocaleLabels[loc]}
+                  {sharedCopy.categorySelectLabel}
+                </span>
+                <select
+                  id="submit-category-override"
+                  disabled={disabled}
+                  value={categoryOverride}
+                  onChange={(event) => onCategoryChange(event.target.value)}
+                  aria-invalid={categoryInvalid}
+                  aria-describedby={categoryInvalid ? "submit-preflight-error" : undefined}
+                  className={`tb-focus-ring w-full rounded-xl border px-3 py-2 text-sm text-[var(--tb-ink)] disabled:opacity-60 disabled:cursor-not-allowed ${inputStateClassName(categoryInvalid)}`}
+                >
+                  <option value="">{submitCopy.categoryFromManifestOption}</option>
+                  {OFFICIAL_CATEGORIES.map((cat) => (
+                    <option key={cat} value={cat}>
+                      {categoryNames[cat] ?? cat} ({cat})
                     </option>
                   ))}
                 </select>
-              )}
-              <span
-                className={`font-mono text-[11px] ${
-                  changelogBytes > 64 * 1024
-                    ? "text-rose-700 font-semibold"
-                    : "text-[var(--tb-muted)]"
-                }`}
+              </label>
+
+              <label className="block space-y-1.5">
+                <span
+                  className={`text-xs font-medium ${tagsInvalid ? "text-rose-800 font-semibold" : "text-[var(--tb-ink)]"}`}
+                >
+                  {sharedCopy.tagsInputLabel}
+                </span>
+                <input
+                  id="submit-tags-override"
+                  type="text"
+                  disabled={disabled}
+                  value={tagsInput}
+                  onChange={(event) => onTagsInputChange(event.target.value)}
+                  placeholder={sharedCopy.tagsInputPlaceholder}
+                  aria-invalid={tagsInvalid}
+                  aria-describedby={tagsInvalid ? "submit-preflight-error" : undefined}
+                  className={`tb-focus-ring w-full rounded-xl border px-3 py-2 text-sm font-mono text-[var(--tb-ink)] disabled:opacity-60 disabled:cursor-not-allowed ${inputStateClassName(tagsInvalid)}`}
+                />
+              </label>
+            </>
+          )}
+
+          <label className="block space-y-1.5">
+            <span
+              className={`text-xs font-medium ${homepageInvalid ? "text-rose-800 font-semibold" : "text-[var(--tb-ink)]"}`}
+            >
+              {sharedCopy.homepageUrlLabel}
+            </span>
+            <input
+              id="submit-homepage-url"
+              type="url"
+              disabled={disabled}
+              value={homepageUrl}
+              onChange={(event) => onHomepageUrlChange(event.target.value)}
+              placeholder={sharedCopy.homepageUrlPlaceholder}
+              aria-invalid={homepageInvalid}
+              aria-describedby={homepageInvalid ? "submit-preflight-error" : undefined}
+              className={`tb-focus-ring w-full rounded-xl border px-3 py-2 text-sm font-mono text-[var(--tb-ink)] disabled:opacity-60 disabled:cursor-not-allowed ${inputStateClassName(homepageInvalid)}`}
+            />
+          </label>
+
+          <label className="block space-y-1.5">
+            <span
+              className={`text-xs font-medium ${supportInvalid ? "text-rose-800 font-semibold" : "text-[var(--tb-ink)]"}`}
+            >
+              {sharedCopy.supportUrlLabel}
+            </span>
+            <input
+              id="submit-support-url"
+              type="url"
+              disabled={disabled}
+              value={supportUrl}
+              onChange={(event) => onSupportUrlChange(event.target.value)}
+              placeholder="https://..."
+              aria-invalid={supportInvalid}
+              aria-describedby={supportInvalid ? "submit-preflight-error" : undefined}
+              className={`tb-focus-ring w-full rounded-xl border px-3 py-2 text-sm font-mono text-[var(--tb-ink)] disabled:opacity-60 disabled:cursor-not-allowed ${inputStateClassName(supportInvalid)}`}
+            />
+          </label>
+        </div>
+
+        <fieldset disabled={disabled} className="border-0 p-0 m-0">
+          <legend className="block text-xs font-medium text-[var(--tb-ink)] mb-2.5">
+            {sharedCopy.summaryOverridesLabel}
+          </legend>
+          <div className="space-y-2.5">
+            {PUBLISHER_SUMMARY_LOCALES.map((loc) => {
+              const summaryFieldId = `submit-summary-override-${loc}`;
+              const summaryInvalid = isFieldInvalid(summaryFieldId);
+              return (
+                <label key={loc} className="flex items-center gap-3">
+                  <span
+                    className={`w-16 shrink-0 text-xs font-medium ${summaryInvalid ? "text-rose-800 font-semibold" : "text-[var(--tb-ink)]"}`}
+                  >
+                    {sharedCopy.summaryLocaleLabels[loc]}
+                  </span>
+                  <input
+                    id={summaryFieldId}
+                    type="text"
+                    maxLength={500}
+                    disabled={disabled}
+                    value={summaryOverrides[loc]}
+                    onChange={(event) =>
+                      onSummaryOverridesChange((prev) => ({
+                        ...prev,
+                        [loc]: event.target.value,
+                      }))
+                    }
+                    placeholder={sharedCopy.summaryLocalePlaceholders[loc]}
+                    aria-invalid={summaryInvalid}
+                    aria-describedby={summaryInvalid ? "submit-preflight-error" : undefined}
+                    className={`tb-focus-ring flex-1 rounded-xl border px-3 py-2 text-sm text-[var(--tb-ink)] disabled:opacity-60 disabled:cursor-not-allowed ${inputStateClassName(summaryInvalid)}`}
+                  />
+                </label>
+              );
+            })}
+          </div>
+        </fieldset>
+
+        <PluginMediaManager
+          value={mediaManifest}
+          onChange={onMediaManifestChange}
+          disabled={disabled}
+        />
+        {onChangelogChange && (
+          <div className="space-y-2 pt-2 border-t border-[var(--tb-border)]">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label
+                htmlFor="submit-changelog-input"
+                className={`text-xs font-medium ${changelogInvalid ? "text-rose-800 font-semibold" : "text-[var(--tb-ink)]"}`}
               >
-                {formatByteSize(changelogBytes)} / 64 KiB
-              </span>
-              <div className="inline-flex rounded-lg border border-[var(--tb-border)] bg-white p-0.5">
-                <button
-                  type="button"
-                  aria-pressed={changelogTab === "edit"}
-                  onClick={() => setChangelogTab("edit")}
-                  className={`tb-focus-ring rounded-md px-2.5 py-0.5 text-[11px] font-medium cursor-pointer ${
-                    changelogTab === "edit"
-                      ? "bg-[var(--tb-soft)] text-[var(--tb-violet)] font-semibold"
-                      : "text-[var(--tb-muted)] hover:text-[var(--tb-ink)]"
+                {submitCopy.changelogFieldLabel}
+              </label>
+              <div className="flex flex-wrap items-center gap-2">
+                {onChangelogLocaleChange && (
+                  <select
+                    id="submit-changelog-locale"
+                    aria-label={submitCopy.changelogFieldLabel}
+                    value={changelogLocale}
+                    disabled={disabled}
+                    onChange={(event) =>
+                      onChangelogLocaleChange(event.target.value as PublisherSummaryLocale)
+                    }
+                    className="tb-focus-ring rounded-lg border border-[var(--tb-border)] bg-white px-2 py-0.5 text-[11px] font-medium text-[var(--tb-ink)] focus:border-[var(--tb-violet)] disabled:opacity-50"
+                  >
+                    {PUBLISHER_SUMMARY_LOCALES.map((loc) => (
+                      <option key={loc} value={loc}>
+                        {sharedCopy.summaryLocaleLabels[loc]}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                <span
+                  className={`font-mono text-[11px] ${
+                    changelogBytes > 64 * 1024
+                      ? "text-rose-700 font-semibold"
+                      : "text-[var(--tb-muted)]"
                   }`}
                 >
-                  {submitCopy.changelogEditTab}
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={changelogTab === "preview"}
-                  onClick={() => setChangelogTab("preview")}
-                  className={`tb-focus-ring rounded-md px-2.5 py-0.5 text-[11px] font-medium cursor-pointer ${
-                    changelogTab === "preview"
-                      ? "bg-[var(--tb-soft)] text-[var(--tb-violet)] font-semibold"
-                      : "text-[var(--tb-muted)] hover:text-[var(--tb-ink)]"
-                  }`}
-                >
-                  {submitCopy.changelogPreviewTab}
-                </button>
+                  {formatByteSize(changelogBytes)} / 64 KiB
+                </span>
+                <div className="inline-flex rounded-lg border border-[var(--tb-border)] bg-white p-0.5">
+                  <button
+                    type="button"
+                    aria-pressed={changelogTab === "edit"}
+                    onClick={() => setChangelogTab("edit")}
+                    className={`tb-focus-ring rounded-md px-2.5 py-0.5 text-[11px] font-medium cursor-pointer ${
+                      changelogTab === "edit"
+                        ? "bg-[var(--tb-soft)] text-[var(--tb-violet)] font-semibold"
+                        : "text-[var(--tb-muted)] hover:text-[var(--tb-ink)]"
+                    }`}
+                  >
+                    {submitCopy.changelogEditTab}
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={changelogTab === "preview"}
+                    onClick={() => setChangelogTab("preview")}
+                    className={`tb-focus-ring rounded-md px-2.5 py-0.5 text-[11px] font-medium cursor-pointer ${
+                      changelogTab === "preview"
+                        ? "bg-[var(--tb-soft)] text-[var(--tb-violet)] font-semibold"
+                        : "text-[var(--tb-muted)] hover:text-[var(--tb-ink)]"
+                    }`}
+                  >
+                    {submitCopy.changelogPreviewTab}
+                  </button>
+                </div>
               </div>
             </div>
+
+            <p
+              id="submit-changelog-hint"
+              className="text-[11px] text-[var(--tb-muted)] leading-relaxed"
+            >
+              {submitCopy.changelogFieldHint}
+            </p>
+
+            {changelogPrefilledFromRelease && (
+              <p className="text-[11px] font-medium text-[var(--tb-violet)]">
+                {submitCopy.changelogPrefilledNotice}
+              </p>
+            )}
+
+            {changelogTab === "edit" ? (
+              <textarea
+                id="submit-changelog-input"
+                rows={5}
+                disabled={disabled}
+                value={changelogInput}
+                onChange={(event) => onChangelogChange(event.target.value)}
+                placeholder={submitCopy.changelogPlaceholder}
+                aria-describedby={changelogDescribedBy}
+                aria-invalid={changelogInvalid}
+                className={`tb-focus-ring w-full rounded-xl border px-3 py-2 text-sm font-mono text-[var(--tb-ink)] disabled:opacity-60 disabled:cursor-not-allowed ${inputStateClassName(changelogInvalid)}`}
+              />
+            ) : changelogPreviewNodes ? (
+              <div className="rounded-xl border border-[var(--tb-border)] bg-white p-4 text-[var(--tb-ink)] max-h-64 overflow-y-auto">
+                {changelogPreviewNodes}
+              </div>
+            ) : (
+              <p className="rounded-xl border border-[var(--tb-border)] bg-white p-4 text-xs text-[var(--tb-muted)]">
+                {submitCopy.changelogEmptyPreview}
+              </p>
+            )}
           </div>
-
-          <p
-            id="submit-changelog-hint"
-            className="text-[11px] text-[var(--tb-muted)] leading-relaxed"
-          >
-            {submitCopy.changelogFieldHint}
-          </p>
-
-          {changelogPrefilledFromRelease && (
-            <p className="text-[11px] font-medium text-[var(--tb-violet)]">
-              {submitCopy.changelogPrefilledNotice}
-            </p>
-          )}
-
-          {changelogTab === "edit" ? (
-            <textarea
-              id="submit-changelog-input"
-              rows={5}
-              disabled={disabled}
-              value={changelogInput}
-              onChange={(event) => onChangelogChange(event.target.value)}
-              placeholder={submitCopy.changelogPlaceholder}
-              aria-describedby="submit-changelog-hint"
-              aria-invalid={changelogBytes > 64 * 1024}
-              className={`tb-focus-ring w-full rounded-xl border bg-white px-3 py-2 text-sm font-mono text-[var(--tb-ink)] disabled:opacity-60 disabled:cursor-not-allowed ${
-                changelogBytes > 64 * 1024
-                  ? "border-rose-400 focus:border-rose-500"
-                  : "border-[var(--tb-border)] focus:border-[var(--tb-violet)]"
-              }`}
-            />
-          ) : changelogPreviewNodes ? (
-            <div className="rounded-xl border border-[var(--tb-border)] bg-white p-4 text-[var(--tb-ink)] max-h-64 overflow-y-auto">
-              {changelogPreviewNodes}
-            </div>
-          ) : (
-            <p className="rounded-xl border border-[var(--tb-border)] bg-white p-4 text-xs text-[var(--tb-muted)]">
-              {submitCopy.changelogEmptyPreview}
-            </p>
-          )}
-        </div>
-      )}
+        )}
+      </div>
     </div>
   );
 }
 
-function PreflightErrorAlert({
+export function countConfiguredOptionalOverrides(params: {
+  slugOverride?: string;
+  authorOverride?: string;
+  categoryOverride?: string;
+  tagsInput?: string;
+  homepageUrl?: string;
+  supportUrl?: string;
+  summaryOverrides?: Partial<Record<PublisherSummaryLocale, string>>;
+  mediaManifest?: PluginMediaManifest | null;
+  changelogInput?: string;
+}): number {
+  let count = 0;
+  if (params.slugOverride?.trim()) count += 1;
+  if (params.authorOverride?.trim()) count += 1;
+  if (params.categoryOverride?.trim()) count += 1;
+  if (params.tagsInput?.trim()) count += 1;
+  if (params.homepageUrl?.trim()) count += 1;
+  if (params.supportUrl?.trim()) count += 1;
+  if (params.summaryOverrides) {
+    for (const loc of PUBLISHER_SUMMARY_LOCALES) {
+      if (params.summaryOverrides[loc]?.trim()) {
+        count += 1;
+      }
+    }
+  }
+  if (params.mediaManifest?.cover) count += 1;
+  if (Array.isArray(params.mediaManifest?.screenshots)) {
+    count += params.mediaManifest.screenshots.length;
+  }
+  if (params.changelogInput?.trim()) count += 1;
+  return count;
+}
+
+export function resolveOverrideFieldId(issuePath: string, errorCode?: string): string | null {
+  if (issuePath === "overrides.slug") return "submit-slug-override";
+  if (issuePath === "overrides.author") return "submit-author-override";
+  if (issuePath === "overrides.category") return "submit-category-override";
+  if (issuePath === "overrides.tags" || issuePath.startsWith("overrides.tags[")) {
+    return "submit-tags-override";
+  }
+  if (issuePath === "overrides.homepageUrl") return "submit-homepage-url";
+  if (issuePath === "overrides.supportUrl") return "submit-support-url";
+  if (issuePath === "overrides.summaryOverrides") return "submit-summary-override-en";
+  if (issuePath.startsWith("overrides.summaryOverrides.")) {
+    const rawLocale = issuePath.slice("overrides.summaryOverrides.".length).toLowerCase();
+    if ((PUBLISHER_SUMMARY_LOCALES as readonly string[]).includes(rawLocale)) {
+      return `submit-summary-override-${rawLocale}`;
+    }
+    return "submit-summary-override-en";
+  }
+  if (issuePath === "overrides.changelogs" || issuePath.startsWith("overrides.changelogs.")) {
+    return "submit-changelog-input";
+  }
+  if (issuePath === "overrides") return "submit-author-override";
+  if (errorCode === "slug_collision") return "submit-slug-override";
+  return null;
+}
+
+export function hasOverridePreflightIssue(
+  preflightError: { code?: string; issues?: PreflightIssue[] } | null | undefined,
+): boolean {
+  if (!preflightError) return false;
+  if (
+    preflightError.code === "slug_collision" ||
+    preflightError.code === "invalid_preview_overrides"
+  ) {
+    return true;
+  }
+  return Array.isArray(preflightError.issues)
+    ? preflightError.issues.some(
+        (issue) => issue.path === "overrides" || issue.path.startsWith("overrides."),
+      )
+    : false;
+}
+
+export function collectInvalidOverrideFieldIds(
+  preflightError: { code?: string; issues?: PreflightIssue[] } | null | undefined,
+): Set<string> {
+  const ids = new Set<string>();
+  if (!preflightError) return ids;
+  if (preflightError.code === "slug_collision") {
+    ids.add("submit-slug-override");
+  }
+  if (Array.isArray(preflightError.issues)) {
+    for (const issue of preflightError.issues) {
+      const targetId = resolveOverrideFieldId(issue.path, preflightError.code);
+      if (targetId) {
+        ids.add(targetId);
+      }
+    }
+  }
+  return ids;
+}
+
+export type PreflightErrorCategory = "overrides" | "descriptor" | "packaging";
+
+export interface ClassifiedPreflightIssue {
+  issue: PreflightIssue;
+  category: PreflightErrorCategory;
+  targetFieldId: string | null;
+}
+
+const DESCRIPTOR_ERROR_CODES = new Set([
+  "missing_plugin_descriptor",
+  "artifact_hash_conflict",
+  "python_script_not_standalone_plugin",
+]);
+
+const PACKAGING_ERROR_CODES = new Set([
+  "uncompiled_java_source",
+  "unsupported_rar_archive",
+  "unsupported_7z_archive",
+  "unsupported_tar_gz_archive",
+  "invalid_archive_format",
+  "ambiguous_nested_jars",
+  "package_too_large",
+  "empty_package",
+  "unsafe_entry_path",
+  "artifact_size_invalid",
+]);
+
+export function classifyPreflightError(preflightError: {
+  code?: string;
+  message: string;
+  issues: PreflightIssue[];
+}): {
+  primaryCategory: PreflightErrorCategory | null;
+  categories: PreflightErrorCategory[];
+  classifiedIssues: ClassifiedPreflightIssue[];
+  showManifestExample: boolean;
+  showPackagingHint: boolean;
+  topLevelLocateFieldId: string | null;
+} {
+  const code = preflightError.code;
+  const classifiedIssues: ClassifiedPreflightIssue[] = (preflightError.issues ?? []).map(
+    (issue) => {
+      if (issue.path === "overrides" || issue.path.startsWith("overrides.")) {
+        return {
+          issue,
+          category: "overrides",
+          targetFieldId: resolveOverrideFieldId(issue.path, code),
+        };
+      }
+      if (
+        issue.path === "descriptor" ||
+        issue.path.startsWith("descriptor.") ||
+        issue.path === "cubismVersions"
+      ) {
+        return {
+          issue,
+          category: "descriptor",
+          targetFieldId: null,
+        };
+      }
+      if (issue.path === "jar" || issue.path.startsWith("jar.")) {
+        return {
+          issue,
+          category: "packaging",
+          targetFieldId: null,
+        };
+      }
+      if (code === "slug_collision" || code === "invalid_preview_overrides") {
+        return {
+          issue,
+          category: "overrides",
+          targetFieldId: resolveOverrideFieldId(issue.path, code),
+        };
+      }
+      if (code && DESCRIPTOR_ERROR_CODES.has(code)) {
+        return { issue, category: "descriptor", targetFieldId: null };
+      }
+      return { issue, category: "packaging", targetFieldId: null };
+    },
+  );
+
+  const categorySet = new Set<PreflightErrorCategory>();
+  if (code === "slug_collision" || code === "invalid_preview_overrides") {
+    categorySet.add("overrides");
+  } else if (code && DESCRIPTOR_ERROR_CODES.has(code)) {
+    categorySet.add("descriptor");
+  } else if (code && (PACKAGING_ERROR_CODES.has(code) || code.startsWith("unsupported_"))) {
+    categorySet.add("packaging");
+  }
+  for (const item of classifiedIssues) {
+    categorySet.add(item.category);
+  }
+
+  const orderedCategories: PreflightErrorCategory[] = (
+    ["overrides", "descriptor", "packaging"] as const
+  ).filter((cat) => categorySet.has(cat));
+
+  const topLevelLocateFieldId =
+    code === "slug_collision" &&
+    !classifiedIssues.some((item) => item.targetFieldId === "submit-slug-override")
+      ? "submit-slug-override"
+      : null;
+
+  return {
+    primaryCategory: orderedCategories[0] ?? null,
+    categories: orderedCategories,
+    classifiedIssues,
+    showManifestExample: categorySet.has("descriptor"),
+    showPackagingHint: categorySet.has("packaging"),
+    topLevelLocateFieldId,
+  };
+}
+
+export function buildManifestRemediationSnippet(runtime: "java" | "python"): {
+  filePath: string;
+  json: string;
+} {
+  if (runtime === "python") {
+    return {
+      filePath: "plugin.json",
+      json: JSON.stringify(
+        {
+          format: "turboism.plugin.meta",
+          schemaVersion: 5,
+          id: "com.example.my-python-plugin",
+          name: "My Python Plugin",
+          version: "1.0.0",
+          description: "Concise summary of what this plugin does.",
+          category: "workflow",
+          language: "python",
+          entry: "main.py",
+          turboismApi: "[0.70.0,1.0.0)",
+          authors: [{ name: "Your Name" }],
+          license: "MIT",
+          environment: { requiresCubism: false },
+          permissions: [
+            {
+              id: "turboism.network.fetch",
+              reason: "Explain why your plugin needs this permission.",
+            },
+          ],
+        },
+        null,
+        2,
+      ),
+    };
+  }
+  return {
+    filePath: "META-INF/turboism/plugin.json",
+    json: JSON.stringify(
+      {
+        format: "turboism.plugin.meta",
+        schemaVersion: 5,
+        id: "com.example.my-plugin",
+        name: "My Plugin",
+        version: "1.0.0",
+        description: "Concise summary of what this plugin does.",
+        category: "workflow",
+        turboismApi: "[0.70.0,1.0.0)",
+        entrypoints: { main: "com.example.MyPlugin" },
+        authors: [{ name: "Your Name" }],
+        license: "MIT",
+        permissions: [
+          {
+            id: "turboism.network.fetch",
+            reason: "Explain why your plugin needs this permission.",
+          },
+        ],
+      },
+      null,
+      2,
+    ),
+  };
+}
+
+const CAPABILITY_TO_PERMISSIONS: Readonly<Record<string, readonly string[]>> = Object.freeze({
+  process_execution: ["turboism.process.run"],
+  network_io: ["turboism.network.fetch"],
+  filesystem_io: ["turboism.file.read", "turboism.file.write"],
+  native_or_unsafe: ["turboism.host.unsafe"],
+  dynamic_loading_or_reflection: ["turboism.host.unsafe"],
+});
+
+export interface UndeclaredCapabilityItem {
+  category: string;
+  label: string;
+  hint: string;
+  permissionIds: readonly string[];
+}
+
+export function buildUndeclaredCapabilitiesRemediation(
+  undeclaredCapabilities: readonly string[],
+  isPython: boolean,
+  submitCopy: SubmitWizardCopy,
+): {
+  manifestFilePath: string;
+  items: UndeclaredCapabilityItem[];
+  requiredPermissionIds: string[];
+  snippetJson: string;
+} {
+  const manifestFilePath = isPython ? "plugin.json" : "META-INF/turboism/plugin.json";
+  const uniqueCategories = [...new Set(undeclaredCapabilities)];
+  const requiredPermissionSet = new Set<string>();
+
+  const items: UndeclaredCapabilityItem[] = uniqueCategories.map((category) => {
+    const permissionIds = CAPABILITY_TO_PERMISSIONS[category] ?? [];
+    for (const permId of permissionIds) {
+      requiredPermissionSet.add(permId);
+    }
+    return {
+      category,
+      label: submitCopy.capabilityCategoryLabels[category] ?? category,
+      hint: submitCopy.capabilityCategoryHints[category] ?? "",
+      permissionIds,
+    };
+  });
+
+  const requiredPermissionIds = [...requiredPermissionSet];
+  const permissionsArray = requiredPermissionIds.map((id) => ({
+    id,
+    reason:
+      submitCopy.capabilityPermissionReasons[id] ??
+      "Explain why your plugin requires this capability.",
+  }));
+
+  const snippetJson = JSON.stringify({ permissions: permissionsArray }, null, 2);
+
+  return {
+    manifestFilePath,
+    items,
+    requiredPermissionIds,
+    snippetJson,
+  };
+}
+
+async function copyTextToClipboard(text: string): Promise<boolean> {
+  if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // Fall through to execCommand fallback
+    }
+  }
+  if (typeof document !== "undefined") {
+    try {
+      const textarea = document.createElement("textarea");
+      textarea.value = text;
+      textarea.setAttribute("readonly", "");
+      textarea.style.position = "fixed";
+      textarea.style.opacity = "0";
+      document.body.appendChild(textarea);
+      textarea.select();
+      const ok = document.execCommand("copy");
+      document.body.removeChild(textarea);
+      return ok;
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+export function PreflightErrorAlert({
   id,
   submitCopy,
   preflightError,
+  detectedRuntime = "java",
+  onLocateField,
 }: {
   id?: string;
   submitCopy: SubmitWizardCopy;
-  preflightError: { message: string; issues: PreflightIssue[] };
+  preflightError: { code?: string; message: string; issues: PreflightIssue[] };
+  detectedRuntime?: "java" | "python";
+  onLocateField?: (fieldId: string, issuePath: string) => void;
 }) {
+  const [copiedSnippet, setCopiedSnippet] = useState(false);
+  const classified = useMemo(() => classifyPreflightError(preflightError), [preflightError]);
+  const manifestSnippet = useMemo(
+    () => buildManifestRemediationSnippet(detectedRuntime),
+    [detectedRuntime],
+  );
+
+  const handleCopyManifestSnippet = async () => {
+    const ok = await copyTextToClipboard(manifestSnippet.json);
+    if (ok) {
+      setCopiedSnippet(true);
+      window.setTimeout(() => setCopiedSnippet(false), 2500);
+    }
+  };
+
   return (
-    <StatusBanner tone="error" id={id} className="p-4 space-y-2">
-      <div className="flex items-start gap-2 text-sm font-semibold text-rose-900">
-        <ShieldAlert size={18} className="text-rose-600 shrink-0 mt-0.5" />
-        <span>
-          {submitCopy.preflightIssuesTitle}: {preflightError.message}
-        </span>
+    <StatusBanner tone="error" id={id} className="p-4 space-y-3">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="flex items-start gap-2 text-sm font-semibold text-rose-900">
+          <ShieldAlert size={18} className="text-rose-600 shrink-0 mt-0.5" aria-hidden="true" />
+          <div className="space-y-1">
+            <span>
+              {submitCopy.preflightIssuesTitle}: {preflightError.message}
+            </span>
+            {classified.categories.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {classified.categories.map((category) => (
+                  <span
+                    key={category}
+                    className="inline-flex items-center rounded-full border border-rose-300 bg-white px-2.5 py-0.5 font-mono text-[11px] font-medium text-rose-800"
+                  >
+                    {submitCopy.preflightCategoryLabels[category]}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+        {classified.topLevelLocateFieldId && onLocateField && (
+          <button
+            type="button"
+            onClick={() =>
+              onLocateField(classified.topLevelLocateFieldId!, preflightError.code ?? "overrides")
+            }
+            className="tb-focus-ring inline-flex items-center gap-1 rounded-full border border-rose-300 bg-white px-3 py-1 text-xs font-medium text-rose-900 hover:border-rose-500 hover:bg-rose-50 transition-colors cursor-pointer shrink-0"
+          >
+            <Crosshair size={12} aria-hidden="true" />
+            {submitCopy.preflightLocateFieldButton}
+          </button>
+        )}
       </div>
-      {preflightError.issues.length > 0 && (
-        <ul className="ml-6 space-y-1 text-xs font-mono text-rose-800 list-disc">
-          {preflightError.issues.map((issue, idx) => (
-            <li key={`${issue.path}-${idx}`}>
-              <span className="font-semibold">{issue.path}</span>: {issue.message}
+
+      {classified.classifiedIssues.length > 0 && (
+        <ul className="ml-6 space-y-1.5 text-xs text-rose-900 list-disc">
+          {classified.classifiedIssues.map(({ issue, targetFieldId }, idx) => (
+            <li key={`${issue.path}-${idx}`} className="space-y-1">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-mono break-all">
+                  <span className="font-semibold">{issue.path}</span>: {issue.message}
+                </span>
+                {targetFieldId && onLocateField && (
+                  <button
+                    type="button"
+                    onClick={() => onLocateField(targetFieldId, issue.path)}
+                    className="tb-focus-ring inline-flex items-center gap-1 rounded-full border border-rose-300 bg-white px-2.5 py-0.5 text-[11px] font-medium text-rose-900 hover:border-rose-500 hover:bg-rose-50 transition-colors cursor-pointer shrink-0"
+                  >
+                    <Crosshair size={11} aria-hidden="true" />
+                    {submitCopy.preflightLocateFieldButton}
+                  </button>
+                )}
+              </div>
             </li>
           ))}
         </ul>
+      )}
+
+      {classified.showPackagingHint && (
+        <p className="ml-6 text-xs text-rose-900 leading-relaxed">
+          {submitCopy.preflightPackagingHint}
+        </p>
+      )}
+
+      {classified.showManifestExample && (
+        <div className="ml-0 md:ml-6 rounded-xl border border-rose-200 bg-white p-3.5 space-y-2.5 text-xs text-[var(--tb-ink)]">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="space-y-0.5">
+              <p className="font-semibold text-rose-950">
+                {submitCopy.preflightManifestExampleTitle.replace(
+                  "{file}",
+                  manifestSnippet.filePath,
+                )}
+              </p>
+              <p className="text-[11px] text-[var(--tb-muted)] leading-relaxed">
+                {submitCopy.preflightManifestExampleHint.replace(
+                  "{file}",
+                  manifestSnippet.filePath,
+                )}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => void handleCopyManifestSnippet()}
+              className="tb-focus-ring inline-flex items-center gap-1.5 rounded-full border border-[var(--tb-border)] bg-[var(--tb-paper)] px-3 py-1 text-[11px] font-medium text-[var(--tb-ink)] hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)] transition-colors cursor-pointer shrink-0"
+            >
+              {copiedSnippet ? (
+                <Check size={12} className="text-emerald-600" aria-hidden="true" />
+              ) : (
+                <CopyIcon size={12} aria-hidden="true" />
+              )}
+              {submitCopy.copySnippetButton}
+            </button>
+          </div>
+          <span className="sr-only" role="status" aria-live="polite">
+            {copiedSnippet ? submitCopy.copiedSnippetStatus : ""}
+          </span>
+          <pre className="overflow-x-auto rounded-lg border border-[var(--tb-border)] bg-[var(--tb-paper)] p-3 font-mono text-[11px] leading-relaxed text-[var(--tb-ink)]">
+            <code>{manifestSnippet.json}</code>
+          </pre>
+        </div>
       )}
     </StatusBanner>
   );
@@ -2791,6 +3493,31 @@ export function Step2PreflightAndSubmit({
   };
   const isPythonAst = bytecodeAudit.status === "python-ast";
   const isSkippedPython = bytecodeAudit.status === "skipped-python";
+  const isPythonPackage =
+    isPythonAst ||
+    isSkippedPython ||
+    packageNormalization?.mode === "passthrough-zip" ||
+    packageNormalization?.mode === "repacked-zip";
+  const [copiedCapabilitiesSnippet, setCopiedCapabilitiesSnippet] = useState(false);
+  const undeclaredRemediation = useMemo(
+    () =>
+      bytecodeAudit.undeclaredCapabilities.length > 0
+        ? buildUndeclaredCapabilitiesRemediation(
+            bytecodeAudit.undeclaredCapabilities,
+            isPythonPackage,
+            submitCopy,
+          )
+        : null,
+    [bytecodeAudit.undeclaredCapabilities, isPythonPackage, submitCopy],
+  );
+  const handleCopyCapabilitiesSnippet = async () => {
+    if (!undeclaredRemediation) return;
+    const ok = await copyTextToClipboard(undeclaredRemediation.snippetJson);
+    if (ok) {
+      setCopiedCapabilitiesSnippet(true);
+      window.setTimeout(() => setCopiedCapabilitiesSnippet(false), 2500);
+    }
+  };
   const hasVendoredFiles =
     isPythonAst &&
     typeof bytecodeAudit.vendoredFileCount === "number" &&
@@ -2855,8 +3582,12 @@ export function Step2PreflightAndSubmit({
                     <p className="text-sm text-[var(--tb-muted)] mt-1">
                       #{submitResult.pr.prNumber} ·{" "}
                       {submitCopy.submitActionLabels[submitResult.pr.action] ??
-                        submitResult.pr.action}{" "}
-                      · <code className="font-mono text-xs">{submitResult.pr.filePath}</code>
+                        submitResult.pr.action}
+                    </p>
+                  )}
+                  {isManualReviewPending && !submitResult.simulated && (
+                    <p className="text-xs text-[var(--tb-muted)] mt-1">
+                      {submitCopy.submitManualReviewNextStepsHint}
                     </p>
                   )}
                 </div>
@@ -3158,12 +3889,101 @@ export function Step2PreflightAndSubmit({
               </p>
             )}
 
-            {bytecodeAudit.undeclaredCapabilities.length > 0 && (
-              <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950">
-                <span className="font-semibold">{submitCopy.undeclaredCapabilitiesWarning} </span>
-                <span className="font-mono text-xs">
-                  {bytecodeAudit.undeclaredCapabilities.join(", ")}
-                </span>
+            {undeclaredRemediation && (
+              <div
+                data-testid="undeclared-capabilities-card"
+                className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 space-y-3"
+              >
+                <div className="flex items-start gap-2">
+                  <ShieldAlert
+                    size={16}
+                    className="text-amber-700 shrink-0 mt-0.5"
+                    aria-hidden="true"
+                  />
+                  <div className="space-y-1">
+                    <p className="font-semibold">{submitCopy.undeclaredCapabilitiesWarning}</p>
+                    <p className="text-xs text-amber-900 leading-relaxed">
+                      {submitCopy.undeclaredCapabilitiesReviewHint}
+                    </p>
+                  </div>
+                </div>
+
+                <ul className="space-y-2 pl-0 md:pl-6">
+                  {undeclaredRemediation.items.map((item) => (
+                    <li
+                      key={item.category}
+                      className="rounded-lg border border-amber-200 bg-white/90 px-3 py-2 text-xs space-y-1"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-semibold text-amber-950">{item.label}</span>
+                          <code className="rounded bg-amber-100/80 px-1.5 py-0.5 font-mono text-[11px] text-amber-900">
+                            {item.category}
+                          </code>
+                        </div>
+                        {item.permissionIds.length > 0 && (
+                          <div className="flex flex-wrap items-center gap-1">
+                            <span className="text-[11px] text-amber-900">
+                              {submitCopy.undeclaredCapabilitiesRequiredPermissionsLabel}:
+                            </span>
+                            {item.permissionIds.map((permId) => (
+                              <code
+                                key={permId}
+                                className="rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 font-mono text-[11px] font-semibold text-amber-950"
+                              >
+                                {permId}
+                              </code>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                      {item.hint && (
+                        <p className="text-[11px] text-[var(--tb-muted)] leading-relaxed">
+                          {item.hint}
+                        </p>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+
+                {undeclaredRemediation.requiredPermissionIds.length > 0 && (
+                  <div className="ml-0 md:ml-6 rounded-lg border border-amber-200 bg-white p-3 space-y-2 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="space-y-0.5">
+                        <p className="font-semibold text-amber-950">
+                          {submitCopy.undeclaredCapabilitiesSnippetTitle.replace(
+                            "{file}",
+                            undeclaredRemediation.manifestFilePath,
+                          )}
+                        </p>
+                        <p className="text-[11px] text-[var(--tb-muted)]">
+                          {submitCopy.undeclaredCapabilitiesManifestHint.replace(
+                            "{file}",
+                            undeclaredRemediation.manifestFilePath,
+                          )}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyCapabilitiesSnippet()}
+                        className="tb-focus-ring inline-flex items-center gap-1.5 rounded-full border border-amber-300 bg-amber-50 px-3 py-1 text-[11px] font-medium text-amber-950 hover:border-amber-500 hover:bg-amber-100 transition-colors cursor-pointer shrink-0"
+                      >
+                        {copiedCapabilitiesSnippet ? (
+                          <Check size={12} className="text-emerald-700" aria-hidden="true" />
+                        ) : (
+                          <CopyIcon size={12} aria-hidden="true" />
+                        )}
+                        {submitCopy.copySnippetButton}
+                      </button>
+                    </div>
+                    <span className="sr-only" role="status" aria-live="polite">
+                      {copiedCapabilitiesSnippet ? submitCopy.copiedSnippetStatus : ""}
+                    </span>
+                    <pre className="overflow-x-auto rounded-lg border border-[var(--tb-border)] bg-[var(--tb-paper)] p-3 font-mono text-[11px] leading-relaxed text-[var(--tb-ink)]">
+                      <code>{undeclaredRemediation.snippetJson}</code>
+                    </pre>
+                  </div>
+                )}
               </div>
             )}
 

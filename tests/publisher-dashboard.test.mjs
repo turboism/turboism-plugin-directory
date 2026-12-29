@@ -163,3 +163,47 @@ test("PublisherDashboard displays localized degradation banner + metricUnavailab
   assert.match(dashboard, /<span className="sr-only">\{dashboardCopy\.loadingDashboard\}<\/span>/);
   assert.match(dashboard, /\[0, 1, 2, 3\]\.map/);
 });
+
+test("PublisherDashboard preserves Label in Name on rating and unreplied links and adds sr-only rating label for hidden plugins", () => {
+  const dashboard = read("components/publisher-dashboard.tsx");
+  const dashboardI18n = read("lib/i18n/publisher-dashboard.ts");
+
+  // Rating and unreplied <Link> elements must not override visible text with aria-label (WCAG 2.2 SC 2.5.3 / F96).
+  assert.doesNotMatch(dashboard, /aria-label=\{dashboardCopy\.viewReviewsJumpTitle/);
+  assert.doesNotMatch(dashboard, /aria-label=\{dashboardCopy\.unrepliedReviewsJumpTitle/);
+
+  // Instead, both links append sr-only destination context after visible text and use formatMetricCount consistently.
+  assert.match(
+    dashboard,
+    /<span className="sr-only">\s*\{" — "\}\s*\{dashboardCopy\.viewReviewsJumpTitle\.replace\(/,
+  );
+  assert.match(
+    dashboard,
+    /<span className="sr-only">\s*\{" — "\}\s*\{dashboardCopy\.unrepliedReviewsJumpTitle\s*\.replace\("\{name\}", plugin\.name\)\s*\.replace\("\{count\}", formatMetricCount\(pluginUnrepliedCount\)\)\}/,
+  );
+  assert.doesNotMatch(dashboard, /unrepliedReviewsJumpTitle[\s\S]*?String\(pluginUnrepliedCount\)/);
+
+  // Hidden plugin static rating badge provides sr-only rating label matching downloads and likes badges.
+  assert.match(dashboard, /<span className="sr-only">\{dashboardCopy\.metricRatingLabel\}<\/span>/);
+
+  // Chinese unreplied jump title uses consistent 待回复 terminology matching unrepliedReviewsBadge.
+  assert.match(
+    dashboardI18n,
+    /unrepliedReviewsJumpTitle:\s*"前往查看并回复 \{name\} 的 \{count\} 条待回复评论"/,
+  );
+});
+
+test("PublisherDashboard restores keyboard focus via shared restoreFocusAfterDismiss when Undo unmounts", () => {
+  const statusBanner = read("components/ui/status-banner.tsx");
+  const dashboard = read("components/publisher-dashboard.tsx");
+
+  assert.match(statusBanner, /export function restoreFocusAfterDismiss\(/);
+  assert.match(
+    dashboard,
+    /import \{ StatusBanner, restoreFocusAfterDismiss \} from "@\/components\/ui\/status-banner";/,
+  );
+  assert.match(
+    dashboard,
+    /void handleToggleVisibility\(visibilityNotice\.undoPlugin!, false\);[\s\S]*?requestAnimationFrame\(\(\) => \{\s*restoreFocusAfterDismiss\(noticeTriggerRef, pageHeadingRef\);/,
+  );
+});

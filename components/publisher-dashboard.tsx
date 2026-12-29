@@ -42,7 +42,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { StatusBanner } from "@/components/ui/status-banner";
+import { StatusBanner, restoreFocusAfterDismiss } from "@/components/ui/status-banner";
 import { resolvePluginPublicRoutePath } from "@/lib/submissions/slug-namespace.mjs";
 import {
   type AuthorCatalogedPlugin,
@@ -521,7 +521,19 @@ export function PublisherDashboard() {
                 {visibilityNotice.undoPlugin && (
                   <button
                     type="button"
-                    onClick={() => void handleToggleVisibility(visibilityNotice.undoPlugin!, false)}
+                    onClick={() => {
+                      void handleToggleVisibility(visibilityNotice.undoPlugin!, false);
+                      if (
+                        typeof window !== "undefined" &&
+                        typeof window.requestAnimationFrame === "function"
+                      ) {
+                        window.requestAnimationFrame(() => {
+                          restoreFocusAfterDismiss(noticeTriggerRef, pageHeadingRef);
+                        });
+                      } else {
+                        restoreFocusAfterDismiss(noticeTriggerRef, pageHeadingRef);
+                      }
+                    }}
                     disabled={togglingPluginId !== null}
                     className="tb-focus-ring inline-flex items-center gap-1.5 rounded-full border border-emerald-400 bg-white px-3 py-1 text-xs font-semibold text-emerald-900 hover:bg-emerald-100 disabled:opacity-50 transition-colors cursor-pointer shrink-0"
                   >
@@ -1009,10 +1021,6 @@ export function PublisherDashboard() {
                                       : (statsDegradedMessage ??
                                         dashboardCopy.metricUnavailablePlaceholder)
                                   }
-                                  aria-label={dashboardCopy.viewReviewsJumpTitle.replace(
-                                    "{name}",
-                                    plugin.name,
-                                  )}
                                   className="tb-focus-ring inline-flex items-center gap-1 rounded-full border border-[var(--tb-border)] bg-white px-2.5 py-0.5 font-mono text-[11px] font-semibold text-[var(--tb-ink)] hover:border-amber-300 hover:bg-amber-50/70 hover:text-amber-900 transition-colors"
                                 >
                                   <Star
@@ -1039,6 +1047,13 @@ export function PublisherDashboard() {
                                       {dashboardCopy.metricNoRatingYet}
                                     </span>
                                   )}
+                                  <span className="sr-only">
+                                    {" — "}
+                                    {dashboardCopy.viewReviewsJumpTitle.replace(
+                                      "{name}",
+                                      plugin.name,
+                                    )}
+                                  </span>
                                 </Link>
                               ) : (
                                 <span
@@ -1074,15 +1089,13 @@ export function PublisherDashboard() {
                                       {dashboardCopy.metricNoRatingYet}
                                     </span>
                                   )}
+                                  <span className="sr-only">{dashboardCopy.metricRatingLabel}</span>
                                 </span>
                               )}
 
                               {!isHidden && reviewStatsAvailable && pluginUnrepliedCount > 0 && (
                                 <Link
                                   href={unrepliedReviewsHref}
-                                  aria-label={dashboardCopy.unrepliedReviewsJumpTitle
-                                    .replace("{name}", plugin.name)
-                                    .replace("{count}", String(pluginUnrepliedCount))}
                                   className="tb-focus-ring inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-900 hover:border-amber-400 hover:bg-amber-100 transition-colors"
                                 >
                                   <MessageSquare size={11} aria-hidden="true" />
@@ -1093,6 +1106,12 @@ export function PublisherDashboard() {
                                     )}
                                   </span>
                                   <ArrowUpRight size={11} aria-hidden="true" />
+                                  <span className="sr-only">
+                                    {" — "}
+                                    {dashboardCopy.unrepliedReviewsJumpTitle
+                                      .replace("{name}", plugin.name)
+                                      .replace("{count}", formatMetricCount(pluginUnrepliedCount))}
+                                  </span>
                                 </Link>
                               )}
 

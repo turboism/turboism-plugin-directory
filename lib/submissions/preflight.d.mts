@@ -132,3 +132,6 @@ export function validatePep440RequiresPython(
   specifier: string,
 ): { ok: true } | { ok: false; message: string };
 export function runSubmissionPreflight(input: SubmissionPreflightInput): SubmissionPreflightResult;
+export function runSubmissionPreflightAsync(
+  input: SubmissionPreflightInput,
+): Promise<SubmissionPreflightResult>;

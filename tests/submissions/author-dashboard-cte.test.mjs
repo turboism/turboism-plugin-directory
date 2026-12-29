@@ -276,6 +276,7 @@ test("handleSubmissionsMine with K=0 author runs 1 author-scoped Neon CTE query 
       totalRatingCount: 0,
       weightedRatingAverage: null,
       totalUnrepliedReviewCount: 0,
+      hiddenUnrepliedReviewCount: 0,
       metricsAvailable: true,
       reviewStatsAvailable: true,
     });
@@ -457,7 +458,8 @@ test("handleSubmissionsMine with Neon + GitHub App executes 1 Neon CTE wave (O(K
       totalLikes: 6,
       totalRatingCount: 6,
       weightedRatingAverage: 4.5,
-      totalUnrepliedReviewCount: 3,
+      totalUnrepliedReviewCount: 2,
+      hiddenUnrepliedReviewCount: 1,
       metricsAvailable: true,
       reviewStatsAvailable: true,
     });

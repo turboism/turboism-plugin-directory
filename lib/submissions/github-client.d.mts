@@ -243,6 +243,7 @@ export interface AuthorDashboardSummary {
   totalRatingCount: number;
   weightedRatingAverage: number | null;
   totalUnrepliedReviewCount: number;
+  hiddenUnrepliedReviewCount?: number;
   metricsAvailable?: boolean;
   reviewStatsAvailable?: boolean;
 }

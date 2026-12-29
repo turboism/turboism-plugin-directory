@@ -56,6 +56,7 @@ export interface PluginReviewsResponse {
     rating: number | null;
     pluginVersion: string | null;
     cubismVersion: string | null;
+    unreplied: boolean;
   };
   viewer: {
     authenticated: boolean;
@@ -110,6 +111,7 @@ export async function fetchPluginReviews(
     rating?: number | null;
     pluginVersion?: string | null;
     cubismVersion?: string | null;
+    unreplied?: boolean;
   },
   signal?: AbortSignal,
 ): Promise<PluginReviewsResponse> {
@@ -120,6 +122,7 @@ export async function fetchPluginReviews(
   if (params.rating) search.set("rating", String(params.rating));
   if (params.pluginVersion) search.set("pluginVersion", params.pluginVersion);
   if (params.cubismVersion) search.set("cubismVersion", params.cubismVersion);
+  if (params.unreplied) search.set("unreplied", "true");
 
   const response = await fetch(withBasePath(`${REVIEWS_ENDPOINT}?${search.toString()}`), {
     method: "GET",

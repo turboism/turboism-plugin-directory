@@ -109,6 +109,15 @@ test("lib/i18n/publisher-dashboard.ts defines all metrics and unreplied review c
     "unrepliedReviewsBadge",
     "unrepliedReviewsJumpTitle",
     "viewReviewsJumpTitle",
+    "unrepliedFilterHint",
+    "unrepliedFilterActiveLabel",
+    "unrepliedFilterClearButton",
+    "unrepliedFilterEmptyNotice",
+    "summaryHiddenUnrepliedHint",
+    "hiddenPluginUnrepliedHint",
+    "statsDegradedAllNotice",
+    "statsDegradedMetricsNotice",
+    "statsDegradedReviewsNotice",
   ]) {
     const matches = dashboardI18n.match(new RegExp(`\\b${key}:`, "g")) ?? [];
     assert.equal(
@@ -117,4 +126,40 @@ test("lib/i18n/publisher-dashboard.ts defines all metrics and unreplied review c
       `Expected ${key} in DashboardCopy type plus all 4 locales (ko, en, zh, ja), found ${matches.length}`,
     );
   }
+});
+
+test("PublisherDashboard makes unreplied KPI card interactive, links badges with ?unreplied=true, and shows hidden unreplied counts", () => {
+  const dashboard = read("components/publisher-dashboard.tsx");
+
+  assert.match(dashboard, /aria-pressed=\{isUnrepliedFilterActive\}/);
+  assert.match(
+    dashboard,
+    /const unrepliedReviewsHref = `\$\{publicHref\}\?unreplied=true#plugin-reviews`;/,
+  );
+  assert.match(dashboard, /href=\{unrepliedReviewsHref\}/);
+  assert.match(dashboard, /dashboardCopy\.unrepliedFilterActiveLabel/);
+  assert.match(dashboard, /dashboardCopy\.unrepliedFilterClearButton/);
+  assert.match(dashboard, /dashboardCopy\.summaryHiddenUnrepliedHint/);
+  assert.match(dashboard, /isHidden && reviewStatsAvailable && pluginUnrepliedCount > 0/);
+  assert.match(dashboard, /dashboardCopy\.hiddenPluginUnrepliedHint/);
+});
+
+test("PublisherDashboard displays localized degradation banner + metricUnavailablePlaceholder and structured loading skeleton", () => {
+  const dashboard = read("components/publisher-dashboard.tsx");
+
+  // Uses metricUnavailablePlaceholder instead of bare em-dash when degraded.
+  assert.match(dashboard, /dashboardCopy\.metricUnavailablePlaceholder/);
+  assert.match(dashboard, /dashboardCopy\.statsDegradedAllNotice/);
+  assert.match(dashboard, /dashboardCopy\.statsDegradedMetricsNotice/);
+  assert.match(dashboard, /dashboardCopy\.statsDegradedReviewsNotice/);
+  assert.doesNotMatch(dashboard, /metricsAvailable \? formatMetricCount\([^)]+\) : "—"/);
+  assert.doesNotMatch(
+    dashboard,
+    /reviewStatsAvailable\s*\?\s*formatMetricCount\([^)]+\)\s*:\s*"—"/,
+  );
+
+  // Structured loading skeleton with role="status", aria-busy, sr-only label, 4 KPI cards, and 2-column grid.
+  assert.match(dashboard, /role="status"\s+aria-busy="true"/);
+  assert.match(dashboard, /<span className="sr-only">\{dashboardCopy\.loadingDashboard\}<\/span>/);
+  assert.match(dashboard, /\[0, 1, 2, 3\]\.map/);
 });

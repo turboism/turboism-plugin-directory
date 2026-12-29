@@ -143,7 +143,16 @@ test("downstream check-upstream-python-ast-rules.yml workflow is configured for 
   const workflow = readFileSync(workflowPath, "utf8");
   assert.match(workflow, /types:\s*\[upstream-python-ast-rules-updated\]/);
   assert.match(workflow, /workflow_dispatch:/);
+  assert.doesNotMatch(workflow, /^\s*schedule:/m);
+  assert.match(workflow, /issues:\s*write/);
+  assert.match(workflow, /actions\/create-github-app-token@[0-9a-f]{40}/);
+  assert.match(workflow, /PERMISSION_SYNC_APP_ID/);
+  assert.match(workflow, /PERMISSION_SYNC_APP_PRIVATE_KEY/);
+  assert.match(workflow, /PERMISSION_SYNC_PR_TOKEN/);
   assert.match(workflow, /scripts\/python_sdk_template\/python-ast-rules\.json/);
   assert.match(workflow, /node scripts\/sync-python-ast-rules\.mjs --upstream\s+/);
   assert.match(workflow, /--draft/);
+  assert.match(workflow, /python-ast-rules-drift-tracker/);
+  assert.match(workflow, /gh issue create/);
+  assert.match(workflow, /gh issue edit/);
 });

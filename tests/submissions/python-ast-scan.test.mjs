@@ -1545,3 +1545,203 @@ test("Python AST scanner blocks combined bypass probe plugin from auto-merge", (
   const eligibility = evaluateAutoMergeEligibility({ bytecodeAudit: audit });
   assert.equal(eligibility.eligible, false);
 });
+
+test("Python AST scanner closes all 7 open and pathlib.Path expression-wrapping bypasses with CLI-aligned permissions", () => {
+  const bypassCases = [
+    {
+      name: "parenthesized open write",
+      source: 'def on_enable(ctx):\n    (open)("x", "w")\n',
+      expectedSymbol: "open",
+      requiredPermissions: [PERMISSION_FILE_WRITE],
+      insufficientPermissions: [PERMISSION_FILE_READ],
+    },
+    {
+      name: "parenthesized open read",
+      source: 'def on_enable(ctx):\n    (open)("x", "r")\n',
+      expectedSymbol: "open",
+      requiredPermissions: [PERMISSION_FILE_READ],
+      insufficientPermissions: [PERMISSION_FILE_WRITE],
+    },
+    {
+      name: "doubly parenthesized open write",
+      source: 'def on_enable(ctx):\n    ((open))("x", "w")\n',
+      expectedSymbol: "open",
+      requiredPermissions: [PERMISSION_FILE_WRITE],
+      insufficientPermissions: [PERMISSION_FILE_READ],
+    },
+    {
+      name: "walrus-wrapped open write",
+      source: 'def on_enable(ctx):\n    (f := open)("x", "w")\n',
+      expectedSymbol: "open",
+      requiredPermissions: [PERMISSION_FILE_READ, PERMISSION_FILE_WRITE],
+      insufficientPermissions: [PERMISSION_FILE_WRITE],
+    },
+    {
+      name: "container-subscript open write",
+      source: 'def on_enable(ctx):\n    [open][0]("x", "w")\n',
+      expectedSymbol: "open",
+      requiredPermissions: [PERMISSION_FILE_READ, PERMISSION_FILE_WRITE],
+      insufficientPermissions: [PERMISSION_FILE_WRITE],
+    },
+    {
+      name: "Path division join open write",
+      source: 'from pathlib import Path\ndef on_enable(ctx):\n    (Path("a") / "b").open("w")\n',
+      expectedSymbol: "pathlib.Path.open",
+      requiredPermissions: [PERMISSION_FILE_WRITE],
+      insufficientPermissions: [PERMISSION_FILE_READ],
+    },
+    {
+      name: "Path division join open read",
+      source: 'from pathlib import Path\ndef on_enable(ctx):\n    (Path("a") / "b").open("r")\n',
+      expectedSymbol: "pathlib.Path.open",
+      requiredPermissions: [PERMISSION_FILE_READ],
+      insufficientPermissions: [PERMISSION_FILE_WRITE],
+    },
+    {
+      name: "walrus-wrapped Path open write",
+      source: 'from pathlib import Path\ndef on_enable(ctx):\n    (p := Path("a")).open("w")\n',
+      expectedSymbol: "pathlib.Path.open",
+      requiredPermissions: [PERMISSION_FILE_WRITE],
+      insufficientPermissions: [PERMISSION_FILE_READ],
+    },
+    {
+      name: "walrus-wrapped Path open read",
+      source: 'from pathlib import Path\ndef on_enable(ctx):\n    (p := Path("a")).open("r")\n',
+      expectedSymbol: "pathlib.Path.open",
+      requiredPermissions: [PERMISSION_FILE_READ],
+      insufficientPermissions: [PERMISSION_FILE_WRITE],
+    },
+    {
+      name: "Path.parent.open write",
+      source: 'from pathlib import Path\ndef on_enable(ctx):\n    Path("a").parent.open("w")\n',
+      expectedSymbol: "pathlib.Path.open",
+      requiredPermissions: [PERMISSION_FILE_WRITE],
+      insufficientPermissions: [PERMISSION_FILE_READ],
+    },
+    {
+      name: "Path.resolve().open write",
+      source: 'from pathlib import Path\ndef on_enable(ctx):\n    Path("a").resolve().open("w")\n',
+      expectedSymbol: "pathlib.Path.open",
+      requiredPermissions: [PERMISSION_FILE_WRITE],
+      insufficientPermissions: [PERMISSION_FILE_READ],
+    },
+    {
+      name: "assigned Path division join open write",
+      source:
+        'from pathlib import Path\ndef on_enable(ctx):\n    p = Path("a") / "b"\n    p.open("w")\n',
+      expectedSymbol: "pathlib.Path.open",
+      requiredPermissions: [PERMISSION_FILE_WRITE],
+      insufficientPermissions: [PERMISSION_FILE_READ],
+    },
+    {
+      name: "assigned parenthesized Path division join open write",
+      source:
+        'from pathlib import Path\ndef on_enable(ctx):\n    p = (Path("a") / "b")\n    p.open("w")\n',
+      expectedSymbol: "pathlib.Path.open",
+      requiredPermissions: [PERMISSION_FILE_WRITE],
+      insufficientPermissions: [PERMISSION_FILE_READ],
+    },
+    {
+      name: "assigned Path.parent open write",
+      source:
+        'from pathlib import Path\ndef on_enable(ctx):\n    p = Path("a").parent\n    p.open("w")\n',
+      expectedSymbol: "pathlib.Path.open",
+      requiredPermissions: [PERMISSION_FILE_WRITE],
+      insufficientPermissions: [PERMISSION_FILE_READ],
+    },
+    {
+      name: "assigned Path.resolve() open write",
+      source:
+        'from pathlib import Path\ndef on_enable(ctx):\n    p = Path("a").resolve()\n    p.open("w")\n',
+      expectedSymbol: "pathlib.Path.open",
+      requiredPermissions: [PERMISSION_FILE_WRITE],
+      insufficientPermissions: [PERMISSION_FILE_READ],
+    },
+    {
+      name: "chained alias p.resolve() open write",
+      source:
+        'from pathlib import Path\ndef on_enable(ctx):\n    p = Path("a")\n    q = p.resolve()\n    q.open("w")\n',
+      expectedSymbol: "pathlib.Path.open",
+      requiredPermissions: [PERMISSION_FILE_WRITE],
+      insufficientPermissions: [PERMISSION_FILE_READ],
+    },
+  ];
+
+  for (const tc of bypassCases) {
+    const undeclared = scanPythonZip(makePythonZipWithSource(tc.source, []), []);
+    assert.ok(
+      undeclared.undeclaredCapabilities.includes(CAPABILITY_CATEGORIES.FILESYSTEM_IO),
+      `Expected undeclared filesystem_io for ${tc.name}, got ${JSON.stringify(undeclared.undeclaredCapabilities)}`,
+    );
+    assert.ok(
+      undeclared.findings.some(
+        (f) =>
+          f.category === CAPABILITY_CATEGORIES.FILESYSTEM_IO &&
+          f.symbol === tc.expectedSymbol &&
+          f.declaredPermissionMatched === false,
+      ),
+      `Expected ${tc.expectedSymbol} finding for ${tc.name}, got ${JSON.stringify(undeclared.findings)}`,
+    );
+    assert.equal(
+      evaluateAutoMergeEligibility({ bytecodeAudit: undeclared }).eligible,
+      false,
+      `Expected auto-merge blocked for ${tc.name}`,
+    );
+
+    const insufficient = scanPythonSource(tc.source, "main.py", tc.insufficientPermissions);
+    assert.ok(
+      insufficient.findings.some(
+        (f) => f.symbol === tc.expectedSymbol && f.declaredPermissionMatched === false,
+      ),
+      `Expected ${tc.insufficientPermissions.join(", ")} to be insufficient for ${tc.name}`,
+    );
+
+    const declared = scanPythonZip(
+      makePythonZipWithSource(tc.source, tc.requiredPermissions),
+      tc.requiredPermissions,
+    );
+    assert.deepEqual(
+      declared.undeclaredCapabilities,
+      [],
+      `Expected ${tc.requiredPermissions.join(", ")} to satisfy ${tc.name}, got ${JSON.stringify(declared.findings)}`,
+    );
+  }
+
+  // Benign code using custom .open() method, keyword open=, comments, and string literals
+  // must produce zero findings.
+  const benignSource = [
+    "# open('/etc/passwd', 'w') and (Path('a') / 'b').open('w')",
+    "DOC = \"open('x', 'w')\"",
+    "class Door:",
+    "    def open(self):",
+    "        return True",
+    "",
+    "def helper(open=False):",
+    "    d = Door()",
+    "    return d.open()",
+    "",
+    "def on_enable(ctx):",
+    "    return helper(open=True)",
+  ].join("\n");
+  const benignReport = scanPythonZip(makePythonZipWithSource(benignSource, []), []);
+  assert.equal(benignReport.riskLevel, RISK_LEVELS.LOW);
+  assert.deepEqual(benignReport.findings, []);
+  assert.deepEqual(benignReport.undeclaredCapabilities, []);
+
+  // Excessive parenthesized nesting must still fail closed.
+  const deepOpen = `${"(".repeat(140)}open${")".repeat(140)}("x", "w")\n`;
+  const deepResult = scanPythonSource(deepOpen, "main.py", [
+    PERMISSION_FILE_READ,
+    PERMISSION_FILE_WRITE,
+    PERMISSION_HOST_UNSAFE,
+  ]);
+  assert.ok(
+    deepResult.findings.some(
+      (f) =>
+        f.category === CAPABILITY_CATEGORIES.DYNAMIC_LOADING_OR_REFLECTION &&
+        f.symbol.startsWith("ast-parse-error") &&
+        f.declaredPermissionMatched === false,
+    ),
+    `Expected fail-closed depth error for deeply nested open, got ${JSON.stringify(deepResult.findings)}`,
+  );
+});

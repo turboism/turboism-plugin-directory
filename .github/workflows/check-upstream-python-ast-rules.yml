@@ -21,6 +21,7 @@ on:
 permissions:
   contents: write
   pull-requests: write
+  issues: write
 
 concurrency:
   group: check-upstream-python-ast-rules-${{ github.ref }}
@@ -69,11 +70,71 @@ jobs:
             echo "::warning::Python AST rules drifted from turboism/Turboism (${UPSTREAM_REF}). Preparing draft sync PR."
           fi
 
+      - name: Check GitHub App credentials
+        id: app_creds
+        if: steps.verify.outputs.drift_detected == 'true'
+        env:
+          APP_ID: ${{ vars.PERMISSION_SYNC_APP_ID || secrets.PERMISSION_SYNC_APP_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.PERMISSION_SYNC_APP_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          trimmed_id="$(printf '%s' "${APP_ID:-}" | tr -d '[:space:]')"
+          if [ -n "$trimmed_id" ] && [ -n "${APP_PRIVATE_KEY:-}" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Mint least-privilege GitHub App installation token
+        id: app_token
+        if: steps.verify.outputs.drift_detected == 'true' && steps.app_creds.outputs.configured == 'true'
+        continue-on-error: true
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.PERMISSION_SYNC_APP_ID || secrets.PERMISSION_SYNC_APP_ID }}
+          private-key: ${{ secrets.PERMISSION_SYNC_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-issues: write
+
+      - name: Resolve sync authentication token
+        id: auth
+        if: steps.verify.outputs.drift_detected == 'true'
+        env:
+          APP_TOKEN: ${{ steps.app_token.outputs.token }}
+          FINE_GRAINED_PAT: ${{ secrets.PERMISSION_SYNC_PR_TOKEN }}
+          DEFAULT_GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [ -n "${APP_TOKEN:-}" ]; then
+            echo "::add-mask::${APP_TOKEN}"
+            {
+              echo "token=${APP_TOKEN}"
+              echo "token_source=github-app"
+            } >> "$GITHUB_OUTPUT"
+          elif [ -n "${FINE_GRAINED_PAT:-}" ]; then
+            echo "::add-mask::${FINE_GRAINED_PAT}"
+            {
+              echo "token=${FINE_GRAINED_PAT}"
+              echo "token_source=fine-grained-pat"
+            } >> "$GITHUB_OUTPUT"
+          else
+            {
+              echo "token=${DEFAULT_GITHUB_TOKEN}"
+              echo "token_source=github-token"
+            } >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Sync snapshot and create or update draft PR
         if: steps.verify.outputs.drift_detected == 'true'
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.auth.outputs.token }}
+          TOKEN_SOURCE: ${{ steps.auth.outputs.token_source }}
           GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_SERVER_URL: ${{ github.server_url }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
           SYNC_BRANCH: automation/sync-upstream-python-ast-rules
           UPSTREAM_REF: ${{ github.event.client_payload.upstream_ref || inputs.upstream_ref || 'main' }}
           UPSTREAM_SHA: ${{ github.event.client_payload.upstream_sha || '' }}
@@ -87,6 +148,11 @@ jobs:
             --upstream upstream-turboism \
             --summary-json "$SUMMARY_JSON" \
             --summary-md "$SUMMARY_MD"
+
+          if [ -n "${GITHUB_STEP_SUMMARY:-}" ] && [ -f "$SUMMARY_MD" ]; then
+            cat "$SUMMARY_MD" >> "$GITHUB_STEP_SUMMARY"
+            printf '\n' >> "$GITHUB_STEP_SUMMARY"
+          fi
 
           if [ -z "$(git status --porcelain lib/submissions/python-ast-rules.json)" ]; then
             echo "::error::Python AST rules drift detected without local file changes."
@@ -105,27 +171,107 @@ jobs:
             --force
 
           PR_TITLE="chore(ast-rules): sync upstream Turboism python-ast-rules.json"
-          EXISTING_PR="$(gh pr list \
+          PR_ERROR=""
+          PR_OK=false
+
+          if EXISTING_PR="$(gh pr list \
             --repo "$GITHUB_REPOSITORY" \
             --head "$SYNC_BRANCH" \
             --base main \
             --state open \
             --json number \
-            --jq '.[0].number // ""')"
-
-          if [ -n "$EXISTING_PR" ]; then
-            gh pr edit "$EXISTING_PR" \
-              --repo "$GITHUB_REPOSITORY" \
-              --title "$PR_TITLE" \
-              --body-file "$SUMMARY_MD"
-            echo "::notice::Updated existing draft Python AST rules sync PR #${EXISTING_PR}."
+            --jq '.[0].number // ""' 2>&1)"; then
+            if [ -n "$EXISTING_PR" ]; then
+              if PR_OUT="$(gh pr edit "$EXISTING_PR" \
+                --repo "$GITHUB_REPOSITORY" \
+                --title "$PR_TITLE" \
+                --body-file "$SUMMARY_MD" 2>&1)"; then
+                echo "::notice::Updated existing draft Python AST rules sync PR #${EXISTING_PR} (token_source=${TOKEN_SOURCE})."
+                PR_OK=true
+              else
+                PR_ERROR="$PR_OUT"
+              fi
+            else
+              if PR_URL="$(gh pr create \
+                --repo "$GITHUB_REPOSITORY" \
+                --draft \
+                --base main \
+                --head "$SYNC_BRANCH" \
+                --title "$PR_TITLE" \
+                --body-file "$SUMMARY_MD" 2>&1)"; then
+                echo "::notice::Created draft Python AST rules sync PR: ${PR_URL} (token_source=${TOKEN_SOURCE})."
+                PR_OK=true
+              else
+                PR_ERROR="$PR_URL"
+              fi
+            fi
           else
-            PR_URL="$(gh pr create \
+            PR_ERROR="$EXISTING_PR"
+          fi
+
+          if [ "$PR_OK" = "true" ]; then
+            exit 0
+          fi
+
+          MANUAL_PR_URL="${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY}/compare/main...${SYNC_BRANCH}?expand=1"
+          RUN_URL="${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID:-}"
+          echo "::warning::Draft PR creation failed (token_source=${TOKEN_SOURCE}): ${PR_ERROR}. Falling back to deduplicated tracking issue and job summary."
+
+          ISSUE_BODY_FILE="$RUNNER_TEMP/python-ast-rules-drift-issue.md"
+          {
+            echo "<!-- python-ast-rules-drift-tracker -->"
+            cat "$SUMMARY_MD"
+            echo ""
+            echo "---"
+            echo "### Automated Draft PR Fallback"
+            echo "- Sync branch pushed: \`${SYNC_BRANCH}\`"
+            echo "- Create draft PR manually: ${MANUAL_PR_URL}"
+            if [ -n "${GITHUB_RUN_ID:-}" ]; then
+              echo "- Workflow run: ${RUN_URL}"
+            fi
+            echo "- Token source: \`${TOKEN_SOURCE}\`"
+            echo ""
+            echo "<details>"
+            echo "<summary>PR creation error details</summary>"
+            echo ""
+            echo '```text'
+            printf '%s\n' "$PR_ERROR"
+            echo '```'
+            echo "</details>"
+            echo ""
+            echo "To re-enable automated draft PR creation, configure least-privilege GitHub App credentials (\`PERMISSION_SYNC_APP_ID\` and \`PERMISSION_SYNC_APP_PRIVATE_KEY\` with \`contents: write\`, \`pull-requests: write\`, \`issues: write\`) or enable **Allow GitHub Actions to create and approve pull requests** in repository settings."
+          } > "$ISSUE_BODY_FILE"
+
+          if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+            {
+              echo "### Draft PR Creation Fallback"
+              echo "- Sync branch pushed: \`${SYNC_BRANCH}\`"
+              echo "- Manual PR link: [Create PR for \`${SYNC_BRANCH}\`](${MANUAL_PR_URL})"
+              echo "- Token source: \`${TOKEN_SOURCE}\`"
+              echo ""
+              echo '```text'
+              printf '%s\n' "$PR_ERROR"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+          ISSUE_TITLE="chore(ast-rules): upstream Turboism python-ast-rules.json drift"
+          EXISTING_ISSUE="$(gh issue list \
+            --repo "$GITHUB_REPOSITORY" \
+            --state open \
+            --search "\"${ISSUE_TITLE}\" in:title" \
+            --json number,title \
+            --jq "map(select(.title == \"${ISSUE_TITLE}\")) | .[0].number // \"\"")"
+
+          if [ -n "$EXISTING_ISSUE" ]; then
+            gh issue edit "$EXISTING_ISSUE" \
               --repo "$GITHUB_REPOSITORY" \
-              --draft \
-              --base main \
-              --head "$SYNC_BRANCH" \
-              --title "$PR_TITLE" \
-              --body-file "$SUMMARY_MD")"
-            echo "::notice::Created draft Python AST rules sync PR: ${PR_URL}"
+              --body-file "$ISSUE_BODY_FILE"
+            echo "::notice::Updated existing Python AST rules drift tracking issue #${EXISTING_ISSUE}."
+          else
+            ISSUE_URL="$(gh issue create \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "$ISSUE_TITLE" \
+              --body-file "$ISSUE_BODY_FILE")"
+            echo "::notice::Created Python AST rules drift tracking issue: ${ISSUE_URL}"
           fi

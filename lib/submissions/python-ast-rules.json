@@ -85,7 +85,8 @@
       "execv",
       "execve",
       "execvp",
-      "execvpe"
+      "execvpe",
+      "startfile"
     ],
     "networkModules": [
       "socket",

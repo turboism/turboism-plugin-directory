@@ -7,6 +7,7 @@ import {
   scanClassBytes,
   scanJarBytecode,
 } from "../../lib/submissions/bytecode-scan.mjs";
+import { evaluateAutoMergeEligibility } from "../../lib/submissions/github-client.mjs";
 import {
   OWNERSHIP_FORMAT,
   OWNERSHIP_SCHEMA_VERSION,
@@ -807,6 +808,168 @@ test("bytecode scanner detects NIO channels, UDP sockets, SocketFactory, and jav
   });
   const checkOnlyReport = scanClassBytes(checkOnlyClass, "CheckOnly.class", []);
   assert.deepEqual(checkOnlyReport.findings, []);
+});
+
+test("bytecode scanner detects Runtime.load/loadLibrary, FileSystemProvider read/write, java.beans, and ToolProvider and blocks auto-merge when undeclared", () => {
+  // 1. java/lang/Runtime.load and loadLibrary -> native_or_unsafe, coexisting with Runtime.exec -> process_execution
+  const runtimeNativeClass = buildSyntheticClassBytes({
+    methodRefs: [
+      { owner: "java/lang/Runtime", name: "getRuntime", descriptor: "()Ljava/lang/Runtime;" },
+      { owner: "java/lang/Runtime", name: "load", descriptor: "(Ljava/lang/String;)V" },
+      { owner: "java/lang/Runtime", name: "loadLibrary", descriptor: "(Ljava/lang/String;)V" },
+    ],
+  });
+  const runtimeNativeJar = makeZip([
+    { name: "com/acme/meshhelper/RuntimeNativePlugin.class", data: runtimeNativeClass },
+  ]);
+  const runtimeUndeclared = scanJarBytecode(runtimeNativeJar, []);
+  assert.equal(runtimeUndeclared.riskLevel, "high");
+  assert.deepEqual(runtimeUndeclared.undeclaredCapabilities, ["native_or_unsafe"]);
+  assert.deepEqual(
+    runtimeUndeclared.findings.map((f) => `${f.category}:${f.symbol}`),
+    ["native_or_unsafe:java/lang/Runtime.load", "native_or_unsafe:java/lang/Runtime.loadLibrary"],
+  );
+  assert.equal(evaluateAutoMergeEligibility({ bytecodeAudit: runtimeUndeclared }).eligible, false);
+
+  // Declaring turboism.host.unsafe matches native_or_unsafe, while high risk still requires manual review.
+  const runtimeDeclared = scanJarBytecode(runtimeNativeJar, [{ id: "turboism.host.unsafe" }]);
+  assert.equal(runtimeDeclared.riskLevel, "high");
+  assert.deepEqual(runtimeDeclared.undeclaredCapabilities, []);
+  assert.ok(runtimeDeclared.findings.every((f) => f.declaredPermissionMatched === true));
+  assert.equal(evaluateAutoMergeEligibility({ bytecodeAudit: runtimeDeclared }).eligible, false);
+
+  // Runtime.exec and Runtime.load/loadLibrary in the same class must not suppress each other.
+  const runtimeMixedClass = buildSyntheticClassBytes({
+    methodRefs: [
+      {
+        owner: "java/lang/Runtime",
+        name: "exec",
+        descriptor: "(Ljava/lang/String;)Ljava/lang/Process;",
+      },
+      { owner: "java/lang/Runtime", name: "load", descriptor: "(Ljava/lang/String;)V" },
+      { owner: "java/lang/Runtime", name: "loadLibrary", descriptor: "(Ljava/lang/String;)V" },
+    ],
+  });
+  const runtimeMixedJar = makeZip([
+    { name: "com/acme/meshhelper/RuntimeMixedPlugin.class", data: runtimeMixedClass },
+  ]);
+  const runtimeMixedReport = scanJarBytecode(runtimeMixedJar, []);
+  assert.deepEqual(runtimeMixedReport.undeclaredCapabilities, [
+    "native_or_unsafe",
+    "process_execution",
+  ]);
+  assert.equal(runtimeMixedReport.findings.length, 3);
+
+  // Benign Runtime methods alone must not false-positive.
+  const benignRuntimeClass = buildSyntheticClassBytes({
+    methodRefs: [
+      { owner: "java/lang/Runtime", name: "getRuntime", descriptor: "()Ljava/lang/Runtime;" },
+      { owner: "java/lang/Runtime", name: "availableProcessors", descriptor: "()I" },
+    ],
+  });
+  const benignRuntimeReport = scanClassBytes(benignRuntimeClass, "BenignRuntime.class", []);
+  assert.deepEqual(benignRuntimeReport.findings, []);
+
+  // 2. java/nio/file/spi/FileSystemProvider read vs write permission separation
+  const fspReadClass = buildSyntheticClassBytes({
+    methodRefs: [
+      {
+        owner: "java/nio/file/spi/FileSystemProvider",
+        name: "newInputStream",
+        descriptor: "(Ljava/nio/file/Path;[Ljava/nio/file/OpenOption;)Ljava/io/InputStream;",
+      },
+      {
+        owner: "java/nio/file/spi/FileSystemProvider",
+        name: "readAttributes",
+        descriptor:
+          "(Ljava/nio/file/Path;Ljava/lang/Class;[Ljava/nio/file/LinkOption;)Ljava/nio/file/attribute/BasicFileAttributes;",
+      },
+      {
+        owner: "java/nio/file/spi/FileSystemProvider",
+        name: "newDirectoryStream",
+        descriptor:
+          "(Ljava/nio/file/Path;Ljava/nio/file/DirectoryStream$Filter;)Ljava/nio/file/DirectoryStream;",
+      },
+    ],
+  });
+  const fspReadJar = makeZip([
+    { name: "com/acme/meshhelper/FspReadPlugin.class", data: fspReadClass },
+  ]);
+  const fspReadEmpty = scanJarBytecode(fspReadJar, []);
+  assert.deepEqual(fspReadEmpty.undeclaredCapabilities, ["filesystem_io"]);
+  assert.equal(evaluateAutoMergeEligibility({ bytecodeAudit: fspReadEmpty }).eligible, false);
+  const fspReadWithReadPerm = scanJarBytecode(fspReadJar, [{ id: "turboism.file.read" }]);
+  assert.deepEqual(fspReadWithReadPerm.undeclaredCapabilities, []);
+  assert.ok(fspReadWithReadPerm.findings.every((f) => f.declaredPermissionMatched === true));
+
+  const fspWriteMethods = [
+    "newOutputStream",
+    "newByteChannel",
+    "newFileChannel",
+    "newAsynchronousFileChannel",
+    "delete",
+    "deleteIfExists",
+    "copy",
+    "move",
+    "createDirectory",
+    "createLink",
+    "createSymbolicLink",
+    "setAttribute",
+  ];
+  const fspWriteClass = buildSyntheticClassBytes({
+    methodRefs: fspWriteMethods.map((name) => ({
+      owner: "java/nio/file/spi/FileSystemProvider",
+      name,
+    })),
+  });
+  const fspWriteJar = makeZip([
+    { name: "com/acme/meshhelper/FspWritePlugin.class", data: fspWriteClass },
+  ]);
+  const fspWriteWithReadOnly = scanJarBytecode(fspWriteJar, [{ id: "turboism.file.read" }]);
+  assert.deepEqual(fspWriteWithReadOnly.undeclaredCapabilities, ["filesystem_io"]);
+  assert.equal(fspWriteWithReadOnly.findings.length, fspWriteMethods.length);
+  assert.ok(fspWriteWithReadOnly.findings.every((f) => f.declaredPermissionMatched === false));
+  assert.equal(
+    evaluateAutoMergeEligibility({ bytecodeAudit: fspWriteWithReadOnly }).eligible,
+    false,
+  );
+
+  const fspWriteWithWritePerm = scanJarBytecode(fspWriteJar, [{ id: "turboism.file.write" }]);
+  assert.deepEqual(fspWriteWithWritePerm.undeclaredCapabilities, []);
+  assert.ok(fspWriteWithWritePerm.findings.every((f) => f.declaredPermissionMatched === true));
+
+  // 3. java/beans/Expression, Statement, XMLDecoder, and javax/tools/ToolProvider -> dynamic_loading_or_reflection
+  const dynamicOwners = [
+    { owner: "java/beans/Expression", name: "getValue", descriptor: "()Ljava/lang/Object;" },
+    { owner: "java/beans/Statement", name: "execute", descriptor: "()V" },
+    { owner: "java/beans/XMLDecoder", name: "readObject", descriptor: "()Ljava/lang/Object;" },
+    {
+      owner: "javax/tools/ToolProvider",
+      name: "getSystemJavaCompiler",
+      descriptor: "()Ljavax/tools/JavaCompiler;",
+    },
+  ];
+  for (const ref of dynamicOwners) {
+    const cls = buildSyntheticClassBytes({ methodRefs: [ref] });
+    const jar = makeZip([{ name: "com/acme/meshhelper/DynamicPlugin.class", data: cls }]);
+
+    const undeclared = scanJarBytecode(jar, []);
+    assert.equal(undeclared.riskLevel, "high", ref.owner);
+    assert.deepEqual(
+      undeclared.undeclaredCapabilities,
+      ["dynamic_loading_or_reflection"],
+      ref.owner,
+    );
+    assert.equal(evaluateAutoMergeEligibility({ bytecodeAudit: undeclared }).eligible, false);
+
+    const declared = scanJarBytecode(jar, [{ id: "turboism.host.unsafe" }]);
+    assert.equal(declared.riskLevel, "medium", ref.owner);
+    assert.deepEqual(declared.undeclaredCapabilities, [], ref.owner);
+    assert.ok(
+      declared.findings.every((f) => f.declaredPermissionMatched === true),
+      ref.owner,
+    );
+  }
 });
 
 test("runSubmissionPreflight preserves release and repository metadata error order, URL checks, and non-string assetFileName behavior", () => {

@@ -330,3 +330,38 @@ export function deletePluginReviewReply(params: {
   env?: Record<string, string | undefined>;
   sqlImpl?: NeonStoreOptions["sqlImpl"];
 }): Promise<{ deleted: boolean }>;
+
+export interface AuthorProfileRecord {
+  actorKey: string;
+  provider: "github" | "discord" | "google";
+  providerUserId: number;
+  login: string;
+  nickname: string;
+  website: string;
+  email: string;
+  updatedAt: string | null;
+}
+
+export function resetAuthorProfilesMemoryForTest(): void;
+
+export function loadAuthorProfile(params: {
+  actorKey: string;
+  env?: Record<string, string | undefined>;
+  sqlImpl?: NeonStoreOptions["sqlImpl"];
+}): Promise<AuthorProfileRecord | null>;
+
+export function loadAuthorProfilesMap(
+  options?: NeonStoreOptions,
+): Promise<Record<string, AuthorProfileRecord>>;
+
+export function upsertAuthorProfile(params: {
+  actorKey: string;
+  provider?: "github" | "discord" | "google";
+  providerUserId: number;
+  login: string;
+  nickname?: string;
+  website?: string;
+  email?: string;
+  env?: Record<string, string | undefined>;
+  sqlImpl?: NeonStoreOptions["sqlImpl"];
+}): Promise<AuthorProfileRecord | null>;

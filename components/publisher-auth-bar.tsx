@@ -3,16 +3,19 @@
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { FolderGit2, Heart, LogIn, LogOut, PlusCircle, Sparkles, User, X } from "lucide-react";
+import { FolderGit2, LogIn, LogOut, Pencil, PlusCircle, Sparkles, User, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { AuthorProfileModal } from "@/components/author-profile-modal";
 import { DiscordIcon, GitHubIcon, GoogleIcon } from "@/components/auth-provider-icons";
 import { useLanguage } from "@/components/language-provider";
 import { OAuthErrorBanner } from "@/components/oauth-error-banner";
 import { usePublisherAuthSession } from "@/components/use-publisher-auth-session";
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { StatusBanner } from "@/components/ui/status-banner";
+import { withBasePath } from "@/lib/base-path.mjs";
+import { getAuthorProfileCopy } from "@/lib/i18n/author-profile";
+import type { AuthorProfilePayload } from "@/lib/profile/constants.mjs";
 import {
-  AUTH_SESSION_SYNCED_EVENT,
   buildDiscordLoginHref,
   buildGitHubLoginHref,
   buildGoogleLoginHref,
@@ -20,43 +23,55 @@ import {
   isSafeAvatarUrl,
   logoutAuthSession,
 } from "@/lib/auth/client";
-import { CLIENT_LIKE_IDENTITY_CHANGED_EVENT, hasClientLikeIdentity } from "@/lib/metrics/client";
 
 /**
  * Renders the global Directory Publisher Bar with a unified Sign-In button
  * that opens a provider selection modal (GitHub / Discord / Google).
  */
 export function PublisherAuthBar() {
-  const { copy } = useLanguage();
+  const { copy, language } = useLanguage();
+  const profileCopy = getAuthorProfileCopy(language);
   const pathname = usePathname() || "/";
   const { session, loading, setSession } = usePublisherAuthSession();
   const [signingOut, setSigningOut] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
+  const [profileModalOpen, setProfileModalOpen] = useState(false);
+  const [authorProfile, setAuthorProfile] = useState<AuthorProfilePayload | null>(null);
   const [signInReturnPath, setSignInReturnPath] = useState<string | null>(null);
-  const [hasLikeIdentity, setHasLikeIdentity] = useState(false);
   const signInButtonRef = useRef<HTMLButtonElement | null>(null);
   const nominateButtonRef = useRef<HTMLButtonElement | null>(null);
+  const profileButtonRef = useRef<HTMLButtonElement | null>(null);
   const finalFocusRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
-    const refreshLikeIdentity = () => {
-      setHasLikeIdentity(hasClientLikeIdentity());
-    };
-    refreshLikeIdentity();
-    window.addEventListener(CLIENT_LIKE_IDENTITY_CHANGED_EVENT, refreshLikeIdentity);
-    window.addEventListener(AUTH_SESSION_SYNCED_EVENT, refreshLikeIdentity);
-    window.addEventListener("storage", refreshLikeIdentity);
-    return () => {
-      window.removeEventListener(CLIENT_LIKE_IDENTITY_CHANGED_EVENT, refreshLikeIdentity);
-      window.removeEventListener(AUTH_SESSION_SYNCED_EVENT, refreshLikeIdentity);
-      window.removeEventListener("storage", refreshLikeIdentity);
-    };
-  }, [pathname]);
+    if (!session?.authenticated || !session.user) {
+      return;
+    }
+    const controller = new AbortController();
+    void fetch(withBasePath("/api/profile"), {
+      method: "GET",
+      credentials: "same-origin",
+      cache: "no-store",
+      signal: controller.signal,
+    })
+      .then(async (response) => {
+        if (!response.ok) return;
+        const payload = (await response.json()) as { profile?: AuthorProfilePayload };
+        if (!controller.signal.aborted && payload.profile) {
+          setAuthorProfile(payload.profile);
+        }
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [session?.authenticated, session?.user]);
+
+  const effectiveAuthorProfile = session?.authenticated && session.user ? authorProfile : null;
 
   const handleSignOut = async () => {
     setSigningOut(true);
     try {
       await logoutAuthSession();
+      setAuthorProfile(null);
       const nextSession = await fetchAuthSession().catch(() => null);
       setSession(nextSession);
     } finally {
@@ -116,7 +131,15 @@ export function PublisherAuthBar() {
           </div>
         ) : session?.authenticated && session.user ? (
           <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex min-h-[42px] items-center gap-2 rounded-[5px] border border-[var(--tb-border)] bg-white px-3 text-xs font-medium text-[var(--tb-ink)]">
+            <button
+              ref={profileButtonRef}
+              type="button"
+              aria-haspopup="dialog"
+              aria-label={profileCopy.editProfileAria}
+              title={profileCopy.editProfileAria}
+              onClick={() => setProfileModalOpen(true)}
+              className="tb-focus-ring inline-flex min-h-[42px] items-center gap-2 rounded-[5px] border border-[var(--tb-border)] bg-white px-3 text-xs font-medium text-[var(--tb-ink)] transition-colors hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)] cursor-pointer"
+            >
               {isSafeAvatarUrl(session.user.avatarUrl) ? (
                 <Image
                   src={session.user.avatarUrl}
@@ -129,13 +152,11 @@ export function PublisherAuthBar() {
               ) : (
                 <User size={14} className="text-[var(--tb-violet)]" />
               )}
-              <span className="font-mono">@{session.user.login}</span>
-            </span>
-
-            <Link href="/?liked=1" className="tb-action text-xs">
-              <Heart size={14} className="text-rose-500" aria-hidden="true" />
-              {copy.auth.likedPlugins}
-            </Link>
+              <span className={effectiveAuthorProfile?.nickname ? "" : "font-mono"}>
+                {effectiveAuthorProfile?.nickname || `@${session.user.login}`}
+              </span>
+              <Pencil size={12} aria-hidden="true" className="text-[var(--tb-muted)]" />
+            </button>
 
             <Link
               href="/dashboard"
@@ -165,12 +186,6 @@ export function PublisherAuthBar() {
           </div>
         ) : (
           <div className="flex flex-wrap items-center gap-2">
-            {hasLikeIdentity && (
-              <Link href="/?liked=1" className="tb-action text-xs">
-                <Heart size={14} className="text-rose-500" aria-hidden="true" />
-                {copy.auth.likedPlugins}
-              </Link>
-            )}
             <button
               ref={nominateButtonRef}
               type="button"
@@ -254,6 +269,17 @@ export function PublisherAuthBar() {
             )}
           </DialogContent>
         </Dialog>
+
+        {session?.authenticated && session.user && (
+          <AuthorProfileModal
+            open={profileModalOpen}
+            onOpenChange={setProfileModalOpen}
+            userLogin={session.user.login}
+            initialProfile={effectiveAuthorProfile}
+            finalFocus={profileButtonRef}
+            onSaved={(savedProfile) => setAuthorProfile(savedProfile)}
+          />
+        )}
       </div>
       <OAuthErrorBanner
         returnPath={returnPath}

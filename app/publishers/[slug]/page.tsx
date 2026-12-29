@@ -42,7 +42,7 @@ function buildPublisherMetaDescription(
     return `Official Turboism plugins maintained by the ${displayName} team (${countLabel}).`;
   }
   const handle = verifiedOwnerLogin ? ` (@${verifiedOwnerLogin})` : "";
-  return `Verified Turboism plugins published by ${displayName}${handle} (${countLabel}).`;
+  return `Turboism plugins published by ${displayName}${handle} (${countLabel}).`;
 }
 
 export async function generateMetadata({

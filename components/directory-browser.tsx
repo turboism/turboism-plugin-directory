@@ -2286,10 +2286,10 @@ function PluginCard({
             onClick={() => onToggleLike?.(plugin.id)}
           />
           {(metric.ratingCount ?? 0) > 0 && typeof metric.ratingAverage === "number" && (
-            <span className="inline-flex items-center gap-1 text-amber-700">
+            <span className="inline-flex items-center gap-1 text-[var(--tb-star-gold-text)]">
               <Star
                 size={13}
-                className="shrink-0 fill-amber-400 text-amber-500"
+                className="shrink-0 fill-[var(--tb-star-gold)] text-[var(--tb-star-gold-stroke)]"
                 aria-hidden="true"
               />
               <span aria-hidden="true">

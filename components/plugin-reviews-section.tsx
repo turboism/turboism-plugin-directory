@@ -96,7 +96,7 @@ function StaticStars({ rating, size = 14 }: { rating: number; size?: number }) {
           size={size}
           className={
             star <= rounded
-              ? "fill-amber-600 text-amber-700"
+              ? "fill-[var(--tb-star-gold)] text-[var(--tb-star-gold-stroke)]"
               : "fill-transparent text-[var(--tb-muted)]"
           }
         />
@@ -184,7 +184,6 @@ export function PluginReviewsSection({
   const [hoverRating, setHoverRating] = useState<number>(0);
   const [formPluginVersion, setFormPluginVersion] = useState<string>(defaultPluginVersion);
   const [formCubismVersion, setFormCubismVersion] = useState<string>("");
-  const [formBody, setFormBody] = useState<string>("");
   const [submitting, setSubmitting] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [formNoticeKind, setFormNoticeKind] = useState<"saved" | "deleted" | null>(null);
@@ -402,7 +401,6 @@ export function PluginReviewsSection({
     setHoverRating(0);
     setFormPluginVersion(defaultPluginVersion);
     setFormCubismVersion("");
-    setFormBody("");
     setFormNoticeKind(null);
     setFormError(null);
     setConfirmDeleteReview(false);
@@ -515,7 +513,6 @@ export function PluginReviewsSection({
           setFormRating(data.viewer.ownReview.rating);
           setFormPluginVersion(data.viewer.ownReview.pluginVersion);
           setFormCubismVersion(data.viewer.ownReview.cubismVersion ?? "");
-          setFormBody(data.viewer.ownReview.body);
           initializedFromOwnRef.current = true;
         }
       })
@@ -556,7 +553,7 @@ export function PluginReviewsSection({
         const result = await submitPluginReview({
           pluginId: plugin.id,
           rating: formRating,
-          body: formBody,
+          body: "",
           pluginVersion:
             formPluginVersion || plugin.recommendedVersion || plugin.latestVersion || "1.0.0",
           cubismVersion: formCubismVersion || null,
@@ -576,7 +573,6 @@ export function PluginReviewsSection({
     },
     [
       formRating,
-      formBody,
       formPluginVersion,
       formCubismVersion,
       plugin.id,
@@ -599,7 +595,6 @@ export function PluginReviewsSection({
       setFormRating(0);
       setHoverRating(0);
       setFormPluginVersion(defaultPluginVersion);
-      setFormBody("");
       setFormCubismVersion("");
       initializedFromOwnRef.current = false;
       pendingFocusRef.current = { type: "afterDeleteReview" };
@@ -794,7 +789,7 @@ export function PluginReviewsSection({
                 </span>
                 <span className="h-2.5 flex-1 overflow-hidden rounded-full bg-[var(--tb-soft)]">
                   <span
-                    className="block h-full rounded-full bg-amber-400 transition-all"
+                    className="block h-full rounded-full bg-[var(--tb-star-gold)] transition-all"
                     style={{ width: `${pct}%` }}
                   />
                 </span>
@@ -882,7 +877,7 @@ export function PluginReviewsSection({
                         aria-hidden="true"
                         className={
                           active
-                            ? "fill-amber-600 text-amber-700"
+                            ? "fill-[var(--tb-star-gold)] text-[var(--tb-star-gold-stroke)]"
                             : "fill-transparent text-[var(--tb-muted)]"
                         }
                       />
@@ -949,31 +944,6 @@ export function PluginReviewsSection({
                   />
                 </div>
               </div>
-            </div>
-
-            <div>
-              <div className="flex items-center justify-between mb-1.5">
-                <label
-                  htmlFor="review-body-input"
-                  className="text-xs font-semibold text-[var(--tb-ink)]"
-                >
-                  {reviewsCopy.reviewBodyFieldLabel}
-                </label>
-                <span className="font-mono text-[11px] text-[var(--tb-muted)]">
-                  {reviewsCopy.charCounter
-                    .replace("{used}", String(formBody.length))
-                    .replace("{max}", String(MAX_BODY_CHARS))}
-                </span>
-              </div>
-              <textarea
-                id="review-body-input"
-                rows={4}
-                maxLength={MAX_BODY_CHARS}
-                value={formBody}
-                onChange={(e) => setFormBody(e.target.value)}
-                placeholder={reviewsCopy.reviewBodyPlaceholder}
-                className="tb-focus-ring w-full rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] px-3.5 py-2.5 text-sm text-[var(--tb-ink)] placeholder:text-[var(--tb-muted)]"
-              />
             </div>
 
             {formErrorMessage && (

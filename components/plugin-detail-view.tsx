@@ -1016,7 +1016,7 @@ export function PluginDetailView({
                 aria-label={copy.selectVersionLabel}
                 value={selectedVersion}
                 onChange={(event) => selectVersion(event.target.value)}
-                className="appearance-none h-10 pl-3.5 pr-9 rounded-full border border-[var(--tb-border)] bg-white font-mono text-xs font-semibold text-[var(--tb-ink)] hover:border-[var(--tb-violet)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tb-violet)]/50 transition-colors cursor-pointer"
+                className="tb-focus-ring appearance-none h-10 pl-3.5 pr-9 rounded-full border border-[var(--tb-border)] bg-white font-mono text-xs font-semibold text-[var(--tb-ink)] hover:border-[var(--tb-violet)] transition-colors cursor-pointer"
               >
                 {plugin.releases.map((release) => (
                   <option key={release.version} value={release.version}>
@@ -1041,7 +1041,7 @@ export function PluginDetailView({
               onClick={() => setCompareOpen((open) => !open)}
               aria-expanded={compareOpen}
               aria-controls={compareOpen ? "plugin-release-diff" : undefined}
-              className={`inline-flex items-center gap-1.5 h-10 rounded-full border px-3.5 text-xs font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tb-violet)]/50 ${
+              className={`tb-focus-ring inline-flex items-center gap-1.5 h-10 rounded-full border px-3.5 text-xs font-medium transition-colors cursor-pointer ${
                 compareOpen
                   ? "border-[var(--tb-violet)] bg-[var(--tb-soft)] text-[var(--tb-violet)] font-semibold"
                   : "border-[var(--tb-border)] bg-white text-[var(--tb-ink)] hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)]"
@@ -1863,37 +1863,39 @@ export function PluginDetailView({
           <section
             id="plugin-permissions-section"
             className="mb-10 scroll-mt-24"
-            aria-label={copy.permissionsLabel}
+            aria-labelledby="plugin-permissions-heading"
           >
-            <button
-              ref={permissionsToggleRef}
-              type="button"
-              aria-expanded={permissionsOpen}
-              aria-controls="plugin-declared-permissions"
-              onClick={() => setPermissionsOpenOverride(!permissionsOpen)}
-              className={`w-full flex items-start sm:items-center justify-between gap-3 rounded-xl border bg-white px-4 py-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tb-violet)]/40 cursor-pointer ${
-                permissionSummary.hasSystemAccess
-                  ? "border-amber-300/90 hover:border-amber-400"
-                  : "border-[var(--tb-border)] hover:border-[var(--tb-violet)]/60"
-              }`}
-            >
-              <span className="flex flex-wrap items-center gap-2 min-w-0">
-                <span className="text-xs font-mono font-bold text-[var(--tb-muted)] uppercase tracking-widest">
-                  {copy.permissionsLabel}
-                </span>
-                <span className="rounded-full bg-[var(--tb-soft)] px-2 py-0.5 font-mono text-[11px] font-semibold text-[var(--tb-violet)]">
-                  {activePermissions.length}
-                </span>
-                <PermissionRiskSummaryStrip summary={permissionSummary} copy={copy} />
-              </span>
-              <ChevronDown
-                size={16}
-                aria-hidden="true"
-                className={`shrink-0 mt-0.5 sm:mt-0 transition-transform ${
-                  permissionsOpen ? "rotate-180" : ""
+            <h2 id="plugin-permissions-heading" className="m-0">
+              <button
+                ref={permissionsToggleRef}
+                type="button"
+                aria-expanded={permissionsOpen}
+                aria-controls="plugin-declared-permissions"
+                onClick={() => setPermissionsOpenOverride(!permissionsOpen)}
+                className={`tb-focus-ring w-full flex items-start sm:items-center justify-between gap-3 rounded-xl border bg-white px-4 py-3 text-left transition-colors cursor-pointer ${
+                  permissionSummary.hasSystemAccess
+                    ? "border-amber-300/90 hover:border-amber-400"
+                    : "border-[var(--tb-border)] hover:border-[var(--tb-violet)]/60"
                 }`}
-              />
-            </button>
+              >
+                <span className="flex flex-wrap items-center gap-2 min-w-0">
+                  <span className="text-xs font-mono font-bold text-[var(--tb-muted)] uppercase tracking-widest">
+                    {copy.permissionsLabel}
+                  </span>
+                  <span className="rounded-full bg-[var(--tb-soft)] px-2 py-0.5 font-mono text-[11px] font-semibold text-[var(--tb-violet)]">
+                    {activePermissions.length}
+                  </span>
+                  <PermissionRiskSummaryStrip summary={permissionSummary} copy={copy} />
+                </span>
+                <ChevronDown
+                  size={16}
+                  aria-hidden="true"
+                  className={`shrink-0 mt-0.5 sm:mt-0 transition-transform ${
+                    permissionsOpen ? "rotate-180" : ""
+                  }`}
+                />
+              </button>
+            </h2>
             {permissionsOpen && (
               <PermissionTieredList
                 id="plugin-declared-permissions"
@@ -1911,7 +1913,7 @@ export function PluginDetailView({
               aria-expanded={versionHistoryOpen}
               aria-controls="plugin-version-history"
               onClick={() => setVersionHistoryOpen((open) => !open)}
-              className="w-full flex items-center justify-between gap-3 rounded-xl border border-[var(--tb-border)] bg-white px-4 py-3 text-left hover:border-[var(--tb-violet)]/60 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tb-violet)]/40 cursor-pointer"
+              className="tb-focus-ring w-full flex items-center justify-between gap-3 rounded-xl border border-[var(--tb-border)] bg-white px-4 py-3 text-left hover:border-[var(--tb-violet)]/60 transition-colors cursor-pointer"
             >
               <span className="flex items-center gap-2">
                 <span className="text-xs font-mono font-bold text-[var(--tb-muted)] uppercase tracking-widest">

@@ -117,8 +117,43 @@ test("directory-browser.tsx and plugin-detail-view.tsx adopt LiveRegion, StatusB
   );
   const detailFocusRingMatches = detailView.match(/tb-focus-ring/g) ?? [];
   assert.ok(
-    detailFocusRingMatches.length >= 2,
-    `Expected version button and controls in plugin-detail-view.tsx to use tb-focus-ring, found ${detailFocusRingMatches.length}`,
+    detailFocusRingMatches.length >= 6,
+    `Expected version selector, compare button, collapsible toggles, and other controls in plugin-detail-view.tsx to use tb-focus-ring, found ${detailFocusRingMatches.length}`,
+  );
+  assert.doesNotMatch(
+    detailView,
+    /focus-visible:ring-\[var\(--tb-violet\)\]\/(?:40|50)/,
+    "Expected plugin-detail-view.tsx to replace translucent /40 and /50 violet focus rings with .tb-focus-ring",
+  );
+  assert.match(
+    detailView,
+    /<select[\s\S]*?id="plugin-version-selector"[\s\S]*?className="[^"]*tb-focus-ring[^"]*"/,
+    "Expected #plugin-version-selector to use tb-focus-ring",
+  );
+  assert.match(
+    detailView,
+    /ref=\{compareButtonRef\}[\s\S]*?className=\{`[^`]*tb-focus-ring[^`]*`\}/,
+    "Expected compareButtonRef button to use tb-focus-ring",
+  );
+  assert.match(
+    detailView,
+    /aria-controls="plugin-version-history"[\s\S]*?className="[^"]*tb-focus-ring[^"]*"/,
+    "Expected version history toggle button to use tb-focus-ring",
+  );
+  const permissionsSectionMatch = detailView.match(
+    /<section[\s\S]*?id="plugin-permissions-section"[\s\S]*?<\/section>/,
+  );
+  assert.ok(permissionsSectionMatch, "Expected #plugin-permissions-section block in detail view");
+  const permissionsSection = permissionsSectionMatch[0];
+  assert.match(
+    permissionsSection,
+    /aria-labelledby="plugin-permissions-heading"/,
+    "Expected #plugin-permissions-section to reference #plugin-permissions-heading via aria-labelledby",
+  );
+  assert.match(
+    permissionsSection,
+    /<h2\s+id="plugin-permissions-heading"\s+className="m-0">\s*<button[\s\S]*?ref=\{permissionsToggleRef\}[\s\S]*?aria-controls="plugin-declared-permissions"[\s\S]*?className=\{`[^`]*tb-focus-ring[^`]*`\}[\s\S]*?<\/button>\s*<\/h2>/,
+    'Expected #plugin-permissions-section to wrap the permissions toggle button in <h2 id="plugin-permissions-heading" className="m-0"> with tb-focus-ring',
   );
 });
 

@@ -76,6 +76,56 @@ test("lib/i18n/plugin-media.ts defines all four locales, image fallback/retry co
       `${locale}: dismissErrorLabel must differ from closeLightboxLabel`,
     );
 
+    assert.ok(copy.coverAltLabel.trim().length > 0, `${locale}: coverAltLabel`);
+    assert.ok(
+      copy.screenshotAltLabel.includes("{index}"),
+      `${locale}: screenshotAltLabel must include {index}`,
+    );
+    assert.ok(copy.moveUpLabel.includes("{index}"), `${locale}: moveUpLabel must include {index}`);
+    assert.ok(
+      copy.moveDownLabel.includes("{index}"),
+      `${locale}: moveDownLabel must include {index}`,
+    );
+    assert.ok(
+      copy.removeImageLabel.includes("{index}"),
+      `${locale}: removeImageLabel must include {index}`,
+    );
+    assert.ok(
+      copy.coverRemovedAnnouncement.trim().length > 0,
+      `${locale}: coverRemovedAnnouncement`,
+    );
+    for (const placeholder of ["{from}", "{to}", "{total}"]) {
+      assert.ok(
+        copy.screenshotMovedAnnouncement.includes(placeholder),
+        `${locale}: screenshotMovedAnnouncement must include ${placeholder}`,
+      );
+    }
+    for (const placeholder of ["{index}", "{remaining}"]) {
+      assert.ok(
+        copy.screenshotRemovedAnnouncement.includes(placeholder),
+        `${locale}: screenshotRemovedAnnouncement must include ${placeholder}`,
+      );
+    }
+
+    if (locale !== "en") {
+      for (const key of [
+        "coverAltLabel",
+        "screenshotAltLabel",
+        "moveUpLabel",
+        "moveDownLabel",
+        "removeImageLabel",
+        "coverRemovedAnnouncement",
+        "screenshotMovedAnnouncement",
+        "screenshotRemovedAnnouncement",
+      ]) {
+        assert.notEqual(
+          copy[key],
+          englishCopy[key],
+          `${locale}: ${key} must be localized rather than English`,
+        );
+      }
+    }
+
     for (const code of EXPECTED_UPLOAD_ERROR_CODES) {
       const message = resolveMediaUploadErrorMessage(copy, code);
       assert.equal(typeof message, "string");
@@ -215,4 +265,171 @@ test("PluginMediaManager uses ResilientMediaImage, localized error-code mapping,
     "Expected 2 ResilientMediaImage usages in PluginMediaManager",
   );
   assert.doesNotMatch(managerSource, /<img\b/);
+
+  // Explicit alt-text labels, indexed row action labels, focus restoration refs, and polite live region
+  assert.match(managerSource, /\buseId\(\)/);
+  assert.match(managerSource, /<label[\s\S]*?htmlFor=\{coverAltInputId\}/);
+  assert.match(managerSource, /<label[\s\S]*?htmlFor=\{shotAltInputId\}/);
+  assert.match(
+    managerSource,
+    /mediaCopy\.screenshotAltLabel\.replace\("\{index\}",\s*shotNumber\)/,
+  );
+  assert.match(managerSource, /mediaCopy\.moveUpLabel\.replace\("\{index\}",\s*shotNumber\)/);
+  assert.match(managerSource, /mediaCopy\.moveDownLabel\.replace\("\{index\}",\s*shotNumber\)/);
+  assert.match(managerSource, /mediaCopy\.removeImageLabel\.replace\("\{index\}",\s*shotNumber\)/);
+  assert.match(managerSource, /\bcoverUploadButtonRef\b/);
+  assert.match(managerSource, /\bshotsUploadButtonRef\b/);
+  assert.match(managerSource, /\bmoveUpButtonRefs\b/);
+  assert.match(managerSource, /\bmoveDownButtonRefs\b/);
+  assert.match(managerSource, /\bremoveButtonRefs\b/);
+  assert.match(managerSource, /\bpendingFocusRef\b/);
+  assert.match(
+    managerSource,
+    /<div\s+role="status"\s+aria-live="polite"\s+aria-atomic="true"\s+className="sr-only">/,
+  );
 });
+
+test("PluginMediaManager renders associated alt-text labels, indexed action aria-labels, and polite live region", () => {
+  const pluginMediaI18n = loadTranspiledModule("lib/i18n/plugin-media.ts");
+  const mockIcon = (name) => {
+    function MockIcon(props) {
+      return React.createElement("svg", { ...props, "data-icon": name });
+    }
+    return MockIcon;
+  };
+
+  let currentLocale = "en";
+  const { PluginMediaManager } = loadTranspiledModule(
+    "components/plugin-media-manager.tsx",
+    (id) => {
+      if (id === "lucide-react") {
+        return {
+          ArrowDown: mockIcon("arrow-down"),
+          ArrowUp: mockIcon("arrow-up"),
+          GripVertical: mockIcon("grip"),
+          ImagePlus: mockIcon("image-plus"),
+          Loader2: mockIcon("loader"),
+          Trash2: mockIcon("trash"),
+          Upload: mockIcon("upload"),
+        };
+      }
+      if (id === "@/components/language-provider") {
+        return { useLanguage: () => ({ language: currentLocale }) };
+      }
+      if (id === "@/components/ui/resilient-media-image") {
+        return {
+          ResilientMediaImage: (props) =>
+            React.createElement("img", { src: props.src, alt: props.alt }),
+        };
+      }
+      if (id === "@/components/ui/status-banner") {
+        return {
+          StatusBanner: (props) => React.createElement("div", { role: "alert" }, props.children),
+        };
+      }
+      if (id === "@/lib/base-path.mjs") {
+        return { withBasePath: (p) => p };
+      }
+      if (id === "@/lib/i18n/plugin-media") {
+        return pluginMediaI18n;
+      }
+      if (id === "@/lib/media/media-manifest.mjs") {
+        return {
+          MAX_ALT_TEXT_CODE_POINTS: 200,
+          MAX_MEDIA_IMAGE_BYTES: 2 * 1024 * 1024,
+          MAX_SCREENSHOTS: 6,
+        };
+      }
+      return undefined;
+    },
+  );
+
+  const sampleManifest = {
+    cover: {
+      mediaId: "med_cover_1",
+      url: "/plugins/api/media/med_cover_1",
+      kind: "cover",
+      contentType: "image/png",
+      width: 1280,
+      height: 720,
+      sha256: "a".repeat(64),
+      altText: "Cover description",
+      sortOrder: 0,
+    },
+    screenshots: [
+      {
+        mediaId: "med_shot_1",
+        url: "/plugins/api/media/med_shot_1",
+        kind: "screenshot",
+        contentType: "image/png",
+        width: 1280,
+        height: 720,
+        sha256: "b".repeat(64),
+        altText: "First screenshot",
+        sortOrder: 0,
+      },
+      {
+        mediaId: "med_shot_2",
+        url: "/plugins/api/media/med_shot_2",
+        kind: "screenshot",
+        contentType: "image/png",
+        width: 1280,
+        height: 720,
+        sha256: "c".repeat(64),
+        altText: "Second screenshot",
+        sortOrder: 1,
+      },
+    ],
+  };
+
+  for (const locale of LOCALES) {
+    currentLocale = locale;
+    const copy = pluginMediaI18n.getPluginMediaCopy(locale);
+    const html = renderToStaticMarkup(
+      React.createElement(PluginMediaManager, {
+        value: sampleManifest,
+        onChange: () => {},
+      }),
+    );
+
+    assert.match(html, /role="status"[^>]*aria-live="polite"[^>]*aria-atomic="true"/);
+
+    // Cover alt label matches input id
+    const coverLabelMatch = html.match(
+      new RegExp(`<label for="([^"]+)"[^>]*>${escapeRegExp(copy.coverAltLabel)}</label>`),
+    );
+    assert.ok(coverLabelMatch, `${locale}: expected cover alt <label>`);
+    assert.match(
+      html,
+      new RegExp(`<input[^>]*id="${escapeRegExp(coverLabelMatch[1])}"`),
+      `${locale}: cover alt input id must match label htmlFor`,
+    );
+
+    // Screenshot 1 & 2 alt labels match input ids and row action buttons include 1-based index
+    for (const index of ["1", "2"]) {
+      const expectedAltLabel = copy.screenshotAltLabel.replace("{index}", index);
+      const shotLabelMatch = html.match(
+        new RegExp(`<label for="([^"]+)"[^>]*>${escapeRegExp(expectedAltLabel)}</label>`),
+      );
+      assert.ok(shotLabelMatch, `${locale}: expected screenshot ${index} alt <label>`);
+      assert.match(
+        html,
+        new RegExp(`<input[^>]*id="${escapeRegExp(shotLabelMatch[1])}"`),
+        `${locale}: screenshot ${index} alt input id must match label htmlFor`,
+      );
+
+      for (const template of [copy.moveUpLabel, copy.moveDownLabel, copy.removeImageLabel]) {
+        const expectedAriaLabel = template.replace("{index}", index);
+        assert.match(
+          html,
+          new RegExp(`aria-label="${escapeRegExp(expectedAriaLabel)}"`),
+          `${locale}: expected button aria-label "${expectedAriaLabel}"`,
+        );
+      }
+    }
+  }
+});
+
+function escapeRegExp(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}

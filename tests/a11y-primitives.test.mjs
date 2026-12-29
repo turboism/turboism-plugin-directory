@@ -604,10 +604,21 @@ test("directory-browser.tsx enforces 24px filter/card targets, >=4.5:1 popover c
     `Expected Cubism, category, and tag counts to switch to --tb-muted-on-soft when active, found ${mutedOnSoftCountMatches.length}`,
   );
 
-  // Deterministic focus restoration refs for filter trigger and active filter chips
+  // Filter popover Liked only count uses opaque semantic colors instead of opacity-80
+  assert.doesNotMatch(browser, /opacity-80[^>]*>\{likedPluginCount\}/);
+  assert.match(
+    browser,
+    /likedOnly\s*\?\s*"text-rose-700"\s*:\s*"text-\[var\(--tb-muted\)\]"[\s\S]*?\{likedPluginCount\}/,
+  );
+
+  // Deterministic focus restoration refs for filter trigger, active filter chips, and unlike in likedOnly view
   assert.match(browser, /<Popover\.Trigger[\s\S]*?ref=\{filterTriggerRef\}/);
   assert.match(browser, /activeBarChipRefs/);
+  assert.match(browser, /pluginLikeButtonRefs/);
+  assert.match(browser, /onLikeButtonRef/);
   assert.match(browser, /pendingFocusTargetRef/);
+  assert.match(browser, /kind:\s*"plugin-like"/);
+  assert.match(browser, /target\.kind === "plugin-like"/);
   assert.match(browser, /filterTriggerRef\.current\?\.focus\(\)/);
 });
 

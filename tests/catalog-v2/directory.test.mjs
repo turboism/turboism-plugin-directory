@@ -43,7 +43,7 @@ import {
 } from "../../lib/directory.ts";
 import { withBasePath } from "../../lib/base-path.mjs";
 import { MAX_POINTER_BYTES, POINTER_FILE } from "../../lib/catalog-v2/storage.mjs";
-import { resolveExternalPluginLink } from "../../lib/directory-view.mjs";
+import { normalizeTurboismApiParam, resolveExternalPluginLink } from "../../lib/directory-view.mjs";
 import {
   deployPair,
   makeCatalog,
@@ -738,4 +738,48 @@ test("getLivePluginDetail exposes generationId and getPluginReadmes forwards gen
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("normalizeTurboismApiParam strips optional leading v/V and rejects non-strict semver inputs", () => {
+  assert.equal(normalizeTurboismApiParam("0.67.4"), "0.67.4");
+  assert.equal(normalizeTurboismApiParam("v0.67.4"), "0.67.4");
+  assert.equal(normalizeTurboismApiParam("  V0.67.4  "), "0.67.4");
+  assert.equal(normalizeTurboismApiParam("0.67"), null);
+  assert.equal(normalizeTurboismApiParam("0.67.4-beta"), null);
+  assert.equal(normalizeTurboismApiParam("vv0.67.4"), null);
+  assert.equal(normalizeTurboismApiParam("01.2.3"), null);
+  assert.equal(normalizeTurboismApiParam(""), null);
+  assert.equal(normalizeTurboismApiParam("   "), null);
+  assert.equal(normalizeTurboismApiParam(null), null);
+  assert.equal(normalizeTurboismApiParam(undefined), null);
+
+  const catalog = makeCatalog({
+    plugins: [
+      makePlugin({
+        id: "dev.turboism.plugin.compat-test",
+        slug: "compat-test",
+        releases: [makeRelease({ version: "0.1.0", turboismApi: "[0.67.0,1.0.0)" })],
+      }),
+    ],
+  });
+  const entries = projectCatalogToDirectory(catalog).plugins;
+
+  assert.deepEqual(
+    filterPlugins(entries, "", null, null, "en", null, null, null, null, {
+      turboismApi: "v0.67.4",
+    }).map((p) => p.slug),
+    ["compat-test"],
+  );
+  assert.deepEqual(
+    filterPlugins(entries, "", null, null, "en", null, null, null, null, {
+      turboismApi: "0.67",
+    }),
+    [],
+  );
+  assert.deepEqual(
+    filterPlugins(entries, "", null, null, "en", null, null, null, null, {
+      turboismApi: "0.67.4-beta",
+    }),
+    [],
+  );
 });

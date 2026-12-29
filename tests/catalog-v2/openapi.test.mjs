@@ -156,6 +156,14 @@ test("docs/plugin-directory-api-v2.md aligns with publish-contract.json and Open
     contract.artifacts.java.mediaType,
     contract.artifacts.python.mediaType,
   ]);
+  assert.equal(
+    spec.components.schemas.PluginRelease.properties.cubismVersions.maxItems,
+    contract.artifacts.python.maxCubismVersions,
+  );
+  assert.equal(
+    spec.components.schemas.PluginRelease.properties.permissions.maxItems,
+    contract.artifacts.python.maxPermissions,
+  );
 
   assert.ok(apiDoc.includes("application/java-archive"));
   assert.ok(apiDoc.includes("application/zip"));

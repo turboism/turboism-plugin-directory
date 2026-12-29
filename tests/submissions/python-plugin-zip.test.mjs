@@ -26,12 +26,20 @@ import {
 import publishContract from "../../lib/submissions/publish-contract.json" with { type: "json" };
 import { listEligibleRepositoryReleases } from "../../lib/submissions/github-client.mjs";
 import { extractJarReadmes } from "../../lib/catalog-v2/readme.mjs";
-import { validateAndNormalizePythonManifest } from "../../lib/catalog-v2/python-manifest.mjs";
+import {
+  DEFAULT_PYTHON_API,
+  MAX_PYTHON_MANIFEST_BYTES,
+  MAX_PYTHON_PERMISSIONS,
+  validateAndNormalizePythonManifest,
+} from "../../lib/catalog-v2/python-manifest.mjs";
+import { PERMISSION_TAXONOMY } from "../../lib/permissions/taxonomy.mjs";
 import { ingestSubmissionManifest } from "../../scripts/catalog-v2/ingest-submission.mjs";
 import {
   MAX_ARTIFACT_SIZE,
+  MAX_CUBISM_VERSIONS,
   MAX_DESCRIPTOR_BYTES,
   MAX_JAR_ENTRIES,
+  MAX_PERMISSIONS,
   bindReleaseToDescriptor,
   inspectJarFile,
   validateCatalogBytes,
@@ -1366,7 +1374,7 @@ test("Python manifest defaults requiresCubism per schema tier and enforces v2-on
       version: "1.0.0",
       language: "python",
       entry: "main.py",
-      ...(schemaVersion >= 3 ? { category: "workflow" } : {}),
+      ...(schemaVersion >= 3 ? { category: "workflow", turboismApi: "[0.70.0,1.0.0)" } : {}),
       authors: [{ name: "Tester" }],
       ...(envField !== undefined ? { environment: envField } : {}),
     };
@@ -1433,6 +1441,7 @@ test("Python manifest defaults requiresCubism per schema tier and enforces v2-on
       language: "python",
       entry: "main.py",
       category: "workflow",
+      turboismApi: "[0.70.0,1.0.0)",
       environment: {},
       authors: [{ name: "Tester" }],
     };
@@ -1475,6 +1484,7 @@ test("Python manifest defaults requiresCubism per schema tier and enforces v2-on
         language: "python",
         entry: "main.py",
         category: "workflow",
+        turboismApi: "[0.70.0,1.0.0)",
         environment: { requiresCubism: false },
         authors: [{ name: "Tester" }],
       }),
@@ -1559,6 +1569,7 @@ test("Python manifest defaults requiresCubism per schema tier and enforces v2-on
       language: "python",
       entry: "main.py",
       category: "workflow",
+      turboismApi: "[0.70.0,1.0.0)",
       environment: { requiresCubism: false },
       lifecycle: { hotReload: true },
     },
@@ -1949,6 +1960,16 @@ test("publish-contract.json stays consistent with catalog.mjs, preflight.mjs, an
       runtimeVersion: ">= 0.70.19-beta.1",
     },
   });
+  assert.deepEqual(publishContract.desktopCatalogVerifierMaxCubismVersionsByChannel, {
+    stable: {
+      maxCubismVersions: 100,
+      runtimeVersion: "<= 0.70.19-beta.1",
+    },
+    beta: {
+      maxCubismVersions: 256,
+      runtimeVersion: ">= 0.70.19-beta.2",
+    },
+  });
   assert.equal(publishContract.rawChunkedUploadMaxBytes, 128 * 1024 * 1024);
 
   const java = publishContract.artifacts.java;
@@ -1969,13 +1990,45 @@ test("publish-contract.json stays consistent with catalog.mjs, preflight.mjs, an
   assert.equal(python.maxUncompressedBytes, 128 * 1024 * 1024);
   assert.equal(python.maxEntries, 2048);
   assert.equal(python.maxDescriptorBytes, 64 * 1024);
-  assert.equal(python.maxCubismVersions, 100);
+  assert.equal(python.maxPermissions, 100);
+  assert.equal(python.maxCubismVersions, 256);
   assert.equal(python.maxCompressionRatio, 100);
   assert.deepEqual(python.disallowedArchiveExtensions, [".pyc", ".pyo", ".whl", ".egg"]);
   assert.deepEqual(python.nativeExtensionSuffixes, [".so", ".pyd", ".dll", ".dylib"]);
-  assert.equal(python.cubismSidecarFallbackPath, "META-INF/turboism/cubism-versions.json");
+  assert.equal("cubismSidecarFallbackPath" in python, false);
   assert.deepEqual(python.admittedSchemaVersions, [2, 3, 4, 5]);
   assert.deepEqual(python.allowedLanguages, ["py", "python"]);
+
+  assert.equal(MAX_PYTHON_MANIFEST_BYTES, python.maxDescriptorBytes);
+  assert.equal(MAX_PYTHON_PERMISSIONS, python.maxPermissions);
+  assert.equal(MAX_PERMISSIONS, python.maxPermissions);
+  assert.equal(MAX_CUBISM_VERSIONS, python.maxCubismVersions);
+
+  const pythonManifestSource = readFileSync(
+    new URL("../../lib/catalog-v2/python-manifest.mjs", import.meta.url),
+    "utf8",
+  );
+  assert.match(
+    pythonManifestSource,
+    /export\s+const\s+MAX_PYTHON_MANIFEST_BYTES\s*=\s*publishContract\.artifacts\.python\.maxDescriptorBytes\b/,
+  );
+  assert.match(
+    pythonManifestSource,
+    /export\s+const\s+MAX_PYTHON_PERMISSIONS\s*=\s*publishContract\.artifacts\.python\.maxPermissions\b/,
+  );
+
+  const catalogSource = readFileSync(
+    new URL("../../lib/catalog-v2/catalog.mjs", import.meta.url),
+    "utf8",
+  );
+  assert.match(
+    catalogSource,
+    /export\s+const\s+MAX_PERMISSIONS\s*=\s*publishContract\.artifacts\.python\.maxPermissions\b/,
+  );
+  assert.match(
+    catalogSource,
+    /export\s+const\s+MAX_CUBISM_VERSIONS\s*=\s*publishContract\.artifacts\.python\.maxCubismVersions\b/,
+  );
 
   const preflightSource = readFileSync(
     new URL("../../lib/submissions/preflight.mjs", import.meta.url),
@@ -1991,8 +2044,9 @@ test("publish-contract.json stays consistent with catalog.mjs, preflight.mjs, an
   );
   assert.match(
     preflightSource,
-    /const\s+CUBISM_SIDECAR_ENTRY\s*=\s*PYTHON_ARTIFACT_CONTRACT\.cubismSidecarFallbackPath\b/,
+    /const\s+JAVA_CUBISM_SIDECAR_ENTRY\s*=\s*"META-INF\/turboism\/cubism-versions\.json"/,
   );
+  assert.doesNotMatch(preflightSource, /cubismSidecarFallbackPath/);
   assert.match(preflightSource, /PYTHON_ARTIFACT_CONTRACT\.disallowedArchiveExtensions\.map\(/);
 
   const astScanSource = readFileSync(
@@ -2543,4 +2597,357 @@ test("Python manifest validation accepts newly added canonical permissions and r
     ),
     JSON.stringify(v5Invalid.issues),
   );
+});
+
+test("Python plugins with 65-100 permissions and 101-256 Cubism versions pass preflight and catalog validation while exceeding caps fails", () => {
+  const knownPermissionIds = Object.keys(PERMISSION_TAXONOMY);
+  assert.ok(knownPermissionIds.length >= 65, "Expected at least 65 canonical permission IDs");
+
+  const buildPermissions = (count) =>
+    Array.from({ length: count }, (_, idx) => ({
+      id: knownPermissionIds[idx % knownPermissionIds.length],
+      scope: idx < knownPermissionIds.length ? "application" : "user",
+      reason: `Needed for capability #${idx + 1}.`,
+    }));
+
+  const buildCubismVersions = (count) =>
+    Array.from({ length: count }, (_, idx) => `5.${Math.floor(idx / 100)}.${idx % 100}`);
+
+  for (const permCount of [65, knownPermissionIds.length]) {
+    const permissions = buildPermissions(permCount);
+    const descriptor = {
+      format: "turboism.plugin.meta",
+      schemaVersion: 3,
+      id: `com.example.py-perms-${permCount}`,
+      name: `Py Perms ${permCount}`,
+      version: "1.0.0",
+      description: `Validates ${permCount} permissions under publish-contract.json.`,
+      category: "workflow",
+      language: "python",
+      entry: "main.py",
+      turboismApi: "[0.70.19,1.0.0)",
+      environment: { requiresCubism: false },
+      authors: [{ name: "Tester" }],
+      permissions,
+    };
+    const zip = makeZip([
+      { name: "plugin.json", data: JSON.stringify(descriptor) },
+      { name: "main.py", data: "def enable():\n    pass\n" },
+    ]);
+    const preflight = runPreflightForPythonZip(zip, `py-perms-${permCount}`);
+    assert.equal(
+      preflight.ok,
+      true,
+      `Expected ${permCount} permissions to pass preflight: ${JSON.stringify(preflight.errors)}`,
+    );
+    assert.equal(preflight.manifest.release.permissions.length, permCount);
+
+    const ingested = ingestSubmissionManifest({
+      manifest: preflight.manifest,
+      jarPathOrBytes: zip,
+      catalog: makeBaseCatalog(),
+      ownership: makeBaseOwnership(),
+    });
+    assert.equal(ingested.ok, true, JSON.stringify(ingested.errors));
+    const validated = validateCatalogBytes(Buffer.from(JSON.stringify(ingested.catalog), "utf8"));
+    assert.equal(validated.ok, true, JSON.stringify(validated.issues));
+  }
+
+  // Exact boundary: 100 permissions pass validateAndNormalizePythonManifest length cap
+  const boundary100 = validateAndNormalizePythonManifest(
+    {
+      format: "turboism.plugin.meta",
+      schemaVersion: 3,
+      id: "com.example.py-perms-100",
+      name: "Py Perms 100",
+      version: "1.0.0",
+      category: "workflow",
+      language: "python",
+      entry: "main.py",
+      turboismApi: "[0.70.19,1.0.0)",
+      environment: { requiresCubism: false },
+      authors: [{ name: "Tester" }],
+      permissions: buildPermissions(100),
+    },
+    { categories: ["workflow"] },
+  );
+  assert.equal(boundary100.issues.length, 0, JSON.stringify(boundary100.issues));
+  assert.equal(boundary100.normalized.permissions.length, 100);
+
+  // 101 permissions must be rejected
+  const overPermZip = makeZip([
+    {
+      name: "plugin.json",
+      data: JSON.stringify({
+        format: "turboism.plugin.meta",
+        schemaVersion: 3,
+        id: "com.example.py-perms-101",
+        name: "Py Perms 101",
+        version: "1.0.0",
+        description: "Exceeds maxPermissions=100.",
+        category: "workflow",
+        language: "python",
+        entry: "main.py",
+        turboismApi: "[0.70.19,1.0.0)",
+        environment: { requiresCubism: false },
+        authors: [{ name: "Tester" }],
+        permissions: buildPermissions(101),
+      }),
+    },
+    { name: "main.py", data: "def enable():\n    pass\n" },
+  ]);
+  const overPermPreflight = runPreflightForPythonZip(overPermZip, "py-perms-101");
+  assert.equal(overPermPreflight.ok, false);
+  assert.ok(
+    overPermPreflight.errors.some(
+      (e) => e.path === "descriptor.permissions" && e.message.includes("100"),
+    ),
+    JSON.stringify(overPermPreflight.errors),
+  );
+
+  for (const versionCount of [101, 256]) {
+    const supportedVersions = buildCubismVersions(versionCount);
+    const pluginId = `com.example.py-cubism-${versionCount}`;
+    const descriptor = {
+      format: "turboism.plugin.meta",
+      schemaVersion: 3,
+      id: pluginId,
+      name: `Py Cubism ${versionCount}`,
+      version: "1.0.0",
+      description: `Validates ${versionCount} Cubism versions under publish-contract.json.`,
+      category: "workflow",
+      language: "python",
+      entry: "main.py",
+      turboismApi: "[0.70.19,1.0.0)",
+      environment: { requiresCubism: true },
+      authors: [{ name: "Tester" }],
+      permissions: [],
+    };
+    const zip = makeZip([
+      { name: "plugin.json", data: JSON.stringify(descriptor) },
+      {
+        name: "cubism-versions.json",
+        data: JSON.stringify({
+          format: "turboism.plugin-cubism-versions/v1",
+          plugin: pluginId,
+          supportedVersions,
+        }),
+      },
+      { name: "main.py", data: "def enable():\n    pass\n" },
+    ]);
+    const preflight = runPreflightForPythonZip(zip, `py-cubism-${versionCount}`);
+    assert.equal(
+      preflight.ok,
+      true,
+      `Expected ${versionCount} Cubism versions to pass preflight: ${JSON.stringify(preflight.errors)}`,
+    );
+    assert.equal(preflight.manifest.release.cubismVersions.length, versionCount);
+
+    const ingested = ingestSubmissionManifest({
+      manifest: preflight.manifest,
+      jarPathOrBytes: zip,
+      catalog: makeBaseCatalog(),
+      ownership: makeBaseOwnership(),
+    });
+    assert.equal(ingested.ok, true, JSON.stringify(ingested.errors));
+    const validated = validateCatalogBytes(Buffer.from(JSON.stringify(ingested.catalog), "utf8"));
+    assert.equal(validated.ok, true, JSON.stringify(validated.issues));
+  }
+
+  // 257 Cubism versions must be rejected
+  const overCubismZip = makeZip([
+    {
+      name: "plugin.json",
+      data: JSON.stringify({
+        format: "turboism.plugin.meta",
+        schemaVersion: 3,
+        id: "com.example.py-cubism-257",
+        name: "Py Cubism 257",
+        version: "1.0.0",
+        description: "Exceeds maxCubismVersions=256.",
+        category: "workflow",
+        language: "python",
+        entry: "main.py",
+        turboismApi: "[0.70.19,1.0.0)",
+        environment: { requiresCubism: true },
+        authors: [{ name: "Tester" }],
+        permissions: [],
+      }),
+    },
+    {
+      name: "cubism-versions.json",
+      data: JSON.stringify({
+        format: "turboism.plugin-cubism-versions/v1",
+        plugin: "com.example.py-cubism-257",
+        supportedVersions: buildCubismVersions(257),
+      }),
+    },
+    { name: "main.py", data: "def enable():\n    pass\n" },
+  ]);
+  const overCubismPreflight = runPreflightForPythonZip(overCubismZip, "py-cubism-257");
+  assert.equal(overCubismPreflight.ok, false);
+  assert.ok(
+    overCubismPreflight.errors.some(
+      (e) => e.path === "cubismVersions.supportedVersions" && e.message.includes("256"),
+    ),
+    JSON.stringify(overCubismPreflight.errors),
+  );
+});
+
+test("schemaVersion 3-5 rejects omitted or blank turboismApi while schemaVersion 2 preserves DEFAULT_PYTHON_API fallback", () => {
+  // schemaVersion 2 omitting turboismApi continues to succeed and fall back to DEFAULT_PYTHON_API
+  const v2OmittedZip = makeZip([
+    {
+      name: "plugin.json",
+      data: JSON.stringify({
+        schemaVersion: 2,
+        id: "com.example.v2-default-api",
+        name: "V2 Default API",
+        version: "1.0.0",
+        language: "py",
+        entry: "main.py",
+        environment: { requiresCubism: false },
+        authors: ["Legacy Author"],
+      }),
+    },
+    { name: "main.py", data: "def enable():\n    pass\n" },
+  ]);
+  const v2Result = runPreflightForPythonZip(v2OmittedZip, "v2-default-api");
+  assert.equal(v2Result.ok, true, JSON.stringify(v2Result.errors));
+  assert.equal(v2Result.manifest.release.turboismApi, DEFAULT_PYTHON_API);
+
+  // schemaVersion 3-5 must reject omitted, null, or blank turboismApi
+  for (const schemaVersion of [3, 4, 5]) {
+    for (const [label, extra] of [
+      ["omitted", {}],
+      ["null", { turboismApi: null }],
+      ["empty string", { turboismApi: "" }],
+      ["whitespace string", { turboismApi: "   " }],
+    ]) {
+      const descriptor = {
+        format: "turboism.plugin.meta",
+        schemaVersion,
+        id: `com.example.v${schemaVersion}-missing-api`,
+        name: `V${schemaVersion} Missing API`,
+        version: "1.0.0",
+        category: "workflow",
+        language: "python",
+        entry: "main.py",
+        environment: { requiresCubism: false },
+        authors: [{ name: "Tester" }],
+        ...extra,
+      };
+      const zip = makeZip([
+        { name: "plugin.json", data: JSON.stringify(descriptor) },
+        { name: "main.py", data: "def enable():\n    pass\n" },
+      ]);
+      const preflight = runPreflightForPythonZip(zip, `v${schemaVersion}-missing-api`);
+      assert.equal(
+        preflight.ok,
+        false,
+        `Expected schemaVersion ${schemaVersion} with ${label} turboismApi to fail preflight`,
+      );
+      assert.ok(
+        preflight.errors.some((e) => e.path === "descriptor.turboismApi"),
+        `Expected descriptor.turboismApi error for v${schemaVersion} (${label}), got ${JSON.stringify(preflight.errors)}`,
+      );
+    }
+  }
+});
+
+test("Python ZIP rejects misplaced META-INF/turboism/cubism-versions.json while Java JAR continues reading it", () => {
+  const misplacedPyZip = makeZip([
+    {
+      name: "plugin.json",
+      data: JSON.stringify({
+        format: "turboism.plugin.meta",
+        schemaVersion: 3,
+        id: "com.example.py-misplaced-sidecar",
+        name: "Py Misplaced Sidecar",
+        version: "1.0.0",
+        category: "workflow",
+        language: "python",
+        entry: "main.py",
+        turboismApi: "[0.70.19,1.0.0)",
+        environment: { requiresCubism: true },
+        authors: [{ name: "Tester" }],
+      }),
+    },
+    {
+      name: "META-INF/turboism/cubism-versions.json",
+      data: JSON.stringify({
+        format: "turboism.plugin-cubism-versions/v1",
+        plugin: "com.example.py-misplaced-sidecar",
+        supportedVersions: ["5.3.02"],
+      }),
+    },
+    { name: "main.py", data: "def enable():\n    pass\n" },
+  ]);
+  const pyResult = runPreflightForPythonZip(misplacedPyZip, "py-misplaced-sidecar");
+  assert.equal(pyResult.ok, false);
+  assert.ok(
+    pyResult.errors.some(
+      (e) =>
+        e.path === "zip.cubismVersions" &&
+        e.message.includes("cubism-versions.json") &&
+        e.message.includes("META-INF/turboism/cubism-versions.json"),
+    ),
+    JSON.stringify(pyResult.errors),
+  );
+
+  // Java JAR with META-INF/turboism/cubism-versions.json must still pass preflight unchanged
+  const javaJar = makeZip([
+    { name: "META-INF/MANIFEST.MF", data: "Manifest-Version: 1.0\r\n\r\n" },
+    {
+      name: "META-INF/turboism/plugin.json",
+      data: JSON.stringify({
+        format: "turboism.plugin.meta",
+        schemaVersion: 3,
+        id: "com.example.java-sidecar-ok",
+        name: "Java Sidecar OK",
+        version: "1.0.0",
+        description: "Confirms Java JAR still reads META-INF/turboism/cubism-versions.json.",
+        category: "workflow",
+        turboismApi: "[0.70.0,1.0.0)",
+        license: "MIT",
+        entrypoints: ["com.example.DemoPlugin"],
+        environment: { requiresCubism: true },
+        authors: [{ name: "Tester" }],
+        permissions: [],
+        dependencies: [],
+      }),
+    },
+    {
+      name: "META-INF/turboism/cubism-versions.json",
+      data: JSON.stringify({
+        format: "turboism.plugin-cubism-versions/v1",
+        plugin: "com.example.java-sidecar-ok",
+        supportedVersions: ["5.3.02"],
+      }),
+    },
+  ]);
+  const javaResult = runSubmissionPreflight({
+    jarPathOrBytes: javaJar,
+    slug: "java-sidecar-ok",
+    assetFileName: "java-sidecar-ok-1.0.0.jar",
+    artifactUrl:
+      "https://github.com/example-org/java-sidecar-ok/releases/download/v1.0.0/java-sidecar-ok-1.0.0.jar",
+    releaseUrl: "https://github.com/example-org/java-sidecar-ok/releases/tag/v1.0.0",
+    publishedAt: "2026-10-15T12:00:00Z",
+    sourceRevision: "b".repeat(40),
+    submitter: {
+      githubId: TEST_USER.githubId,
+      login: TEST_USER.login,
+      verificationReason: "repo_owner",
+    },
+    repository: {
+      id: 424242,
+      url: "https://github.com/example-org/java-sidecar-ok",
+      releaseTag: "v1.0.0",
+    },
+    catalog: makeBaseCatalog(),
+    ownership: makeBaseOwnership(),
+  });
+  assert.equal(javaResult.ok, true, JSON.stringify(javaResult.errors));
+  assert.deepEqual(javaResult.manifest.release.cubismVersions, ["5.3.02"]);
 });

@@ -662,7 +662,7 @@
           },
           "cubismVersions": {
             "type": "array",
-            "maxItems": 100,
+            "maxItems": 256,
             "uniqueItems": true,
             "items": {
               "$ref": "#/components/schemas/HostVersion"

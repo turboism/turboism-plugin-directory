@@ -70,6 +70,13 @@ test("lib/i18n/plugin-media.ts defines all four locales, image fallback/retry co
     assert.ok(copy.imageLoadFailedMessage.trim().length > 0, `${locale}: imageLoadFailedMessage`);
     assert.ok(copy.retryImageLabel.trim().length > 0, `${locale}: retryImageLabel`);
     assert.ok(copy.dismissErrorLabel.trim().length > 0, `${locale}: dismissErrorLabel`);
+    assert.ok(copy.imageStatusAnnouncement.trim().length > 0, `${locale}: imageStatusAnnouncement`);
+    for (const placeholder of ["{index}", "{total}"]) {
+      assert.ok(
+        copy.imageStatusAnnouncement.includes(placeholder),
+        `${locale}: imageStatusAnnouncement must include ${placeholder}`,
+      );
+    }
     assert.notEqual(
       copy.dismissErrorLabel,
       copy.closeLightboxLabel,
@@ -109,6 +116,7 @@ test("lib/i18n/plugin-media.ts defines all four locales, image fallback/retry co
 
     if (locale !== "en") {
       for (const key of [
+        "imageStatusAnnouncement",
         "coverAltLabel",
         "screenshotAltLabel",
         "moveUpLabel",
@@ -233,6 +241,45 @@ test("PluginMediaGallery uses ResilientMediaImage and Base UI DialogLightboxCont
     "Expected 3 ResilientMediaImage usages in PluginMediaGallery",
   );
   assert.doesNotMatch(gallerySource, /<img\b/);
+});
+
+test("app/globals.css defines inset focus ring with forced-colors support and PluginMediaGallery uses it with dual LiveRegion announcements", () => {
+  const globalsCss = readRepoFile("app/globals.css");
+  const gallerySource = readRepoFile("components/plugin-media-gallery.tsx");
+
+  // Inset two-color focus utility and forced-colors adaptation
+  assert.match(
+    globalsCss,
+    /\.tb-focus-ring-inset:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--tb-violet\);[^}]*outline-offset:\s*-4px;[^}]*box-shadow:\s*inset 0 0 0 2px var\(--tb-paper\);/s,
+  );
+  assert.match(
+    globalsCss,
+    /@media\s*\(forced-colors:\s*active\)\s*\{[\s\S]*?\.tb-focus-ring-inset:focus-visible\s*\{[^}]*outline:\s*2px solid Highlight;[^}]*outline-offset:\s*-4px;/s,
+  );
+
+  // Full-bleed lightbox open trigger uses tb-focus-ring-inset with viewport-matched rounding
+  assert.match(
+    gallerySource,
+    /ref=\{openTriggerRef\}[\s\S]*?tb-focus-ring-inset[\s\S]*?rounded-t-2xl[\s\S]*?rounded-2xl/,
+  );
+
+  // Persistent LiveRegion mounted in both inline gallery and DialogLightboxContent
+  assert.match(gallerySource, /from "@\/components\/ui\/live-region"/);
+  const liveRegionMatches = gallerySource.match(/<LiveRegion\b/g) ?? [];
+  assert.equal(
+    liveRegionMatches.length,
+    2,
+    "Expected 2 persistent LiveRegion instances (inline gallery and lightbox)",
+  );
+  assert.match(
+    gallerySource,
+    /<LiveRegion\s+message=\{!lightboxOpen \? statusAnnouncement : ""\}\s+debounceMs=\{150\}\s*\/>/,
+  );
+  assert.match(
+    gallerySource,
+    /<DialogLightboxContent[\s\S]*?<LiveRegion\s+message=\{lightboxOpen \? statusAnnouncement : ""\}\s+debounceMs=\{150\}\s*\/>/,
+  );
+  assert.match(gallerySource, /mediaCopy\.imageStatusAnnouncement/);
 });
 
 test("DirectoryBrowser card covers use ResilientMediaImage without retry button or raw img tags", () => {

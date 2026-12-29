@@ -255,6 +255,7 @@ export function loadPluginReviewsPage(params: {
   cubismVersion?: string | null;
   unreplied?: boolean;
   viewerAuthorKey?: string | null;
+  summaryCacheTtlMs?: number;
   env?: Record<string, string | undefined>;
   sqlImpl?: NeonStoreOptions["sqlImpl"];
 }): Promise<PluginReviewsPageResult>;

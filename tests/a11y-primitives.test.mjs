@@ -98,8 +98,8 @@ test("directory-browser.tsx and plugin-detail-view.tsx adopt LiveRegion, StatusB
   const iconButtonMatches = browser.match(/<IconButton\b/g) ?? [];
   assert.equal(
     iconButtonMatches.length,
-    2,
-    "Expected 1 shared ActiveFilterChip IconButton plus 1 tag-search clear IconButton",
+    3,
+    "Expected 1 shared ActiveFilterChip IconButton, 1 Turboism API clear IconButton, and 1 tag-search clear IconButton",
   );
   const activeFilterChipUsages = browser.match(/<ActiveFilterChip\b/g) ?? [];
   assert.equal(
@@ -515,4 +515,63 @@ test("directory-browser.tsx exposes Turboism API inline validation, dynamic sort
       `Expected ${key} in Copy type plus all 4 locales (ko, en, zh, ja), found ${matches.length}`,
     );
   }
+});
+
+test("directory-browser.tsx enforces 24px filter/card targets, >=4.5:1 popover count contrast, unified tb-focus-ring, and deterministic focus restoration", () => {
+  const browser = read("components/directory-browser.tsx");
+  const iconButton = read("components/ui/icon-button.tsx");
+
+  // IconButton forwards ref for deterministic chip focus restoration
+  assert.match(iconButton, /ref\?: Ref<HTMLButtonElement>/);
+  assert.match(iconButton, /ref=\{ref\}/);
+
+  // Filter popover and toolbar controls use tb-focus-ring instead of custom focus-visible:ring-*
+  assert.doesNotMatch(browser, /focus-visible:ring-/);
+
+  // Turboism API input reserves pr-9 space for the 24x24 IconButton clear control and restores input focus
+  assert.match(browser, /ref=\{turboismApiInputRef\}[\s\S]*?id="directory-turboism-api-input"/);
+  assert.match(browser, /id="directory-turboism-api-input"[\s\S]*?pr-9/);
+  assert.match(
+    browser,
+    /handleTurboismApiInputChange\(""\);[\s\S]*?turboismApiInputRef\.current\?\.focus\(\)/,
+  );
+  assert.match(browser, /setTagSearch\(""\);[\s\S]*?tagSearchInputRef\.current\?\.focus\(\)/);
+
+  // Both popover footer and active filter bar Clear all buttons enforce min-h-6 and tb-focus-ring
+  const clearAllButtonMatches =
+    browser.match(
+      /onClick=\{clearAllFilters\}\s+className="min-h-6 inline-flex items-center tb-focus-ring rounded-sm/g,
+    ) ?? [];
+  assert.equal(
+    clearAllButtonMatches.length,
+    2,
+    "Expected both filter popover and active filter bar Clear all buttons to enforce min-h-6 and tb-focus-ring",
+  );
+
+  // PluginCard category and tag buttons enforce >= 24px target height with tb-focus-ring
+  assert.match(
+    browser,
+    /onClick=\{\(\) => onSelectCategory\?\.\(plugin\.category\)\}\s+className=\{`tb-focus-ring min-h-6 inline-flex items-center/,
+  );
+  assert.match(
+    browser,
+    /onClick=\{\(\) => onToggleTag\?\.\(tag\)\}\s+className=\{`tb-focus-ring min-h-6 inline-flex items-center/,
+  );
+
+  // Filter popover Cubism and tag counts use --tb-muted-on-soft on active surfaces and omit opacity-75
+  assert.doesNotMatch(browser, /<span className="opacity-75">\{count\}<\/span>/);
+  const mutedOnSoftCountMatches =
+    browser.match(
+      /active\s*\?\s*"text-\[var\(--tb-muted-on-soft\)\]"\s*:\s*"text-\[var\(--tb-muted\)\]"/g,
+    ) ?? [];
+  assert.ok(
+    mutedOnSoftCountMatches.length >= 3,
+    `Expected Cubism, category, and tag counts to switch to --tb-muted-on-soft when active, found ${mutedOnSoftCountMatches.length}`,
+  );
+
+  // Deterministic focus restoration refs for filter trigger and active filter chips
+  assert.match(browser, /<Popover\.Trigger[\s\S]*?ref=\{filterTriggerRef\}/);
+  assert.match(browser, /activeBarChipRefs/);
+  assert.match(browser, /pendingFocusTargetRef/);
+  assert.match(browser, /filterTriggerRef\.current\?\.focus\(\)/);
 });

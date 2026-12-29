@@ -122,6 +122,10 @@ interface ActiveFilterChipItem {
   removeLabel: string;
 }
 
+type PendingFocusTarget =
+  | { kind: "chip"; removedKey: string; nextKey: string; scope: "bar" | "empty" }
+  | { kind: "filter-trigger"; removedKey?: string };
+
 function normalizeRuntimeParam(rawRuntime: string | null): PluginRuntime | null {
   if (rawRuntime === "java" || rawRuntime === "python") {
     return rawRuntime;
@@ -402,6 +406,14 @@ export function DirectoryBrowser({
   const prevTurboismApiParamRef = useRef(turboismApiParam ?? "");
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const resultsTopRef = useRef<HTMLDivElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const searchClearButtonRef = useRef<HTMLButtonElement | null>(null);
+  const filterTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const turboismApiInputRef = useRef<HTMLInputElement | null>(null);
+  const tagSearchInputRef = useRef<HTMLInputElement | null>(null);
+  const activeBarChipRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const emptyChipRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const pendingFocusTargetRef = useRef<PendingFocusTarget | null>(null);
 
   useEffect(() => {
     if (qParam !== prevQParamRef.current) {
@@ -493,6 +505,9 @@ export function DirectoryBrowser({
   };
 
   const clearSearchQuery = useCallback(() => {
+    const shouldRestoreSearchInputFocus =
+      searchClearButtonRef.current !== null &&
+      document.activeElement === searchClearButtonRef.current;
     if (debounceTimerRef.current) {
       clearTimeout(debounceTimerRef.current);
       debounceTimerRef.current = null;
@@ -501,9 +516,15 @@ export function DirectoryBrowser({
     setPendingSearchResetFromQ(null);
     setSortMetricsSnapshot(metricsByIdRef.current);
     replaceQueryInUrl("");
+    if (shouldRestoreSearchInputFocus) {
+      searchInputRef.current?.focus();
+    }
   }, [replaceQueryInUrl]);
 
   const clearAllFilters = () => {
+    if (!filterOpen) {
+      pendingFocusTargetRef.current = { kind: "filter-trigger" };
+    }
     if (debounceTimerRef.current) {
       clearTimeout(debounceTimerRef.current);
       debounceTimerRef.current = null;
@@ -984,7 +1005,41 @@ export function DirectoryBrowser({
     })),
   ];
 
-  const handleRemoveActiveFilter = (item: ActiveFilterChipItem) => {
+  const setActiveBarChipRef = useCallback((key: string, node: HTMLButtonElement | null) => {
+    if (node) {
+      activeBarChipRefs.current.set(key, node);
+    } else {
+      activeBarChipRefs.current.delete(key);
+    }
+  }, []);
+
+  const setEmptyChipRef = useCallback((key: string, node: HTMLButtonElement | null) => {
+    if (node) {
+      emptyChipRefs.current.set(key, node);
+    } else {
+      emptyChipRefs.current.delete(key);
+    }
+  }, []);
+
+  const handleRemoveActiveFilter = (item: ActiveFilterChipItem, scope: "bar" | "empty" = "bar") => {
+    const currentIndex = activeFilterChips.findIndex((chip) => chip.key === item.key);
+    if (currentIndex !== -1) {
+      const remaining = activeFilterChips.filter((chip) => chip.key !== item.key);
+      if (remaining.length > 0) {
+        const nextChip = remaining[Math.min(currentIndex, remaining.length - 1)];
+        pendingFocusTargetRef.current = {
+          kind: "chip",
+          removedKey: item.key,
+          nextKey: nextChip.key,
+          scope,
+        };
+      } else {
+        pendingFocusTargetRef.current = {
+          kind: "filter-trigger",
+          removedKey: item.key,
+        };
+      }
+    }
     switch (item.kind) {
       case "query":
         clearSearchQuery();
@@ -1032,6 +1087,44 @@ export function DirectoryBrowser({
     selectedCubismVersion ||
     selectedTurboismApi,
   );
+  const activeFilterKeys = activeFilterChips.map((chip) => chip.key).join("|");
+
+  useEffect(() => {
+    const target = pendingFocusTargetRef.current;
+    if (!target) return;
+    const currentKeys = activeFilterKeys ? activeFilterKeys.split("|") : [];
+
+    if (target.kind === "chip") {
+      if (currentKeys.includes(target.removedKey)) {
+        return;
+      }
+      const nextChipButton =
+        target.scope === "empty"
+          ? (emptyChipRefs.current.get(target.nextKey) ??
+            activeBarChipRefs.current.get(target.nextKey))
+          : activeBarChipRefs.current.get(target.nextKey);
+      if (nextChipButton) {
+        nextChipButton.focus();
+      } else if (!filterOpen) {
+        filterTriggerRef.current?.focus();
+      }
+      pendingFocusTargetRef.current = null;
+      return;
+    }
+
+    if (target.removedKey) {
+      if (currentKeys.includes(target.removedKey)) {
+        return;
+      }
+    } else if (hasActiveFilters) {
+      return;
+    }
+
+    if (!filterOpen) {
+      filterTriggerRef.current?.focus();
+    }
+    pendingFocusTargetRef.current = null;
+  }, [activeFilterKeys, filterOpen, hasActiveFilters]);
   const hasAnyFilter = Boolean(query || hasActiveFilters);
   const liveStatusMessage =
     likedSyncPending && filteredPlugins.length === 0
@@ -1080,6 +1173,7 @@ export function DirectoryBrowser({
           <Search size={18} className="text-[var(--tb-muted)] shrink-0" />
           <span className="sr-only">{copy.search}</span>
           <input
+            ref={searchInputRef}
             value={query}
             onChange={(event) => {
               const nextValue = event.target.value;
@@ -1093,6 +1187,7 @@ export function DirectoryBrowser({
           />
           {query && (
             <button
+              ref={searchClearButtonRef}
               type="button"
               onClick={clearSearchQuery}
               aria-label={copy.clearSearch}
@@ -1136,7 +1231,7 @@ export function DirectoryBrowser({
           <Popover.Root open={sortOpen} onOpenChange={setSortOpen} modal="trap-focus">
             <Popover.Trigger
               aria-label={sortTriggerAriaLabel}
-              className={`inline-flex items-center gap-2 h-11 min-w-0 max-w-full px-4 rounded-full bg-white text-sm font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tb-violet)]/60 focus-visible:ring-offset-2 ${
+              className={`tb-focus-ring inline-flex items-center gap-2 h-11 min-w-0 max-w-full px-4 rounded-full bg-white text-sm font-medium transition-colors cursor-pointer ${
                 selectedSort !== "published-desc" || sortOpen
                   ? "border-2 border-[var(--tb-violet)] text-[var(--tb-violet)] shadow-sm"
                   : "border border-[var(--tb-border)] text-[var(--tb-ink)] hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)]"
@@ -1187,7 +1282,7 @@ export function DirectoryBrowser({
                             type="button"
                             aria-pressed={active}
                             onClick={() => applySort(selectedSortField, option.value)}
-                            className={`py-1.5 px-2 rounded-lg text-xs font-medium text-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tb-violet)]/50 cursor-pointer ${
+                            className={`tb-focus-ring py-1.5 px-2 rounded-lg text-xs font-medium text-center transition-colors cursor-pointer ${
                               active
                                 ? "bg-[var(--tb-soft)] text-[var(--tb-violet)] font-semibold shadow-xs"
                                 : "text-[var(--tb-muted)] hover:text-[var(--tb-ink)]"
@@ -1217,7 +1312,7 @@ export function DirectoryBrowser({
                             type="button"
                             aria-pressed={active}
                             onClick={() => applySort(option.value, selectedSortDirection)}
-                            className={`flex items-center justify-between gap-2 px-3 py-1.5 rounded-full text-xs border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tb-violet)]/50 cursor-pointer ${
+                            className={`tb-focus-ring flex items-center justify-between gap-2 px-3 py-1.5 rounded-full text-xs border transition-colors cursor-pointer ${
                               active
                                 ? "bg-[var(--tb-soft)] border-[var(--tb-violet)] text-[var(--tb-violet)] font-semibold"
                                 : "bg-white border-[var(--tb-border)] text-[var(--tb-ink)] hover:border-[var(--tb-violet)]/60"
@@ -1243,7 +1338,8 @@ export function DirectoryBrowser({
 
           <Popover.Root open={filterOpen} onOpenChange={setFilterOpen} modal="trap-focus">
             <Popover.Trigger
-              className={`inline-flex items-center gap-2 h-11 px-4 rounded-full bg-white text-sm font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tb-violet)]/60 focus-visible:ring-offset-2 ${
+              ref={filterTriggerRef}
+              className={`tb-focus-ring inline-flex items-center gap-2 h-11 px-4 rounded-full bg-white text-sm font-medium transition-colors cursor-pointer ${
                 activeFacetCount > 0 || filterOpen
                   ? "border-2 border-[var(--tb-violet)] text-[var(--tb-violet)] shadow-sm"
                   : "border border-[var(--tb-border)] text-[var(--tb-ink)] hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)]"
@@ -1322,7 +1418,7 @@ export function DirectoryBrowser({
                               type="button"
                               aria-pressed={active}
                               onClick={() => updateParam("trust", option.value)}
-                              className={`py-1.5 px-2 rounded-lg text-xs font-medium text-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tb-violet)]/50 cursor-pointer ${
+                              className={`tb-focus-ring py-1.5 px-2 rounded-lg text-xs font-medium text-center transition-colors cursor-pointer ${
                                 active
                                   ? "bg-[var(--tb-soft)] text-[var(--tb-violet)] font-semibold shadow-xs"
                                   : "text-[var(--tb-muted)] hover:text-[var(--tb-ink)]"
@@ -1359,7 +1455,7 @@ export function DirectoryBrowser({
                             type="button"
                             aria-pressed={active}
                             onClick={() => updateParam("runtime", option.value)}
-                            className={`py-1.5 px-2 rounded-lg text-xs font-medium text-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tb-violet)]/50 cursor-pointer ${
+                            className={`tb-focus-ring py-1.5 px-2 rounded-lg text-xs font-medium text-center transition-colors cursor-pointer ${
                               active
                                 ? "bg-[var(--tb-soft)] text-[var(--tb-violet)] font-semibold shadow-xs"
                                 : "text-[var(--tb-muted)] hover:text-[var(--tb-ink)]"
@@ -1403,7 +1499,13 @@ export function DirectoryBrowser({
                                 }`}
                               >
                                 <span className="font-mono">Cubism {version}</span>
-                                <span className="font-mono text-[11px] text-[var(--tb-muted)] shrink-0">
+                                <span
+                                  className={`font-mono text-[11px] shrink-0 ${
+                                    active
+                                      ? "text-[var(--tb-muted-on-soft)]"
+                                      : "text-[var(--tb-muted)]"
+                                  }`}
+                                >
                                   {count}
                                 </span>
                               </button>
@@ -1454,7 +1556,7 @@ export function DirectoryBrowser({
                           <button
                             type="button"
                             onClick={() => handleTurboismApiInputChange(stableFrameworkApi)}
-                            className="font-mono text-[11px] font-medium text-[var(--tb-violet)] hover:text-[var(--tb-deep)] hover:underline cursor-pointer"
+                            className="min-h-6 inline-flex items-center tb-focus-ring rounded-sm font-mono text-[11px] font-medium text-[var(--tb-violet)] hover:text-[var(--tb-deep)] hover:underline cursor-pointer"
                           >
                             {copy.turboismApiUseStableLabel.replace(
                               "{version}",
@@ -1465,6 +1567,7 @@ export function DirectoryBrowser({
                       </div>
                       <div className="relative">
                         <input
+                          ref={turboismApiInputRef}
                           id="directory-turboism-api-input"
                           type="text"
                           inputMode="decimal"
@@ -1476,21 +1579,23 @@ export function DirectoryBrowser({
                           aria-describedby={
                             isTurboismApiInvalid ? "directory-turboism-api-hint" : undefined
                           }
-                          className={`w-full h-9 pl-3.5 pr-8 rounded-xl border bg-[var(--tb-paper)] font-mono text-xs text-[var(--tb-ink)] placeholder:font-sans placeholder:text-[var(--tb-muted)] focus:outline-none focus:ring-2 ${
+                          className={`w-full h-9 pl-3.5 pr-9 rounded-xl border bg-[var(--tb-paper)] font-mono text-xs text-[var(--tb-ink)] placeholder:font-sans placeholder:text-[var(--tb-muted)] focus:outline-none focus:ring-2 ${
                             isTurboismApiInvalid
                               ? "border-amber-500 focus:border-amber-600 focus:ring-amber-500/20"
                               : "border-[var(--tb-border)] focus:border-[var(--tb-violet)] focus:ring-[var(--tb-violet)]/20"
                           }`}
                         />
                         {turboismApiInput && (
-                          <button
-                            type="button"
-                            onClick={() => handleTurboismApiInputChange("")}
+                          <IconButton
+                            onClick={() => {
+                              handleTurboismApiInputChange("");
+                              turboismApiInputRef.current?.focus();
+                            }}
                             aria-label={copy.clearSearch}
-                            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--tb-muted)] hover:text-[var(--tb-ink)] p-0.5 rounded-full cursor-pointer"
+                            className="absolute right-1.5 top-1/2 -translate-y-1/2 text-[var(--tb-muted)] hover:text-[var(--tb-ink)] hover:bg-[var(--tb-soft)]/70"
                           >
-                            <X size={13} />
-                          </button>
+                            <X size={13} aria-hidden="true" />
+                          </IconButton>
                         )}
                       </div>
                       {isTurboismApiInvalid && (
@@ -1525,6 +1630,7 @@ export function DirectoryBrowser({
                     </p>
                     <div className="relative mb-2.5">
                       <input
+                        ref={tagSearchInputRef}
                         type="text"
                         value={tagSearch}
                         onChange={(event) => setTagSearch(event.target.value)}
@@ -1534,7 +1640,10 @@ export function DirectoryBrowser({
                       />
                       {tagSearch && (
                         <IconButton
-                          onClick={() => setTagSearch("")}
+                          onClick={() => {
+                            setTagSearch("");
+                            tagSearchInputRef.current?.focus();
+                          }}
                           aria-label={copy.clearSearch}
                           className="absolute right-1.5 top-1/2 -translate-y-1/2 text-[var(--tb-muted)] hover:text-[var(--tb-ink)] hover:bg-[var(--tb-soft)]/70"
                         >
@@ -1561,7 +1670,7 @@ export function DirectoryBrowser({
                               aria-pressed={active}
                               disabled={disabled}
                               onClick={() => toggleTag(tag)}
-                              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full font-mono text-[11px] border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tb-violet)]/50 ${
+                              className={`tb-focus-ring min-h-6 inline-flex items-center gap-1 px-2.5 py-1 rounded-full font-mono text-[11px] border transition-colors ${
                                 active
                                   ? "bg-[var(--tb-soft)] border-[var(--tb-violet)] text-[var(--tb-violet)] font-semibold cursor-pointer"
                                   : disabled
@@ -1570,7 +1679,15 @@ export function DirectoryBrowser({
                               }`}
                             >
                               <span>{tag}</span>
-                              <span className="opacity-75">{count}</span>
+                              <span
+                                className={
+                                  active
+                                    ? "text-[var(--tb-muted-on-soft)]"
+                                    : "text-[var(--tb-muted)]"
+                                }
+                              >
+                                {count}
+                              </span>
                             </button>
                           );
                         })
@@ -1599,7 +1716,7 @@ export function DirectoryBrowser({
             href={DIRECTORY_REPORT_URL}
             target="_blank"
             rel="noreferrer"
-            className="inline-flex items-center gap-1.5 h-11 rounded-full border border-[var(--tb-border)] bg-white px-4 text-sm font-medium text-[var(--tb-ink)] transition-colors hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tb-violet)]/60 focus-visible:ring-offset-2 whitespace-nowrap"
+            className="tb-focus-ring inline-flex items-center gap-1.5 h-11 rounded-full border border-[var(--tb-border)] bg-white px-4 text-sm font-medium text-[var(--tb-ink)] transition-colors hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)] whitespace-nowrap"
           >
             {copy.report}
             <ArrowUpRight size={16} />
@@ -1695,7 +1812,12 @@ export function DirectoryBrowser({
               {copy.activeFiltersLabel}
             </span>
             {activeFilterChips.map((item) => (
-              <ActiveFilterChip key={item.key} item={item} onRemove={handleRemoveActiveFilter} />
+              <ActiveFilterChip
+                key={item.key}
+                item={item}
+                onRemove={(chip) => handleRemoveActiveFilter(chip, "bar")}
+                buttonRef={(node) => setActiveBarChipRef(item.key, node)}
+              />
             ))}
             {selectedAuthor && resolvedAuthorPublisherSlug && (
               <Link
@@ -1710,7 +1832,7 @@ export function DirectoryBrowser({
           <button
             type="button"
             onClick={clearAllFilters}
-            className="text-xs font-medium text-[var(--tb-muted)] hover:text-[var(--tb-violet)] underline underline-offset-2 transition-colors cursor-pointer"
+            className="min-h-6 inline-flex items-center tb-focus-ring rounded-sm text-xs font-medium text-[var(--tb-muted)] hover:text-[var(--tb-violet)] underline underline-offset-2 transition-colors cursor-pointer"
           >
             {copy.clearAllFilters}
           </button>
@@ -1730,7 +1852,8 @@ export function DirectoryBrowser({
             likedOnly={likedOnly}
             likedSyncPending={likedSyncPending}
             hasAnyLikes={likedPluginCount > 0}
-            onRemoveFilter={handleRemoveActiveFilter}
+            onRemoveFilter={(chip) => handleRemoveActiveFilter(chip, "empty")}
+            onChipRef={setEmptyChipRef}
             onClearQuery={clearSearchQuery}
             onReset={clearAllFilters}
           />
@@ -1801,14 +1924,17 @@ export function DirectoryBrowser({
 function ActiveFilterChip({
   item,
   onRemove,
+  buttonRef,
 }: {
   item: ActiveFilterChipItem;
   onRemove: (item: ActiveFilterChipItem) => void;
+  buttonRef?: (node: HTMLButtonElement | null) => void;
 }) {
   return (
     <span className="inline-flex items-center gap-1 pl-3 pr-1 py-0.5 rounded-full text-xs font-medium bg-[var(--tb-soft)] text-[var(--tb-violet)] border border-[var(--tb-violet)]/40">
       <span>{item.label}</span>
       <IconButton
+        ref={buttonRef}
         onClick={() => onRemove(item)}
         aria-label={item.removeLabel}
         className="text-[var(--tb-violet)] hover:text-[var(--tb-deep)] hover:bg-white/60"
@@ -1826,6 +1952,7 @@ function EmptyDirectory({
   likedSyncPending = false,
   hasAnyLikes = false,
   onRemoveFilter,
+  onChipRef,
   onClearQuery,
   onReset,
 }: {
@@ -1835,6 +1962,7 @@ function EmptyDirectory({
   likedSyncPending?: boolean;
   hasAnyLikes?: boolean;
   onRemoveFilter: (item: ActiveFilterChipItem) => void;
+  onChipRef?: (key: string, node: HTMLButtonElement | null) => void;
   onClearQuery?: () => void;
   onReset?: () => void;
 }) {
@@ -1907,7 +2035,12 @@ function EmptyDirectory({
             {copy.activeFiltersLabel}
           </span>
           {activeFilters.map((item) => (
-            <ActiveFilterChip key={item.key} item={item} onRemove={onRemoveFilter} />
+            <ActiveFilterChip
+              key={item.key}
+              item={item}
+              onRemove={onRemoveFilter}
+              buttonRef={onChipRef ? (node) => onChipRef(item.key, node) : undefined}
+            />
           ))}
         </div>
       )}
@@ -2069,7 +2202,7 @@ function PluginCard({
           type="button"
           aria-pressed={selectedCategory === plugin.category}
           onClick={() => onSelectCategory?.(plugin.category)}
-          className={`tb-focus-ring whitespace-nowrap rounded px-1.5 py-0.5 font-mono text-xs font-semibold uppercase tracking-wider transition-colors cursor-pointer ${
+          className={`tb-focus-ring min-h-6 inline-flex items-center whitespace-nowrap rounded px-1.5 py-0.5 font-mono text-xs font-semibold uppercase tracking-wider transition-colors cursor-pointer ${
             selectedCategory === plugin.category
               ? "bg-[var(--tb-soft)] text-[var(--tb-violet)]"
               : "text-[var(--tb-muted)] hover:bg-[var(--tb-soft)]/70 hover:text-[var(--tb-violet)]"
@@ -2122,7 +2255,7 @@ function PluginCard({
               key={tag}
               aria-pressed={active}
               onClick={() => onToggleTag?.(tag)}
-              className={`tb-focus-ring px-2 py-0.5 rounded text-[11px] font-medium border transition-colors cursor-pointer ${
+              className={`tb-focus-ring min-h-6 inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium border transition-colors cursor-pointer ${
                 active
                   ? "bg-[var(--tb-soft)] text-[var(--tb-violet)] border-[var(--tb-violet)] font-semibold"
                   : "bg-[var(--tb-soft)] text-[var(--tb-ink)] border-[var(--tb-border)] hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)]"

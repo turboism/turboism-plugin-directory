@@ -40,14 +40,19 @@ export interface PluginMediaCopy {
   coverDropLabel: string;
   coverReplaceButton: string;
   coverRemoveButton: string;
+  coverAltLabel: string;
   coverAltPlaceholder: string;
   screenshotsHeading: string;
   screenshotsHint: string;
   screenshotsDropLabel: string;
+  screenshotAltLabel: string;
   screenshotAltPlaceholder: string;
   moveUpLabel: string;
   moveDownLabel: string;
   removeImageLabel: string;
+  coverRemovedAnnouncement: string;
+  screenshotMovedAnnouncement: string;
+  screenshotRemovedAnnouncement: string;
   uploadingLabel: string;
   dismissErrorLabel: string;
   invalidFileTypeError: string;
@@ -80,14 +85,20 @@ const pluginMediaCopy: Record<Language, PluginMediaCopy> = {
     coverDropLabel: "Drop a cover image here or click to upload",
     coverReplaceButton: "Replace cover",
     coverRemoveButton: "Remove cover",
+    coverAltLabel: "Cover image alt text",
     coverAltPlaceholder: "Describe the cover image for accessibility (optional)",
     screenshotsHeading: "Screenshots ({count} / {max})",
     screenshotsHint: "Displayed in the above-the-fold gallery on the plugin detail page.",
     screenshotsDropLabel: "Drop up to {remaining} screenshot(s) here or click to upload",
+    screenshotAltLabel: "Screenshot {index} alt text",
     screenshotAltPlaceholder: "Caption / alt text (optional)",
-    moveUpLabel: "Move screenshot earlier",
-    moveDownLabel: "Move screenshot later",
-    removeImageLabel: "Remove screenshot",
+    moveUpLabel: "Move screenshot {index} earlier",
+    moveDownLabel: "Move screenshot {index} later",
+    removeImageLabel: "Remove screenshot {index}",
+    coverRemovedAnnouncement: "Cover image removed.",
+    screenshotMovedAnnouncement: "Moved screenshot from position {from} to {to} of {total}.",
+    screenshotRemovedAnnouncement:
+      "Removed screenshot {index}. {remaining} screenshot(s) remaining.",
     uploadingLabel: "Uploading image...",
     dismissErrorLabel: "Dismiss error message",
     invalidFileTypeError: "Only PNG, WebP, and JPEG static images are supported.",
@@ -132,14 +143,19 @@ const pluginMediaCopy: Record<Language, PluginMediaCopy> = {
     coverDropLabel: "拖拽封面图到此处，或点击上传",
     coverReplaceButton: "替换封面",
     coverRemoveButton: "移除封面",
+    coverAltLabel: "封面图替代文本",
     coverAltPlaceholder: "填写封面图的无障碍说明文字（可选）",
     screenshotsHeading: "功能截图（{count} / {max}）",
     screenshotsHint: "展示在插件详情页首屏的截图画廊中。",
     screenshotsDropLabel: "拖拽图片到此处，或点击上传（还可添加 {remaining} 张）",
+    screenshotAltLabel: "第 {index} 张截图替代文本",
     screenshotAltPlaceholder: "填写图片说明 / Alt 文本（可选）",
-    moveUpLabel: "前移截图",
-    moveDownLabel: "后移截图",
-    removeImageLabel: "删除截图",
+    moveUpLabel: "前移第 {index} 张截图",
+    moveDownLabel: "后移第 {index} 张截图",
+    removeImageLabel: "删除第 {index} 张截图",
+    coverRemovedAnnouncement: "已移除封面图。",
+    screenshotMovedAnnouncement: "已将截图从第 {from} 位移至第 {to} 位（共 {total} 张）。",
+    screenshotRemovedAnnouncement: "已删除第 {index} 张截图，剩余 {remaining} 张。",
     uploadingLabel: "正在上传图片...",
     dismissErrorLabel: "关闭错误提示",
     invalidFileTypeError: "仅支持 PNG、WebP 或 JPEG 静态图片。",
@@ -184,14 +200,21 @@ const pluginMediaCopy: Record<Language, PluginMediaCopy> = {
     coverDropLabel: "ここにカバー画像をドロップ、またはクリックして選択",
     coverReplaceButton: "カバーを変更",
     coverRemoveButton: "カバーを削除",
+    coverAltLabel: "カバー画像の代替テキスト",
     coverAltPlaceholder: "カバー画像の代替テキスト（任意）",
     screenshotsHeading: "スクリーンショット（{count} / {max}）",
     screenshotsHint: "詳細ページのファーストビュー画廊に表示されます。",
     screenshotsDropLabel: "ここに画像をドロップ、またはクリックして追加（残り {remaining} 枚）",
+    screenshotAltLabel: "スクリーンショット {index} の代替テキスト",
     screenshotAltPlaceholder: "画像の説明 / Alt テキスト（任意）",
-    moveUpLabel: "前に移動",
-    moveDownLabel: "後ろに移動",
-    removeImageLabel: "スクリーンショットを削除",
+    moveUpLabel: "スクリーンショット {index} を前に移動",
+    moveDownLabel: "スクリーンショット {index} を後ろに移動",
+    removeImageLabel: "スクリーンショット {index} を削除",
+    coverRemovedAnnouncement: "カバー画像を削除しました。",
+    screenshotMovedAnnouncement:
+      "スクリーンショットを {from} 番目から {total} 枚中 {to} 番目に移動しました。",
+    screenshotRemovedAnnouncement:
+      "スクリーンショット {index} を削除しました。残り {remaining} 枚です。",
     uploadingLabel: "画像をアップロード中...",
     dismissErrorLabel: "エラーメッセージを閉じる",
     invalidFileTypeError: "PNG・WebP・JPEG の静止画像のみ対応しています。",
@@ -237,15 +260,21 @@ const pluginMediaCopy: Record<Language, PluginMediaCopy> = {
     coverDropLabel: "여기에 커버 이미지를 끌어놓거나 클릭하여 업로드",
     coverReplaceButton: "커버 교체",
     coverRemoveButton: "커버 제거",
+    coverAltLabel: "커버 이미지 대체 텍스트",
     coverAltPlaceholder: "커버 이미지 대체 텍스트 (선택)",
     screenshotsHeading: "스크린샷 ({count} / {max})",
     screenshotsHint: "플러그인 상세 페이지 상단 갤러리에 표시됩니다.",
     screenshotsDropLabel:
       "여기에 이미지를 끌어놓거나 클릭하여 업로드 (최대 {remaining}장 추가 가능)",
+    screenshotAltLabel: "스크린샷 {index} 대체 텍스트",
     screenshotAltPlaceholder: "이미지 설명 / 대체 텍스트 (선택)",
-    moveUpLabel: "앞으로 이동",
-    moveDownLabel: "뒤로 이동",
-    removeImageLabel: "스크린샷 삭제",
+    moveUpLabel: "스크린샷 {index} 앞으로 이동",
+    moveDownLabel: "스크린샷 {index} 뒤로 이동",
+    removeImageLabel: "스크린샷 {index} 삭제",
+    coverRemovedAnnouncement: "커버 이미지를 제거했습니다.",
+    screenshotMovedAnnouncement: "스크린샷을 {from}번에서 {total}장 중 {to}번 위치로 이동했습니다.",
+    screenshotRemovedAnnouncement:
+      "스크린샷 {index}을(를) 삭제했습니다. 남은 스크린샷 {remaining}장.",
     uploadingLabel: "이미지 업로드 중...",
     dismissErrorLabel: "오류 메시지 닫기",
     invalidFileTypeError: "PNG, WebP, JPEG 정적 이미지만 지원됩니다.",

@@ -1,7 +1,7 @@
 "use client";
 
 import { useVersionedDoc, type VersionedDocStatus } from "@/components/use-versioned-doc";
-import { CHANGELOG_LOCALE_FILES } from "@/lib/versioned-changelog-loader.mjs";
+import { CHANGELOG_LOCALE_FILES } from "@/lib/versioned-doc-loader.mjs";
 
 export type VersionedChangelogStatus = VersionedDocStatus;
 

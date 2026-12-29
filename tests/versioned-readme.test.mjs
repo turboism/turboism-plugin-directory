@@ -2,41 +2,42 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  buildReadmeCacheKey,
-  loadVersionedReadme,
-  readmeLocaleOf,
-} from "../lib/versioned-readme-loader.mjs";
+  README_LOCALE_FILES,
+  buildVersionedDocCacheKey,
+  docLocaleOf,
+  loadVersionedDoc,
+} from "../lib/versioned-doc-loader.mjs";
 
 const read = (relPath) => readFileSync(new URL(`../${relPath}`, import.meta.url), "utf8");
 
-test("readmeLocaleOf maps catalog locales and region tags to documentation locales", () => {
-  assert.equal(readmeLocaleOf("ko"), "ko");
-  assert.equal(readmeLocaleOf("ko-KR"), "ko");
-  assert.equal(readmeLocaleOf("zh"), "zh");
-  assert.equal(readmeLocaleOf("zh-Hans"), "zh");
-  assert.equal(readmeLocaleOf("ja"), "ja");
-  assert.equal(readmeLocaleOf("ja-JP"), "ja");
-  assert.equal(readmeLocaleOf("en"), "en");
-  assert.equal(readmeLocaleOf("en-US"), "en");
-  assert.equal(readmeLocaleOf("fr-FR"), "en");
+test("docLocaleOf maps catalog locales and region tags to documentation locales", () => {
+  assert.equal(docLocaleOf("ko"), "ko");
+  assert.equal(docLocaleOf("ko-KR"), "ko");
+  assert.equal(docLocaleOf("zh"), "zh");
+  assert.equal(docLocaleOf("zh-Hans"), "zh");
+  assert.equal(docLocaleOf("ja"), "ja");
+  assert.equal(docLocaleOf("ja-JP"), "ja");
+  assert.equal(docLocaleOf("en"), "en");
+  assert.equal(docLocaleOf("en-US"), "en");
+  assert.equal(docLocaleOf("fr-FR"), "en");
 });
 
-test("buildReadmeCacheKey scopes entries by plugin base path, version, and locale", () => {
+test("buildVersionedDocCacheKey scopes entries by plugin base path, version, and locale", () => {
   assert.notEqual(
-    buildReadmeCacheKey("/plugins/a", "1.0.0", "ko"),
-    buildReadmeCacheKey("/plugins/a", "1.0.0", "en"),
+    buildVersionedDocCacheKey("/plugins/a", "1.0.0", "ko"),
+    buildVersionedDocCacheKey("/plugins/a", "1.0.0", "en"),
   );
   assert.notEqual(
-    buildReadmeCacheKey("/plugins/a", "1.0.0", "ko"),
-    buildReadmeCacheKey("/plugins/a", "2.0.0", "ko"),
+    buildVersionedDocCacheKey("/plugins/a", "1.0.0", "ko"),
+    buildVersionedDocCacheKey("/plugins/a", "2.0.0", "ko"),
   );
   assert.notEqual(
-    buildReadmeCacheKey("/plugins/a", "1.0.0", "ko"),
-    buildReadmeCacheKey("/plugins/b", "1.0.0", "ko"),
+    buildVersionedDocCacheKey("/plugins/a", "1.0.0", "ko"),
+    buildVersionedDocCacheKey("/plugins/b", "1.0.0", "ko"),
   );
 });
 
-test("loadVersionedReadme fetches requested locale first and skips English when found", async () => {
+test("loadVersionedDoc with README_LOCALE_FILES fetches requested locale first and skips English when found", async () => {
   const requestedUrls = [];
   const fetchImpl = async (url, init) => {
     requestedUrls.push({ url, hasSignal: Boolean(init?.signal) });
@@ -46,29 +47,31 @@ test("loadVersionedReadme fetches requested locale first and skips English when 
     };
   };
 
-  const result = await loadVersionedReadme({
-    readmeBasePath: "/plugins/api/readmes/sample",
+  const result = await loadVersionedDoc({
+    basePath: "/plugins/api/readmes/sample",
     version: "1.0.0",
     locale: "ko",
+    localeFiles: README_LOCALE_FILES,
     signal: new AbortController().signal,
     fetchImpl,
   });
 
   assert.equal(result.ok, true);
   assert.equal(result.resolvedLocale, "ko");
-  assert.deepEqual(result.readmes, { ko: "# 한국어 문서" });
+  assert.deepEqual(result.docs, { ko: "# 한국어 문서" });
   assert.equal(result.englishContent, null);
   assert.deepEqual(requestedUrls, [
     { url: "/plugins/api/readmes/sample/1.0.0/README_ko.md", hasSignal: true },
   ]);
 });
 
-test("loadVersionedReadme falls back to English and reuses cached English on subsequent locale switches", async () => {
+test("loadVersionedDoc with README_LOCALE_FILES falls back to English and reuses cached English on subsequent locale switches", async () => {
   const firstUrls = [];
-  const firstResult = await loadVersionedReadme({
-    readmeBasePath: "/plugins/api/readmes/sample",
+  const firstResult = await loadVersionedDoc({
+    basePath: "/plugins/api/readmes/sample",
     version: "1.0.0",
     locale: "ko",
+    localeFiles: README_LOCALE_FILES,
     signal: new AbortController().signal,
     fetchImpl: async (url) => {
       firstUrls.push(url);
@@ -88,10 +91,11 @@ test("loadVersionedReadme falls back to English and reuses cached English on sub
   ]);
 
   const secondUrls = [];
-  const secondResult = await loadVersionedReadme({
-    readmeBasePath: "/plugins/api/readmes/sample",
+  const secondResult = await loadVersionedDoc({
+    basePath: "/plugins/api/readmes/sample",
     version: "1.0.0",
     locale: "ja",
+    localeFiles: README_LOCALE_FILES,
     cachedEnglish: firstResult.englishContent,
     signal: new AbortController().signal,
     fetchImpl: async (url) => {
@@ -102,11 +106,11 @@ test("loadVersionedReadme falls back to English and reuses cached English on sub
 
   assert.equal(secondResult.ok, true);
   assert.equal(secondResult.resolvedLocale, "en");
-  assert.deepEqual(secondResult.readmes, { en: "# English README" });
+  assert.deepEqual(secondResult.docs, { en: "# English README" });
   assert.deepEqual(secondUrls, ["/plugins/api/readmes/sample/1.0.0/README_ja.md"]);
 });
 
-test("loadVersionedReadme aborts in-flight requests cleanly without returning a non-aborted error", async () => {
+test("loadVersionedDoc aborts in-flight requests cleanly without returning a non-aborted error", async () => {
   const controller = new AbortController();
   const fetchImpl = (_url, init) =>
     new Promise((_resolve, reject) => {
@@ -117,29 +121,31 @@ test("loadVersionedReadme aborts in-flight requests cleanly without returning a 
       });
     });
 
-  const promise = loadVersionedReadme({
-    readmeBasePath: "/plugins/api/readmes/sample",
+  const promise = loadVersionedDoc({
+    basePath: "/plugins/api/readmes/sample",
     version: "1.0.0",
     locale: "ko",
+    localeFiles: README_LOCALE_FILES,
     signal: controller.signal,
     fetchImpl,
   });
 
   controller.abort();
   const result = await promise;
-  assert.deepEqual(result, { ok: false, aborted: true });
+  assert.deepEqual(result, { ok: false, aborted: true, notFound: false });
 });
 
-test("loadVersionedReadme returns non-aborted failure when all candidate locales fail", async () => {
-  const result = await loadVersionedReadme({
-    readmeBasePath: "/plugins/api/readmes/sample",
+test("loadVersionedDoc returns non-aborted failure when all candidate locales fail", async () => {
+  const result = await loadVersionedDoc({
+    basePath: "/plugins/api/readmes/sample",
     version: "1.0.0",
     locale: "zh",
+    localeFiles: README_LOCALE_FILES,
     signal: new AbortController().signal,
     fetchImpl: async () => ({ ok: false, text: async () => "" }),
   });
 
-  assert.deepEqual(result, { ok: false, aborted: false });
+  assert.deepEqual(result, { ok: false, aborted: false, notFound: false });
 });
 
 test("useVersionedReadme hook, PluginDetailView, and LanguageProvider satisfy UI and i18n contracts", () => {

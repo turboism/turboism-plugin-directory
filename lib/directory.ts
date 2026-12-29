@@ -36,7 +36,9 @@ import {
   paginateDirectoryItems,
   projectCatalogToDirectory,
   resolveLocalizedPlugin,
+  sanitizeDirectoryQueryString,
   selectRecommendedRelease,
+  selectRelatedPlugins,
   sortPlugins,
   type CatalogLocale,
   type CategoryCountEntry,
@@ -55,11 +57,16 @@ import {
   type PluginMediaItem,
   type PluginMediaManifest,
   type PluginPermissionEntry,
+  type PluginRelationReason,
   type PluginReleaseEntry,
   type PluginRuntime,
   type PluginTrust,
   type RawCatalogV2,
+  type RelatedPluginCandidate,
+  type RelatedPluginMatch,
   type ReleaseComparisonResult,
+  type SelectRelatedPluginsOptions,
+  type SelectRelatedPluginsResult,
   type SortPluginsOptions,
   type TagCountEntry,
   type VerificationState,
@@ -114,7 +121,9 @@ export {
   paginateDirectoryItems,
   projectCatalogToDirectory,
   resolveLocalizedPlugin,
+  sanitizeDirectoryQueryString,
   selectRecommendedRelease,
+  selectRelatedPlugins,
   sortPlugins,
   type CatalogLocale,
   type CategoryCountEntry,
@@ -133,11 +142,16 @@ export {
   type PluginMediaItem,
   type PluginMediaManifest,
   type PluginPermissionEntry,
+  type PluginRelationReason,
   type PluginReleaseEntry,
   type PluginRuntime,
   type PluginTrust,
   type RawCatalogV2,
+  type RelatedPluginCandidate,
+  type RelatedPluginMatch,
   type ReleaseComparisonResult,
+  type SelectRelatedPluginsOptions,
+  type SelectRelatedPluginsResult,
   type SortPluginsOptions,
   type TagCountEntry,
   type VerificationState,
@@ -812,11 +826,63 @@ export interface DependencyPluginTarget {
   localizations: PluginLocalizations;
 }
 
+export interface RelatedPluginCardItem {
+  id: string;
+  slug: string;
+  routePath: string;
+  name: string;
+  summary: string;
+  localizations: PluginLocalizations;
+  category: string;
+  tags: string[];
+  author: string;
+  runtime: PluginRuntime;
+  trust: PluginTrust;
+  publisherSlug?: string;
+  verifiedOwnerLogin?: string;
+  cover?: PluginMediaItem;
+  reasons: PluginRelationReason[];
+  sharedTags: string[];
+}
+
+function mapRelatedPluginCardItem(
+  match: RelatedPluginMatch<
+    PluginEntry & { publisherSlug?: string | null; verifiedOwnerLogin?: string | null }
+  >,
+  claims: Record<string, OwnershipClaim>,
+  mediaMap?: Record<string, PluginMediaManifest>,
+): RelatedPluginCardItem {
+  const { plugin, reasons, sharedTags } = match;
+  const ownerLogin = claims[plugin.id]?.ownerLogin?.trim() || null;
+  const publisherSlug = resolvePluginPublisherSlug(plugin, ownerLogin);
+  const media = mediaMap?.[plugin.id] ?? plugin.media;
+  const cover = media?.cover ?? media?.screenshots?.[0] ?? null;
+  return {
+    id: plugin.id,
+    slug: plugin.slug,
+    routePath: resolvePluginPublicRoutePath(plugin, ownerLogin),
+    name: plugin.name,
+    summary: plugin.summary,
+    localizations: plugin.localizations,
+    category: plugin.category,
+    tags: plugin.tags,
+    author: plugin.author,
+    runtime: plugin.runtime,
+    trust: plugin.trust,
+    ...(publisherSlug ? { publisherSlug } : {}),
+    ...(plugin.trust !== "official" && ownerLogin ? { verifiedOwnerLogin: ownerLogin } : {}),
+    ...(cover ? { cover } : {}),
+    reasons,
+    sharedTags,
+  };
+}
+
 function buildPluginDetailWithClaims(
   slug: string,
   claims: Record<string, OwnershipClaim>,
   storage?: DirectoryStorageOptions,
   preloadedSnapshot?: DirectorySnapshot,
+  mediaMap?: Record<string, PluginMediaManifest>,
 ):
   | {
       plugin: PluginEntry;
@@ -825,6 +891,8 @@ function buildPluginDetailWithClaims(
       changelogBasePath: string;
       dependencyPlugins: Record<string, DependencyPluginTarget>;
       verifiedOwnerLogin: string | null;
+      sameAuthorPlugins: RelatedPluginCardItem[];
+      relatedPlugins: RelatedPluginCardItem[];
     }
   | undefined {
   const snapshot = preloadedSnapshot ?? loadDirectorySnapshot(storage);
@@ -850,6 +918,31 @@ function buildPluginDetailWithClaims(
     };
   }
 
+  const enrichedCandidates = snapshot.plugins
+    .filter((entry) => claims[entry.id]?.hidden !== true)
+    .map((entry) => {
+      const ownerLogin = claims[entry.id]?.ownerLogin?.trim() || null;
+      return {
+        ...entry,
+        publisherSlug: resolvePluginPublisherSlug(entry, ownerLogin),
+        verifiedOwnerLogin: entry.trust !== "official" ? ownerLogin : null,
+      };
+    });
+  const currentEnriched = {
+    ...plugin,
+    publisherSlug: resolvePluginPublisherSlug(plugin, verifiedOwnerLogin),
+    verifiedOwnerLogin: plugin.trust !== "official" ? verifiedOwnerLogin : null,
+  };
+  const { sameAuthor, related } = selectRelatedPlugins(currentEnriched, enrichedCandidates, {
+    maxSameAuthor: 4,
+    maxRelated: 4,
+    claims,
+  });
+  const sameAuthorPlugins = sameAuthor.map((match) =>
+    mapRelatedPluginCardItem(match, claims, mediaMap),
+  );
+  const relatedPlugins = related.map((match) => mapRelatedPluginCardItem(match, claims, mediaMap));
+
   return {
     plugin,
     generationId: snapshot.generationId,
@@ -857,6 +950,8 @@ function buildPluginDetailWithClaims(
     changelogBasePath: `${deploymentBasePath()}/api/v2/generations/${snapshot.generationId}/changelogs/${plugin.id}`,
     dependencyPlugins,
     verifiedOwnerLogin,
+    sameAuthorPlugins,
+    relatedPlugins,
   };
 }
 
@@ -868,7 +963,7 @@ export async function getLivePluginDetail(slug: string, storage?: DirectoryStora
     loadLiveDirectorySnapshot(storage),
     loadPluginMediaMap({ env }).catch((): Record<string, PluginMediaManifest> => ({})),
   ]);
-  const detail = buildPluginDetailWithClaims(slug, claims, storage, snapshot);
+  const detail = buildPluginDetailWithClaims(slug, claims, storage, snapshot, mediaMap);
   if (!detail) return undefined;
   const media = Object.hasOwn(mediaMap, detail.plugin.id)
     ? mediaMap[detail.plugin.id]
@@ -907,6 +1002,7 @@ function resolvePluginDetailByOwnerAndSlugWithClaims(
   claims: Record<string, OwnershipClaim>,
   storage?: DirectoryStorageOptions,
   preloadedSnapshot?: DirectorySnapshot,
+  mediaMap?: Record<string, PluginMediaManifest>,
 ) {
   const namespacedCandidate = buildNamespacedThirdPartySlug(owner, localSlug);
   const detail = buildPluginDetailWithClaims(
@@ -914,6 +1010,7 @@ function resolvePluginDetailByOwnerAndSlugWithClaims(
     claims,
     storage,
     preloadedSnapshot,
+    mediaMap,
   );
   if (detail) {
     const claimOwner = claims[detail.plugin.id]?.ownerLogin;
@@ -929,7 +1026,7 @@ function resolvePluginDetailByOwnerAndSlugWithClaims(
       const snapshot = preloadedSnapshot ?? loadDirectorySnapshot(storage);
       const matched = snapshot.plugins.find((p) => p.id === pluginId);
       if (matched) {
-        return buildPluginDetailWithClaims(matched.slug, claims, storage, snapshot);
+        return buildPluginDetailWithClaims(matched.slug, claims, storage, snapshot, mediaMap);
       }
     }
   }
@@ -954,6 +1051,7 @@ export async function getLivePluginDetailByOwnerAndSlug(
     claims,
     storage,
     snapshot,
+    mediaMap,
   );
   if (!detail) return undefined;
   const media = Object.hasOwn(mediaMap, detail.plugin.id)

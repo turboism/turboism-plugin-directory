@@ -47,6 +47,8 @@ export interface FilterPluginsOptions {
   cubismVersion?: string | null;
   selectedCubism?: string | null;
   turboismApi?: string | null;
+  likedOnly?: boolean;
+  likedIds?: ReadonlySet<string> | readonly string[] | Iterable<string> | null;
 }
 
 export interface SortPluginsOptions {
@@ -360,12 +362,54 @@ export function resolveExternalPluginLink(
   },
 ): string | null;
 
+export function sanitizeDirectoryQueryString(rawQuery: string | null | undefined): string;
+
 export function buildPluginDetailHref(
   routePath: string | null | undefined,
   directorySearch?: string | null,
 ): string;
 
 export function buildDirectoryReturnHref(rawFrom: string | null | undefined): string;
+
+export type PluginRelationReason = "same-author" | "same-category" | "shared-tags" | "same-runtime";
+
+export interface RelatedPluginCandidate {
+  id: string;
+  category?: string | null;
+  tags?: readonly string[];
+  author?: string | null;
+  runtime?: PluginRuntime | string | null;
+  trust?: PluginTrust | string | null;
+  publisherSlug?: string | null;
+  verifiedOwnerLogin?: string | null;
+  publishedAt?: string | null;
+  hidden?: boolean;
+}
+
+export interface RelatedPluginMatch<T extends RelatedPluginCandidate> {
+  plugin: T;
+  score: number;
+  reasons: PluginRelationReason[];
+  sharedTags: string[];
+}
+
+export interface SelectRelatedPluginsOptions {
+  maxRelated?: number;
+  maxSameAuthor?: number;
+  claims?: Readonly<Record<string, { hidden?: boolean }>> | null;
+  excludeSameAuthorFromRelated?: boolean;
+}
+
+export interface SelectRelatedPluginsResult<T extends RelatedPluginCandidate> {
+  sameAuthor: RelatedPluginMatch<T>[];
+  related: RelatedPluginMatch<T>[];
+}
+
+export function selectRelatedPlugins<T extends RelatedPluginCandidate>(
+  currentPlugin: RelatedPluginCandidate | null | undefined,
+  candidates: readonly T[],
+  options?: SelectRelatedPluginsOptions,
+): SelectRelatedPluginsResult<T>;
 
 export const DIRECTORY_REPORT_URL: string;
 export const SECURITY_ADVISORY_URL: string;

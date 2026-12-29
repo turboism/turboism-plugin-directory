@@ -21,6 +21,7 @@ const DOWNLOAD_ENDPOINT = "/api/v2/metrics/download";
 const LIKE_ENDPOINT = "/api/v2/metrics/like";
 const LIKE_IDENTITY_STORAGE_KEY = "turboism.metrics.hasLikeIdentity";
 const CLIENT_IDENTITY_COOKIE_NAMES = ["tb_visitor_id", "turboism_plugin_session"] as const;
+export const CLIENT_LIKE_IDENTITY_CHANGED_EVENT = "turboism:like-identity-changed";
 
 /** Reports whether the current browser has a known visitor or session like identity. */
 export function hasClientLikeIdentity(): boolean {
@@ -51,6 +52,7 @@ export function markClientLikeIdentity(): void {
   } catch {
     // Ignore storage access errors in restricted browsing contexts.
   }
+  window.dispatchEvent(new CustomEvent(CLIENT_LIKE_IDENTITY_CHANGED_EVENT));
 }
 
 /** Formats a non-negative metric counter concisely (for example 42, 1.2k, 3.4M). */

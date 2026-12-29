@@ -23,7 +23,13 @@ import {
   X,
 } from "lucide-react";
 import { Fragment, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { DependencyPluginTarget, PluginEntry, PluginRuntime } from "@/lib/directory";
+import type {
+  DependencyPluginTarget,
+  PluginEntry,
+  PluginRelationReason,
+  PluginRuntime,
+  RelatedPluginCardItem,
+} from "@/lib/directory";
 import {
   type PluginMetricCounts,
   fetchPluginMetrics,
@@ -37,6 +43,7 @@ import { AUTH_SESSION_SYNCED_EVENT, getLastKnownAuthenticated } from "@/lib/auth
 import {
   SECURITY_ADVISORY_URL,
   buildDirectoryReturnHref,
+  buildPluginDetailHref,
   buildPluginReportUrl,
   comparePluginReleases,
   formatFrameworkRequirement,
@@ -68,6 +75,7 @@ import {
 import { ScrollRegion } from "@/components/scroll-region";
 import { PluginMediaGallery } from "@/components/plugin-media-gallery";
 import { LiveRegion } from "@/components/ui/live-region";
+import { ResilientMediaImage } from "@/components/ui/resilient-media-image";
 import { StatusBanner } from "@/components/ui/status-banner";
 import { useVersionedChangelog } from "@/components/use-versioned-changelog";
 import { useVersionedReadme } from "@/components/use-versioned-readme";
@@ -278,6 +286,239 @@ function BackToDirectoryLink({ label }: { label: string }) {
   );
 }
 
+function formatRelationReasonLabel(reason: PluginRelationReason, copy: LanguageCopy): string {
+  switch (reason) {
+    case "same-author":
+      return copy.relationReasonSameAuthor;
+    case "same-category":
+      return copy.relationReasonSameCategory;
+    case "shared-tags":
+      return copy.relationReasonSharedTags;
+    case "same-runtime":
+      return copy.relationReasonSameRuntime;
+  }
+}
+
+function RelatedPluginCard({
+  item,
+  fromQuery,
+  catalogLocale,
+  copy,
+  primaryReason,
+}: {
+  item: RelatedPluginCardItem;
+  fromQuery: string | null;
+  catalogLocale: string;
+  copy: LanguageCopy;
+  primaryReason?: PluginRelationReason;
+}) {
+  const localized = resolveLocalizedPlugin(item, catalogLocale);
+  const categoryLabel = copy.categoryNames[item.category] ?? item.category;
+  const detailHref = buildPluginDetailHref(item.routePath, fromQuery ?? "");
+  const sharedTagSet = useMemo(() => new Set(item.sharedTags), [item.sharedTags]);
+  const displayReasons = useMemo(() => {
+    const ordered: PluginRelationReason[] = [];
+    if (primaryReason && item.reasons.includes(primaryReason)) {
+      ordered.push(primaryReason);
+    }
+    for (const reason of item.reasons) {
+      if (!ordered.includes(reason)) {
+        ordered.push(reason);
+      }
+    }
+    return ordered.slice(0, 2);
+  }, [item.reasons, primaryReason]);
+
+  return (
+    <article className="group flex flex-col rounded-2xl border border-[var(--tb-border)] bg-white p-5 transition-colors hover:border-[var(--tb-violet)]/60">
+      {item.cover && (
+        <Link
+          href={detailHref}
+          tabIndex={-1}
+          aria-hidden="true"
+          className="mb-3.5 block aspect-video w-full overflow-hidden rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)]"
+        >
+          <ResilientMediaImage
+            src={item.cover.url}
+            alt={item.cover.altText || localized.name}
+            width={item.cover.width}
+            height={item.cover.height}
+            loading="lazy"
+            decoding="async"
+            allowRetry={false}
+            className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
+          />
+        </Link>
+      )}
+      <div className="mb-2.5 flex flex-wrap items-center gap-1.5">
+        <span
+          className={`inline-flex items-center whitespace-nowrap rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider ${trustBadgeClassName(item.trust)}`}
+        >
+          {item.trust === "official" ? copy.official : copy.reviewed}
+        </span>
+        <span
+          className={`inline-flex items-center whitespace-nowrap rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold ${runtimeBadgeClassName(item.runtime)}`}
+        >
+          {item.runtime === "python" ? copy.runtimePython : copy.runtimeJava}
+        </span>
+        <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[var(--tb-muted)]">
+          {categoryLabel}
+        </span>
+      </div>
+      <h3 className="mb-1.5 text-base font-bold leading-snug text-[var(--tb-ink)] transition-colors group-hover:text-[var(--tb-violet)]">
+        <Link href={detailHref} className="tb-focus-ring rounded-sm focus-visible:underline">
+          {localized.name}
+        </Link>
+      </h3>
+      <p className="mb-3.5 flex-1 text-sm leading-relaxed text-[var(--tb-muted)] line-clamp-2">
+        {localized.summary}
+      </p>
+      <div className="mt-auto flex flex-wrap items-center gap-1.5 pt-3 border-t border-[var(--tb-border)]/70">
+        {displayReasons.map((reason) => (
+          <span
+            key={reason}
+            className="inline-flex items-center rounded-full border border-[var(--tb-violet)]/30 bg-[var(--tb-soft)] px-2 py-0.5 text-[11px] font-semibold text-[var(--tb-violet)]"
+          >
+            {formatRelationReasonLabel(reason, copy)}
+          </span>
+        ))}
+        {item.tags.slice(0, 3).map((tag) => {
+          const isShared = sharedTagSet.has(tag);
+          return (
+            <span
+              key={tag}
+              className={`rounded px-2 py-0.5 text-[11px] font-medium border ${
+                isShared
+                  ? "border-[var(--tb-violet)]/50 bg-[var(--tb-soft)]/70 text-[var(--tb-violet)]"
+                  : "border-[var(--tb-border)] bg-[var(--tb-paper)] text-[var(--tb-muted)]"
+              }`}
+            >
+              {tag}
+            </span>
+          );
+        })}
+      </div>
+    </article>
+  );
+}
+
+function RelatedPluginsContent({
+  plugin,
+  sameAuthorPlugins,
+  relatedPlugins,
+  fromQuery,
+  catalogLocale,
+  copy,
+}: {
+  plugin: Pick<PluginEntry, "author" | "category">;
+  sameAuthorPlugins: readonly RelatedPluginCardItem[];
+  relatedPlugins: readonly RelatedPluginCardItem[];
+  fromQuery: string | null;
+  catalogLocale: string;
+  copy: LanguageCopy;
+}) {
+  if (sameAuthorPlugins.length === 0 && relatedPlugins.length === 0) {
+    return null;
+  }
+
+  const categoryLabel = copy.categoryNames[plugin.category] ?? plugin.category;
+  const authorFilterHref = `/?author=${encodeURIComponent(plugin.author)}`;
+  const categoryFilterHref = `/?category=${encodeURIComponent(plugin.category)}`;
+
+  return (
+    <div className="mt-14 space-y-12 border-t border-[var(--tb-border)] pt-10">
+      {sameAuthorPlugins.length > 0 && (
+        <section aria-labelledby="same-author-plugins-heading">
+          <div className="mb-5 flex flex-wrap items-baseline justify-between gap-3">
+            <h2
+              id="same-author-plugins-heading"
+              className="text-xl font-bold tracking-tight text-[var(--tb-ink)]"
+            >
+              {copy.sameAuthorPluginsTitle.replace("{author}", plugin.author)}
+            </h2>
+            <Link
+              href={authorFilterHref}
+              className="tb-focus-ring inline-flex items-center gap-1 rounded-sm text-xs font-semibold text-[var(--tb-violet)] transition-colors hover:text-[var(--tb-deep)] hover:underline"
+            >
+              <span>{copy.browseAuthorPlugins.replace("{author}", plugin.author)}</span>
+              <ArrowUpRight size={14} aria-hidden="true" />
+            </Link>
+          </div>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            {sameAuthorPlugins.map((item) => (
+              <RelatedPluginCard
+                key={item.id}
+                item={item}
+                fromQuery={fromQuery}
+                catalogLocale={catalogLocale}
+                copy={copy}
+                primaryReason="same-author"
+              />
+            ))}
+          </div>
+        </section>
+      )}
+
+      {relatedPlugins.length > 0 && (
+        <section aria-labelledby="related-plugins-heading">
+          <div className="mb-5 flex flex-wrap items-baseline justify-between gap-3">
+            <h2
+              id="related-plugins-heading"
+              className="text-xl font-bold tracking-tight text-[var(--tb-ink)]"
+            >
+              {copy.relatedPluginsTitle}
+            </h2>
+            <Link
+              href={categoryFilterHref}
+              className="tb-focus-ring inline-flex items-center gap-1 rounded-sm text-xs font-semibold text-[var(--tb-violet)] transition-colors hover:text-[var(--tb-deep)] hover:underline"
+            >
+              <span>{copy.browseCategoryPlugins.replace("{category}", categoryLabel)}</span>
+              <ArrowUpRight size={14} aria-hidden="true" />
+            </Link>
+          </div>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            {relatedPlugins.map((item) => (
+              <RelatedPluginCard
+                key={item.id}
+                item={item}
+                fromQuery={fromQuery}
+                catalogLocale={catalogLocale}
+                copy={copy}
+              />
+            ))}
+          </div>
+        </section>
+      )}
+    </div>
+  );
+}
+
+function RelatedPluginsWithSearchParams({
+  plugin,
+  sameAuthorPlugins,
+  relatedPlugins,
+  catalogLocale,
+  copy,
+}: {
+  plugin: Pick<PluginEntry, "author" | "category">;
+  sameAuthorPlugins: readonly RelatedPluginCardItem[];
+  relatedPlugins: readonly RelatedPluginCardItem[];
+  catalogLocale: string;
+  copy: LanguageCopy;
+}) {
+  const searchParams = useSearchParams();
+  return (
+    <RelatedPluginsContent
+      plugin={plugin}
+      sameAuthorPlugins={sameAuthorPlugins}
+      relatedPlugins={relatedPlugins}
+      fromQuery={searchParams.get("from")}
+      catalogLocale={catalogLocale}
+      copy={copy}
+    />
+  );
+}
+
 export function PluginDetailView({
   plugin,
   canonicalPath,
@@ -289,6 +530,8 @@ export function PluginDetailView({
   dependencyPlugins = {},
   verifiedOwnerLogin = null,
   initialMetric,
+  sameAuthorPlugins = [],
+  relatedPlugins = [],
 }: {
   plugin: PluginEntry;
   canonicalPath?: string;
@@ -300,6 +543,8 @@ export function PluginDetailView({
   dependencyPlugins?: Record<string, DependencyPluginTarget>;
   verifiedOwnerLogin?: string | null;
   initialMetric?: PluginMetricCounts;
+  sameAuthorPlugins?: RelatedPluginCardItem[];
+  relatedPlugins?: RelatedPluginCardItem[];
 }) {
   const { copy, language, catalogLocale } = useLanguage();
   const isOfficial = plugin.trust === "official";
@@ -1979,6 +2224,29 @@ export function PluginDetailView({
             }))
           }
         />
+
+        {(sameAuthorPlugins.length > 0 || relatedPlugins.length > 0) && (
+          <Suspense
+            fallback={
+              <RelatedPluginsContent
+                plugin={plugin}
+                sameAuthorPlugins={sameAuthorPlugins}
+                relatedPlugins={relatedPlugins}
+                fromQuery={null}
+                catalogLocale={catalogLocale}
+                copy={copy}
+              />
+            }
+          >
+            <RelatedPluginsWithSearchParams
+              plugin={plugin}
+              sameAuthorPlugins={sameAuthorPlugins}
+              relatedPlugins={relatedPlugins}
+              catalogLocale={catalogLocale}
+              copy={copy}
+            />
+          </Suspense>
+        )}
       </div>
     </div>
   );

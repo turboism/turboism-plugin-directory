@@ -208,6 +208,12 @@ function loadPluginDetailView(getActiveCopy, getActiveLang, transformSource = (s
     if (id === "@/components/ui/live-region") {
       return { LiveRegion: () => null };
     }
+    if (id === "@/components/ui/resilient-media-image") {
+      return {
+        ResilientMediaImage: ({ src, alt, className }) =>
+          React.createElement("img", { src, alt, className }),
+      };
+    }
     if (id === "@/components/ui/status-banner") {
       return {
         StatusBanner: ({ children, actions, className }) =>

@@ -575,3 +575,44 @@ test("directory-browser.tsx enforces 24px filter/card targets, >=4.5:1 popover c
   assert.match(browser, /pendingFocusTargetRef/);
   assert.match(browser, /filterTriggerRef\.current\?\.focus\(\)/);
 });
+
+test("PluginCard author row keeps outer <p> free of truncate clipping and truncates inner text nodes", () => {
+  const browser = read("components/directory-browser.tsx");
+
+  const authorBlockMatch = browser.match(
+    /const publisherHref = publisherSlug \? buildPublisherProfilePath\(publisherSlug\) : null;[\s\S]*?<\/p>/,
+  );
+  assert.ok(authorBlockMatch, "Expected PluginCard author row block in directory-browser.tsx");
+  const authorBlock = authorBlockMatch[0];
+
+  // Outer <p> must use non-clipping flex layout instead of truncate (overflow: hidden)
+  const pTagMatch = authorBlock.match(/<p className="([^"]+)">/);
+  assert.ok(pTagMatch, "Expected outer <p> with className in PluginCard author row");
+  const pClasses = pTagMatch[1].split(/\s+/);
+  assert.ok(
+    !pClasses.includes("truncate") && !pClasses.includes("overflow-hidden"),
+    `Expected PluginCard author row <p> not to clip focus rings, found: ${pTagMatch[1]}`,
+  );
+  assert.ok(
+    pClasses.includes("flex") &&
+      pClasses.includes("items-center") &&
+      pClasses.includes("gap-1") &&
+      pClasses.includes("min-w-0"),
+    `Expected PluginCard author row <p> to use flex items-center gap-1 min-w-0, found: ${pTagMatch[1]}`,
+  );
+
+  // Prefix label does not shrink or wrap
+  assert.match(authorBlock, /<span className="shrink-0">\{copy\.authorFilterLabel\}:<\/span>/);
+
+  // Publisher <Link> keeps tb-focus-ring with min-w-0 and delegates truncate + underline to inner <span>
+  assert.match(
+    authorBlock,
+    /<Link[\s\S]*?className="[^"]*\btb-focus-ring\b[^"]*\bmin-w-0\b[^"]*"[\s\S]*?>\s*<span className="[^"]*\btruncate\b[^"]*underline[^"]*">\s*\{plugin\.author\}\s*<\/span>\s*<\/Link>/,
+  );
+
+  // Non-linked fallback author <span> also truncates long names
+  assert.match(
+    authorBlock,
+    /:\s*\(\s*<span className="[^"]*\btruncate\b[^"]*">\{plugin\.author\}<\/span>\s*\)/,
+  );
+});

@@ -2225,18 +2225,20 @@ function PluginCard({
             resolvePluginPublisherSlug(plugin, plugin.verifiedOwnerLogin ?? null);
           const publisherHref = publisherSlug ? buildPublisherProfilePath(publisherSlug) : null;
           return (
-            <p className="text-xs font-medium text-[var(--tb-muted)] mb-2 truncate">
-              {copy.authorFilterLabel}:{" "}
+            <p className="flex items-center gap-1 min-w-0 text-xs font-medium text-[var(--tb-muted)] mb-2">
+              <span className="shrink-0">{copy.authorFilterLabel}:</span>
               {publisherHref ? (
                 <Link
                   href={publisherHref}
                   aria-label={copy.viewPublisherProfileAria.replace("{name}", plugin.author)}
-                  className="tb-focus-ring rounded-sm text-[var(--tb-ink)] hover:text-[var(--tb-violet)] hover:underline transition-colors"
+                  className="tb-focus-ring group/author inline-flex items-center min-w-0 max-w-full rounded-sm text-[var(--tb-ink)] hover:text-[var(--tb-violet)] transition-colors"
                 >
-                  {plugin.author}
+                  <span className="truncate group-hover/author:underline group-focus-visible/author:underline">
+                    {plugin.author}
+                  </span>
                 </Link>
               ) : (
-                <span className="text-[var(--tb-ink)]">{plugin.author}</span>
+                <span className="min-w-0 truncate text-[var(--tb-ink)]">{plugin.author}</span>
               )}
             </p>
           );

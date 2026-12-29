@@ -361,3 +361,195 @@ test("getLivePluginDetail computes compact sameAuthorPlugins and relatedPlugins 
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("selectRelatedPlugins supports claims-based owner matching, >4 same-author deduplication, duplicate candidate tags, and exact tie-breaking", () => {
+  const current = makeCandidate({
+    id: "dev.creator.current",
+    author: "Studio Current",
+    category: "integration",
+    tags: ["MCP", "Automation", "Agent"],
+    runtime: "java",
+    publishedAt: "2026-03-01T00:00:00.000Z",
+  });
+
+  const claims = {
+    "dev.creator.current": { ownerLogin: "CreatorHub", hidden: false },
+  };
+
+  // 6 same-author plugins that also match topically (same category + tags).
+  // Top 4 should go into sameAuthor and be excluded from related; 5th & 6th remain eligible for related.
+  const sameAuthorCandidates = Array.from({ length: 6 }, (_, idx) => {
+    const id = `dev.creator.sa-${idx + 1}`;
+    claims[id] = { ownerLogin: "creatorhub", hidden: false };
+    return makeCandidate({
+      id,
+      author: `Different Display Name ${idx}`,
+      category: "integration", // +4, same-author +2, same-runtime +1 => 7 + tags
+      tags: idx < 4 ? ["mcp", "MCP", "  automation "] : ["mcp"], // duplicate/case-variant tags
+      runtime: "java",
+      publishedAt: `2026-03-0${idx + 1}T00:00:00.000Z`,
+    });
+  });
+
+  // Tie-breaking candidates with identical total score (5):
+  // - tie-more-tags: sharedTags=1 (+3) + sameAuthor=0 + sameCategory=0 + sameRuntime=1? No, score=4 vs 4:
+  //   Let's make score=7 for both:
+  //   A: sameCategory (+4) + 1 shared tag (+3) + python (0) => score 7, sharedTags.length = 1
+  //   B: diffCategory (0) + 2 shared tags (+6) + java (+1) => score 7, sharedTags.length = 2 (wins tie-break!)
+  const tieCandidates = [
+    makeCandidate({
+      id: "dev.other.tie-cat-1tag",
+      author: "Other1",
+      category: "integration", // +4
+      tags: ["mcp"], // +3
+      runtime: "python", // +0 => score 7, 1 shared tag
+      publishedAt: "2026-05-01T00:00:00.000Z",
+    }),
+    makeCandidate({
+      id: "dev.other.tie-2tags",
+      author: "Other2",
+      category: "audio", // +0
+      tags: ["automation", "agent"], // +6
+      runtime: "java", // +1 => score 7, 2 shared tags (must beat tie-cat-1tag despite older date!)
+      publishedAt: "2026-01-01T00:00:00.000Z",
+    }),
+    makeCandidate({
+      id: "dev.other.tie-date-a",
+      author: "Other3",
+      category: "integration", // +4
+      tags: ["mcp"], // +3
+      runtime: "python", // +0 => score 7, 1 shared tag
+      publishedAt: "2026-05-01T00:00:00.000Z",
+    }),
+  ];
+
+  const result = selectRelatedPlugins(current, [...sameAuthorCandidates, ...tieCandidates], {
+    claims,
+    maxSameAuthor: 4,
+    maxRelated: 4,
+  });
+
+  // Top 4 same-author are sa-4, sa-3, sa-2, sa-1 (score 13, 2 shared tags, newest first)
+  assert.deepEqual(
+    result.sameAuthor.map((m) => m.plugin.id),
+    ["dev.creator.sa-4", "dev.creator.sa-3", "dev.creator.sa-2", "dev.creator.sa-1"],
+  );
+  // Duplicate tags on candidate must be deduplicated and preserve currentPlugin casing
+  assert.deepEqual(result.sameAuthor[0].sharedTags, ["Automation", "MCP"]);
+  // Internal helper fields must not leak onto returned match objects
+  assert.equal("publishedMs" in result.sameAuthor[0], false);
+
+  // Related must exclude sa-1..sa-4, include sa-6 & sa-5 (score 10), then tie-2tags (score 7, 2 tags),
+  // then tie-cat-1tag vs tie-date-a (both score 7, 1 tag, same date -> id ASC: tie-cat-1tag wins).
+  assert.deepEqual(
+    result.related.map((m) => m.plugin.id),
+    ["dev.creator.sa-6", "dev.creator.sa-5", "dev.other.tie-2tags", "dev.other.tie-cat-1tag"],
+  );
+
+  // maxSameAuthor: 0 & maxRelated: 0 return empty cleanly
+  assert.deepEqual(
+    selectRelatedPlugins(current, sameAuthorCandidates, {
+      claims,
+      maxSameAuthor: 0,
+      maxRelated: 0,
+    }),
+    { sameAuthor: [], related: [] },
+  );
+});
+
+test("getLivePluginDetail handles zero-dependency and multi-release dependency plugins accurately", async () => {
+  resetLiveOwnershipStateForTest();
+  const dir = mkdtempSync(path.join(tmpdir(), "detail-deps-"));
+  try {
+    const catalog = makeCatalog({
+      catalogVersion: 1,
+      plugins: [
+        makePlugin({
+          id: "dev.turboism.plugin.core",
+          slug: "core",
+          trust: "official",
+          author: "Turboism",
+          releases: [makeRelease({ version: "1.0.0", dependencies: [] })],
+        }),
+        makePlugin({
+          id: "dev.turboism.plugin.legacy-dep",
+          slug: "legacy-dep",
+          trust: "official",
+          author: "Turboism",
+          releases: [makeRelease({ version: "1.0.0", dependencies: [] })],
+        }),
+        makePlugin({
+          id: "dev.turboism.plugin.app",
+          slug: "app",
+          trust: "official",
+          author: "Turboism",
+          releases: [
+            makeRelease({
+              version: "1.0.0",
+              publishedAt: "2026-01-01T00:00:00Z",
+              dependencies: [
+                {
+                  id: "dev.turboism.plugin.legacy-dep",
+                  version: "[1.0.0,)",
+                  type: "required",
+                  ordering: "after",
+                },
+              ],
+            }),
+            makeRelease({
+              version: "2.0.0",
+              publishedAt: "2026-02-01T00:00:00Z",
+              dependencies: [
+                {
+                  id: "dev.turboism.plugin.core",
+                  version: "[1.0.0,)",
+                  type: "required",
+                  ordering: "after",
+                },
+                {
+                  id: "dev.turboism.plugin.missing",
+                  version: "[1.0.0,)",
+                  type: "optional",
+                  ordering: "none",
+                },
+              ],
+            }),
+          ],
+        }),
+      ],
+    });
+
+    deployPair(dir, {
+      catalog,
+      keyId: "turboism-official-v1",
+      purpose: "production",
+      generationId: "00000001",
+    });
+
+    const storage = {
+      dir,
+      trustedKeysFile: path.join(dir, "trusted-keys.json"),
+      ownershipFile: path.join(dir, "ownership.json"),
+      env: {},
+    };
+
+    const zeroDepDetail = await getLivePluginDetail("core", storage);
+    assert.ok(zeroDepDetail);
+    assert.deepEqual(zeroDepDetail.dependencyPlugins, {});
+
+    const multiReleaseDetail = await getLivePluginDetail("app", storage);
+    assert.ok(multiReleaseDetail);
+    assert.deepEqual(Object.keys(multiReleaseDetail.dependencyPlugins).sort(), [
+      "dev.turboism.plugin.core",
+      "dev.turboism.plugin.legacy-dep",
+    ]);
+    assert.equal(multiReleaseDetail.dependencyPlugins["dev.turboism.plugin.core"].slug, "core");
+    assert.equal(
+      multiReleaseDetail.dependencyPlugins["dev.turboism.plugin.legacy-dep"].slug,
+      "legacy-dep",
+    );
+  } finally {
+    resetLiveOwnershipStateForTest();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

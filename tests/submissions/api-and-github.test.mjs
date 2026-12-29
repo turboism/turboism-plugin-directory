@@ -57,6 +57,7 @@ import {
 } from "../../lib/metrics/http.mjs";
 import {
   ensureNeonStoreInitialized,
+  loadAuthorDashboardData,
   loadNeonOwnershipClaims,
   loadNeonSignedCatalog,
   loadPluginMetrics,
@@ -2051,7 +2052,7 @@ test("Neon cold-start initialization coalesces concurrent callers and batches qu
         q.query.trim().startsWith("SELECT catalog_version FROM catalog_snapshots"),
       );
 
-      assert.equal(ddlQueries.length, 7);
+      assert.equal(ddlQueries.length, 8);
       assert.equal(ownershipInserts.length, 1);
       assert.equal(ownershipInserts[0].params.length, claimCount * 8);
       assert.equal(catalogSelects.length, 0);
@@ -2060,7 +2061,7 @@ test("Neon cold-start initialization coalesces concurrent callers and batches qu
         catalogUpserts[0].query,
         /WHERE catalog_snapshots\.catalog_version < EXCLUDED\.catalog_version/,
       );
-      assert.equal(batchQueries.length, 9);
+      assert.equal(batchQueries.length, 10);
 
       // Subsequent call on the same connection string reuses the cached promise.
       const repeat = await ensureNeonStoreInitialized({
@@ -2198,7 +2199,11 @@ test("Neon cold-start initialization chunks ownership inserts over 1000 rows and
       ownershipFile: fixture.ownershipFile,
     });
     assert.equal(fallbackOk, true);
-    assert.equal(queryLog.length, 9);
+    assert.equal(queryLog.length, 10);
+    assert.ok(
+      queryLog.some((q) => q.statement.includes("idx_plugin_visibility_owner_github_id")),
+      "Cold-start schema init must create idx_plugin_visibility_owner_github_id",
+    );
     const fallbackOwnership = queryLog.filter((q) =>
       q.statement.startsWith("INSERT INTO plugin_visibility"),
     );
@@ -3031,7 +3036,10 @@ test("handleSubmissionsMetadata enforces auth/ownership and updates signed Neon 
           }
           return [];
         }
-        if (/FROM\s+plugin_visibility\s+ORDER\s+BY/i.test(sqlText)) {
+        if (
+          /FROM\s+plugin_visibility\s+ORDER\s+BY/i.test(sqlText) ||
+          /FROM\s+plugin_visibility\s+WHERE\s+owner_github_id\s*=\s*\$1/i.test(sqlText)
+        ) {
           return [
             {
               plugin_id: "com.acme.mesh-helper",
@@ -3042,6 +3050,14 @@ test("handleSubmissionsMetadata enforces auth/ownership and updates signed Neon 
               repository: TEST_REPO_URL,
               claimed_at: TEST_PUBLISHED_AT,
               hidden: false,
+              downloads: "0",
+              likes: "0",
+              rating_count: "0",
+              rating_sum: "0",
+              media_items: [],
+              review_count: "0",
+              unreplied_review_count: "0",
+              latest_review_at: null,
             },
           ];
         }
@@ -3217,8 +3233,20 @@ const NEON_PLUGIN_VISIBILITY_FIELDS = [
   { name: "hidden", dataTypeID: 16 },
 ];
 
+const NEON_AUTHOR_DASHBOARD_FIELDS = [
+  ...NEON_PLUGIN_VISIBILITY_FIELDS,
+  { name: "downloads", dataTypeID: 20 },
+  { name: "likes", dataTypeID: 20 },
+  { name: "rating_count", dataTypeID: 20 },
+  { name: "rating_sum", dataTypeID: 20 },
+  { name: "media_items", dataTypeID: 114 },
+  { name: "review_count", dataTypeID: 20 },
+  { name: "unreplied_review_count", dataTypeID: 20 },
+  { name: "latest_review_at", dataTypeID: 1184 },
+];
+
 test(
-  "handleSubmissionsMine overlaps Neon queries with token creation and overlaps ownership and issues fetches",
+  "handleSubmissionsMine overlaps author-scoped Neon CTE query with token creation and issues fetch without fetching remote ownership.json",
   { timeout: 15_000 },
   async () => {
     const previousFetch = neonConfig.fetchFunction;
@@ -3248,19 +3276,9 @@ test(
         },
       },
     };
-    const remoteOwnership = {
-      ...bundledOwnership,
-      claims: {
-        ...bundledOwnership.claims,
-        "com.acme.mesh-helper": {
-          ...bundledOwnership.claims["com.acme.mesh-helper"],
-          hidden: false,
-        },
-      },
-    };
 
     try {
-      // Warm Neon store initialization once so steady-state request queries are measured cleanly.
+      // Warm all Neon schemas (core, media, reviews) once so steady-state request queries are measured cleanly.
       neonConfig.fetchFunction = async (_url, init) => {
         const body = JSON.parse(String(init.body));
         if (Array.isArray(body.queries)) {
@@ -3278,15 +3296,15 @@ test(
         }
         return makeNeonSelectResponse([]);
       };
-      await ensureNeonStoreInitialized({ env });
+      await loadAuthorDashboardData(TEST_USER.githubId, { env });
 
       const barriers = {
         token: { started: createDeferred(), release: createDeferred() },
         neonCatalog: { started: createDeferred(), release: createDeferred() },
-        neonClaims: { started: createDeferred(), release: createDeferred() },
-        ownership: { started: createDeferred(), release: createDeferred() },
+        neonDashboard: { started: createDeferred(), release: createDeferred() },
         issues: { started: createDeferred(), release: createDeferred() },
       };
+      let ownershipFetchCount = 0;
 
       neonConfig.fetchFunction = async (_url, init) => {
         const body = JSON.parse(String(init.body));
@@ -3296,9 +3314,9 @@ test(
           await barriers.neonCatalog.release.promise;
           return makeNeonSelectResponse([]);
         }
-        if (sql.includes("FROM plugin_visibility")) {
-          barriers.neonClaims.started.resolve();
-          await barriers.neonClaims.release.promise;
+        if (sql.includes("FROM plugin_visibility") && sql.includes("WHERE owner_github_id = $1")) {
+          barriers.neonDashboard.started.resolve();
+          await barriers.neonDashboard.release.promise;
           return makeNeonSelectResponse(
             [
               [
@@ -3310,12 +3328,20 @@ test(
                 TEST_REPO_URL,
                 TEST_PUBLISHED_AT,
                 "t",
+                "10",
+                "2",
+                "1",
+                "5",
+                "[]",
+                "1",
+                "1",
+                TEST_PUBLISHED_AT,
               ],
             ],
-            NEON_PLUGIN_VISIBILITY_FIELDS,
+            NEON_AUTHOR_DASHBOARD_FIELDS,
           );
         }
-        return makeNeonSelectResponse([]);
+        throw new Error(`Unexpected steady-state Neon SQL: ${sql}`);
       };
 
       const fetchImpl = async (url) => {
@@ -3329,16 +3355,8 @@ test(
           );
         }
         if (urlStr.includes("/contents/catalog/v2/ownership.json")) {
-          barriers.ownership.started.resolve();
-          await barriers.ownership.release.promise;
-          return new Response(
-            JSON.stringify({
-              sha: "ownership-sha",
-              content: Buffer.from(JSON.stringify(remoteOwnership)).toString("base64"),
-              encoding: "base64",
-            }),
-            { status: 200, headers: { "content-type": "application/json" } },
-          );
+          ownershipFetchCount += 1;
+          throw new Error("Should not fetch remote ownership.json when Neon is available");
         }
         if (urlStr.includes("/issues?")) {
           barriers.issues.started.resolve();
@@ -3369,33 +3387,35 @@ test(
         { env, fetchImpl, ownership: bundledOwnership },
       );
 
-      // Stage 1: token, neonCatalog, and neonClaims must all be in flight before any resolves.
+      // Stage 1: token, neonCatalog, and neonDashboard CTE must all be in flight before any resolves.
       await Promise.all([
         barriers.token.started.promise,
         barriers.neonCatalog.started.promise,
-        barriers.neonClaims.started.promise,
+        barriers.neonDashboard.started.promise,
       ]);
 
       // Release only the installation token while both Neon queries remain blocked.
       barriers.token.release.resolve();
 
-      // Stage 2: ownership.json and GitHub issues must both start without waiting on Neon queries.
-      await Promise.all([barriers.ownership.started.promise, barriers.issues.started.promise]);
+      // Stage 2: GitHub issues must start without waiting on Neon queries.
+      await barriers.issues.started.promise;
 
       // Now release all remaining barriers.
-      barriers.ownership.release.resolve();
       barriers.issues.release.resolve();
       barriers.neonCatalog.release.resolve();
-      barriers.neonClaims.release.resolve();
+      barriers.neonDashboard.release.resolve();
 
       const res = await responsePromise;
       assert.equal(res.status, 200);
+      assert.equal(ownershipFetchCount, 0);
       const json = await res.json();
       assert.equal(json.prIntegrationConfigured, true);
       assert.equal(json.submissions.length, 1);
       assert.equal(json.submissions[0].number, 42);
       assert.equal(json.catalogedPlugins.length, 1);
       assert.equal(json.catalogedPlugins[0].hidden, true);
+      assert.equal(json.catalogedPlugins[0].downloads, 10);
+      assert.equal(json.catalogedPlugins[0].unrepliedReviewCount, 1);
       assert.equal(json.user.githubId, TEST_USER.githubId);
     } finally {
       neonConfig.fetchFunction = previousFetch;
@@ -3404,7 +3424,7 @@ test(
   },
 );
 
-test("handleSubmissionsMine starts Neon queries before the token resolves and overlaps ownership with issues", async () => {
+test("handleSubmissionsMine starts Neon queries before the token resolves and skips remote ownership.json", async () => {
   const previousFetch = neonConfig.fetchFunction;
   const { privateKey } = makeRsaKeyPair();
   const sessionToken = sealSession(TEST_USER, TEST_SESSION_SECRET);
@@ -3439,6 +3459,7 @@ test("handleSubmissionsMine starts Neon queries before the token resolves and ov
     let order = 0;
     const nextOrder = () => ++order;
     const timings = {};
+    let ownershipFetchCount = 0;
 
     neonConfig.fetchFunction = async (_url, init) => {
       const body = JSON.parse(String(init.body));
@@ -3455,6 +3476,12 @@ test("handleSubmissionsMine starts Neon queries before the token resolves and ov
           { status: 200, headers: { "content-type": "application/json" } },
         );
       }
+      return makeNeonSelectResponse([]);
+    };
+    await loadAuthorDashboardData(TEST_USER.githubId, { env });
+
+    neonConfig.fetchFunction = async (_url, init) => {
+      const body = JSON.parse(String(init.body));
       const sql = String(body.query ?? "");
       if (sql.includes("FROM catalog_snapshots")) {
         const start = nextOrder();
@@ -3462,10 +3489,10 @@ test("handleSubmissionsMine starts Neon queries before the token resolves and ov
         timings.neonCatalog = { start, end: nextOrder() };
         return makeNeonSelectResponse([]);
       }
-      if (sql.includes("FROM plugin_visibility")) {
+      if (sql.includes("FROM plugin_visibility") && sql.includes("WHERE owner_github_id = $1")) {
         const start = nextOrder();
         await delay(stageDelayMs);
-        timings.neonClaims = { start, end: nextOrder() };
+        timings.neonDashboard = { start, end: nextOrder() };
         return makeNeonSelectResponse(
           [
             [
@@ -3477,14 +3504,21 @@ test("handleSubmissionsMine starts Neon queries before the token resolves and ov
               TEST_REPO_URL,
               TEST_PUBLISHED_AT,
               "t",
+              "0",
+              "0",
+              "0",
+              "0",
+              "[]",
+              "0",
+              "0",
+              null,
             ],
           ],
-          NEON_PLUGIN_VISIBILITY_FIELDS,
+          NEON_AUTHOR_DASHBOARD_FIELDS,
         );
       }
-      return makeNeonSelectResponse([]);
+      throw new Error(`Unexpected steady-state Neon SQL: ${sql}`);
     };
-    await ensureNeonStoreInitialized({ env });
 
     const fetchImpl = async (url) => {
       const urlStr = String(url);
@@ -3499,15 +3533,8 @@ test("handleSubmissionsMine starts Neon queries before the token resolves and ov
         );
       }
       if (urlStr.includes("/contents/catalog/v2/ownership.json")) {
-        timings.ownership = { start, end };
-        return new Response(
-          JSON.stringify({
-            sha: "ownership-sha",
-            content: Buffer.from(JSON.stringify(ownership)).toString("base64"),
-            encoding: "base64",
-          }),
-          { status: 200, headers: { "content-type": "application/json" } },
-        );
+        ownershipFetchCount += 1;
+        throw new Error("Should not fetch remote ownership.json when Neon is available");
       }
       if (urlStr.includes("/issues?")) {
         timings.issues = { start, end };
@@ -3541,6 +3568,7 @@ test("handleSubmissionsMine starts Neon queries before the token resolves and ov
     );
 
     assert.equal(res.status, 200);
+    assert.equal(ownershipFetchCount, 0);
     const json = await res.json();
     assert.equal(json.prIntegrationConfigured, true);
     assert.equal(json.submissions[0].number, 42);
@@ -3551,13 +3579,10 @@ test("handleSubmissionsMine starts Neon queries before the token resolves and ov
       "loadNeonSignedCatalog must start before token creation finishes",
     );
     assert.ok(
-      timings.neonClaims.start < timings.token.end,
-      "loadNeonOwnershipClaims must start before token creation finishes",
+      timings.neonDashboard.start < timings.token.end,
+      "loadAuthorDashboardData must start before token creation finishes",
     );
-    assert.ok(
-      timings.ownership.start < timings.issues.end && timings.issues.start < timings.ownership.end,
-      "ownership.json and GitHub issues fetches must overlap in flight",
-    );
+    assert.ok(timings.issues, "GitHub issues fetch must complete");
   } finally {
     neonConfig.fetchFunction = previousFetch;
     resetSubmissionSourceCacheForTest();

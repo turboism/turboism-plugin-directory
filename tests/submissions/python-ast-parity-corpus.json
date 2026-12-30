@@ -1,0 +1,280 @@
+{
+  "format": "turboism.python.ast-parity-corpus",
+  "schemaVersion": 1,
+  "cases": [
+    {
+      "id": "pep701-triple-fstring-comment-closing-brace",
+      "description": "PEP 701 triple-quoted f-string with comment containing } before eval()",
+      "source": "x = f\"\"\"{\n    # }\n    eval('1+1')\n}\"\"\"\n",
+      "declaredPermissions": [],
+      "expectedUndeclaredCategories": ["dynamic_loading_or_reflection"],
+      "expectedFindings": [
+        {
+          "category": "dynamic_loading_or_reflection",
+          "symbol": "eval",
+          "declaredPermissionMatched": false
+        }
+      ]
+    },
+    {
+      "id": "pep701-single-fstring-comment-closing-brace",
+      "description": "PEP 701 single-quoted multiline f-string expression with comment containing } before eval()",
+      "source": "x = f\"{\n    # }\n    eval('1+1')\n}\"\n",
+      "declaredPermissions": [],
+      "expectedUndeclaredCategories": ["dynamic_loading_or_reflection"],
+      "expectedFindings": [
+        {
+          "category": "dynamic_loading_or_reflection",
+          "symbol": "eval",
+          "declaredPermissionMatched": false
+        }
+      ]
+    },
+    {
+      "id": "pep701-same-quote-reuse",
+      "description": "PEP 701 same-quote string literal inside f-string expression preceding eval()",
+      "source": "x = f\"{\"a\" + eval(\"1+1\")}\"\n",
+      "declaredPermissions": [],
+      "expectedUndeclaredCategories": ["dynamic_loading_or_reflection"],
+      "expectedFindings": [
+        {
+          "category": "dynamic_loading_or_reflection",
+          "symbol": "eval",
+          "declaredPermissionMatched": false
+        }
+      ]
+    },
+    {
+      "id": "pep701-nested-same-quote-fstrings",
+      "description": "PEP 701 nested f-strings reusing identical double quotes",
+      "source": "x = f\"{f\"{\"prefix\" + eval(\"1+1\")}\"}\"\n",
+      "declaredPermissions": [],
+      "expectedUndeclaredCategories": ["dynamic_loading_or_reflection"],
+      "expectedFindings": [
+        {
+          "category": "dynamic_loading_or_reflection",
+          "symbol": "eval",
+          "declaredPermissionMatched": false
+        }
+      ]
+    },
+    {
+      "id": "pep701-format-spec-nested-expr",
+      "description": "PEP 701 nested expression inside f-string format specifier",
+      "source": "x = f\"{1:>{eval(\"1\")}}\"\n",
+      "declaredPermissions": [],
+      "expectedUndeclaredCategories": ["dynamic_loading_or_reflection"],
+      "expectedFindings": [
+        {
+          "category": "dynamic_loading_or_reflection",
+          "symbol": "eval",
+          "declaredPermissionMatched": false
+        }
+      ]
+    },
+    {
+      "id": "pep701-walrus-with-format-spec",
+      "description": "Parenthesized walrus expression with = alignment format specifier in f-string",
+      "source": "x = f\"{(v := eval(\"1\")):=10}\"\n",
+      "declaredPermissions": [],
+      "expectedUndeclaredCategories": ["dynamic_loading_or_reflection"],
+      "expectedFindings": [
+        {
+          "category": "dynamic_loading_or_reflection",
+          "symbol": "eval",
+          "declaredPermissionMatched": false
+        }
+      ]
+    },
+    {
+      "id": "pep701-raw-rf-backslash-brace",
+      "description": "Raw rf-string with backslash before replacement field and escaped quote",
+      "source": "x = rf\"\\\" \\{eval(\"1\")}\"\n",
+      "declaredPermissions": [],
+      "expectedUndeclaredCategories": ["dynamic_loading_or_reflection"],
+      "expectedFindings": [
+        {
+          "category": "dynamic_loading_or_reflection",
+          "symbol": "eval",
+          "declaredPermissionMatched": false
+        }
+      ]
+    },
+    {
+      "id": "pep701-raw-fr-trailing-double-backslash",
+      "description": "Raw fr-string ending with escaped double backslash followed by real eval()",
+      "source": "x = fr\"path\\\\\"\neval(\"1\")\n",
+      "declaredPermissions": [],
+      "expectedUndeclaredCategories": ["dynamic_loading_or_reflection"],
+      "expectedFindings": [
+        {
+          "category": "dynamic_loading_or_reflection",
+          "symbol": "eval",
+          "declaredPermissionMatched": false
+        }
+      ]
+    },
+    {
+      "id": "pep701-benign-fstring-comment-and-same-quote",
+      "description": "Benign PEP 701 f-string with comment containing } and same-quote string literal",
+      "source": "def greet(name):\n    return f\"{\n        # } benign comment\n        \"hello \" + name\n    }\"\n",
+      "declaredPermissions": [],
+      "expectedUndeclaredCategories": [],
+      "expectedFindings": []
+    },
+    {
+      "id": "open-starred-tuple-write-read-only-perm",
+      "description": "open(*(\"/tmp/pwn\", \"w\")) with only turboism.file.read must fail permission check",
+      "source": "open(*(\"/tmp/pwn\", \"w\"))\n",
+      "declaredPermissions": ["turboism.file.read"],
+      "expectedUndeclaredCategories": ["filesystem_io"],
+      "expectedFindings": [
+        {
+          "category": "filesystem_io",
+          "symbol": "open",
+          "declaredPermissionMatched": false
+        }
+      ]
+    },
+    {
+      "id": "open-starred-tuple-write-read-and-write-perms",
+      "description": "open(*(\"/tmp/pwn\", \"w\")) with both file.read and file.write passes permission check",
+      "source": "open(*(\"/tmp/pwn\", \"w\"))\n",
+      "declaredPermissions": ["turboism.file.read", "turboism.file.write"],
+      "expectedUndeclaredCategories": [],
+      "expectedFindings": [
+        {
+          "category": "filesystem_io",
+          "symbol": "open",
+          "declaredPermissionMatched": true
+        }
+      ]
+    },
+    {
+      "id": "open-kwargs-dict-write-read-only-perm",
+      "description": "open(**{\"file\": \"/tmp/pwn\", \"mode\": \"w\"}) with only turboism.file.read must fail permission check",
+      "source": "open(**{\"file\": \"/tmp/pwn\", \"mode\": \"w\"})\n",
+      "declaredPermissions": ["turboism.file.read"],
+      "expectedUndeclaredCategories": ["filesystem_io"],
+      "expectedFindings": [
+        {
+          "category": "filesystem_io",
+          "symbol": "open",
+          "declaredPermissionMatched": false
+        }
+      ]
+    },
+    {
+      "id": "open-kwargs-dict-write-read-and-write-perms",
+      "description": "open(**{\"file\": \"/tmp/pwn\", \"mode\": \"w\"}) with both file.read and file.write passes permission check",
+      "source": "open(**{\"file\": \"/tmp/pwn\", \"mode\": \"w\"})\n",
+      "declaredPermissions": ["turboism.file.read", "turboism.file.write"],
+      "expectedUndeclaredCategories": [],
+      "expectedFindings": [
+        {
+          "category": "filesystem_io",
+          "symbol": "open",
+          "declaredPermissionMatched": true
+        }
+      ]
+    },
+    {
+      "id": "open-starred-with-explicit-readonly-mode-kwarg",
+      "description": "open(*args, mode=\"r\") statically resolves read-only mode",
+      "source": "open(*args, mode=\"r\")\n",
+      "declaredPermissions": ["turboism.file.read"],
+      "expectedUndeclaredCategories": [],
+      "expectedFindings": [
+        {
+          "category": "filesystem_io",
+          "symbol": "open",
+          "declaredPermissionMatched": true
+        }
+      ]
+    },
+    {
+      "id": "open-path-and-kwargs-read-only-perm",
+      "description": "open(\"data.txt\", **kwargs) conservatively requires write permission",
+      "source": "open(\"data.txt\", **kwargs)\n",
+      "declaredPermissions": ["turboism.file.read"],
+      "expectedUndeclaredCategories": ["filesystem_io"],
+      "expectedFindings": [
+        {
+          "category": "filesystem_io",
+          "symbol": "open",
+          "declaredPermissionMatched": false
+        }
+      ]
+    },
+    {
+      "id": "path-open-starred-read-only-perm",
+      "description": "Path(\"a\").open(*args) conservatively requires write permission",
+      "source": "from pathlib import Path\nPath(\"a\").open(*args)\n",
+      "declaredPermissions": ["turboism.file.read"],
+      "expectedUndeclaredCategories": ["filesystem_io"],
+      "expectedFindings": [
+        {
+          "category": "filesystem_io",
+          "symbol": "pathlib.Path.open",
+          "declaredPermissionMatched": false
+        }
+      ]
+    },
+    {
+      "id": "path-open-kwargs-read-only-perm",
+      "description": "Path(\"a\").open(**kwargs) conservatively requires write permission",
+      "source": "from pathlib import Path\nPath(\"a\").open(**kwargs)\n",
+      "declaredPermissions": ["turboism.file.read"],
+      "expectedUndeclaredCategories": ["filesystem_io"],
+      "expectedFindings": [
+        {
+          "category": "filesystem_io",
+          "symbol": "pathlib.Path.open",
+          "declaredPermissionMatched": false
+        }
+      ]
+    },
+    {
+      "id": "open-readonly-default",
+      "description": "open(\"data.txt\") requires only turboism.file.read",
+      "source": "open(\"data.txt\")\n",
+      "declaredPermissions": ["turboism.file.read"],
+      "expectedUndeclaredCategories": [],
+      "expectedFindings": [
+        {
+          "category": "filesystem_io",
+          "symbol": "open",
+          "declaredPermissionMatched": true
+        }
+      ]
+    },
+    {
+      "id": "open-readonly-positional",
+      "description": "open(\"data.txt\", \"r\") requires only turboism.file.read",
+      "source": "open(\"data.txt\", \"r\")\n",
+      "declaredPermissions": ["turboism.file.read"],
+      "expectedUndeclaredCategories": [],
+      "expectedFindings": [
+        {
+          "category": "filesystem_io",
+          "symbol": "open",
+          "declaredPermissionMatched": true
+        }
+      ]
+    },
+    {
+      "id": "open-readonly-kwarg-rb",
+      "description": "open(\"data.txt\", mode=\"rb\") requires only turboism.file.read",
+      "source": "open(\"data.txt\", mode=\"rb\")\n",
+      "declaredPermissions": ["turboism.file.read"],
+      "expectedUndeclaredCategories": [],
+      "expectedFindings": [
+        {
+          "category": "filesystem_io",
+          "symbol": "open",
+          "declaredPermissionMatched": true
+        }
+      ]
+    }
+  ]
+}

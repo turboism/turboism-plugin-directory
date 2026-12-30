@@ -11,14 +11,17 @@ import {
 } from "../lib/submissions/slug-namespace.mjs";
 import {
   SECURITY_ADVISORY_URL,
+  buildPluginDetailHref,
   buildPluginReportUrl,
   comparePluginReleases,
   formatFrameworkRequirement,
   formatPluginVersionLabel,
   frameworkFloorOf,
+  parseDirectoryReturnContext,
   resolveExternalPluginLink,
   resolveLocalizedPlugin,
 } from "../lib/directory-view.mjs";
+import { getPublisherProfileCopy } from "../lib/i18n/publisher-profile.ts";
 import {
   classifyReleaseDiffPermissions,
   summarizePermissionRisks,
@@ -149,13 +152,20 @@ function loadPluginDetailView(getActiveCopy, getActiveLang, transformSource = (s
     if (id === "@/lib/directory-view.mjs") {
       return {
         SECURITY_ADVISORY_URL,
+        buildPluginDetailHref,
         buildPluginReportUrl,
         comparePluginReleases,
         formatFrameworkRequirement,
         formatPluginVersionLabel,
         frameworkFloorOf,
+        parseDirectoryReturnContext,
         resolveExternalPluginLink,
         resolveLocalizedPlugin,
+      };
+    }
+    if (id === "@/lib/i18n/publisher-profile") {
+      return {
+        getPublisherProfileCopy,
       };
     }
     if (id === "@/components/language-provider") {

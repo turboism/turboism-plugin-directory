@@ -42,16 +42,17 @@ import {
 import { AUTH_SESSION_SYNCED_EVENT, getLastKnownAuthenticated } from "@/lib/auth/client";
 import {
   SECURITY_ADVISORY_URL,
-  buildDirectoryReturnHref,
   buildPluginDetailHref,
   buildPluginReportUrl,
   comparePluginReleases,
   formatFrameworkRequirement,
   formatPluginVersionLabel,
   frameworkFloorOf,
+  parseDirectoryReturnContext,
   resolveExternalPluginLink,
   resolveLocalizedPlugin,
 } from "@/lib/directory-view.mjs";
+import { getPublisherProfileCopy } from "@/lib/i18n/publisher-profile";
 import { useLanguage, type Copy as LanguageCopy } from "@/components/language-provider";
 import {
   PermissionRiskSummaryStrip,
@@ -258,12 +259,19 @@ function VersionHistoryChangelogRow({
   );
 }
 
-function BackToDirectoryLink({ label }: { label: string }) {
+function BackToDirectoryLink({
+  directoryLabel,
+  publisherLabel,
+}: {
+  directoryLabel: string;
+  publisherLabel: string;
+}) {
   const searchParams = useSearchParams();
-  const returnHref = buildDirectoryReturnHref(searchParams.get("from"));
+  const returnContext = parseDirectoryReturnContext(searchParams.get("from"));
+  const label = returnContext.kind === "publisher" ? publisherLabel : directoryLabel;
   return (
     <Link
-      href={returnHref}
+      href={returnContext.href}
       className="tb-focus-ring inline-flex items-center gap-2 rounded-sm text-[var(--tb-muted)] hover:text-[var(--tb-violet)] transition-colors mb-10 font-medium text-sm group"
     >
       <ArrowLeft size={16} className="group-hover:-translate-x-1 transition-transform" />
@@ -390,6 +398,7 @@ function RelatedPluginCard({
 
 function RelatedPluginsContent({
   plugin,
+  publisherSlug,
   sameAuthorPlugins,
   relatedPlugins,
   fromQuery,
@@ -397,6 +406,7 @@ function RelatedPluginsContent({
   copy,
 }: {
   plugin: Pick<PluginEntry, "author" | "category">;
+  publisherSlug: string | null;
   sameAuthorPlugins: readonly RelatedPluginCardItem[];
   relatedPlugins: readonly RelatedPluginCardItem[];
   fromQuery: string | null;
@@ -408,7 +418,9 @@ function RelatedPluginsContent({
   }
 
   const categoryLabel = copy.categoryNames[plugin.category] ?? plugin.category;
-  const authorFilterHref = `/?author=${encodeURIComponent(plugin.author)}`;
+  const authorFilterHref = publisherSlug
+    ? buildPublisherProfilePath(publisherSlug)
+    : `/?author=${encodeURIComponent(plugin.author)}`;
   const categoryFilterHref = `/?category=${encodeURIComponent(plugin.category)}`;
 
   return (
@@ -481,12 +493,14 @@ function RelatedPluginsContent({
 
 function RelatedPluginsWithSearchParams({
   plugin,
+  publisherSlug,
   sameAuthorPlugins,
   relatedPlugins,
   catalogLocale,
   copy,
 }: {
   plugin: Pick<PluginEntry, "author" | "category">;
+  publisherSlug: string | null;
   sameAuthorPlugins: readonly RelatedPluginCardItem[];
   relatedPlugins: readonly RelatedPluginCardItem[];
   catalogLocale: string;
@@ -496,6 +510,7 @@ function RelatedPluginsWithSearchParams({
   return (
     <RelatedPluginsContent
       plugin={plugin}
+      publisherSlug={publisherSlug}
       sameAuthorPlugins={sameAuthorPlugins}
       relatedPlugins={relatedPlugins}
       fromQuery={searchParams.get("from")}
@@ -535,7 +550,12 @@ export function PluginDetailView({
   relatedPlugins?: RelatedPluginCardItem[];
 }) {
   const { copy, language, catalogLocale } = useLanguage();
+  const publisherCopy = getPublisherProfileCopy(language);
   const isOfficial = plugin.trust === "official";
+  const publisherSlug = resolvePluginPublisherSlug(plugin, verifiedOwnerLogin);
+  const authorProfileHref = publisherSlug
+    ? buildPublisherProfilePath(publisherSlug)
+    : `/?author=${encodeURIComponent(plugin.author)}`;
   const localized = resolveLocalizedPlugin(plugin, catalogLocale);
   const categoryLabel = copy.categoryNames[plugin.category] ?? plugin.category;
   const resolvedRepositoryUrl = resolveExternalPluginLink(plugin.repository, {
@@ -887,7 +907,10 @@ export function PluginDetailView({
             </Link>
           }
         >
-          <BackToDirectoryLink label={copy.backToDirectory} />
+          <BackToDirectoryLink
+            directoryLabel={copy.backToDirectory}
+            publisherLabel={publisherCopy.backToPublisherProfile}
+          />
         </Suspense>
 
         <div className="flex flex-wrap items-center gap-2 mb-4">
@@ -1594,20 +1617,12 @@ export function PluginDetailView({
               {copy.maintainerLabel}
             </dt>
             <dd className="flex flex-wrap items-center gap-2">
-              {(() => {
-                const publisherSlug = resolvePluginPublisherSlug(plugin, verifiedOwnerLogin);
-                const authorHref = publisherSlug
-                  ? buildPublisherProfilePath(publisherSlug)
-                  : `/?author=${encodeURIComponent(plugin.author)}`;
-                return (
-                  <Link
-                    href={authorHref}
-                    className="tb-focus-ring rounded-sm text-[var(--tb-violet)] font-medium hover:text-[var(--tb-deep)] hover:underline transition-colors"
-                  >
-                    {plugin.author}
-                  </Link>
-                );
-              })()}
+              <Link
+                href={authorProfileHref}
+                className="tb-focus-ring rounded-sm text-[var(--tb-violet)] font-medium hover:text-[var(--tb-deep)] hover:underline transition-colors"
+              >
+                {plugin.author}
+              </Link>
               {!isOfficial && verifiedOwnerLogin && (
                 <a
                   href={`https://github.com/${encodeURIComponent(verifiedOwnerLogin)}`}
@@ -2183,6 +2198,7 @@ export function PluginDetailView({
             fallback={
               <RelatedPluginsContent
                 plugin={plugin}
+                publisherSlug={publisherSlug}
                 sameAuthorPlugins={sameAuthorPlugins}
                 relatedPlugins={relatedPlugins}
                 fromQuery={null}
@@ -2193,6 +2209,7 @@ export function PluginDetailView({
           >
             <RelatedPluginsWithSearchParams
               plugin={plugin}
+              publisherSlug={publisherSlug}
               sameAuthorPlugins={sameAuthorPlugins}
               relatedPlugins={relatedPlugins}
               catalogLocale={catalogLocale}

@@ -675,7 +675,15 @@ test("useVersionedChangelog, PluginDetailView, SubmitWizard, and i18n satisfy UI
   assert.match(detailView, /id="plugin-changelog-section"/);
   assert.match(detailView, /release\.releaseUrl/);
   assert.match(detailView, /VersionHistoryChangelogRow/);
-  assert.match(detailView, /renderSafeReadmeMarkdown/);
+  assert.doesNotMatch(
+    detailView,
+    /renderSafeReadmeMarkdown/,
+    "PluginDetailView must consume server-rendered HTML instead of invoking renderSafeReadmeMarkdown on the client",
+  );
+  const detailPage = read("app/[...slug]/page.tsx");
+  assert.match(detailPage, /renderLocalizedMarkdownMap/);
+  const renderedDocHttp = read("lib/versioned-doc-http.mjs");
+  assert.match(renderedDocHttp, /renderSafeReadmeMarkdown/);
 
   const lang = read("components/language-provider.tsx");
   const requiredLangKeys = [

@@ -223,10 +223,8 @@ function loadPluginDetailView(getActiveCopy, getActiveLang, transformSource = (s
     if (id === "@/components/use-versioned-readme") {
       return {
         useVersionedReadme: () => ({
-          html: null,
-          loading: false,
-          error: null,
-          fallback: false,
+          status: "idle",
+          readmesHtml: {},
           retry: () => {},
         }),
       };
@@ -234,18 +232,15 @@ function loadPluginDetailView(getActiveCopy, getActiveLang, transformSource = (s
     if (id === "@/components/use-versioned-changelog") {
       return {
         useVersionedChangelog: () => ({
-          changelogs: {},
+          changelogsHtml: {},
           status: "idle",
-          notFound: false,
           retry: () => {},
         }),
       };
     }
-    if (id === "@/lib/readme-renderer") {
+    if (id === "@/lib/localized-doc.mjs") {
       return {
-        deriveGitRefFromReleaseUrl: () => null,
-        renderSafeReadmeMarkdown: () => "",
-        selectLocalizedReadme: () => ({ content: null, locale: null }),
+        selectLocalizedReadme: () => ({ content: "", locale: "en" }),
       };
     }
     if (id === "@/lib/submissions/slug-namespace.mjs") {

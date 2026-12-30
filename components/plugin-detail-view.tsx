@@ -79,11 +79,7 @@ import { ResilientMediaImage } from "@/components/ui/resilient-media-image";
 import { StatusBanner } from "@/components/ui/status-banner";
 import { useVersionedChangelog } from "@/components/use-versioned-changelog";
 import { useVersionedReadme } from "@/components/use-versioned-readme";
-import {
-  deriveGitRefFromReleaseUrl,
-  renderSafeReadmeMarkdown,
-  selectLocalizedReadme,
-} from "@/lib/readme-renderer";
+import { selectLocalizedReadme } from "@/lib/localized-doc.mjs";
 import {
   buildPublisherProfilePath,
   resolvePluginPublisherSlug,
@@ -158,48 +154,38 @@ function VersionHistoryChangelogRow({
   version,
   recommendedVersion,
   catalogLocale,
-  changelogBasePath,
-  initialChangelogs,
-  repositoryUrl,
+  renderedDocEndpoint,
+  generationId,
+  pluginId,
+  initialChangelogsHtml,
   releaseUrl,
-  sourceRevision,
   colSpan,
   copy,
 }: {
   version: string;
   recommendedVersion: string;
   catalogLocale: string;
-  changelogBasePath?: string;
-  initialChangelogs: Record<string, string>;
-  repositoryUrl?: string;
+  renderedDocEndpoint?: string;
+  generationId?: string;
+  pluginId: string;
+  initialChangelogsHtml: Record<string, string>;
   releaseUrl?: string;
-  sourceRevision?: string;
   colSpan: number;
   copy: LanguageCopy;
 }) {
-  const { status, changelogs, retry } = useVersionedChangelog({
+  const historyIdPrefix = `history-changelog-${version.replace(/[^A-Za-z0-9_-]/g, "-")}-`;
+  const { status, changelogsHtml, retry } = useVersionedChangelog({
     selectedVersion: version,
     recommendedVersion,
     catalogLocale,
-    changelogBasePath,
-    initialChangelogs,
+    renderedDocEndpoint,
+    generationId,
+    pluginId,
+    idPrefix: historyIdPrefix,
+    initialChangelogsHtml,
     enabled: true,
   });
-  const { content } = selectLocalizedReadme(changelogs, catalogLocale);
-  const gitRef = useMemo(
-    () => deriveGitRefFromReleaseUrl(repositoryUrl, releaseUrl, sourceRevision),
-    [repositoryUrl, releaseUrl, sourceRevision],
-  );
-  const html = useMemo(
-    () =>
-      content
-        ? renderSafeReadmeMarkdown(content, repositoryUrl, {
-            gitRef,
-            idPrefix: `history-changelog-${version.replace(/[^A-Za-z0-9_-]/g, "-")}-`,
-          })
-        : "",
-    [content, repositoryUrl, gitRef, version],
-  );
+  const { content: html } = selectLocalizedReadme(changelogsHtml, catalogLocale);
   const safeReleaseUrl = resolveSafeReleaseUrl(releaseUrl);
 
   return (
@@ -522,11 +508,12 @@ function RelatedPluginsWithSearchParams({
 export function PluginDetailView({
   plugin,
   canonicalPath,
-  readmes = {},
-  changelogs = {},
+  readmesHtml = {},
+  changelogsHtml = {},
+  recommendedChangelogsHtml = {},
+  generationId,
+  renderedDocEndpoint = `${BASE_PATH}/api/rendered-doc`,
   frameworkChannels = {},
-  readmeBasePath,
-  changelogBasePath,
   dependencyPlugins = {},
   verifiedOwnerLogin = null,
   initialMetric,
@@ -535,11 +522,12 @@ export function PluginDetailView({
 }: {
   plugin: PluginEntry;
   canonicalPath?: string;
-  readmes?: Record<string, string>;
-  changelogs?: Record<string, string>;
+  readmesHtml?: Record<string, string>;
+  changelogsHtml?: Record<string, string>;
+  recommendedChangelogsHtml?: Record<string, string>;
+  generationId?: string;
+  renderedDocEndpoint?: string;
   frameworkChannels?: FrameworkChannelHeads;
-  readmeBasePath?: string;
-  changelogBasePath?: string;
   dependencyPlugins?: Record<string, DependencyPluginTarget>;
   verifiedOwnerLogin?: string | null;
   initialMetric?: PluginMetricCounts;
@@ -811,76 +799,39 @@ export function PluginDetailView({
 
   const {
     status: readmeStatus,
-    readmes: activeReadmes,
+    readmesHtml: activeReadmesHtml,
     retry: retryReadme,
   } = useVersionedReadme({
     selectedVersion,
     recommendedVersion: plugin.recommendedVersion,
     catalogLocale,
-    readmeBasePath,
-    initialReadmes: readmes,
+    renderedDocEndpoint,
+    generationId,
+    pluginId: plugin.id,
+    initialReadmesHtml: readmesHtml,
   });
-  const { content: readmeContent } = selectLocalizedReadme(activeReadmes, catalogLocale);
-  const readmeGitRef = useMemo(
-    () =>
-      deriveGitRefFromReleaseUrl(
-        plugin.repository,
-        activeRelease?.releaseUrl,
-        activeRelease?.sourceRevision,
-      ),
-    [plugin.repository, activeRelease?.releaseUrl, activeRelease?.sourceRevision],
-  );
-  const readmeHtml = useMemo(
-    () =>
-      readmeContent
-        ? renderSafeReadmeMarkdown(readmeContent, plugin.repository, { gitRef: readmeGitRef })
-        : "",
-    [readmeContent, plugin.repository, readmeGitRef],
-  );
+  const { content: readmeHtml } = selectLocalizedReadme(activeReadmesHtml, catalogLocale);
   const {
     status: changelogStatus,
-    changelogs: activeChangelogs,
+    changelogsHtml: activeChangelogsHtml,
     retry: retryChangelog,
   } = useVersionedChangelog({
     selectedVersion,
     recommendedVersion: plugin.recommendedVersion,
     catalogLocale,
-    changelogBasePath,
-    initialChangelogs: changelogs,
+    renderedDocEndpoint,
+    generationId,
+    pluginId: plugin.id,
+    idPrefix: "changelog-",
+    initialChangelogsHtml: changelogsHtml,
   });
-  const { content: activeChangelogContent } = selectLocalizedReadme(
-    activeChangelogs,
+  const { content: activeChangelogHtml } = selectLocalizedReadme(
+    activeChangelogsHtml,
     catalogLocale,
   );
-  const activeChangelogHtml = useMemo(
-    () =>
-      activeChangelogContent
-        ? renderSafeReadmeMarkdown(activeChangelogContent, plugin.repository, {
-            gitRef: readmeGitRef,
-            idPrefix: "changelog-",
-          })
-        : "",
-    [activeChangelogContent, plugin.repository, readmeGitRef],
-  );
-  const { content: recommendedChangelogContent } = selectLocalizedReadme(changelogs, catalogLocale);
-  const recommendedGitRef = useMemo(
-    () =>
-      deriveGitRefFromReleaseUrl(
-        plugin.repository,
-        recommendedRelease?.releaseUrl,
-        recommendedRelease?.sourceRevision,
-      ),
-    [plugin.repository, recommendedRelease?.releaseUrl, recommendedRelease?.sourceRevision],
-  );
-  const recommendedChangelogHtml = useMemo(
-    () =>
-      recommendedChangelogContent
-        ? renderSafeReadmeMarkdown(recommendedChangelogContent, plugin.repository, {
-            gitRef: recommendedGitRef,
-            idPrefix: "changelog-recommended-",
-          })
-        : "",
-    [recommendedChangelogContent, plugin.repository, recommendedGitRef],
+  const { content: recommendedChangelogHtml } = selectLocalizedReadme(
+    recommendedChangelogsHtml,
+    catalogLocale,
   );
   const activeReleaseUrl = resolveSafeReleaseUrl(activeRelease?.releaseUrl);
   const recommendedReleaseUrl = resolveSafeReleaseUrl(recommendedRelease?.releaseUrl);
@@ -2071,11 +2022,11 @@ export function PluginDetailView({
                               version={release.version}
                               recommendedVersion={plugin.recommendedVersion}
                               catalogLocale={catalogLocale}
-                              changelogBasePath={changelogBasePath}
-                              initialChangelogs={changelogs}
-                              repositoryUrl={plugin.repository}
+                              renderedDocEndpoint={renderedDocEndpoint}
+                              generationId={generationId}
+                              pluginId={plugin.id}
+                              initialChangelogsHtml={recommendedChangelogsHtml}
                               releaseUrl={release.releaseUrl}
-                              sourceRevision={release.sourceRevision}
                               colSpan={7}
                               copy={copy}
                             />

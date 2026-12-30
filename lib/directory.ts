@@ -11,6 +11,11 @@ import {
   loadBundledOwnershipClaims,
 } from "./catalog-v2/storage-files.mjs";
 import {
+  buildCompactPermissionSummary,
+  type DirectoryPermissionSummary,
+  type SystemPermissionNamespace,
+} from "./permissions/taxonomy.mjs";
+import {
   CATALOG_LOCALES,
   DIRECTORY_PAGE_SIZE,
   DIRECTORY_SORT_OPTIONS,
@@ -481,8 +486,19 @@ export type DirectoryListingEntry = Pick<
   publisherSlug?: string;
   verifiedOwnerLogin?: string;
   compatibility?: PluginHostCompatibility[];
+  permissionSummary?: DirectoryPermissionSummary;
   cover?: PluginMediaItem | null;
 };
+
+function resolveRecommendedReleasePermissions(
+  plugin: Pick<PluginEntry, "releases" | "permissions">,
+): readonly PluginPermissionEntry[] {
+  const activeReleases = Array.isArray(plugin.releases)
+    ? plugin.releases.filter((release) => release.status === "active")
+    : [];
+  const recommended = selectRecommendedRelease(activeReleases);
+  return recommended?.permissions ?? plugin.permissions ?? [];
+}
 
 function collectListingCompatibility(plugin: PluginEntry): PluginHostCompatibility[] {
   const seen = new Set<string>();
@@ -548,6 +564,7 @@ function mapDirectoryListingEntry(
     requiresCubism: plugin.requiresCubism,
     cubismVersions: plugin.cubismVersions,
     compatibility: collectListingCompatibility(plugin),
+    permissionSummary: buildCompactPermissionSummary(resolveRecommendedReleasePermissions(plugin)),
     recommendedVersion: plugin.recommendedVersion,
     recommendedChannel: plugin.recommendedChannel,
     recommendedDownloadUrl: plugin.recommendedDownloadUrl,
@@ -618,6 +635,7 @@ export async function getLiveDirectoryListingPlugins(
 }
 
 export { OFFICIAL_PUBLISHER_SLUG, buildPublisherProfilePath, resolvePluginPublisherSlug };
+export type { DirectoryPermissionSummary, SystemPermissionNamespace };
 
 const OFFICIAL_PUBLISHER_DISPLAY_NAME = "Turboism";
 const OFFICIAL_PUBLISHER_GITHUB_URL = "https://github.com/turboism";

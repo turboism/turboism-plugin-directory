@@ -1,10 +1,15 @@
 import type { PluginMediaItem, PluginMediaManifest } from "./media/media-manifest.d.mts";
+import type {
+  DirectoryPermissionSummary,
+  SystemPermissionNamespace,
+} from "./permissions/taxonomy.d.mts";
 
 export type { PluginMediaItem, PluginMediaManifest };
 
 export type PluginTrust = "official" | "reviewed-third-party";
 export type PluginChannel = "stable" | "preview";
 export type PluginRuntime = "java" | "python";
+export type PermissionAccessFilter = "editor-only" | "system";
 export type VerificationState = "verified" | "pending-current-version" | "withdrawn";
 export type CatalogLocale = "en" | "zh-Hans" | "zh-Hant" | "ja" | "ko";
 export type DirectorySortOption =
@@ -20,6 +25,7 @@ export type DirectorySortOption =
   | "rating-asc";
 
 export const CATALOG_LOCALES: readonly CatalogLocale[];
+export const PERMISSION_ACCESS_FILTERS: readonly PermissionAccessFilter[];
 export const DIRECTORY_PAGE_SIZE: number;
 export const DIRECTORY_SORT_OPTIONS: readonly DirectorySortOption[];
 
@@ -49,6 +55,9 @@ export interface FilterPluginsOptions {
   turboismApi?: string | null;
   likedOnly?: boolean;
   likedIds?: ReadonlySet<string> | readonly string[] | Iterable<string> | null;
+  permissionAccess?: PermissionAccessFilter | string | null;
+  permissionNamespaces?:
+    SystemPermissionNamespace | string | readonly (SystemPermissionNamespace | string)[] | null;
 }
 
 export interface SortPluginsOptions {
@@ -260,6 +269,12 @@ export function collectCubismMinorCounts(
 export function normalizeDirectorySort(sortBy?: string | null): DirectorySortOption;
 export function normalizeDirectoryPage(rawPage?: string | number | null): number;
 export function normalizeTurboismApiParam(rawVersion?: string | null): string | null;
+export function normalizePermissionAccessParam(
+  rawAccess?: string | null,
+): PermissionAccessFilter | null;
+export function normalizePermissionNamespaceParams(
+  rawNamespaces?: string | readonly string[] | null,
+): SystemPermissionNamespace[];
 export function paginateDirectoryItems<T>(
   entries: readonly T[],
   requestedPage?: string | number | null,
@@ -340,6 +355,8 @@ export function filterPlugins<
       "status" | "turboismApi" | "requiresCubism" | "cubismVersions"
     >[];
     compatibility?: readonly PluginHostCompatibility[];
+    permissionSummary?: DirectoryPermissionSummary;
+    permissions?: readonly Pick<PluginPermissionEntry, "id">[];
   },
 >(
   entries: readonly T[],

@@ -9,8 +9,8 @@ import {
   buildPublisherProfilePath,
   computePublisherMetrics,
   filterPlugins,
-  getDirectoryListingPlugins,
   getDirectoryPublishers,
+  getLiveDirectoryListingPlugins,
   getLivePublisherProfile,
   resolvePluginPublisherSlug,
 } from "../lib/directory.ts";
@@ -235,7 +235,7 @@ test("computePublisherMetrics handles empty/zero metrics safely", () => {
 });
 
 test("bundled directory exposes publisherSlug/verifiedOwnerLogin, live lookup is case-insensitive, and sitemap includes active publishers", async () => {
-  const listings = getDirectoryListingPlugins();
+  const listings = await getLiveDirectoryListingPlugins();
   assert.ok(listings.length > 0);
 
   const officialListing = listings.find((p) => p.trust === "official");
@@ -275,8 +275,8 @@ test("bundled directory exposes publisherSlug/verifiedOwnerLogin, live lookup is
   );
 });
 
-test("filterPlugins supports legacy ?author= display names as well as canonical publisher slugs", () => {
-  const listings = getDirectoryListingPlugins();
+test("filterPlugins supports legacy ?author= display names as well as canonical publisher slugs", async () => {
+  const listings = await getLiveDirectoryListingPlugins();
 
   const byDisplayName = filterPlugins(listings, "", null, null, "en", "HoshimiMuyu（星见Muyu）");
   const byOwnerSlug = filterPlugins(listings, "", null, null, "en", "murasamesamauwu");

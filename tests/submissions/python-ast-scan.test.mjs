@@ -993,7 +993,7 @@ test("Python AST scanner detects pure-ASCII namespace reflection (vars, globals,
     );
   }
 
-  // Benign Python idioms (type checks, object inheritance, dir(), local dict named vars) must not false-positive
+  // Benign Python idioms (type checks, object inheritance, dir()) must not false-positive
   const benignSource = [
     "class Widget(object):",
     "    def __init__(self, value):",
@@ -1001,8 +1001,8 @@ test("Python AST scanner detects pure-ASCII namespace reflection (vars, globals,
     "def inspect_widget(x):",
     "    if type(x) is int:",
     "        return x + 1",
-    '    vars = {"key": "value"}',
-    '    return len(dir(x)) + len(vars["key"])',
+    '    values = {"key": "value"}',
+    '    return len(dir(x)) + len(values["key"])',
   ].join("\n");
   const benignReport = scanPythonZip(makePythonZipWithSource(benignSource, []), []);
   assert.equal(benignReport.riskLevel, "low");
@@ -1141,6 +1141,26 @@ test("python-ast-rules.json stays consistent with python-ast-scan.mjs and capabi
   assert.match(scannerSource, /const MAX_AST_DEPTH = PYTHON_AST_QUOTAS\.maxAstDepth;/);
   assert.ok(pythonAstRules.rules.osProcessAttrs.includes("startfile"));
   assert.deepEqual(pythonAstRules.rules.namespaceReflectionBuiltins, ["vars", "globals", "locals"]);
+  assert.deepEqual(pythonAstRules.rules.partialSensitiveModules, [
+    "os",
+    "posix",
+    "nt",
+    "io",
+    "_io",
+    "shutil",
+    "tempfile",
+    "asyncio",
+    "sys",
+    "operator",
+    "pathlib",
+  ]);
+  assert.deepEqual(pythonAstRules.rules.asyncioNetworkAttrs, [
+    "start_server",
+    "open_connection",
+    "create_connection",
+  ]);
+  assert.deepEqual(pythonAstRules.rules.sysDynamicAttrs, ["modules"]);
+  assert.deepEqual(pythonAstRules.rules.operatorDynamicAttrs, ["attrgetter"]);
   assert.deepEqual(pythonAstRules.rules.allowedPep263Encodings, [
     "utf-8",
     "utf8",
@@ -1744,4 +1764,241 @@ test("Python AST scanner closes all 7 open and pathlib.Path expression-wrapping 
     ),
     `Expected fail-closed depth error for deeply nested open, got ${JSON.stringify(deepResult.findings)}`,
   );
+});
+
+test("Python AST scanner closes all 9 unknown-receiver partial-sensitive module and vars bare-reference bypasses without false positives", () => {
+  const bypassCases = [
+    {
+      name: "asyncio.create_subprocess_shell via loop receiver",
+      source: 'import asyncio\nfor m in [asyncio]:\n    m.create_subprocess_shell("id")\n',
+      category: CAPABILITY_CATEGORIES.PROCESS_EXECUTION,
+      expectedSymbol: "*.create_subprocess_shell",
+      requiredPermissions: [PERMISSION_PROCESS_RUN],
+    },
+    {
+      name: "asyncio.create_subprocess_exec via loop receiver",
+      source: 'import asyncio\nfor m in [asyncio]:\n    m.create_subprocess_exec("id")\n',
+      category: CAPABILITY_CATEGORIES.PROCESS_EXECUTION,
+      expectedSymbol: "*.create_subprocess_exec",
+      requiredPermissions: [PERMISSION_PROCESS_RUN],
+    },
+    {
+      name: "asyncio.open_connection via loop receiver",
+      source: 'import asyncio\nfor m in [asyncio]:\n    m.open_connection("example.com", 443)\n',
+      category: CAPABILITY_CATEGORIES.NETWORK_IO,
+      expectedSymbol: "*.open_connection",
+      requiredPermissions: [PERMISSION_NETWORK_FETCH],
+    },
+    {
+      name: "asyncio.start_server via loop receiver",
+      source: 'import asyncio\nfor m in [asyncio]:\n    m.start_server(None, "127.0.0.1", 8080)\n',
+      category: CAPABILITY_CATEGORIES.NETWORK_IO,
+      expectedSymbol: "*.start_server",
+      requiredPermissions: [PERMISSION_NETWORK_FETCH],
+    },
+    {
+      name: "asyncio.create_connection via loop receiver",
+      source:
+        'import asyncio\nfor m in [asyncio]:\n    m.create_connection(None, "example.com", 80)\n',
+      category: CAPABILITY_CATEGORIES.NETWORK_IO,
+      expectedSymbol: "*.create_connection",
+      requiredPermissions: [PERMISSION_NETWORK_FETCH],
+    },
+    {
+      name: 'sys.modules["os"].system via loop receiver',
+      source: 'import sys\nfor m in [sys]:\n    m.modules["os"].system("id")\n',
+      category: CAPABILITY_CATEGORIES.DYNAMIC_LOADING_OR_REFLECTION,
+      expectedSymbol: "*.modules",
+      requiredPermissions: [PERMISSION_HOST_UNSAFE],
+    },
+    {
+      name: "sys.modules non-call attribute access via loop receiver",
+      source: "import sys\nfor m in [sys]:\n    x = m.modules\n",
+      category: CAPABILITY_CATEGORIES.DYNAMIC_LOADING_OR_REFLECTION,
+      expectedSymbol: "*.modules",
+      requiredPermissions: [PERMISSION_HOST_UNSAFE],
+    },
+    {
+      name: 'sys.modules["os"] non-call subscript access via loop receiver',
+      source: 'import sys\nfor m in [sys]:\n    x = m.modules["os"]\n',
+      category: CAPABILITY_CATEGORIES.DYNAMIC_LOADING_OR_REFLECTION,
+      expectedSymbol: "*.modules",
+      requiredPermissions: [PERMISSION_HOST_UNSAFE],
+    },
+    {
+      name: "io.open write via loop receiver",
+      source: 'import io\nfor m in [io]:\n    m.open("x", "w")\n',
+      category: CAPABILITY_CATEGORIES.FILESYSTEM_IO,
+      expectedSymbol: "*.open",
+      requiredPermissions: [PERMISSION_FILE_WRITE],
+      insufficientPermissions: [PERMISSION_FILE_READ],
+    },
+    {
+      name: "_io.open read via loop receiver",
+      source: 'import _io\nfor m in [_io]:\n    m.open("x", "r")\n',
+      category: CAPABILITY_CATEGORIES.FILESYSTEM_IO,
+      expectedSymbol: "*.open",
+      requiredPermissions: [PERMISSION_FILE_READ],
+      insufficientPermissions: [PERMISSION_FILE_WRITE],
+    },
+    {
+      name: "io.open non-call attribute reference via loop receiver",
+      source: "import io\nfor m in [io]:\n    fn = m.open\n",
+      category: CAPABILITY_CATEGORIES.FILESYSTEM_IO,
+      expectedSymbol: "*.open",
+      requiredPermissions: [PERMISSION_FILE_READ, PERMISSION_FILE_WRITE],
+      insufficientPermissions: [PERMISSION_FILE_READ],
+    },
+    {
+      name: "shutil.rmtree via loop receiver",
+      source: 'import shutil\nfor m in [shutil]:\n    m.rmtree("/tmp/x")\n',
+      category: CAPABILITY_CATEGORIES.FILESYSTEM_IO,
+      expectedSymbol: "*.rmtree",
+      requiredPermissions: [PERMISSION_FILE_WRITE],
+    },
+    {
+      name: "shutil.rmtree assigned to variable via loop receiver",
+      source: 'import shutil\nfor m in [shutil]:\n    fn = m.rmtree\n    fn("/tmp/x")\n',
+      category: CAPABILITY_CATEGORIES.FILESYSTEM_IO,
+      expectedSymbol: "*.rmtree",
+      requiredPermissions: [PERMISSION_FILE_WRITE],
+    },
+    {
+      name: "tempfile.NamedTemporaryFile via loop receiver",
+      source: "import tempfile\nfor m in [tempfile]:\n    m.NamedTemporaryFile()\n",
+      category: CAPABILITY_CATEGORIES.FILESYSTEM_IO,
+      expectedSymbol: "*.NamedTemporaryFile",
+      requiredPermissions: [PERMISSION_FILE_WRITE],
+    },
+    {
+      name: "operator.attrgetter via loop receiver",
+      source: 'import operator\nfor m in [operator]:\n    m.attrgetter("system")\n',
+      category: CAPABILITY_CATEGORIES.DYNAMIC_LOADING_OR_REFLECTION,
+      expectedSymbol: "*.attrgetter",
+      requiredPermissions: [PERMISSION_HOST_UNSAFE],
+    },
+    {
+      name: 'pathlib.Path.open("w") via loop receiver',
+      source: 'from pathlib import Path\nfor p in [Path("a")]:\n    p.open("w")\n',
+      category: CAPABILITY_CATEGORIES.FILESYSTEM_IO,
+      expectedSymbol: "*.open",
+      requiredPermissions: [PERMISSION_FILE_WRITE],
+      insufficientPermissions: [PERMISSION_FILE_READ],
+    },
+    {
+      name: 'pathlib.Path.open("r") via loop receiver',
+      source: 'from pathlib import Path\nfor p in [Path("a")]:\n    p.open("r")\n',
+      category: CAPABILITY_CATEGORIES.FILESYSTEM_IO,
+      expectedSymbol: "*.open",
+      requiredPermissions: [PERMISSION_FILE_READ],
+      insufficientPermissions: [PERMISSION_FILE_WRITE],
+    },
+    {
+      name: "pathlib.Path.open non-call reference via loop receiver",
+      source: 'from pathlib import Path\nfor p in [Path("a")]:\n    fn = p.open\n',
+      category: CAPABILITY_CATEGORIES.FILESYSTEM_IO,
+      expectedSymbol: "*.open",
+      requiredPermissions: [PERMISSION_FILE_READ, PERMISSION_FILE_WRITE],
+      insufficientPermissions: [PERMISSION_FILE_READ],
+    },
+    {
+      name: "pathlib.Path.iterdir via loop receiver",
+      source: 'from pathlib import Path\nfor p in [Path(".")]:\n    p.iterdir()\n',
+      category: CAPABILITY_CATEGORIES.FILESYSTEM_IO,
+      expectedSymbol: "*.iterdir",
+      requiredPermissions: [PERMISSION_FILE_READ],
+    },
+    {
+      name: "pathlib.Path.glob via loop receiver",
+      source: 'from pathlib import Path\nfor p in [Path(".")]:\n    p.glob("*")\n',
+      category: CAPABILITY_CATEGORIES.FILESYSTEM_IO,
+      expectedSymbol: "*.glob",
+      requiredPermissions: [PERMISSION_FILE_READ],
+    },
+    {
+      name: "pathlib.Path.rglob via loop receiver",
+      source: 'from pathlib import Path\nfor p in [Path(".")]:\n    p.rglob("*")\n',
+      category: CAPABILITY_CATEGORIES.FILESYSTEM_IO,
+      expectedSymbol: "*.rglob",
+      requiredPermissions: [PERMISSION_FILE_READ],
+    },
+    {
+      name: "[vars][0]() container subscript call",
+      source: "[vars][0]()\n",
+      category: CAPABILITY_CATEGORIES.DYNAMIC_LOADING_OR_REFLECTION,
+      expectedSymbol: "token vars",
+      requiredPermissions: [PERMISSION_HOST_UNSAFE],
+    },
+    {
+      name: "(vars,)[0]() tuple subscript call",
+      source: "(vars,)[0]()\n",
+      category: CAPABILITY_CATEGORIES.DYNAMIC_LOADING_OR_REFLECTION,
+      expectedSymbol: "token vars",
+      requiredPermissions: [PERMISSION_HOST_UNSAFE],
+    },
+    {
+      name: 'd = {"f": vars} dict value reference',
+      source: 'd = {"f": vars}\n',
+      category: CAPABILITY_CATEGORIES.DYNAMIC_LOADING_OR_REFLECTION,
+      expectedSymbol: "token vars",
+      requiredPermissions: [PERMISSION_HOST_UNSAFE],
+    },
+  ];
+
+  for (const tc of bypassCases) {
+    const undeclared = scanPythonZip(makePythonZipWithSource(tc.source, []), []);
+    assert.ok(
+      undeclared.undeclaredCapabilities.includes(tc.category),
+      `Expected undeclared ${tc.category} for ${tc.name}, got ${JSON.stringify(undeclared.undeclaredCapabilities)}`,
+    );
+    assert.ok(
+      undeclared.findings.some(
+        (f) =>
+          f.category === tc.category &&
+          f.symbol === tc.expectedSymbol &&
+          f.declaredPermissionMatched === false,
+      ),
+      `Expected (${tc.category}, ${tc.expectedSymbol}) for ${tc.name}, got ${JSON.stringify(undeclared.findings)}`,
+    );
+    assert.equal(
+      evaluateAutoMergeEligibility({ bytecodeAudit: undeclared }).eligible,
+      false,
+      `Expected auto-merge blocked for ${tc.name}`,
+    );
+
+    if (tc.insufficientPermissions) {
+      const insufficient = scanPythonSource(tc.source, "main.py", tc.insufficientPermissions);
+      assert.ok(
+        insufficient.findings.some(
+          (f) => f.symbol === tc.expectedSymbol && f.declaredPermissionMatched === false,
+        ),
+        `Expected ${tc.insufficientPermissions.join(", ")} to be insufficient for ${tc.name}`,
+      );
+    }
+
+    const declared = scanPythonZip(
+      makePythonZipWithSource(tc.source, tc.requiredPermissions),
+      tc.requiredPermissions,
+    );
+    assert.deepEqual(
+      declared.undeclaredCapabilities,
+      [],
+      `Expected ${tc.requiredPermissions.join(", ")} to satisfy ${tc.name}, got ${JSON.stringify(declared.findings)}`,
+    );
+  }
+
+  // Without importing io, pathlib, sys, shutil, or os, normal business methods must not trigger false positives.
+  const benignSource = [
+    "def on_enable(obj):",
+    "    a = obj.open()",
+    "    b = obj.copy()",
+    "    c = obj.modules",
+    '    d = "hello".replace("h", "j")',
+    "    return (a, b, c, d)",
+  ].join("\n");
+  const benignReport = scanPythonZip(makePythonZipWithSource(benignSource, []), []);
+  assert.equal(benignReport.riskLevel, RISK_LEVELS.LOW);
+  assert.deepEqual(benignReport.findings, []);
+  assert.deepEqual(benignReport.undeclaredCapabilities, []);
+  assert.equal(evaluateAutoMergeEligibility({ bytecodeAudit: benignReport }).eligible, true);
 });

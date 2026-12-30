@@ -2,10 +2,11 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  buildRenderedDocUrl,
   buildVersionedDocCacheKey,
   docLocaleOf,
   loadVersionedDoc,
-  type DocLocale,
+  type VersionedDocKind,
 } from "@/lib/versioned-doc-loader.mjs";
 
 export type VersionedDocStatus = "idle" | "loading" | "ready" | "not_found" | "error";
@@ -14,8 +15,11 @@ export interface UseVersionedDocOptions {
   selectedVersion: string;
   recommendedVersion: string;
   catalogLocale: string;
-  basePath?: string;
-  localeFiles: Record<DocLocale, string>;
+  renderedDocEndpoint?: string;
+  kind: VersionedDocKind;
+  generationId?: string;
+  pluginId: string;
+  idPrefix?: string;
   initialDocs: Record<string, string>;
   enabled?: boolean;
   trackNotFound?: boolean;
@@ -29,8 +33,8 @@ export interface UseVersionedDocResult {
 }
 
 /**
- * Shared client state-machine hook for localized versioned plugin documents
- * (README and CHANGELOG) with:
+ * Shared client state-machine hook for localized server-sanitized HTML of
+ * versioned plugin documents (README and CHANGELOG) with:
  * - AbortController cancellation + monotonic sequence guard against stale races
  * - Per-version, per-locale in-memory cache (Map) with English fallback reuse
  * - Automatic re-fetch when catalogLocale changes
@@ -42,8 +46,11 @@ export function useVersionedDoc({
   selectedVersion,
   recommendedVersion,
   catalogLocale,
-  basePath,
-  localeFiles,
+  renderedDocEndpoint,
+  kind,
+  generationId,
+  pluginId,
+  idPrefix,
   initialDocs,
   enabled = true,
   trackNotFound = false,
@@ -59,11 +66,15 @@ export function useVersionedDoc({
 
   const isRecommended = selectedVersion === recommendedVersion;
   const targetLocale = docLocaleOf(catalogLocale);
-  const cacheKey = basePath
-    ? buildVersionedDocCacheKey(basePath, selectedVersion, targetLocale)
+  const canFetch = Boolean(renderedDocEndpoint && generationId && pluginId);
+  const cacheScope = canFetch
+    ? `${renderedDocEndpoint}::${kind}::${generationId}::${pluginId}::${idPrefix ?? ""}`
     : "";
-  const englishCacheKey = basePath
-    ? buildVersionedDocCacheKey(basePath, selectedVersion, "en")
+  const cacheKey = cacheScope
+    ? buildVersionedDocCacheKey(cacheScope, selectedVersion, targetLocale)
+    : "";
+  const englishCacheKey = cacheScope
+    ? buildVersionedDocCacheKey(cacheScope, selectedVersion, "en")
     : "";
   const requestKey = `${cacheKey}::${retryNonce}`;
 
@@ -72,7 +83,14 @@ export function useVersionedDoc({
   const isCached = cachedDocs !== undefined;
 
   useEffect(() => {
-    if (!enabled || isRecommended || !basePath || isCached) {
+    if (
+      !enabled ||
+      isRecommended ||
+      !canFetch ||
+      !renderedDocEndpoint ||
+      !generationId ||
+      isCached
+    ) {
       return;
     }
 
@@ -80,10 +98,19 @@ export function useVersionedDoc({
     const controller = new AbortController();
 
     void loadVersionedDoc({
-      basePath,
       version: selectedVersion,
       locale: targetLocale,
-      localeFiles,
+      buildUrl: (candidateLocale) =>
+        buildRenderedDocUrl({
+          endpoint: renderedDocEndpoint,
+          kind,
+          generationId,
+          pluginId,
+          version: selectedVersion,
+          locale: candidateLocale,
+          idPrefix,
+        }),
+      responseFormat: "rendered-json",
       signal: controller.signal,
       cachedEnglish,
     }).then((result) => {
@@ -115,8 +142,12 @@ export function useVersionedDoc({
   }, [
     enabled,
     isRecommended,
-    basePath,
-    localeFiles,
+    canFetch,
+    renderedDocEndpoint,
+    kind,
+    generationId,
+    pluginId,
+    idPrefix,
     isCached,
     selectedVersion,
     targetLocale,
@@ -133,7 +164,7 @@ export function useVersionedDoc({
     setRetryNonce((nonce) => nonce + 1);
   }, []);
 
-  if (!enabled || isRecommended || !basePath) {
+  if (!enabled || isRecommended || !canFetch) {
     return {
       status: "idle",
       docs: isRecommended || fallbackInitialWhenIdle ? initialDocs : {},

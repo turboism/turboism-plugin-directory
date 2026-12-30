@@ -622,14 +622,22 @@ test("directory-browser.tsx enforces 24px filter/card targets, >=4.5:1 popover c
   assert.match(browser, /filterTriggerRef\.current\?\.focus\(\)/);
 });
 
-test("PluginCard author row keeps outer <p> free of truncate clipping and truncates inner text nodes", () => {
+test("PluginCard author row keeps outer <p> free of truncate clipping, truncates inner text nodes, and suppresses self-links on current publisher profile", () => {
   const browser = read("components/directory-browser.tsx");
 
-  const authorBlockMatch = browser.match(
-    /const publisherHref = publisherSlug \? buildPublisherProfilePath\(publisherSlug\) : null;[\s\S]*?<\/p>/,
-  );
+  const authorBlockMatch = browser.match(/const isCurrentPublisherProfile =[\s\S]*?<\/p>/);
   assert.ok(authorBlockMatch, "Expected PluginCard author row block in directory-browser.tsx");
   const authorBlock = authorBlockMatch[0];
+
+  // Self-link suppression compares publisherSlug and currentPublisherSlug case-insensitively
+  assert.match(
+    authorBlock,
+    /publisherSlug!\.toLowerCase\(\)\s*===\s*currentPublisherSlug!\.toLowerCase\(\)/,
+  );
+  assert.match(
+    authorBlock,
+    /const publisherHref =\s*publisherSlug && !isCurrentPublisherProfile\s*\?\s*buildPublisherProfilePath\(publisherSlug\)\s*:\s*null;/,
+  );
 
   // Outer <p> must use non-clipping flex layout instead of truncate (overflow: hidden)
   const pTagMatch = authorBlock.match(/<p className="([^"]+)">/);

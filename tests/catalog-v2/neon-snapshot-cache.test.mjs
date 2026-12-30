@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import {
   mkdtempSync,
   readFileSync,
@@ -1530,6 +1531,112 @@ test("updateNeonPluginVisibility and updateNeonPluginMetadata bypass warm TTL to
     clock.restore();
     neonConfig.fetchFunction = prevFetch;
     resetNeonSnapshotCacheForTest();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("Neon snapshot load and commitCache attach precomputed metadata and SSR reuses sigSha256", async () => {
+  resetNeonSnapshotCacheForTest();
+  resetLiveDirectorySnapshotCacheForTest();
+  const dir = mkdtempSync(path.join(tmpdir(), "neon-meta-test-"));
+  const prevFetch = neonConfig.fetchFunction;
+  const clock = createMockClock();
+  try {
+    const provisioned = deployPair(dir, {
+      catalog: makeTestCatalog(1, "active"),
+      keyId: "turboism-official-v1",
+      purpose: "production",
+      generationId: "00000001",
+    });
+    const trustedKeysFile = path.join(dir, "trusted-keys.json");
+    const ownershipFile = path.join(dir, "ownership.json");
+    writeOwnership(ownershipFile);
+
+    const state = {
+      visibility: new Map([
+        [
+          "com.acme.cache-test",
+          {
+            plugin_id: "com.acme.cache-test",
+            slug: "cache-test",
+            owner_github_id: 5001,
+            owner_login: "acme-dev",
+            repo_id: 9001,
+            repository: "acme-dev/cache-test",
+            claimed_at: "2026-12-20T00:00:00Z",
+            hidden: false,
+          },
+        ],
+      ]),
+      snapshot: {
+        generation_id: "00000001",
+        catalog_version: 1,
+        catalog_json: provisioned.catalogBytes.toString("utf8"),
+        signature_json: provisioned.sigBytes.toString("utf8"),
+        updated_at: "2026-12-22 09:00:00.123456+00",
+      },
+    };
+    const harness = createNeonFetchHarness(state);
+    neonConfig.fetchFunction = harness.fetchFn;
+
+    const env = {
+      DATABASE_URL: uniqueDatabaseUrl("precomputed-meta"),
+      PLUGIN_CATALOG_ED25519_PRIVATE_KEY_PEM: provisioned.keys.privateKey,
+    };
+    const options = { env, dir, trustedKeysFile, ownershipFile };
+
+    // 1. Fresh Neon load attaches precomputed metadata.
+    const loaded = await loadNeonSignedCatalog(options);
+    assert.ok(loaded);
+    const expectedCatSha1 = createHash("sha256").update(loaded.catalogBytes).digest("hex");
+    const expectedSigSha1 = createHash("sha256").update(loaded.sigBytes).digest("hex");
+    assert.equal(loaded.catalogSha256, expectedCatSha1);
+    assert.equal(loaded.catalogEtag, `"${expectedCatSha1}"`);
+    assert.equal(loaded.sigSha256, expectedSigSha1);
+    assert.equal(loaded.sigEtag, `"${expectedSigSha1}"`);
+    assert.equal(loaded.envelopeValidated, true);
+
+    // 2. SSR hot path reuses sigSha256 to hit liveSnapshotCache without touching sigBytes.
+    const ssrSnap1 = await loadLiveDirectorySnapshot(options);
+    const ssrSnap2 = await loadLiveDirectorySnapshot(options);
+    assert.strictEqual(ssrSnap2, ssrSnap1);
+    assert.equal(ssrSnap1.catalogVersion, 1);
+
+    // 3. Mutation commitCache also attaches precomputed metadata and updates SSR + HTTP immediately.
+    const visRes = await updateNeonPluginVisibility({
+      pluginId: "com.acme.cache-test",
+      hidden: true,
+      ownerGithubId: 5001,
+      ...options,
+    });
+    assert.equal(visRes.catalogVersion, 2);
+
+    const committed = await loadNeonSignedCatalog(options);
+    assert.ok(committed);
+    assert.equal(committed.catalogVersion, 2);
+    const expectedCatSha2 = createHash("sha256").update(committed.catalogBytes).digest("hex");
+    const expectedSigSha2 = createHash("sha256").update(committed.sigBytes).digest("hex");
+    assert.equal(committed.catalogSha256, expectedCatSha2);
+    assert.equal(committed.catalogEtag, `"${expectedCatSha2}"`);
+    assert.equal(committed.sigSha256, expectedSigSha2);
+    assert.equal(committed.sigEtag, `"${expectedSigSha2}"`);
+    assert.equal(committed.envelopeValidated, true);
+
+    const ssrSnap3 = await loadLiveDirectorySnapshot(options);
+    assert.notStrictEqual(ssrSnap3, ssrSnap1);
+    assert.equal(ssrSnap3.catalogVersion, 2);
+
+    const searchV2 = await serveLiveSearch(
+      new Request("https://plugin.turboism.dev/api/v2/plugins"),
+      options,
+    );
+    assert.equal(searchV2.status, 200);
+    assert.equal(JSON.parse(await searchV2.text()).catalogVersion, 2);
+  } finally {
+    clock.restore();
+    neonConfig.fetchFunction = prevFetch;
+    resetNeonSnapshotCacheForTest();
+    resetLiveDirectorySnapshotCacheForTest();
     rmSync(dir, { recursive: true, force: true });
   }
 });

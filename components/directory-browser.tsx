@@ -205,6 +205,7 @@ export function DirectoryBrowser({
   header,
   headingId = "directory-heading",
   hideSourceFilter = false,
+  currentPublisherSlug = null,
   onMetricsChange,
 }: {
   plugins?: DirectoryListingEntry[];
@@ -213,9 +214,17 @@ export function DirectoryBrowser({
   header?: ReactNode;
   headingId?: string;
   hideSourceFilter?: boolean;
+  currentPublisherSlug?: string | null;
   onMetricsChange?: (metrics: Record<string, PluginMetricCounts>) => void;
 }) {
   const { copy, catalogLocale, language } = useLanguage();
+  const normalizedCurrentPublisherSlug =
+    typeof currentPublisherSlug === "string" && currentPublisherSlug.trim()
+      ? currentPublisherSlug.trim()
+      : null;
+  const returnBasePath = normalizedCurrentPublisherSlug
+    ? buildPublisherProfilePath(normalizedCurrentPublisherSlug)
+    : null;
   const searchParams = useSearchParams();
   const [metricsById, setMetricsById] =
     useState<Record<string, PluginMetricCounts>>(initialMetrics);
@@ -1971,7 +1980,9 @@ export function DirectoryBrowser({
                   detailHref={buildPluginDetailHref(
                     plugin.routePath ?? `/${plugin.slug}`,
                     currentDirectoryQuery,
+                    returnBasePath,
                   )}
+                  currentPublisherSlug={normalizedCurrentPublisherSlug}
                   frameworkChannels={frameworkChannels}
                   metric={metricsById[plugin.id] ?? { downloads: 0, likes: 0 }}
                   liked={likedIds.has(plugin.id)}
@@ -2231,6 +2242,7 @@ function PluginCard({
   plugin,
   cardIndex = 0,
   detailHref,
+  currentPublisherSlug = null,
   frameworkChannels,
   metric = { downloads: 0, likes: 0 },
   liked = false,
@@ -2248,6 +2260,7 @@ function PluginCard({
   plugin: DirectoryListingEntry;
   cardIndex?: number;
   detailHref: string;
+  currentPublisherSlug?: string | null;
   frameworkChannels: FrameworkChannelHeads;
   metric?: PluginMetricCounts;
   liked?: boolean;
@@ -2383,7 +2396,14 @@ function PluginCard({
           const publisherSlug =
             plugin.publisherSlug ??
             resolvePluginPublisherSlug(plugin, plugin.verifiedOwnerLogin ?? null);
-          const publisherHref = publisherSlug ? buildPublisherProfilePath(publisherSlug) : null;
+          const isCurrentPublisherProfile =
+            Boolean(publisherSlug) &&
+            Boolean(currentPublisherSlug) &&
+            publisherSlug!.toLowerCase() === currentPublisherSlug!.toLowerCase();
+          const publisherHref =
+            publisherSlug && !isCurrentPublisherProfile
+              ? buildPublisherProfilePath(publisherSlug)
+              : null;
           return (
             <p className="flex items-center gap-1 min-w-0 text-xs font-medium text-[var(--tb-muted)] mb-2">
               <span className="shrink-0">{copy.authorFilterLabel}:</span>

@@ -247,6 +247,7 @@ export function PublisherProfileView({
       header={headerSlot}
       headingId="publisher-heading"
       hideSourceFilter
+      currentPublisherSlug={profile.slug}
       onMetricsChange={handleMetricsChange}
     />
   );

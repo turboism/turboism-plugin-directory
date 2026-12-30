@@ -1063,14 +1063,14 @@ export function PluginDetailView({
           />
           <a
             href="#plugin-reviews"
-            className="tb-focus-ring inline-flex items-center gap-1.5 rounded-full border border-[var(--tb-border)] bg-white px-3.5 py-2 font-mono text-xs font-semibold text-[var(--tb-ink)] hover:border-amber-300 hover:bg-amber-50/70 hover:text-amber-900 transition-colors"
+            className="tb-focus-ring inline-flex items-center gap-1.5 rounded-full border border-[var(--tb-border)] bg-white px-3.5 py-2 font-mono text-xs font-semibold text-[var(--tb-ink)] hover:border-yellow-400 hover:bg-yellow-50/70 hover:text-[var(--tb-star-gold-text)] transition-colors"
           >
             <Star
               size={14}
               aria-hidden="true"
               className={
                 (metric.ratingCount ?? 0) > 0
-                  ? "shrink-0 fill-amber-400 text-amber-500"
+                  ? "shrink-0 fill-[var(--tb-star-gold)] text-[var(--tb-star-gold-stroke)]"
                   : "shrink-0 text-[var(--tb-muted)]"
               }
             />

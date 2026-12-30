@@ -5,8 +5,9 @@ import {
   ArrowDown,
   ArrowLeft,
   ArrowUpRight,
-  CheckCircle2,
+  Globe,
   Heart,
+  Mail,
   Package,
   ShieldCheck,
   Star,
@@ -127,17 +128,12 @@ export function PublisherProfileView({
         <div className="flex flex-col gap-6 lg:flex-row lg:items-start lg:justify-between">
           <div className="min-w-0 space-y-3">
             <div className="flex flex-wrap items-center gap-2">
-              {isOfficial ? (
+              {isOfficial && (
                 <span
                   className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1 font-mono text-xs font-semibold uppercase tracking-wider ${trustBadgeClassName("official")}`}
                 >
                   <ShieldCheck size={13} aria-hidden="true" />
                   <span>{profileCopy.officialTeamBadge}</span>
-                </span>
-              ) : (
-                <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-emerald-300 bg-emerald-50 px-3 py-1 font-mono text-xs font-semibold text-emerald-800">
-                  <CheckCircle2 size={13} aria-hidden="true" />
-                  <span>{profileCopy.verifiedCreatorBadge}</span>
                 </span>
               )}
 
@@ -151,6 +147,31 @@ export function PublisherProfileView({
                 <span>@{githubHandle}</span>
                 <ArrowUpRight size={13} aria-hidden="true" />
               </a>
+
+              {profile.website && (
+                <a
+                  href={profile.website}
+                  target="_blank"
+                  rel="noreferrer noopener"
+                  aria-label={`${profileCopy.websiteLinkLabel}: ${profile.website}`}
+                  className="tb-focus-ring inline-flex items-center gap-1.5 rounded-full border border-[var(--tb-border)] bg-[var(--tb-paper)] px-3 py-1 font-mono text-xs font-medium text-[var(--tb-ink)] hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)] transition-colors"
+                >
+                  <Globe size={12} aria-hidden="true" />
+                  <span>{profile.website.replace(/^https?:\/\//i, "").replace(/\/+$/, "")}</span>
+                  <ArrowUpRight size={12} aria-hidden="true" />
+                </a>
+              )}
+
+              {profile.email && (
+                <a
+                  href={`mailto:${profile.email}`}
+                  aria-label={`${profileCopy.emailLinkLabel}: ${profile.email}`}
+                  className="tb-focus-ring inline-flex items-center gap-1.5 rounded-full border border-[var(--tb-border)] bg-[var(--tb-paper)] px-3 py-1 font-mono text-xs font-medium text-[var(--tb-ink)] hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)] transition-colors"
+                >
+                  <Mail size={12} aria-hidden="true" />
+                  <span>{profile.email}</span>
+                </a>
+              )}
             </div>
 
             <h1
@@ -161,9 +182,7 @@ export function PublisherProfileView({
             </h1>
 
             <p className="text-sm md:text-base text-[var(--tb-muted)] max-w-2xl leading-relaxed">
-              {isOfficial
-                ? profileCopy.officialDescription
-                : profileCopy.verifiedCreatorDescription}
+              {isOfficial ? profileCopy.officialDescription : profileCopy.creatorDescription}
             </p>
 
             {profile.aliases.length > 0 && (
@@ -209,14 +228,18 @@ export function PublisherProfileView({
 
             <div className="rounded-2xl border border-[var(--tb-border)] bg-[var(--tb-paper)] px-4 py-3 min-w-[7.5rem]">
               <dt className="flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-wider text-[var(--tb-muted)]">
-                <Star size={12} className="text-amber-500" aria-hidden="true" />
+                <Star
+                  size={12}
+                  className="fill-[var(--tb-star-gold)] text-[var(--tb-star-gold-stroke)]"
+                  aria-hidden="true"
+                />
                 <span>{profileCopy.statRatingLabel}</span>
               </dt>
               <dd className="mt-1">
                 {aggregateMetrics.ratingCount > 0 &&
                 aggregateMetrics.weightedRatingAverage !== null ? (
                   <div className="flex items-baseline gap-1.5">
-                    <span className="font-mono text-xl font-bold text-amber-700">
+                    <span className="font-mono text-xl font-bold text-[var(--tb-star-gold-text)]">
                       {formatRatingAverage(aggregateMetrics.weightedRatingAverage)}
                     </span>
                     <span className="text-[11px] text-[var(--tb-muted)] whitespace-nowrap">

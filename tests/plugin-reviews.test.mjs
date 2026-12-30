@@ -1119,12 +1119,18 @@ test("plugin-reviews-section.tsx satisfies star radiogroup keyboard navigation, 
     /aria-hidden=\{formattedAverage !== null \? "true" : undefined\}[\s\S]*?\{formattedAverage !== null && \([\s\S]*?<span className="sr-only">[\s\S]*?reviewsCopy\.averageOutOfFive\.replace\("\{rating\}", formattedAverage\)/,
   );
 
-  // Contrast contracts: stars, selected histogram count, and textarea placeholders
-  const highContrastStarMatches = source.match(/fill-amber-600 text-amber-700/g) ?? [];
+  // Contrast contracts: gold stars, selected histogram count, rating-only composer, and reply textarea placeholder
+  const goldStarMatches =
+    source.match(/fill-\[var\(--tb-star-gold\)\] text-\[var\(--tb-star-gold-stroke\)\]/g) ?? [];
   assert.equal(
-    highContrastStarMatches.length,
+    goldStarMatches.length,
     2,
-    "Expected StaticStars and interactive star buttons to use fill-amber-600 text-amber-700",
+    "Expected StaticStars and interactive star buttons to use gold star tokens",
+  );
+  assert.equal(
+    source.includes("review-body-input"),
+    false,
+    "Expected review comment textarea to be removed from rating composer",
   );
   const mutedUnselectedStarMatches =
     source.match(/fill-transparent text-\[var\(--tb-muted\)\]/g) ?? [];
@@ -1141,8 +1147,8 @@ test("plugin-reviews-section.tsx satisfies star radiogroup keyboard navigation, 
     source.match(/placeholder:text-\[var\(--tb-muted\)\](?!\/)/g) ?? [];
   assert.equal(
     accessiblePlaceholderMatches.length,
-    2,
-    "Expected both review and maintainer reply textareas to use placeholder:text-[var(--tb-muted)]",
+    1,
+    "Expected maintainer reply textarea to use placeholder:text-[var(--tb-muted)]",
   );
 
   // Guard against low-contrast regressions

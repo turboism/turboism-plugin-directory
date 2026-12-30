@@ -74,14 +74,17 @@ import {
   type VerificationState,
 } from "./directory-view.mjs";
 import {
+  type AuthorProfileRecord,
   getNeonOwnershipCacheVersion,
   isNeonStoreConfigured,
+  loadAuthorProfilesMap,
   loadNeonOwnershipClaims,
   loadNeonSignedCatalog,
   loadPluginMediaMap,
   loadPluginMetricsMap,
   resolveNeonConnectionString,
 } from "./storage/neon-store.mjs";
+import { resolveAuthorDisplayName } from "./profile/author-profile.mjs";
 import type { PluginMetricCounts } from "./metrics/client";
 import {
   fetchRemoteOwnershipRegistry,
@@ -499,10 +502,25 @@ function collectListingCompatibility(plugin: PluginEntry): PluginHostCompatibili
   return compatibility;
 }
 
+function resolveCardAuthor(
+  plugin: Pick<PluginEntry, "trust" | "author">,
+  ownerLogin: string | null,
+  authorProfilesMap?: Readonly<Record<string, AuthorProfileRecord>>,
+): string {
+  if (plugin.trust === "official" || authorProfilesMap === undefined) return plugin.author;
+  const profile = ownerLogin ? authorProfilesMap[ownerLogin.toLowerCase()] : undefined;
+  return resolveAuthorDisplayName({
+    nickname: profile?.nickname,
+    ownerLogin,
+    fallbackAuthor: plugin.author,
+  });
+}
+
 function mapDirectoryListingEntry(
   plugin: PluginEntry,
   claims: Record<string, OwnershipClaim>,
   mediaMap?: Readonly<Record<string, Readonly<PluginMediaManifest>>>,
+  authorProfilesMap?: Readonly<Record<string, AuthorProfileRecord>>,
 ): DirectoryListingEntry {
   const ownerLogin = claims[plugin.id]?.ownerLogin?.trim() || null;
   const publisherSlug = resolvePluginPublisherSlug(plugin, ownerLogin);
@@ -518,7 +536,7 @@ function mapDirectoryListingEntry(
     summary: plugin.summary,
     localizations: plugin.localizations,
     trust: plugin.trust,
-    author: plugin.author,
+    author: resolveCardAuthor(plugin, ownerLogin, authorProfilesMap),
     license: plugin.license,
     category: plugin.category,
     tags: plugin.tags,
@@ -581,21 +599,22 @@ export async function loadLiveDirectorySnapshot(
   return loadDirectorySnapshot(storage);
 }
 
-/** Projects public listing cards using live ownership visibility state and media sidecar. */
+/** Projects public listing cards using live ownership visibility state, media, and author profiles. */
 export async function getLiveDirectoryListingPlugins(
   storage?: DirectoryStorageOptions,
 ): Promise<DirectoryListingEntry[]> {
   const env = storage?.env ?? process.env;
-  const [claims, snapshot, mediaMap] = await Promise.all([
+  const [claims, snapshot, mediaMap, authorProfilesMap] = await Promise.all([
     loadLiveOwnershipClaims(storage),
     loadLiveDirectorySnapshot(storage),
     loadPluginMediaMap({ env, readonly: true }).catch(
       (): Readonly<Record<string, Readonly<PluginMediaManifest>>> => ({}),
     ),
+    loadAuthorProfilesMap({ env }).catch((): Record<string, AuthorProfileRecord> => ({})),
   ]);
   return snapshot.plugins
     .filter((plugin) => claims[plugin.id]?.hidden !== true)
-    .map((plugin) => mapDirectoryListingEntry(plugin, claims, mediaMap));
+    .map((plugin) => mapDirectoryListingEntry(plugin, claims, mediaMap, authorProfilesMap));
 }
 
 export { OFFICIAL_PUBLISHER_SLUG, buildPublisherProfilePath, resolvePluginPublisherSlug };
@@ -619,6 +638,8 @@ export interface PublisherProfile {
   aliases: string[];
   verifiedOwnerLogin: string | null;
   githubUrl: string;
+  website?: string;
+  email?: string;
   latestPublishedAt: string;
   plugins: DirectoryListingEntry[];
   metrics: PublisherAggregateMetrics;
@@ -702,6 +723,7 @@ function buildPublisherProfileFromBucket(
   claims: Record<string, OwnershipClaim>,
   metricsMap: Readonly<Record<string, Readonly<PluginMetricCounts>>>,
   mediaMap?: Readonly<Record<string, Readonly<PluginMediaManifest>>>,
+  authorProfilesMap?: Readonly<Record<string, AuthorProfileRecord>>,
 ): PublisherProfile | null {
   const sorted = sortPluginsByPublishedDesc(plugins);
   const latestPlugin = sorted[0];
@@ -724,11 +746,24 @@ function buildPublisherProfileFromBucket(
     distinctNames.push(trimmedAuthor);
   }
 
+  const authorProfile =
+    !isOfficial && canonicalOwnerLogin
+      ? authorProfilesMap?.[canonicalOwnerLogin.toLowerCase()]
+      : undefined;
+  const customNickname = authorProfile?.nickname?.trim() || "";
   const displayName = isOfficial
     ? OFFICIAL_PUBLISHER_DISPLAY_NAME
-    : (distinctNames[0] ?? canonicalOwnerLogin ?? slug);
+    : customNickname
+      ? customNickname
+      : authorProfilesMap
+        ? (canonicalOwnerLogin ?? distinctNames[0] ?? slug)
+        : (distinctNames[0] ?? canonicalOwnerLogin ?? slug);
   const aliases = distinctNames.filter((name) => name !== displayName);
-  const listingEntries = sorted.map((plugin) => mapDirectoryListingEntry(plugin, claims, mediaMap));
+  const listingEntries = sorted.map((plugin) =>
+    mapDirectoryListingEntry(plugin, claims, mediaMap, authorProfilesMap),
+  );
+  const website = authorProfile?.website?.trim() || undefined;
+  const email = authorProfile?.email?.trim() || undefined;
 
   return {
     slug,
@@ -739,6 +774,8 @@ function buildPublisherProfileFromBucket(
     githubUrl: isOfficial
       ? OFFICIAL_PUBLISHER_GITHUB_URL
       : `https://github.com/${encodeURIComponent(slug)}`,
+    ...(website ? { website } : {}),
+    ...(email ? { email } : {}),
     latestPublishedAt: latestPlugin.publishedAt,
     plugins: listingEntries,
     metrics: computePublisherMetrics(listingEntries, metricsMap),
@@ -754,6 +791,7 @@ export function aggregatePublisherProfiles(
   claims: Record<string, OwnershipClaim>,
   metricsMap: Readonly<Record<string, Readonly<PluginMetricCounts>>> = {},
   mediaMap?: Readonly<Record<string, Readonly<PluginMediaManifest>>>,
+  authorProfilesMap?: Readonly<Record<string, AuthorProfileRecord>>,
 ): PublisherProfile[] {
   const grouped = new Map<
     string,
@@ -785,6 +823,7 @@ export function aggregatePublisherProfiles(
       claims,
       metricsMap,
       mediaMap,
+      authorProfilesMap,
     );
     if (profile) {
       profiles.push(profile);
@@ -808,6 +847,7 @@ export function aggregatePublisherProfileBySlug(
   claims: Record<string, OwnershipClaim>,
   metricsMap: Readonly<Record<string, Readonly<PluginMetricCounts>>> = {},
   mediaMap?: Readonly<Record<string, Readonly<PluginMediaManifest>>>,
+  authorProfilesMap?: Readonly<Record<string, AuthorProfileRecord>>,
 ): PublisherProfile | null {
   const normalizedTarget = typeof rawSlug === "string" ? rawSlug.trim().toLowerCase() : "";
   if (!normalizedTarget) return null;
@@ -826,7 +866,14 @@ export function aggregatePublisherProfileBySlug(
   }
 
   if (kind === null || matchedPlugins.length === 0) return null;
-  return buildPublisherProfileFromBucket(kind, matchedPlugins, claims, metricsMap, mediaMap);
+  return buildPublisherProfileFromBucket(
+    kind,
+    matchedPlugins,
+    claims,
+    metricsMap,
+    mediaMap,
+    authorProfilesMap,
+  );
 }
 
 /** Synchronously lists all active publisher profiles from the bundled catalog & ownership registry. */
@@ -849,7 +896,7 @@ export async function getLivePublisherProfile(
   if (!normalizedTarget) return null;
 
   const env = storage?.env ?? process.env;
-  const [claims, snapshot, mediaMap, metricsMap] = await Promise.all([
+  const [claims, snapshot, mediaMap, metricsMap, authorProfilesMap] = await Promise.all([
     loadLiveOwnershipClaims(storage),
     loadLiveDirectorySnapshot(storage),
     loadPluginMediaMap({ env, readonly: true }).catch(
@@ -858,6 +905,7 @@ export async function getLivePublisherProfile(
     loadPluginMetricsMap({ env, readonly: true }).catch(
       (): Readonly<Record<string, Readonly<PluginMetricCounts>>> => ({}),
     ),
+    loadAuthorProfilesMap({ env }).catch((): Record<string, AuthorProfileRecord> => ({})),
   ]);
 
   const matched = aggregatePublisherProfileBySlug(
@@ -866,6 +914,7 @@ export async function getLivePublisherProfile(
     claims,
     metricsMap,
     mediaMap,
+    authorProfilesMap,
   );
   if (!matched || matched.plugins.length === 0) return null;
 
@@ -908,6 +957,7 @@ function mapRelatedPluginCardItem(
   match: RelatedPluginMatch<PluginEntry>,
   claims: Record<string, OwnershipClaim>,
   mediaMap?: Readonly<Record<string, Readonly<PluginMediaManifest>>>,
+  authorProfilesMap?: Readonly<Record<string, AuthorProfileRecord>>,
 ): RelatedPluginCardItem {
   const { plugin, reasons, sharedTags } = match;
   const ownerLogin = claims[plugin.id]?.ownerLogin?.trim() || null;
@@ -923,7 +973,7 @@ function mapRelatedPluginCardItem(
     localizations: plugin.localizations,
     category: plugin.category,
     tags: plugin.tags,
-    author: plugin.author,
+    author: resolveCardAuthor(plugin, ownerLogin, authorProfilesMap),
     runtime: plugin.runtime,
     trust: plugin.trust,
     ...(publisherSlug ? { publisherSlug } : {}),
@@ -940,6 +990,7 @@ function buildPluginDetailWithClaims(
   storage?: DirectoryStorageOptions,
   preloadedSnapshot?: DirectorySnapshot,
   mediaMap?: Readonly<Record<string, Readonly<PluginMediaManifest>>>,
+  authorProfilesMap?: Readonly<Record<string, AuthorProfileRecord>>,
 ):
   | {
       plugin: PluginEntry;
@@ -991,12 +1042,18 @@ function buildPluginDetailWithClaims(
     claims,
   });
   const sameAuthorPlugins = sameAuthor.map((match) =>
-    mapRelatedPluginCardItem(match, claims, mediaMap),
+    mapRelatedPluginCardItem(match, claims, mediaMap, authorProfilesMap),
   );
-  const relatedPlugins = related.map((match) => mapRelatedPluginCardItem(match, claims, mediaMap));
+  const relatedPlugins = related.map((match) =>
+    mapRelatedPluginCardItem(match, claims, mediaMap, authorProfilesMap),
+  );
+  const resolvedPlugin: PluginEntry = {
+    ...plugin,
+    author: resolveCardAuthor(plugin, verifiedOwnerLogin, authorProfilesMap),
+  };
 
   return {
-    plugin,
+    plugin: resolvedPlugin,
     generationId: snapshot.generationId,
     readmeBasePath: `${deploymentBasePath()}/api/v2/generations/${snapshot.generationId}/readmes/${plugin.id}`,
     changelogBasePath: `${deploymentBasePath()}/api/v2/generations/${snapshot.generationId}/changelogs/${plugin.id}`,
@@ -1007,17 +1064,25 @@ function buildPluginDetailWithClaims(
   };
 }
 
-/** Reads one plugin detail view using live ownership visibility state and media sidecar. */
+/** Reads one plugin detail view using live ownership visibility state, media, and author profiles. */
 export async function getLivePluginDetail(slug: string, storage?: DirectoryStorageOptions) {
   const env = storage?.env ?? process.env;
-  const [claims, snapshot, mediaMap] = await Promise.all([
+  const [claims, snapshot, mediaMap, authorProfilesMap] = await Promise.all([
     loadLiveOwnershipClaims(storage),
     loadLiveDirectorySnapshot(storage),
     loadPluginMediaMap({ env, readonly: true }).catch(
       (): Readonly<Record<string, Readonly<PluginMediaManifest>>> => ({}),
     ),
+    loadAuthorProfilesMap({ env }).catch((): Record<string, AuthorProfileRecord> => ({})),
   ]);
-  const detail = buildPluginDetailWithClaims(slug, claims, storage, snapshot, mediaMap);
+  const detail = buildPluginDetailWithClaims(
+    slug,
+    claims,
+    storage,
+    snapshot,
+    mediaMap,
+    authorProfilesMap,
+  );
   if (!detail) return undefined;
   const media = Object.hasOwn(mediaMap, detail.plugin.id)
     ? mediaMap[detail.plugin.id]
@@ -1057,6 +1122,7 @@ function resolvePluginDetailByOwnerAndSlugWithClaims(
   storage?: DirectoryStorageOptions,
   preloadedSnapshot?: DirectorySnapshot,
   mediaMap?: Readonly<Record<string, Readonly<PluginMediaManifest>>>,
+  authorProfilesMap?: Readonly<Record<string, AuthorProfileRecord>>,
 ) {
   const namespacedCandidate = buildNamespacedThirdPartySlug(owner, localSlug);
   const detail = buildPluginDetailWithClaims(
@@ -1065,6 +1131,7 @@ function resolvePluginDetailByOwnerAndSlugWithClaims(
     storage,
     preloadedSnapshot,
     mediaMap,
+    authorProfilesMap,
   );
   if (detail) {
     const claimOwner = claims[detail.plugin.id]?.ownerLogin;
@@ -1080,26 +1147,34 @@ function resolvePluginDetailByOwnerAndSlugWithClaims(
       const snapshot = preloadedSnapshot ?? loadDirectorySnapshot(storage);
       const matched = snapshot.plugins.find((p) => p.id === pluginId);
       if (matched) {
-        return buildPluginDetailWithClaims(matched.slug, claims, storage, snapshot, mediaMap);
+        return buildPluginDetailWithClaims(
+          matched.slug,
+          claims,
+          storage,
+          snapshot,
+          mediaMap,
+          authorProfilesMap,
+        );
       }
     }
   }
   return undefined;
 }
 
-/** Resolves a third-party owner/slug detail view using live ownership visibility state and media sidecar. */
+/** Resolves a third-party owner/slug detail view using live ownership visibility state, media, and author profiles. */
 export async function getLivePluginDetailByOwnerAndSlug(
   owner: string,
   localSlug: string,
   storage?: DirectoryStorageOptions,
 ) {
   const env = storage?.env ?? process.env;
-  const [claims, snapshot, mediaMap] = await Promise.all([
+  const [claims, snapshot, mediaMap, authorProfilesMap] = await Promise.all([
     loadLiveOwnershipClaims(storage),
     loadLiveDirectorySnapshot(storage),
     loadPluginMediaMap({ env, readonly: true }).catch(
       (): Readonly<Record<string, Readonly<PluginMediaManifest>>> => ({}),
     ),
+    loadAuthorProfilesMap({ env }).catch((): Record<string, AuthorProfileRecord> => ({})),
   ]);
   const detail = resolvePluginDetailByOwnerAndSlugWithClaims(
     owner,
@@ -1108,6 +1183,7 @@ export async function getLivePluginDetailByOwnerAndSlug(
     storage,
     snapshot,
     mediaMap,
+    authorProfilesMap,
   );
   if (!detail) return undefined;
   const media = Object.hasOwn(mediaMap, detail.plugin.id)

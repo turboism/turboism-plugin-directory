@@ -117,9 +117,9 @@ function buildSyntheticClassBytes({
   return Buffer.concat([header, ...cpEntries, afterCp, methodsBuf, classAttrs]);
 }
 
-test("EXACT_CAPABILITY_RULES_BY_OWNER and PREFIX_CAPABILITY_RULES partition all 49 CAPABILITY_RULES and match identically", () => {
-  assert.equal(CAPABILITY_RULES.length, 49);
-  assert.equal(PREFIX_CAPABILITY_RULES.length, 5);
+test("EXACT_CAPABILITY_RULES_BY_OWNER and PREFIX_CAPABILITY_RULES partition all 57 CAPABILITY_RULES and match identically", () => {
+  assert.equal(CAPABILITY_RULES.length, 57);
+  assert.equal(PREFIX_CAPABILITY_RULES.length, 7);
   assert.equal(Object.isFrozen(PREFIX_CAPABILITY_RULES), true);
 
   let exactCount = 0;
@@ -133,7 +133,7 @@ test("EXACT_CAPABILITY_RULES_BY_OWNER and PREFIX_CAPABILITY_RULES partition all 
       indexedRules.push(rule);
     }
   }
-  assert.equal(exactCount, 44);
+  assert.equal(exactCount, 50);
   for (const rule of PREFIX_CAPABILITY_RULES) {
     assert.equal(rule.matchType, "prefix");
     indexedRules.push(rule);

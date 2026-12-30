@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
@@ -552,4 +552,53 @@ test("getLivePluginDetail handles zero-dependency and multi-release dependency p
     resetLiveOwnershipStateForTest();
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("PluginDetailView unifies maintainer & same-author publisher links, uses context-aware back label, and preserves publisher return context across related plugin hops", () => {
+  const detailSource = readFileSync(
+    path.resolve(import.meta.dirname, "..", "components", "plugin-detail-view.tsx"),
+    "utf8",
+  );
+
+  // BackToDirectoryLink parses return context and switches between directory and publisher labels
+  assert.match(
+    detailSource,
+    /const returnContext = parseDirectoryReturnContext\(searchParams\.get\("from"\)\);/,
+  );
+  assert.match(
+    detailSource,
+    /const label = returnContext\.kind === "publisher" \? publisherLabel : directoryLabel;/,
+  );
+  assert.match(detailSource, /publisherLabel=\{publisherCopy\.backToPublisherProfile\}/);
+
+  // RelatedPluginsContent uses publisherSlug -> buildPublisherProfilePath(publisherSlug) with /?author= fallback
+  const relatedContentMatch = detailSource.match(
+    /function RelatedPluginsContent\([\s\S]*?const categoryFilterHref =/,
+  );
+  assert.ok(relatedContentMatch, "Expected RelatedPluginsContent in plugin-detail-view.tsx");
+  assert.match(
+    relatedContentMatch[0],
+    /const authorFilterHref = publisherSlug\s*\?\s*buildPublisherProfilePath\(publisherSlug\)\s*:\s*`\/\?author=\$\{encodeURIComponent\(plugin\.author\)\}`;/,
+  );
+
+  // PluginDetailView passes computed publisherSlug into both Suspense fallback and RelatedPluginsWithSearchParams
+  assert.equal(
+    [...detailSource.matchAll(/publisherSlug=\{publisherSlug\}/g)].length,
+    3,
+    "Expected publisherSlug prop forwarding in RelatedPluginsWithSearchParams, Suspense fallback, and RelatedPluginsWithSearchParams usage",
+  );
+
+  // Multi-hop round trip from /publishers/<slug>?category=integration&liked=1 -> plugin A -> related plugin B -> back link
+  const firstHop = buildPluginDetailHref(
+    "/Murasamesamauwu/plugin-a",
+    "category=integration&liked=1&sort=likes",
+    "/publishers/Murasamesamauwu",
+  );
+  const firstFrom = new URL(`https://example.com${firstHop}`).searchParams.get("from");
+  const secondHop = buildPluginDetailHref("/Murasamesamauwu/plugin-b", firstFrom ?? "");
+  const secondFrom = new URL(`https://example.com${secondHop}`).searchParams.get("from");
+  assert.equal(
+    buildDirectoryReturnHref(secondFrom),
+    "/publishers/Murasamesamauwu?category=integration&liked=1&sort=likes",
+  );
 });

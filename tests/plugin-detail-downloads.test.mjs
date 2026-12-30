@@ -11,14 +11,17 @@ import {
 } from "../lib/submissions/slug-namespace.mjs";
 import {
   SECURITY_ADVISORY_URL,
+  buildPluginDetailHref,
   buildPluginReportUrl,
   comparePluginReleases,
   formatFrameworkRequirement,
   formatPluginVersionLabel,
   frameworkFloorOf,
+  parseDirectoryReturnContext,
   resolveExternalPluginLink,
   resolveLocalizedPlugin,
 } from "../lib/directory-view.mjs";
+import { getPublisherProfileCopy } from "../lib/i18n/publisher-profile.ts";
 import {
   classifyReleaseDiffPermissions,
   summarizePermissionRisks,
@@ -149,13 +152,20 @@ function loadPluginDetailView(getActiveCopy, getActiveLang, transformSource = (s
     if (id === "@/lib/directory-view.mjs") {
       return {
         SECURITY_ADVISORY_URL,
+        buildPluginDetailHref,
         buildPluginReportUrl,
         comparePluginReleases,
         formatFrameworkRequirement,
         formatPluginVersionLabel,
         frameworkFloorOf,
+        parseDirectoryReturnContext,
         resolveExternalPluginLink,
         resolveLocalizedPlugin,
+      };
+    }
+    if (id === "@/lib/i18n/publisher-profile") {
+      return {
+        getPublisherProfileCopy,
       };
     }
     if (id === "@/components/language-provider") {
@@ -223,10 +233,8 @@ function loadPluginDetailView(getActiveCopy, getActiveLang, transformSource = (s
     if (id === "@/components/use-versioned-readme") {
       return {
         useVersionedReadme: () => ({
-          html: null,
-          loading: false,
-          error: null,
-          fallback: false,
+          status: "idle",
+          readmesHtml: {},
           retry: () => {},
         }),
       };
@@ -234,18 +242,15 @@ function loadPluginDetailView(getActiveCopy, getActiveLang, transformSource = (s
     if (id === "@/components/use-versioned-changelog") {
       return {
         useVersionedChangelog: () => ({
-          changelogs: {},
+          changelogsHtml: {},
           status: "idle",
-          notFound: false,
           retry: () => {},
         }),
       };
     }
-    if (id === "@/lib/readme-renderer") {
+    if (id === "@/lib/localized-doc.mjs") {
       return {
-        deriveGitRefFromReleaseUrl: () => null,
-        renderSafeReadmeMarkdown: () => "",
-        selectLocalizedReadme: () => ({ content: null, locale: null }),
+        selectLocalizedReadme: () => ({ content: "", locale: "en" }),
       };
     }
     if (id === "@/lib/submissions/slug-namespace.mjs") {

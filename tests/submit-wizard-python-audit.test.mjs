@@ -7,6 +7,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import ts from "typescript";
 import { resolveLocalizedPlugin } from "../lib/directory-view.mjs";
 import { summarizePermissionRisks } from "../lib/permissions/taxonomy.mjs";
+import { evaluateAutoMergeEligibility } from "../lib/submissions/auto-merge-policy.mjs";
 import { resolvePluginPublicRoutePath } from "../lib/submissions/slug-namespace.mjs";
 
 const require = createRequire(import.meta.url);
@@ -167,6 +168,9 @@ function loadStep2PreflightAndSubmit(getActiveCopy, getActiveLocale, i18nModules
     }
     if (id === "@/lib/permissions/taxonomy.mjs") {
       return { summarizePermissionRisks };
+    }
+    if (id === "@/lib/submissions/auto-merge-policy.mjs") {
+      return { evaluateAutoMergeEligibility };
     }
     if (id === "@/lib/submissions/slug-namespace.mjs") {
       return { resolvePluginPublicRoutePath };

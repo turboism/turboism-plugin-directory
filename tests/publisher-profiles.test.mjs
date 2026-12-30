@@ -330,10 +330,32 @@ test("publisher-profile i18n defines all 4 locales and PublisherProfileView resp
   for (const locale of ["ko", "en", "zh", "ja"]) {
     assert.match(i18nSource, new RegExp(`^\\s*${locale}:\\s*\\{`, "m"));
   }
+  assert.equal(
+    [...i18nSource.matchAll(/backToPublisherProfile:\s*"[^"]+"/g)].length,
+    4,
+    "Expected backToPublisherProfile copy for all 4 locales",
+  );
 
   const viewSource = readRepoFile("components/publisher-profile-view.tsx");
   assert.equal([...viewSource.matchAll(/<main\b/g)].length, 0);
   assert.equal([...viewSource.matchAll(/<h1\b/g)].length, 1);
+  assert.match(
+    viewSource,
+    /currentPublisherSlug=\{profile\.slug\}/,
+    "PublisherProfileView must pass currentPublisherSlug={profile.slug} to DirectoryBrowser",
+  );
+
+  const browserSource = readRepoFile("components/directory-browser.tsx");
+  assert.match(
+    browserSource,
+    /buildPluginDetailHref\(\s*plugin\.routePath \?\? `\/\$\{plugin\.slug\}`,\s*currentDirectoryQuery,\s*returnBasePath,\s*\)/,
+    "DirectoryBrowser must pass returnBasePath to buildPluginDetailHref",
+  );
+  assert.match(
+    browserSource,
+    /currentPublisherSlug=\{normalizedCurrentPublisherSlug\}/,
+    "DirectoryBrowser must pass normalizedCurrentPublisherSlug to PluginCard",
+  );
 });
 
 test("aggregatePublisherProfileBySlug matches aggregatePublisherProfiles exactly and only parses target publisher timestamps", () => {

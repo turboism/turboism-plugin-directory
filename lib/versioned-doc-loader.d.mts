@@ -1,5 +1,7 @@
 export type DocLocale = "en" | "zh" | "ja" | "ko";
 
+export type VersionedDocKind = "readme" | "changelog";
+
 export declare const CHANGELOG_LOCALE_FILES: Record<DocLocale, string>;
 
 export declare const README_LOCALE_FILES: Record<DocLocale, string>;
@@ -12,13 +14,27 @@ export declare function buildVersionedDocCacheKey(
   locale: DocLocale,
 ): string;
 
+export interface BuildRenderedDocUrlOptions {
+  endpoint: string;
+  kind: VersionedDocKind;
+  generationId: string;
+  pluginId: string;
+  version: string;
+  locale: DocLocale;
+  idPrefix?: string;
+}
+
+export declare function buildRenderedDocUrl(options: BuildRenderedDocUrlOptions): string;
+
 export declare function isAbortError(error: unknown, signal?: AbortSignal): boolean;
 
 export interface LoadVersionedDocOptions {
-  basePath: string;
+  basePath?: string;
   version: string;
   locale: string;
-  localeFiles: Record<DocLocale, string>;
+  localeFiles?: Record<DocLocale, string>;
+  buildUrl?: (locale: DocLocale) => string;
+  responseFormat?: "text" | "rendered-json";
   signal?: AbortSignal;
   cachedEnglish?: string | null;
   fetchImpl?: typeof fetch;

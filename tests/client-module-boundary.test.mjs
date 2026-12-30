@@ -94,6 +94,8 @@ const FORBIDDEN_LOCAL_FILES = [
 
 const FORBIDDEN_PACKAGES = ["marked", "sanitize-html"];
 
+const ALL_CLIENT_ENTRIES = [...NON_DETAIL_ENTRIES, "components/plugin-detail-view.tsx"];
+
 test("non-detail client entries exclude PluginDetailView, README renderer, and sanitizer dependencies", () => {
   for (const entry of NON_DETAIL_ENTRIES) {
     const { visitedFiles, externalPackages } = collectDependencyClosure(entry);
@@ -110,6 +112,29 @@ test("non-detail client entries exclude PluginDetailView, README renderer, and s
       );
     }
   }
+});
+
+test("all client entries including PluginDetailView exclude lib/readme-renderer.ts, marked, and sanitize-html", () => {
+  for (const entry of ALL_CLIENT_ENTRIES) {
+    const { visitedFiles, externalPackages } = collectDependencyClosure(entry);
+    assert.ok(
+      !visitedFiles.has("lib/readme-renderer.ts"),
+      `${entry} must not transitively depend on server-only lib/readme-renderer.ts`,
+    );
+    for (const forbiddenPkg of FORBIDDEN_PACKAGES) {
+      assert.ok(
+        !externalPackages.has(forbiddenPkg),
+        `${entry} must not transitively depend on package "${forbiddenPkg}"`,
+      );
+    }
+  }
+
+  const rendererSource = readFileSync(path.join(REPO_ROOT, "lib/readme-renderer.ts"), "utf8");
+  assert.match(
+    rendererSource,
+    /typeof window !== "undefined"/,
+    "lib/readme-renderer.ts must enforce a server-only runtime boundary guard",
+  );
 });
 
 test("directory-browser.tsx does not barrel re-export PluginDetailView and detail route imports PluginDetailView directly", () => {

@@ -34,6 +34,7 @@ import {
   normalizeDirectorySort,
   normalizeTurboismApiParam,
   paginateDirectoryItems,
+  parseDirectoryReturnContext,
   projectCatalogToDirectory,
   resolveLocalizedPlugin,
   sanitizeDirectoryQueryString,
@@ -44,6 +45,7 @@ import {
   type CategoryCountEntry,
   type CubismMinorCountEntry,
   type DirectoryPaginationResult,
+  type DirectoryReturnContext,
   type DirectorySnapshot,
   type DirectorySortOption,
   type FilterPluginsOptions,
@@ -119,6 +121,7 @@ export {
   normalizeDirectorySort,
   normalizeTurboismApiParam,
   paginateDirectoryItems,
+  parseDirectoryReturnContext,
   projectCatalogToDirectory,
   resolveLocalizedPlugin,
   sanitizeDirectoryQueryString,
@@ -129,6 +132,7 @@ export {
   type CategoryCountEntry,
   type CubismMinorCountEntry,
   type DirectoryPaginationResult,
+  type DirectoryReturnContext,
   type DirectorySnapshot,
   type DirectorySortOption,
   type FilterPluginsOptions,
@@ -1154,6 +1158,36 @@ export function getPluginChangelogs(
       : (storageOrGenerationId?.generationId ?? undefined);
   const { dir } = resolveStoragePaths(storage);
   return loadPluginChangelogsFromStorage(pluginId, version, { dir, generationId });
+}
+
+/**
+ * Resolves a visible (non-hidden) plugin and specific release version from the
+ * live verified catalog snapshot so server-side document rendering only uses
+ * verified repository and release metadata.
+ */
+export async function resolveVisiblePluginRelease(
+  pluginId: string,
+  version: string,
+  storage?: DirectoryStorageOptions,
+): Promise<{
+  plugin: PluginEntry;
+  release: PluginReleaseEntry;
+  generationId: string;
+} | null> {
+  const [claims, snapshot] = await Promise.all([
+    loadLiveOwnershipClaims(storage),
+    loadLiveDirectorySnapshot(storage),
+  ]);
+  const plugin = snapshot.plugins.find((entry) => entry.id === pluginId);
+  if (!plugin) return null;
+  if (claims[plugin.id]?.hidden === true) return null;
+  const release = plugin.releases.find((entry) => entry.version === version);
+  if (!release) return null;
+  return {
+    plugin,
+    release,
+    generationId: snapshot.generationId,
+  };
 }
 
 /** Serves the legacy plugin array endpoint filtered by live ownership visibility state. */

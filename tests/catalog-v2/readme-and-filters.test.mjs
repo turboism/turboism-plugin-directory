@@ -32,6 +32,7 @@ import {
   normalizeDirectoryPage,
   normalizeDirectorySort,
   paginateDirectoryItems,
+  parseDirectoryReturnContext,
   projectCatalogToDirectory,
   resolveLocalizedPlugin,
   sortPlugins,
@@ -1639,6 +1640,113 @@ test("buildPluginDetailHref and buildDirectoryReturnHref preserve allowed query 
   assert.equal(buildDirectoryReturnHref("page=0&sort=likes"), "/?sort=likes");
   assert.equal(buildDirectoryReturnHref("page=abc&q=mesh"), "/?q=mesh");
   assert.equal(buildDirectoryReturnHref("page=02&sort=likes"), "/?sort=likes");
+});
+
+test("parseDirectoryReturnContext, buildPluginDetailHref, and buildDirectoryReturnHref support allowlisted /publishers/<slug> paths and block path injection", () => {
+  // Publisher profile without query parameters
+  const publisherDetailNoQuery = buildPluginDetailHref("/mcp", "", "/publishers/turboism");
+  assert.equal(publisherDetailNoQuery, "/mcp?from=%2Fpublishers%2Fturboism");
+  const parsedNoQuery = new URL(`https://example.com${publisherDetailNoQuery}`);
+  const noQueryContext = parseDirectoryReturnContext(parsedNoQuery.searchParams.get("from"));
+  assert.deepEqual(noQueryContext, {
+    kind: "publisher",
+    basePath: "/publishers/turboism",
+    publisherSlug: "turboism",
+    query: "",
+    href: "/publishers/turboism",
+    fromParam: "/publishers/turboism",
+  });
+  assert.equal(
+    buildDirectoryReturnHref(parsedNoQuery.searchParams.get("from")),
+    "/publishers/turboism",
+  );
+
+  // Publisher profile with allowed and disallowed query parameters
+  const publisherDetailWithQuery = buildPluginDetailHref(
+    "/Murasamesamauwu/auto-rig",
+    "category=modeling&tag=mesh&sort=likes&q=rig&page=2&unknown=drop",
+    "/publishers/Murasamesamauwu",
+  );
+  const parsedWithQuery = new URL(`https://example.com${publisherDetailWithQuery}`);
+  const encodedFrom = parsedWithQuery.searchParams.get("from");
+  assert.equal(
+    encodedFrom,
+    "/publishers/Murasamesamauwu?category=modeling&tag=mesh&sort=likes&q=rig&page=2",
+  );
+  const withQueryContext = parseDirectoryReturnContext(encodedFrom);
+  assert.equal(withQueryContext.kind, "publisher");
+  assert.equal(withQueryContext.publisherSlug, "Murasamesamauwu");
+  assert.equal(
+    withQueryContext.href,
+    "/publishers/Murasamesamauwu?category=modeling&tag=mesh&sort=likes&q=rig&page=2",
+  );
+  assert.equal(
+    buildDirectoryReturnHref(encodedFrom),
+    "/publishers/Murasamesamauwu?category=modeling&tag=mesh&sort=likes&q=rig&page=2",
+  );
+
+  // Forwarding `from` across related plugin hops preserves /publishers/<slug> and query params
+  const secondHopHref = buildPluginDetailHref("/Murasamesamauwu/other-plugin", encodedFrom);
+  const parsedSecondHop = new URL(`https://example.com${secondHopHref}`);
+  assert.equal(parsedSecondHop.searchParams.get("from"), encodedFrom);
+  assert.equal(
+    buildDirectoryReturnHref(parsedSecondHop.searchParams.get("from")),
+    "/publishers/Murasamesamauwu?category=modeling&tag=mesh&sort=likes&q=rig&page=2",
+  );
+
+  // Publisher path with only stripped/invalid query params still returns to /publishers/<slug>
+  assert.equal(
+    buildDirectoryReturnHref("/publishers/AliceCreator?unknown=1&page=1"),
+    "/publishers/AliceCreator",
+  );
+
+  // Explicit "/" returnBasePath keeps compact query-only format
+  assert.equal(buildPluginDetailHref("/mcp", "sort=likes", "/"), "/mcp?from=sort%3Dlikes");
+  assert.equal(buildPluginDetailHref("/mcp", "", "/"), "/mcp");
+
+  // Malicious open-redirect, protocol-relative, traversal, extra-segment, non-allowlisted, and control-char inputs fall back safely to "/"
+  const maliciousInputs = [
+    "https://evil.example/publishers/foo",
+    "http://evil.example/publishers/foo?sort=likes",
+    "javascript:alert(1)",
+    "//evil.example/publishers/foo",
+    "\\\\evil.example\\publishers\\foo",
+    "/publishers/foo/../bar",
+    "/publishers/..",
+    "/publishers/.",
+    "/publishers/a/b",
+    "/publishers/foo/",
+    "/publishers/",
+    "/publishers/foo%2fbar",
+    "/publishers/foo\r\nSet-Cookie:a=b",
+    "/submit?sort=likes",
+    "/dashboard?sort=likes",
+    "/publishers/foo#evil",
+  ];
+  for (const malicious of maliciousInputs) {
+    const ctx = parseDirectoryReturnContext(malicious);
+    assert.equal(
+      ctx.kind,
+      "directory",
+      `Expected directory fallback for ${JSON.stringify(malicious)}`,
+    );
+    assert.equal(ctx.href, "/", `Expected "/" fallback for ${JSON.stringify(malicious)}`);
+    assert.equal(
+      buildDirectoryReturnHref(malicious),
+      "/",
+      `Expected "/" for ${JSON.stringify(malicious)}`,
+    );
+    assert.equal(
+      buildPluginDetailHref("/mcp", malicious),
+      "/mcp",
+      `Expected clean detail href when forwarding malicious from=${JSON.stringify(malicious)}`,
+    );
+    assert.equal(
+      buildPluginDetailHref("/mcp", "sort=likes", malicious),
+      "/mcp",
+      `Expected clean detail href when returnBasePath=${JSON.stringify(malicious)}`,
+    );
+  }
 });
 
 test("normalizeDirectoryPage, paginateDirectoryItems, and buildPaginationItems enforce pagination boundaries", () => {

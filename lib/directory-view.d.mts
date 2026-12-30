@@ -364,9 +364,23 @@ export function resolveExternalPluginLink(
 
 export function sanitizeDirectoryQueryString(rawQuery: string | null | undefined): string;
 
+export interface DirectoryReturnContext {
+  kind: "directory" | "publisher";
+  basePath: string;
+  publisherSlug: string | null;
+  query: string;
+  href: string;
+  fromParam: string;
+}
+
+export function parseDirectoryReturnContext(
+  rawFrom: string | null | undefined,
+): DirectoryReturnContext;
+
 export function buildPluginDetailHref(
   routePath: string | null | undefined,
   directorySearch?: string | null,
+  returnBasePath?: string | null,
 ): string;
 
 export function buildDirectoryReturnHref(rawFrom: string | null | undefined): string;
@@ -424,3 +438,28 @@ export interface PluginReportUrlInput {
 }
 
 export function buildPluginReportUrl(input?: PluginReportUrlInput): string;
+
+export type LikedSyncStatus = "idle" | "loading" | "synced" | "error";
+export type LikedSyncEvent = "start" | "success" | "error" | "signed-out";
+
+export const LIKED_SYNC_STATUSES: readonly LikedSyncStatus[];
+
+export interface LikedSyncTransitionOptions {
+  aborted?: boolean;
+}
+
+export interface ShouldAutoSyncLikedMetricsInput {
+  status?: LikedSyncStatus;
+  hasInitialMetrics?: boolean;
+  hasClientLikeIdentity?: boolean;
+  isAuthenticated?: boolean;
+  likedOnly?: boolean;
+}
+
+export function transitionLikedSyncStatus(
+  currentStatus: LikedSyncStatus,
+  event: LikedSyncEvent,
+  options?: LikedSyncTransitionOptions,
+): LikedSyncStatus;
+
+export function shouldAutoSyncLikedMetrics(input?: ShouldAutoSyncLikedMetricsInput): boolean;

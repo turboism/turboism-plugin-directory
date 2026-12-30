@@ -2,6 +2,12 @@ import type { OwnershipRegistry } from "./ownership.d.mts";
 import type { EditablePluginMetadata, PluginMetadataEditPayload } from "./metadata-edit.d.mts";
 import type { SubmissionManifest } from "./preflight.d.mts";
 import type { PluginMediaManifest } from "../media/media-manifest.d.mts";
+import type {
+  AutoMergeEligibility,
+  AutoMergeManualReviewReason,
+  AutoMergeManualReviewReasonCode,
+  AutoMergePolicyInput,
+} from "./auto-merge-policy.d.mts";
 
 export const DEFAULT_DIRECTORY_REPO: string;
 export const DEFAULT_DIRECTORY_BASE_BRANCH: string;
@@ -127,22 +133,12 @@ export interface EligibleRepositoryRelease {
   assets: EligibleReleaseAsset[];
 }
 
-export type AutoMergeManualReviewReasonCode =
-  | "high_risk_level"
-  | "undeclared_capabilities"
-  | "native_extension_binaries"
-  | "skipped_python_audit";
-
-export interface AutoMergeManualReviewReason {
-  code: AutoMergeManualReviewReasonCode;
-  message: string;
-  details?: string[];
-}
-
-export interface AutoMergeEligibility {
-  eligible: boolean;
-  manualReviewReasons: AutoMergeManualReviewReason[];
-}
+export type {
+  AutoMergeEligibility,
+  AutoMergeManualReviewReason,
+  AutoMergeManualReviewReasonCode,
+  AutoMergePolicyInput,
+};
 
 export interface SubmissionPrPayload {
   branchName: string;
@@ -393,7 +389,7 @@ export function stageDirectUploadReleaseAsset(params: {
   fetchImpl?: typeof fetch;
 }): Promise<StageDirectUploadReleaseResult>;
 
-export function evaluateAutoMergeEligibility(manifest: SubmissionManifest): AutoMergeEligibility;
+export { evaluateAutoMergeEligibility } from "./auto-merge-policy.d.mts";
 
 export function buildSubmissionPrPayload(manifest: SubmissionManifest): SubmissionPrPayload;
 

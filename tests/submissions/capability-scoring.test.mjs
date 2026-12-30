@@ -54,6 +54,9 @@ test("normalizeDeclaredPermissions trims whitespace and ignores invalid or blank
   ]);
 
   assert.deepEqual([...normalized].sort(), ["turboism.file.read", "turboism.network.fetch"]);
+
+  // Passing an already-normalized Set reuses the same instance directly.
+  assert.strictEqual(normalizeDeclaredPermissions(normalized), normalized);
 });
 
 test("computeRiskLevel enforces low, medium, and high thresholds", () => {

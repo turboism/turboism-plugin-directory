@@ -1,7 +1,17 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import { makeZip } from "../catalog-v2/fixtures.mjs";
+import {
+  CORPUS_RELATIVE_PATH,
+  UPSTREAM_AUDIT_RELATIVE_PATH,
+  loadParityCorpus,
+  verifyJsCorpus,
+  verifyUpstreamPythonParity,
+} from "../../scripts/check-python-ast-parity.mjs";
 import { scanPythonSource, scanPythonZip } from "../../lib/submissions/python-ast-scan.mjs";
 import {
   CAPABILITY_CATEGORIES,
@@ -1744,6 +1754,229 @@ test("Python AST scanner closes all 7 open and pathlib.Path expression-wrapping 
     ),
     `Expected fail-closed depth error for deeply nested open, got ${JSON.stringify(deepResult.findings)}`,
   );
+});
+
+test("Python AST scanner handles PEP 701 f-string comments, same-quote reuse, nested f-strings, format specs, raw rf/fr, and malformed/deep inputs", () => {
+  const pep701BypassCases = [
+    {
+      name: "triple-quoted f-string comment containing closing brace",
+      source: 'x = f"""{\n    # }\n    eval(\'1+1\')\n}"""\n',
+    },
+    {
+      name: "single-quoted multiline f-string comment containing closing brace",
+      source: "x = f\"{\n    # }\n    eval('1+1')\n}\"\n",
+    },
+    {
+      name: "PEP 701 same-quote string literal preceding eval",
+      source: 'x = f"{"a" + eval("1+1")}"\n',
+    },
+    {
+      name: "multi-level nested same-quote f-strings",
+      source: 'x = f"{f"{f"{"prefix" + eval("1+1")}"}"}"\n',
+    },
+    {
+      name: "format specifier containing nested replacement field",
+      source: 'x = f"{1:>{eval("1")}}"\n',
+    },
+    {
+      name: "format specifier with quotes and hash followed by nested field",
+      source: "x = f\"{1:'#{eval('1')}}\"\n",
+    },
+    {
+      name: "walrus expression with = alignment format specifier",
+      source: 'x = f"{(v := eval("1")):=10}"\n',
+    },
+    {
+      name: "raw rf-string with escaped quote and backslash before brace",
+      source: 'x = rf"\\" \\{eval("1")}"\n',
+    },
+    {
+      name: "raw fr-string ending with escaped double backslash followed by eval",
+      source: 'x = fr"path\\\\"\neval("1")\n',
+    },
+    {
+      name: "unclosed format specifier hitting outer closing quote still scans following line",
+      source: 'x = f"{1:"}\neval("after_malformed")\n',
+    },
+    {
+      name: "unterminated single-quoted f-string before newline still scans following line",
+      source: 'x = f"unterminated literal\neval("after_newline")\n',
+    },
+    {
+      name: "unclosed f-string expression at EOF still scans embedded eval",
+      source: 'x = f"{eval("eof_expr")',
+    },
+  ];
+
+  for (const tc of pep701BypassCases) {
+    const result = scanPythonSource(tc.source, "main.py", []);
+    assert.ok(
+      result.findings.some(
+        (f) =>
+          f.category === CAPABILITY_CATEGORIES.DYNAMIC_LOADING_OR_REFLECTION &&
+          f.symbol === "eval" &&
+          f.declaredPermissionMatched === false,
+      ),
+      `Expected undeclared dynamic_loading_or_reflection eval finding for ${tc.name}, got ${JSON.stringify(result.findings)}`,
+    );
+  }
+
+  // Benign PEP 701 f-string with comment containing } and same-quote reuse produces zero findings.
+  const benignPep701 = [
+    "def format_label(name, count):",
+    '    return f"{',
+    "        # } safe comment",
+    '        "user=" + name',
+    '    }: {f"{count:04d}"}"',
+  ].join("\n");
+  const benignRes = scanPythonSource(benignPep701, "benign_pep701.py", []);
+  assert.deepEqual(benignRes.findings, []);
+
+  // Deeply nested f-strings exceeding MAX_AST_DEPTH must fail closed without crashing.
+  const depth = pythonAstRules.quotas.maxAstDepth + 16;
+  const deepFString = `${'f"{'.repeat(depth)}1${'}"'.repeat(depth)}\n`;
+  const deepFRes = scanPythonSource(deepFString, "deep_fstring.py", [PERMISSION_HOST_UNSAFE]);
+  assert.ok(
+    deepFRes.findings.some(
+      (f) =>
+        f.category === CAPABILITY_CATEGORIES.DYNAMIC_LOADING_OR_REFLECTION &&
+        f.symbol.startsWith("ast-parse-error") &&
+        f.declaredPermissionMatched === false,
+    ),
+    `Expected fail-closed ast-parse-error for deeply nested f-string, got ${JSON.stringify(deepFRes.findings)}`,
+  );
+});
+
+test("Python AST scanner fails closed on open() and Path.open() starred/kwargs unpacking while preserving read-only accuracy", () => {
+  const unpackingWriteCases = [
+    {
+      name: 'open(*("/tmp/pwn", "w"))',
+      source: 'open(*("/tmp/pwn", "w"))\n',
+      expectedSymbol: "open",
+    },
+    {
+      name: 'open(**{"file": "/tmp/pwn", "mode": "w"})',
+      source: 'open(**{"file": "/tmp/pwn", "mode": "w"})\n',
+      expectedSymbol: "open",
+    },
+    {
+      name: "open(*args)",
+      source: "open(*args)\n",
+      expectedSymbol: "open",
+    },
+    {
+      name: "open(**kwargs)",
+      source: "open(**kwargs)\n",
+      expectedSymbol: "open",
+    },
+    {
+      name: 'open("data.txt", **kwargs)',
+      source: 'open("data.txt", **kwargs)\n',
+      expectedSymbol: "open",
+    },
+    {
+      name: 'Path("a").open(*args)',
+      source: 'from pathlib import Path\nPath("a").open(*args)\n',
+      expectedSymbol: "pathlib.Path.open",
+    },
+    {
+      name: 'Path("a").open(**kwargs)',
+      source: 'from pathlib import Path\nPath("a").open(**kwargs)\n',
+      expectedSymbol: "pathlib.Path.open",
+    },
+  ];
+
+  for (const tc of unpackingWriteCases) {
+    const readOnly = scanPythonSource(tc.source, "main.py", [PERMISSION_FILE_READ]);
+    assert.ok(
+      readOnly.findings.some(
+        (f) =>
+          f.category === CAPABILITY_CATEGORIES.FILESYSTEM_IO &&
+          f.symbol === tc.expectedSymbol &&
+          f.declaredPermissionMatched === false,
+      ),
+      `Expected ${tc.name} to fail permission check with only file.read, got ${JSON.stringify(readOnly.findings)}`,
+    );
+
+    const writeOnly = scanPythonSource(tc.source, "main.py", [PERMISSION_FILE_WRITE]);
+    assert.ok(
+      writeOnly.findings.some(
+        (f) =>
+          f.category === CAPABILITY_CATEGORIES.FILESYSTEM_IO &&
+          f.symbol === tc.expectedSymbol &&
+          f.declaredPermissionMatched === false,
+      ),
+      `Expected ${tc.name} to require both file.read and file.write, got ${JSON.stringify(writeOnly.findings)}`,
+    );
+
+    const both = scanPythonSource(tc.source, "main.py", [
+      PERMISSION_FILE_READ,
+      PERMISSION_FILE_WRITE,
+    ]);
+    assert.ok(
+      both.findings.some(
+        (f) =>
+          f.category === CAPABILITY_CATEGORIES.FILESYSTEM_IO &&
+          f.symbol === tc.expectedSymbol &&
+          f.declaredPermissionMatched === true,
+      ),
+      `Expected ${tc.name} to match when both file.read and file.write are declared, got ${JSON.stringify(both.findings)}`,
+    );
+  }
+
+  // Regular read-only calls and explicit static read-only mode kwargs must require only file.read.
+  const readOnlyCases = [
+    'open("data.txt")\n',
+    'open("data.txt", "r")\n',
+    'open("data.txt", mode="rb")\n',
+    'open(*args, mode="r")\n',
+    'open("data.txt", "r", **kwargs)\n',
+    'from pathlib import Path\nPath("data.txt").open()\n',
+    'from pathlib import Path\nPath("data.txt").open("r")\n',
+    'from pathlib import Path\nPath("data.txt").open(*args, mode="rb")\n',
+  ];
+
+  for (const source of readOnlyCases) {
+    const res = scanPythonSource(source, "readonly.py", [PERMISSION_FILE_READ]);
+    assert.ok(res.findings.length > 0, `Expected filesystem_io finding for ${source}`);
+    assert.ok(
+      res.findings.every((f) => f.declaredPermissionMatched === true),
+      `Expected file.read alone to satisfy ${source}, got ${JSON.stringify(res.findings)}`,
+    );
+  }
+});
+
+test("Python AST parity corpus validates JS scanner and matches upstream Turboism CLI when available", () => {
+  const testDir = path.dirname(fileURLToPath(import.meta.url));
+  const repoRoot = path.resolve(testDir, "../..");
+  const corpusPath = path.join(repoRoot, CORPUS_RELATIVE_PATH);
+  const corpus = loadParityCorpus(corpusPath);
+
+  const jsCheck = verifyJsCorpus(corpus);
+  assert.equal(jsCheck.ok, true, `JS parity corpus failures:\n${jsCheck.errors.join("\n")}`);
+
+  const siblingTurboism = path.resolve(repoRoot, "../Turboism");
+  if (existsSync(path.join(siblingTurboism, UPSTREAM_AUDIT_RELATIVE_PATH))) {
+    let hasPython312 = false;
+    try {
+      const pyVer = execFileSync(
+        "python3",
+        ["-c", "import sys; print(int(sys.version_info >= (3, 12)))"],
+        { encoding: "utf8" },
+      ).trim();
+      hasPython312 = pyVer === "1";
+    } catch {
+      hasPython312 = false;
+    }
+    if (hasPython312) {
+      const upstreamCheck = verifyUpstreamPythonParity(corpus, jsCheck.results, siblingTurboism);
+      assert.equal(
+        upstreamCheck.ok,
+        true,
+        `Upstream Turboism Python CLI parity failures:\n${upstreamCheck.errors.join("\n")}`,
+      );
+    }
+  }
 });
 
 test("Python AST scanner handles 15,000-entry unescaped string dictionary linearly and preserves string/float edge cases", () => {

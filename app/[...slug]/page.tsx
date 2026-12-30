@@ -16,6 +16,7 @@ import {
   prefetchPluginMedia,
   prefetchPluginMetrics,
 } from "@/lib/storage/neon-store.mjs";
+import { deriveGitRefFromReleaseUrl, renderLocalizedMarkdownMap } from "@/lib/readme-renderer";
 import { resolvePluginPublicRoutePath } from "@/lib/submissions/slug-namespace.mjs";
 import {
   BASE_PATH,
@@ -119,8 +120,6 @@ export default async function PluginDetailPage({ params }: { params: Promise<Plu
   const {
     plugin,
     generationId,
-    readmeBasePath,
-    changelogBasePath,
     dependencyPlugins,
     verifiedOwnerLogin,
     sameAuthorPlugins,
@@ -132,6 +131,25 @@ export default async function PluginDetailPage({ params }: { params: Promise<Plu
   ]);
   const readmes = getPluginReadmes(plugin.id, plugin.recommendedVersion, { generationId });
   const changelogs = getPluginChangelogs(plugin.id, plugin.recommendedVersion, { generationId });
+  const recommendedRelease =
+    plugin.releases.find((release) => release.version === plugin.recommendedVersion) ??
+    plugin.releases[0];
+  const recommendedGitRef = deriveGitRefFromReleaseUrl(
+    plugin.repository,
+    recommendedRelease?.releaseUrl,
+    recommendedRelease?.sourceRevision,
+  );
+  const readmesHtml = renderLocalizedMarkdownMap(readmes, plugin.repository, {
+    gitRef: recommendedGitRef,
+  });
+  const changelogsHtml = renderLocalizedMarkdownMap(changelogs, plugin.repository, {
+    gitRef: recommendedGitRef,
+    idPrefix: "changelog-",
+  });
+  const recommendedChangelogsHtml = renderLocalizedMarkdownMap(changelogs, plugin.repository, {
+    gitRef: recommendedGitRef,
+    idPrefix: "changelog-recommended-",
+  });
   const canonicalPath =
     segments.length === 1
       ? `${BASE_PATH}/${plugin.slug}`
@@ -157,11 +175,11 @@ export default async function PluginDetailPage({ params }: { params: Promise<Plu
       <PluginDetailView
         plugin={plugin}
         canonicalPath={canonicalPath}
-        readmes={readmes}
-        changelogs={changelogs}
+        readmesHtml={readmesHtml}
+        changelogsHtml={changelogsHtml}
+        recommendedChangelogsHtml={recommendedChangelogsHtml}
+        generationId={generationId}
         frameworkChannels={frameworkChannels}
-        readmeBasePath={readmeBasePath}
-        changelogBasePath={changelogBasePath}
         dependencyPlugins={dependencyPlugins}
         verifiedOwnerLogin={verifiedOwnerLogin}
         initialMetric={initialMetric}

@@ -104,8 +104,8 @@ export function PluginLikeButton({
         isCard
           ? `inline-flex min-h-6 min-w-6 items-center justify-center gap-1 rounded-full px-1.5 py-0.5 transition-colors cursor-pointer disabled:opacity-60 tb-focus-ring ${
               liked
-                ? "text-rose-600 bg-rose-50 hover:bg-rose-100"
-                : "text-[var(--tb-muted)] hover:text-rose-600 hover:bg-rose-50/70"
+                ? "text-rose-700 bg-rose-50 hover:bg-rose-100"
+                : "text-[var(--tb-muted)] hover:text-rose-700 hover:bg-rose-50/70"
             }`
           : `inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 font-mono text-xs font-semibold transition-colors cursor-pointer disabled:opacity-60 tb-focus-ring ${
               liked

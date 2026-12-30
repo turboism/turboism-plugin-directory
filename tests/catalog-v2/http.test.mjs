@@ -18,9 +18,9 @@ import {
   renderSignatureResponse,
   resetSearchResponseCacheForTest,
   resetVerifiedGenerationCacheForTest,
-  serveCatalog,
-  serveSignature,
-  serveSearch,
+  serveLiveCatalog,
+  serveLiveSignature,
+  serveLiveSearch,
 } from "../../lib/catalog-v2/http.mjs";
 import { verifyCatalogBytes } from "../../lib/catalog-v2/catalog.mjs";
 import { deployPair, makeCatalog, makeKeyPair, makePlugin, makeRelease } from "./fixtures.mjs";
@@ -35,18 +35,22 @@ function tempDir() {
 const request = (pathname, { method = "GET", headers = {} } = {}) =>
   new Request(`${BASE}${pathname}`, { method, headers });
 
-const storageFor = (dir) => ({ dir, trustedKeysFile: path.join(dir, "trusted-keys.json") });
+const storageFor = (dir) => ({
+  dir,
+  trustedKeysFile: path.join(dir, "trusted-keys.json"),
+  env: {},
+});
 
 test("without a provisioned pair every endpoint fails closed with 503 catalog_unavailable", async () => {
   const dir = tempDir();
   try {
     const storage = storageFor(dir);
     for (const [pathname, serve] of [
-      ["/api/v2/catalog.json", serveCatalog],
-      ["/api/v2/catalog.json.sig", serveSignature],
-      ["/api/v2/plugins", serveSearch],
+      ["/api/v2/catalog.json", serveLiveCatalog],
+      ["/api/v2/catalog.json.sig", serveLiveSignature],
+      ["/api/v2/plugins", serveLiveSearch],
     ]) {
-      const response = serve(request(pathname), storage);
+      const response = await serve(request(pathname), storage);
       assert.equal(response.status, 503);
       const envelope = JSON.parse(await response.text());
       assert.equal(envelope.error.code, "catalog_unavailable");
@@ -64,7 +68,7 @@ test("without a provisioned pair every endpoint fails closed with 503 catalog_un
 test("fail-closed errors never leak paths or stacks", async () => {
   const dir = tempDir();
   try {
-    const response = serveCatalog(request("/api/v2/catalog.json"), storageFor(dir));
+    const response = await serveLiveCatalog(request("/api/v2/catalog.json"), storageFor(dir));
     const body = await response.text();
     assert.ok(!body.includes(dir));
     assert.ok(!body.includes("Error"));
@@ -79,7 +83,7 @@ test("catalog endpoint serves exact identity bytes with v2 media type, ETag, and
   try {
     const deployed = deployPair(dir);
     const storage = storageFor(dir);
-    const response = serveCatalog(request("/api/v2/catalog.json"), storage);
+    const response = await serveLiveCatalog(request("/api/v2/catalog.json"), storage);
     assert.equal(response.status, 200);
     const body = Buffer.from(await response.arrayBuffer());
     assert.ok(body.equals(deployed.catalogBytes));
@@ -103,7 +107,7 @@ test("signature endpoint serves exact envelope bytes", async () => {
   try {
     deployPair(dir);
     const storage = storageFor(dir);
-    const response = serveSignature(request("/api/v2/catalog.json.sig"), storage);
+    const response = await serveLiveSignature(request("/api/v2/catalog.json.sig"), storage);
     assert.equal(response.status, 200);
     const body = Buffer.from(await response.arrayBuffer());
     assert.equal(
@@ -124,14 +128,22 @@ test("HEAD returns the same headers with no body and a Content-Length", async ()
   try {
     const deployed = deployPair(dir);
     const storage = storageFor(dir);
-    const get = serveCatalog(request("/api/v2/catalog.json"), storage);
-    const head = serveCatalog(request("/api/v2/catalog.json", { method: "HEAD" }), storage, true);
+    const get = await serveLiveCatalog(request("/api/v2/catalog.json"), storage);
+    const head = await serveLiveCatalog(
+      request("/api/v2/catalog.json", { method: "HEAD" }),
+      storage,
+      true,
+    );
     assert.equal(head.status, 200);
     assert.equal((await head.arrayBuffer()).byteLength, 0);
     assert.equal(head.headers.get("etag"), get.headers.get("etag"));
     assert.equal(head.headers.get("vary"), NEGOTIATION_VARY);
     assert.equal(head.headers.get("content-length"), String(deployed.catalogBytes.byteLength));
-    const searchHead = serveSearch(request("/api/v2/plugins", { method: "HEAD" }), storage, true);
+    const searchHead = await serveLiveSearch(
+      request("/api/v2/plugins", { method: "HEAD" }),
+      storage,
+      true,
+    );
     assert.equal(searchHead.status, 200);
     assert.equal((await searchHead.arrayBuffer()).byteLength, 0);
     assert.ok(Number(searchHead.headers.get("content-length")) > 0);
@@ -146,13 +158,16 @@ test("If-None-Match returns 304 with no body on every endpoint", async () => {
     deployPair(dir);
     const storage = storageFor(dir);
     for (const [pathname, serve] of [
-      ["/api/v2/catalog.json", serveCatalog],
-      ["/api/v2/catalog.json.sig", serveSignature],
-      ["/api/v2/plugins", serveSearch],
+      ["/api/v2/catalog.json", serveLiveCatalog],
+      ["/api/v2/catalog.json.sig", serveLiveSignature],
+      ["/api/v2/plugins", serveLiveSearch],
     ]) {
-      const first = serve(request(pathname), storage);
+      const first = await serve(request(pathname), storage);
       const etag = first.headers.get("etag");
-      const revalidated = serve(request(pathname, { headers: { "If-None-Match": etag } }), storage);
+      const revalidated = await serve(
+        request(pathname, { headers: { "If-None-Match": etag } }),
+        storage,
+      );
       assert.equal(revalidated.status, 304, pathname);
       assert.equal((await revalidated.arrayBuffer()).byteLength, 0);
       assert.equal(revalidated.headers.get("etag"), etag);
@@ -168,23 +183,33 @@ test("If-None-Match with a weak or star value also revalidates", async () => {
   try {
     deployPair(dir);
     const storage = storageFor(dir);
-    const etag = serveCatalog(request("/api/v2/catalog.json"), storage).headers.get("etag");
+    const etag = (await serveLiveCatalog(request("/api/v2/catalog.json"), storage)).headers.get(
+      "etag",
+    );
     assert.equal(
-      serveCatalog(
-        request("/api/v2/catalog.json", { headers: { "If-None-Match": `W/${etag}` } }),
-        storage,
+      (
+        await serveLiveCatalog(
+          request("/api/v2/catalog.json", { headers: { "If-None-Match": `W/${etag}` } }),
+          storage,
+        )
       ).status,
       304,
     );
     assert.equal(
-      serveCatalog(request("/api/v2/catalog.json", { headers: { "If-None-Match": "*" } }), storage)
-        .status,
+      (
+        await serveLiveCatalog(
+          request("/api/v2/catalog.json", { headers: { "If-None-Match": "*" } }),
+          storage,
+        )
+      ).status,
       304,
     );
     assert.equal(
-      serveCatalog(
-        request("/api/v2/catalog.json", { headers: { "If-None-Match": '"not-the-tag"' } }),
-        storage,
+      (
+        await serveLiveCatalog(
+          request("/api/v2/catalog.json", { headers: { "If-None-Match": '"not-the-tag"' } }),
+          storage,
+        )
       ).status,
       200,
     );
@@ -198,7 +223,7 @@ test("Accept negotiation: version=1 and unrelated media types return 406 not_acc
   try {
     deployPair(dir);
     const storage = storageFor(dir);
-    const versionOne = serveCatalog(
+    const versionOne = await serveLiveCatalog(
       request("/api/v2/catalog.json", {
         headers: { Accept: "application/vnd.turboism.plugin-catalog+json;version=1" },
       }),
@@ -208,22 +233,22 @@ test("Accept negotiation: version=1 and unrelated media types return 406 not_acc
     const envelope = JSON.parse(await versionOne.text());
     assert.equal(envelope.error.code, "not_acceptable");
     assert.equal(versionOne.headers.get("vary"), NEGOTIATION_VARY);
-    const html = serveSearch(
+    const html = await serveLiveSearch(
       request("/api/v2/plugins", { headers: { Accept: "text/html" } }),
       storage,
     );
     assert.equal(html.status, 406);
-    const json = serveSearch(
+    const json = await serveLiveSearch(
       request("/api/v2/plugins", { headers: { Accept: "application/json" } }),
       storage,
     );
     assert.equal(json.status, 200);
-    const star = serveCatalog(
+    const star = await serveLiveCatalog(
       request("/api/v2/catalog.json", { headers: { Accept: "*/*" } }),
       storage,
     );
     assert.equal(star.status, 200);
-    const v2 = serveCatalog(
+    const v2 = await serveLiveCatalog(
       request("/api/v2/catalog.json", {
         headers: { Accept: "application/vnd.turboism.plugin-catalog+json;version=2" },
       }),
@@ -266,7 +291,10 @@ test("search endpoint returns the canonical discovery response and 400 invalid_q
     ];
     deployPair(dir, { plugins });
     const storage = storageFor(dir);
-    const response = serveSearch(request("/api/v2/plugins?q=palette&pageSize=1"), storage);
+    const response = await serveLiveSearch(
+      request("/api/v2/plugins?q=palette&pageSize=1"),
+      storage,
+    );
     assert.equal(response.status, 200);
     assert.equal(response.headers.get("content-type"), SEARCH_CONTENT_TYPE);
     assert.equal(response.headers.get("cache-control"), SEARCH_CACHE_CONTROL);
@@ -287,7 +315,7 @@ test("search endpoint returns the canonical discovery response and 400 invalid_q
     assert.equal(body.items[0].latestCompatibleRelease.category, "rendering");
     assert.ok(!("category" in body.items[0]));
 
-    const invalid = serveSearch(request("/api/v2/plugins?unknown=1"), storage);
+    const invalid = await serveLiveSearch(request("/api/v2/plugins?unknown=1"), storage);
     assert.equal(invalid.status, 400);
     const errorEnvelope = JSON.parse(await invalid.text());
     assert.deepEqual(errorEnvelope.error, {
@@ -312,11 +340,11 @@ test("tampered deployed catalog fails closed with 500 catalog_invalid", async ()
     writeFileSync(catalogFile, bytes);
     const storage = storageFor(dir);
     for (const [pathname, serve] of [
-      ["/api/v2/catalog.json", serveCatalog],
-      ["/api/v2/catalog.json.sig", serveSignature],
-      ["/api/v2/plugins", serveSearch],
+      ["/api/v2/catalog.json", serveLiveCatalog],
+      ["/api/v2/catalog.json.sig", serveLiveSignature],
+      ["/api/v2/plugins", serveLiveSearch],
     ]) {
-      const response = serve(request(pathname), storage);
+      const response = await serve(request(pathname), storage);
       assert.equal(response.status, 500);
       const envelope = JSON.parse(await response.text());
       assert.equal(envelope.error.code, "catalog_invalid");
@@ -332,7 +360,7 @@ test("a pair signed with a test-purpose key is rejected by production routes", a
   try {
     deployPair(dir, { purpose: "test" });
     const storage = storageFor(dir);
-    const response = serveCatalog(request("/api/v2/catalog.json"), storage);
+    const response = await serveLiveCatalog(request("/api/v2/catalog.json"), storage);
     assert.equal(response.status, 500);
     const envelope = JSON.parse(await response.text());
     assert.equal(envelope.error.code, "catalog_invalid");
@@ -382,8 +410,8 @@ test("served catalog and signature form a verifiable pair", async () => {
   try {
     const deployed = deployPair(dir);
     const storage = storageFor(dir);
-    const catalogResponse = serveCatalog(request("/api/v2/catalog.json"), storage);
-    const sigResponse = serveSignature(request("/api/v2/catalog.json.sig"), storage);
+    const catalogResponse = await serveLiveCatalog(request("/api/v2/catalog.json"), storage);
+    const sigResponse = await serveLiveSignature(request("/api/v2/catalog.json.sig"), storage);
     const verified = verifyCatalogBytes(
       Buffer.from(await catalogResponse.arrayBuffer()),
       Buffer.from(await sigResponse.arrayBuffer()),
@@ -401,7 +429,7 @@ test("search with a yanked-only catalog still serves a valid response", async ()
   try {
     deployPair(dir, { plugins: [] });
     const storage = storageFor(dir);
-    const response = serveSearch(request("/api/v2/plugins"), storage);
+    const response = await serveLiveSearch(request("/api/v2/plugins"), storage);
     assert.equal(response.status, 200);
     const body = JSON.parse(await response.text());
     assert.deepEqual(body.items, []);
@@ -455,17 +483,23 @@ test("hostile CATALOG_V2_* environment variables are NEVER consulted by routes",
     // root: the explicit storage seam serves the decoy with 200, and its
     // bytes differ from the baseline bytes whatever the publication state
     // happens to be (provisioned 200 or unprovisioned 503).
-    const decoyResponse = serveCatalog(request("/api/v2/catalog.json"), storageFor(provisionedDir));
+    const decoyResponse = await serveLiveCatalog(
+      request("/api/v2/catalog.json"),
+      storageFor(provisionedDir),
+    );
     assert.equal(decoyResponse.status, 200);
     const decoyBytes = Buffer.from(await decoyResponse.arrayBuffer());
-    const decoySearch = serveSearch(request("/api/v2/plugins"), storageFor(provisionedDir));
+    const decoySearch = await serveLiveSearch(
+      request("/api/v2/plugins"),
+      storageFor(provisionedDir),
+    );
     assert.equal(decoySearch.status, 200);
 
     // Baseline: the real default storage with no hostile env. This captures
     // the production publication state at run time — provisioned (200) or
     // not (503) — deterministically instead of hard-coding either status.
-    const baselineCatalog = serveCatalog(request("/api/v2/catalog.json"));
-    const baselineSearch = serveSearch(request("/api/v2/plugins"));
+    const baselineCatalog = await serveLiveCatalog(request("/api/v2/catalog.json"));
+    const baselineSearch = await serveLiveSearch(request("/api/v2/plugins"));
     const baselineCatalogBytes = Buffer.from(await baselineCatalog.arrayBuffer());
     const baselineSearchBytes = Buffer.from(await baselineSearch.arrayBuffer());
     assert.ok(
@@ -482,7 +516,7 @@ test("hostile CATALOG_V2_* environment variables are NEVER consulted by routes",
       // read the real production root: catalog and search responses must equal
       // the baseline in status, relevant headers, and exact bytes, whether the
       // baseline is a provisioned 200 or an unprovisioned 503.
-      const catalog = serveCatalog(request("/api/v2/catalog.json"));
+      const catalog = await serveLiveCatalog(request("/api/v2/catalog.json"));
       assert.equal(catalog.status, baselineCatalog.status);
       assert.equal(
         catalog.headers.get("content-type"),
@@ -503,7 +537,7 @@ test("hostile CATALOG_V2_* environment variables are NEVER consulted by routes",
       );
       assert.ok(Buffer.from(await catalog.arrayBuffer()).equals(baselineCatalogBytes));
 
-      const search = serveSearch(request("/api/v2/plugins"));
+      const search = await serveLiveSearch(request("/api/v2/plugins"));
       assert.equal(search.status, baselineSearch.status);
       assert.equal(search.headers.get("content-type"), baselineSearch.headers.get("content-type"));
       assert.equal(
@@ -536,18 +570,22 @@ test("HEAD mirrors GET for error responses: same status, Content-Length, no body
   try {
     // 503: unprovisioned storage.
     const storage = storageFor(dir);
-    const get = serveCatalog(request("/api/v2/catalog.json"), storage);
+    const get = await serveLiveCatalog(request("/api/v2/catalog.json"), storage);
     assert.equal(get.status, 503);
     const getBody = await get.text();
-    const head = serveCatalog(request("/api/v2/catalog.json", { method: "HEAD" }), storage, true);
+    const head = await serveLiveCatalog(
+      request("/api/v2/catalog.json", { method: "HEAD" }),
+      storage,
+      true,
+    );
     assert.equal(head.status, 503);
     assert.equal((await head.arrayBuffer()).byteLength, 0);
     assert.equal(head.headers.get("content-length"), String(Buffer.byteLength(getBody)));
     // 400: provisioned storage with an invalid query.
     deployPair(dir);
-    const getSearch = serveSearch(request("/api/v2/plugins?unknown=1"), storage);
+    const getSearch = await serveLiveSearch(request("/api/v2/plugins?unknown=1"), storage);
     assert.equal(getSearch.status, 400);
-    const headSearch = serveSearch(
+    const headSearch = await serveLiveSearch(
       request("/api/v2/plugins?unknown=1", { method: "HEAD" }),
       storage,
       true,
@@ -562,9 +600,9 @@ test("HEAD mirrors GET for error responses: same status, Content-Length, no body
     const bytes = Buffer.from(readFileSync(catalogFile, "utf8"));
     bytes[bytes.length - 1] = bytes[bytes.length - 1] === 0x7d ? 0x7e : 0x7d;
     writeFileSync(catalogFile, bytes);
-    const getBroken = serveCatalog(request("/api/v2/catalog.json"), storage);
+    const getBroken = await serveLiveCatalog(request("/api/v2/catalog.json"), storage);
     assert.equal(getBroken.status, 500);
-    const headBroken = serveCatalog(
+    const headBroken = await serveLiveCatalog(
       request("/api/v2/catalog.json", { method: "HEAD" }),
       storage,
       true,
@@ -604,7 +642,10 @@ test("Accept negotiation honors q=0, malformed qvalues, and requires vendor vers
       [{ Accept: "broken" }, 406],
     ];
     for (const [headers, expected] of cases) {
-      const response = serveCatalog(request("/api/v2/catalog.json", { headers }), storage);
+      const response = await serveLiveCatalog(
+        request("/api/v2/catalog.json", { headers }),
+        storage,
+      );
       assert.equal(response.status, expected, JSON.stringify(headers));
     }
   } finally {
@@ -619,26 +660,26 @@ test("generation pointer: missing, torn, escaping, and symlinked pointers fail c
       await import("../../lib/catalog-v2/storage.mjs");
     deployPair(dir);
     const storage = storageFor(dir);
-    assert.equal(serveCatalog(request("/api/v2/catalog.json"), storage).status, 200);
+    assert.equal((await serveLiveCatalog(request("/api/v2/catalog.json"), storage)).status, 200);
     // Missing pointer -> 503.
     rmSync(path.join(dir, POINTER_FILE));
-    assert.equal(serveCatalog(request("/api/v2/catalog.json"), storage).status, 503);
+    assert.equal((await serveLiveCatalog(request("/api/v2/catalog.json"), storage)).status, 503);
     // Torn pointer (garbage) -> 503.
     writeFileSync(path.join(dir, POINTER_FILE), "00000002x!");
-    assert.equal(serveCatalog(request("/api/v2/catalog.json"), storage).status, 503);
+    assert.equal((await serveLiveCatalog(request("/api/v2/catalog.json"), storage)).status, 503);
     assert.equal(loadCurrentGeneration(dir).ok, false);
     // Escaping pointer -> 503 (traversal is rejected by the id grammar).
     writeFileSync(path.join(dir, POINTER_FILE), "../escape");
-    assert.equal(serveCatalog(request("/api/v2/catalog.json"), storage).status, 503);
+    assert.equal((await serveLiveCatalog(request("/api/v2/catalog.json"), storage)).status, 503);
     // Pointer to a missing generation -> 503.
     writeFileSync(path.join(dir, POINTER_FILE), "00000099");
-    assert.equal(serveCatalog(request("/api/v2/catalog.json"), storage).status, 503);
+    assert.equal((await serveLiveCatalog(request("/api/v2/catalog.json"), storage)).status, 503);
     // Pointer whose generation directory is a symlink -> 503 (symlink escape).
     const outside = tempDir();
     try {
       writeFileSync(path.join(dir, POINTER_FILE), "00000007");
       symlinkSync(outside, path.join(dir, "generations", "00000007"));
-      const response = serveCatalog(request("/api/v2/catalog.json"), storage);
+      const response = await serveLiveCatalog(request("/api/v2/catalog.json"), storage);
       assert.equal(response.status, 503);
       const envelope = JSON.parse(await response.text());
       assert.equal(envelope.error.code, "catalog_unavailable");
@@ -659,7 +700,7 @@ test("replacement and rollback: the pointer is the single atomic switch", async 
     const { commitPointer, stageGeneration } = await import("../../lib/catalog-v2/storage.mjs");
     const first = deployPair(dir);
     const storage = storageFor(dir);
-    const firstResponse = serveCatalog(request("/api/v2/catalog.json"), storage);
+    const firstResponse = await serveLiveCatalog(request("/api/v2/catalog.json"), storage);
     const firstBody = Buffer.from(await firstResponse.arrayBuffer());
     assert.ok(firstBody.equals(first.catalogBytes));
     // Publish a second generation with different bytes, signed with its own
@@ -679,17 +720,17 @@ test("replacement and rollback: the pointer is the single atomic switch", async 
     const staged = stageGeneration(dir, "00000002", secondBytes, secondSig);
     assert.ok(staged.ok);
     // Fault injection: the pointer was NOT committed; the old generation is served.
-    const stillOld = serveCatalog(request("/api/v2/catalog.json"), storage);
+    const stillOld = await serveLiveCatalog(request("/api/v2/catalog.json"), storage);
     assert.ok(Buffer.from(await stillOld.arrayBuffer()).equals(first.catalogBytes));
     // Commit the pointer: the new generation is served atomically.
     assert.ok(commitPointer(dir, "00000002").ok);
-    const nowNew = serveCatalog(request("/api/v2/catalog.json"), storage);
+    const nowNew = await serveLiveCatalog(request("/api/v2/catalog.json"), storage);
     const newBody = Buffer.from(await nowNew.arrayBuffer());
     assert.ok(newBody.equals(secondBytes));
     assert.equal(JSON.parse(newBody.toString("utf8")).catalogVersion, 2);
     // Rollback: point back at generation 1; the old pair is served again.
     assert.ok(commitPointer(dir, "00000001").ok);
-    const rolledBack = serveCatalog(request("/api/v2/catalog.json"), storage);
+    const rolledBack = await serveLiveCatalog(request("/api/v2/catalog.json"), storage);
     assert.ok(Buffer.from(await rolledBack.arrayBuffer()).equals(first.catalogBytes));
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -841,23 +882,23 @@ test("search LRU cache coalesces canonical queries, skips 400/406, evicts by ent
     const storage = storageFor(dir);
 
     // 406 and 400 requests must never populate the search cache.
-    const badAccept = serveSearch(
+    const badAccept = await serveLiveSearch(
       request("/api/v2/plugins", { headers: { Accept: "text/html" } }),
       storage,
     );
     assert.equal(badAccept.status, 406);
-    const badQuery = serveSearch(request("/api/v2/plugins?unknownParam=1"), storage);
+    const badQuery = await serveLiveSearch(request("/api/v2/plugins?unknownParam=1"), storage);
     assert.equal(badQuery.status, 400);
     assert.equal(getSearchResponseCacheStatsForTest().entries, 0);
 
     // Equivalent canonical queries share a single cache entry and ETag.
-    const res1 = serveSearch(request("/api/v2/plugins"), storage);
+    const res1 = await serveLiveSearch(request("/api/v2/plugins"), storage);
     assert.equal(res1.status, 200);
     const body1 = await res1.text();
     const etag1 = res1.headers.get("etag");
     assert.equal(getSearchResponseCacheStatsForTest().entries, 1);
 
-    const res2 = serveSearch(
+    const res2 = await serveLiveSearch(
       request("/api/v2/plugins?sort=published-desc&locale=en&page=1&pageSize=20"),
       storage,
     );
@@ -867,36 +908,40 @@ test("search LRU cache coalesces canonical queries, skips 400/406, evicts by ent
     assert.equal(getSearchResponseCacheStatsForTest().entries, 1);
 
     // 406 on a cached query still returns 406 (never bypassed by cache).
-    const badAcceptAfterWarm = serveSearch(
+    const badAcceptAfterWarm = await serveLiveSearch(
       request("/api/v2/plugins", { headers: { Accept: "text/plain" } }),
       storage,
     );
     assert.equal(badAcceptAfterWarm.status, 406);
 
     // Conditional 304 and HEAD reuse the cached entry.
-    const res304 = serveSearch(
+    const res304 = await serveLiveSearch(
       request("/api/v2/plugins", { headers: { "If-None-Match": etag1 } }),
       storage,
     );
     assert.equal(res304.status, 304);
     assert.equal(res304.headers.get("etag"), etag1);
 
-    const resHead = serveSearch(request("/api/v2/plugins", { method: "HEAD" }), storage, true);
+    const resHead = await serveLiveSearch(
+      request("/api/v2/plugins", { method: "HEAD" }),
+      storage,
+      true,
+    );
     assert.equal(resHead.status, 200);
     assert.equal(resHead.headers.get("content-length"), String(Buffer.byteLength(body1, "utf8")));
     assert.equal(getSearchResponseCacheStatsForTest().entries, 1);
 
     // Entry-count LRU eviction: cap at 2 entries, access A then B then A (promoting A), insert C -> B is evicted.
     resetSearchResponseCacheForTest({ maxEntries: 2, maxBytes: 1024 * 1024 });
-    const aRes = serveSearch(request("/api/v2/plugins?q=alpha"), storage);
+    const aRes = await serveLiveSearch(request("/api/v2/plugins?q=alpha"), storage);
     assert.equal(aRes.status, 200);
-    const bRes = serveSearch(request("/api/v2/plugins?q=beta"), storage);
+    const bRes = await serveLiveSearch(request("/api/v2/plugins?q=beta"), storage);
     assert.equal(bRes.status, 200);
     assert.equal(getSearchResponseCacheStatsForTest().entries, 2);
 
     // Touch A so B becomes least-recently-used.
-    assert.equal(serveSearch(request("/api/v2/plugins?q=alpha"), storage).status, 200);
-    const cRes = serveSearch(request("/api/v2/plugins?q=gamma"), storage);
+    assert.equal((await serveLiveSearch(request("/api/v2/plugins?q=alpha"), storage)).status, 200);
+    const cRes = await serveLiveSearch(request("/api/v2/plugins?q=gamma"), storage);
     assert.equal(cRes.status, 200);
     const statsAfterEntriesEvict = getSearchResponseCacheStatsForTest();
     assert.equal(statsAfterEntriesEvict.entries, 2);
@@ -906,23 +951,23 @@ test("search LRU cache coalesces canonical queries, skips 400/406, evicts by ent
 
     // Byte-cap LRU eviction: allow at most 1 entry's worth of bytes.
     resetSearchResponseCacheForTest({ maxEntries: 10, maxBytes: expectedABytes + 10 });
-    assert.equal(serveSearch(request("/api/v2/plugins?q=alpha"), storage).status, 200);
+    assert.equal((await serveLiveSearch(request("/api/v2/plugins?q=alpha"), storage)).status, 200);
     assert.equal(getSearchResponseCacheStatsForTest().entries, 1);
-    assert.equal(serveSearch(request("/api/v2/plugins?q=beta"), storage).status, 200);
+    assert.equal((await serveLiveSearch(request("/api/v2/plugins?q=beta"), storage)).status, 200);
     const statsAfterBytesEvict = getSearchResponseCacheStatsForTest();
     assert.equal(statsAfterBytesEvict.entries, 1);
     assert.ok(statsAfterBytesEvict.bytes <= expectedABytes + 10);
 
     // Oversized single entry (maxBytes smaller than body) is served cleanly without caching.
     resetSearchResponseCacheForTest({ maxEntries: 10, maxBytes: 16 });
-    const uncachedRes = serveSearch(request("/api/v2/plugins?q=alpha"), storage);
+    const uncachedRes = await serveLiveSearch(request("/api/v2/plugins?q=alpha"), storage);
     assert.equal(uncachedRes.status, 200);
     assert.equal(getSearchResponseCacheStatsForTest().entries, 0);
     assert.equal(getSearchResponseCacheStatsForTest().bytes, 0);
 
     // Snapshot switch invalidation: commit generation 2 and verify /api/v2/plugins immediately serves v2.
     resetSearchResponseCacheForTest();
-    const v1Search = serveSearch(request("/api/v2/plugins"), storage);
+    const v1Search = await serveLiveSearch(request("/api/v2/plugins"), storage);
     assert.equal(JSON.parse(await v1Search.text()).catalogVersion, 1);
 
     const v2Catalog = makeCatalog({
@@ -936,7 +981,7 @@ test("search LRU cache coalesces canonical queries, skips 400/406, evicts by ent
     assert.equal(stageGeneration(dir, "00000002", v2Bytes, v2Sig).ok, true);
     assert.equal(commitPointer(dir, "00000002").ok, true);
 
-    const v2Search = serveSearch(request("/api/v2/plugins"), storage);
+    const v2Search = await serveLiveSearch(request("/api/v2/plugins"), storage);
     assert.equal(v2Search.status, 200);
     const v2Parsed = JSON.parse(await v2Search.text());
     assert.equal(v2Parsed.catalogVersion, 2);

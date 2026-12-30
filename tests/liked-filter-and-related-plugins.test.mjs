@@ -4,11 +4,14 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
+  LIKED_SYNC_STATUSES,
   buildDirectoryReturnHref,
   buildPluginDetailHref,
   filterPlugins,
   sanitizeDirectoryQueryString,
   selectRelatedPlugins,
+  shouldAutoSyncLikedMetrics,
+  transitionLikedSyncStatus,
 } from "../lib/directory-view.mjs";
 import { getLivePluginDetail, resetLiveOwnershipStateForTest } from "../lib/directory.ts";
 import { deployPair, makeCatalog, makePlugin, makeRelease } from "./catalog-v2/fixtures.mjs";
@@ -552,6 +555,115 @@ test("getLivePluginDetail handles zero-dependency and multi-release dependency p
     resetLiveOwnershipStateForTest();
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("liked sync state machine transitions through loading, error, manual retry, auth resync, sign-out, and ignores aborted callbacks", () => {
+  assert.deepEqual(LIKED_SYNC_STATUSES, ["idle", "loading", "synced", "error"]);
+
+  // Initial fetch failure transitions idle -> loading -> error (never falsely synced)
+  let status = "idle";
+  status = transitionLikedSyncStatus(status, "start");
+  assert.equal(status, "loading");
+  status = transitionLikedSyncStatus(status, "error");
+  assert.equal(status, "error");
+
+  // Manual retry transitions error -> loading -> synced
+  status = transitionLikedSyncStatus(status, "start");
+  assert.equal(status, "loading");
+  status = transitionLikedSyncStatus(status, "success");
+  assert.equal(status, "synced");
+
+  // Auth session change re-sync enters loading before response arrives so empty state does not flash
+  status = transitionLikedSyncStatus(status, "start");
+  assert.equal(status, "loading");
+
+  // Aborted stale error or stale success must not overwrite newer state
+  assert.equal(transitionLikedSyncStatus("loading", "error", { aborted: true }), "loading");
+  assert.equal(transitionLikedSyncStatus("synced", "error", { aborted: true }), "synced");
+  assert.equal(transitionLikedSyncStatus("error", "success", { aborted: true }), "error");
+
+  // Sign-out from an error state clears error and resolves to synced (normal empty state)
+  assert.equal(transitionLikedSyncStatus("error", "signed-out"), "synced");
+  assert.equal(transitionLikedSyncStatus("loading", "signed-out"), "synced");
+});
+
+test("shouldAutoSyncLikedMetrics retries when entering likedOnly after initial failure and avoids duplicate fetches", () => {
+  // Idle on default directory without initial metrics or with identity/auth triggers sync
+  assert.equal(
+    shouldAutoSyncLikedMetrics({
+      status: "idle",
+      hasInitialMetrics: false,
+      hasClientLikeIdentity: false,
+      isAuthenticated: false,
+      likedOnly: false,
+    }),
+    true,
+  );
+  assert.equal(
+    shouldAutoSyncLikedMetrics({
+      status: "idle",
+      hasInitialMetrics: true,
+      hasClientLikeIdentity: false,
+      isAuthenticated: false,
+      likedOnly: false,
+    }),
+    false,
+  );
+  assert.equal(
+    shouldAutoSyncLikedMetrics({
+      status: "idle",
+      hasInitialMetrics: true,
+      hasClientLikeIdentity: false,
+      isAuthenticated: false,
+      likedOnly: true,
+    }),
+    true,
+  );
+
+  // After initial load fails on default view, staying on default view does not auto-retry,
+  // while switching into ?liked=1 allows an automatic re-fetch.
+  assert.equal(
+    shouldAutoSyncLikedMetrics({
+      status: "error",
+      hasInitialMetrics: true,
+      hasClientLikeIdentity: true,
+      isAuthenticated: true,
+      likedOnly: false,
+    }),
+    false,
+  );
+  assert.equal(
+    shouldAutoSyncLikedMetrics({
+      status: "error",
+      hasInitialMetrics: true,
+      hasClientLikeIdentity: false,
+      isAuthenticated: false,
+      likedOnly: true,
+    }),
+    true,
+  );
+
+  // In-flight or already synced states never trigger redundant auto-fetches
+  assert.equal(
+    shouldAutoSyncLikedMetrics({
+      status: "loading",
+      hasInitialMetrics: false,
+      hasClientLikeIdentity: true,
+      isAuthenticated: true,
+      likedOnly: true,
+    }),
+    false,
+  );
+  assert.equal(
+    shouldAutoSyncLikedMetrics({
+      status: "synced",
+      hasInitialMetrics: false,
+      hasClientLikeIdentity: true,
+      isAuthenticated: true,
+      likedOnly: true,
+    }),
+    false,
+  );
 });
 
 test("PluginDetailView unifies maintainer & same-author publisher links, uses context-aware back label, and preserves publisher return context across related plugin hops", () => {

@@ -550,3 +550,124 @@ test("evaluateAutoMergeEligibility allows compliant Java JARs declaring matching
     false,
   );
 });
+
+test("evaluateAutoMergeEligibility blocks Java JARs with undeclared URL.getContent, HttpServer, JNDI, ImageIO URL/File, ZipFile, JarFile, or Formatter(File/String) and allows in-memory Formatter/ImageIO", () => {
+  const blockedCases = [
+    {
+      name: "URL.getContent",
+      ref: { owner: "java/net/URL", name: "getContent", descriptor: "()Ljava/lang/Object;" },
+      expectedCategory: "network_io",
+    },
+    {
+      name: "HttpServer.create",
+      ref: {
+        owner: "com/sun/net/httpserver/HttpServer",
+        name: "create",
+        descriptor: "(Ljava/net/InetSocketAddress;I)Lcom/sun/net/httpserver/HttpServer;",
+      },
+      expectedCategory: "network_io",
+    },
+    {
+      name: "InitialContext.lookup",
+      ref: {
+        owner: "javax/naming/InitialContext",
+        name: "lookup",
+        descriptor: "(Ljava/lang/String;)Ljava/lang/Object;",
+      },
+      expectedCategory: "dynamic_loading_or_reflection",
+    },
+    {
+      name: "ImageIO.read(URL)",
+      ref: {
+        owner: "javax/imageio/ImageIO",
+        name: "read",
+        descriptor: "(Ljava/net/URL;)Ljava/awt/image/BufferedImage;",
+      },
+      expectedCategory: "network_io",
+    },
+    {
+      name: "ImageIO.read(File)",
+      ref: {
+        owner: "javax/imageio/ImageIO",
+        name: "read",
+        descriptor: "(Ljava/io/File;)Ljava/awt/image/BufferedImage;",
+      },
+      expectedCategory: "filesystem_io",
+    },
+    {
+      name: "ImageIO.write(..., File)",
+      ref: {
+        owner: "javax/imageio/ImageIO",
+        name: "write",
+        descriptor: "(Ljava/awt/image/RenderedImage;Ljava/lang/String;Ljava/io/File;)Z",
+      },
+      expectedCategory: "filesystem_io",
+    },
+    {
+      name: "ZipFile(String)",
+      ref: { owner: "java/util/zip/ZipFile", name: "<init>", descriptor: "(Ljava/lang/String;)V" },
+      expectedCategory: "filesystem_io",
+    },
+    {
+      name: "JarFile(String)",
+      ref: { owner: "java/util/jar/JarFile", name: "<init>", descriptor: "(Ljava/lang/String;)V" },
+      expectedCategory: "filesystem_io",
+    },
+    {
+      name: "Formatter(File)",
+      ref: { owner: "java/util/Formatter", name: "<init>", descriptor: "(Ljava/io/File;)V" },
+      expectedCategory: "filesystem_io",
+    },
+    {
+      name: "Formatter(String)",
+      ref: { owner: "java/util/Formatter", name: "<init>", descriptor: "(Ljava/lang/String;)V" },
+      expectedCategory: "filesystem_io",
+    },
+  ];
+
+  for (const tc of blockedCases) {
+    const manifest = makeJavaManifest({
+      permissions: [],
+      methodRefs: [tc.ref],
+    });
+    assert.ok(
+      manifest.bytecodeAudit.undeclaredCapabilities.includes(tc.expectedCategory),
+      `${tc.name} should flag ${tc.expectedCategory}`,
+    );
+    const eligibility = evaluateAutoMergeEligibility(manifest);
+    assert.equal(eligibility.eligible, false, tc.name);
+    assert.ok(
+      eligibility.manualReviewReasons.some((r) => r.code === "undeclared_capabilities"),
+      tc.name,
+    );
+    const prPayload = buildSubmissionPrPayload(manifest);
+    assert.equal(prPayload.autoMergeEligible, false, tc.name);
+    assert.equal(prPayload.labels.includes(LABEL_NEEDS_SECURITY_REVIEW), true, tc.name);
+  }
+
+  // Benign Formatter(Appendable) and ImageIO stream operations must stay low-risk and auto-mergeable.
+  const benignManifest = makeJavaManifest({
+    permissions: [],
+    methodRefs: [
+      { owner: "java/util/Formatter", name: "<init>", descriptor: "(Ljava/lang/Appendable;)V" },
+      {
+        owner: "javax/imageio/ImageIO",
+        name: "read",
+        descriptor: "(Ljava/io/InputStream;)Ljava/awt/image/BufferedImage;",
+      },
+      {
+        owner: "javax/imageio/ImageIO",
+        name: "write",
+        descriptor: "(Ljava/awt/image/RenderedImage;Ljava/lang/String;Ljava/io/OutputStream;)Z",
+      },
+    ],
+  });
+  assert.equal(benignManifest.bytecodeAudit.riskLevel, "low");
+  assert.deepEqual(benignManifest.bytecodeAudit.findings, []);
+  assert.deepEqual(benignManifest.bytecodeAudit.undeclaredCapabilities, []);
+  assert.equal(evaluateAutoMergeEligibility(benignManifest).eligible, true);
+  assert.equal(
+    buildSubmissionPrPayload(benignManifest).labels.includes(LABEL_NEEDS_SECURITY_REVIEW),
+    false,
+  );
+});

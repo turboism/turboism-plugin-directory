@@ -4,6 +4,7 @@ import { ChevronLeft, ChevronRight, Expand, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLanguage } from "@/components/language-provider";
 import { Dialog, DialogClose, DialogLightboxContent, DialogTitle } from "@/components/ui/dialog";
+import { LiveRegion } from "@/components/ui/live-region";
 import { ResilientMediaImage } from "@/components/ui/resilient-media-image";
 import type { PluginMediaItem, PluginMediaManifest } from "@/lib/directory";
 import { getPluginMediaCopy } from "@/lib/i18n/plugin-media";
@@ -35,7 +36,8 @@ export function PluginMediaGallery({ media, pluginName }: PluginMediaGalleryProp
   }, [media]);
 
   const [activeIndex, setActiveIndex] = useState(0);
-  const [lightboxOpen, setLightboxOpen] = useState(false);
+  const [lightboxOpen, setLightboxOpenState] = useState(false);
+  const [statusAnnouncement, setStatusAnnouncement] = useState("");
   const [failedMainSrc, setFailedMainSrc] = useState<string | null>(null);
   const touchStartXRef = useRef<number | null>(null);
   const openTriggerRef = useRef<HTMLButtonElement | null>(null);
@@ -45,15 +47,42 @@ export function PluginMediaGallery({ media, pluginName }: PluginMediaGalleryProp
   const activeItem = items[safeIndex] ?? null;
   const isMainImageFailed = Boolean(activeItem && failedMainSrc === activeItem.url);
 
+  const setLightboxOpen = useCallback((open: boolean) => {
+    setLightboxOpenState(open);
+    setStatusAnnouncement("");
+  }, []);
+
+  const buildStatusAnnouncement = useCallback(
+    (index: number) => {
+      const item = items[index];
+      if (!item) return "";
+      const base = mediaCopy.imageStatusAnnouncement
+        .replace("{index}", String(index + 1))
+        .replace("{total}", String(items.length));
+      const caption = item.altText?.trim();
+      return caption ? `${base}: ${caption}` : base;
+    },
+    [items, mediaCopy.imageStatusAnnouncement],
+  );
+
+  const selectIndex = useCallback(
+    (nextIndex: number) => {
+      if (items.length <= 1) return;
+      const normalized = ((nextIndex % items.length) + items.length) % items.length;
+      if (normalized === safeIndex) return;
+      setActiveIndex(normalized);
+      setStatusAnnouncement(buildStatusAnnouncement(normalized));
+    },
+    [buildStatusAnnouncement, items.length, safeIndex],
+  );
+
   const goPrev = useCallback(() => {
-    if (items.length <= 1) return;
-    setActiveIndex((prev) => (prev - 1 + items.length) % items.length);
-  }, [items.length]);
+    selectIndex(safeIndex - 1);
+  }, [safeIndex, selectIndex]);
 
   const goNext = useCallback(() => {
-    if (items.length <= 1) return;
-    setActiveIndex((prev) => (prev + 1) % items.length);
-  }, [items.length]);
+    selectIndex(safeIndex + 1);
+  }, [safeIndex, selectIndex]);
 
   useEffect(() => {
     if (!lightboxOpen) return;
@@ -108,6 +137,7 @@ export function PluginMediaGallery({ media, pluginName }: PluginMediaGalleryProp
   const counterText = mediaCopy.imageCounterLabel
     .replace("{index}", String(safeIndex + 1))
     .replace("{total}", String(items.length));
+  const hasFooterBelowViewport = Boolean(activeItem.altText) || items.length > 1;
 
   return (
     <section
@@ -115,6 +145,7 @@ export function PluginMediaGallery({ media, pluginName }: PluginMediaGalleryProp
       onKeyDown={handleRegionKeyDown}
       className="mb-8 rounded-2xl border border-[var(--tb-border)] bg-white overflow-hidden"
     >
+      <LiveRegion message={!lightboxOpen ? statusAnnouncement : ""} debounceMs={150} />
       <div
         className="relative aspect-video w-full bg-[var(--tb-paper)] overflow-hidden"
         onTouchStart={handleTouchStart}
@@ -139,7 +170,9 @@ export function PluginMediaGallery({ media, pluginName }: PluginMediaGalleryProp
             type="button"
             onClick={() => setLightboxOpen(true)}
             aria-label={mediaCopy.openLightboxLabel}
-            className="tb-focus-ring group absolute inset-0 block h-full w-full cursor-zoom-in"
+            className={`tb-focus-ring-inset group absolute inset-0 block h-full w-full cursor-zoom-in ${
+              hasFooterBelowViewport ? "rounded-t-2xl" : "rounded-2xl"
+            }`}
           >
             <span
               aria-hidden="true"
@@ -196,7 +229,7 @@ export function PluginMediaGallery({ media, pluginName }: PluginMediaGalleryProp
                 type="button"
                 aria-label={item.altText ? `${thumbLabel}: ${item.altText}` : thumbLabel}
                 aria-pressed={isActive}
-                onClick={() => setActiveIndex(idx)}
+                onClick={() => selectIndex(idx)}
                 className={`tb-focus-ring relative h-14 w-24 shrink-0 overflow-hidden rounded-lg border-2 transition-all cursor-pointer ${
                   isActive
                     ? "border-[var(--tb-violet)] ring-2 ring-[var(--tb-violet)]/25"
@@ -228,6 +261,7 @@ export function PluginMediaGallery({ media, pluginName }: PluginMediaGalleryProp
           onTouchEnd={handleTouchEnd}
         >
           <DialogTitle className="sr-only">{mediaCopy.lightboxTitle}</DialogTitle>
+          <LiveRegion message={lightboxOpen ? statusAnnouncement : ""} debounceMs={150} />
           <div className="pointer-events-none mb-3 flex w-full min-w-[min(18rem,88vw)] items-center justify-between gap-4 text-white">
             <span className="pointer-events-auto rounded-full bg-slate-900/75 px-2.5 py-1 font-mono text-xs text-white/90">
               {counterText}

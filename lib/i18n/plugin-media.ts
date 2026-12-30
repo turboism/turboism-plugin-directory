@@ -28,6 +28,7 @@ export interface PluginMediaCopy {
   nextImageLabel: string;
   thumbnailSelectLabel: string;
   imageCounterLabel: string;
+  imageStatusAnnouncement: string;
   lightboxTitle: string;
   imageLoadFailedMessage: string;
   retryImageLabel: string;
@@ -73,6 +74,7 @@ const pluginMediaCopy: Record<Language, PluginMediaCopy> = {
     nextImageLabel: "Next image",
     thumbnailSelectLabel: "View image {index} of {total}",
     imageCounterLabel: "{index} / {total}",
+    imageStatusAnnouncement: "Showing image {index} of {total}",
     lightboxTitle: "Image preview",
     imageLoadFailedMessage: "Image failed to load.",
     retryImageLabel: "Retry",
@@ -131,6 +133,7 @@ const pluginMediaCopy: Record<Language, PluginMediaCopy> = {
     nextImageLabel: "下一张图片",
     thumbnailSelectLabel: "查看第 {index} 张图片（共 {total} 张）",
     imageCounterLabel: "{index} / {total}",
+    imageStatusAnnouncement: "当前显示第 {index} 张图片，共 {total} 张",
     lightboxTitle: "图片大图预览",
     imageLoadFailedMessage: "图片加载失败。",
     retryImageLabel: "重试",
@@ -188,6 +191,7 @@ const pluginMediaCopy: Record<Language, PluginMediaCopy> = {
     nextImageLabel: "次の画像",
     thumbnailSelectLabel: "{total} 枚中 {index} 枚目の画像を表示",
     imageCounterLabel: "{index} / {total}",
+    imageStatusAnnouncement: "{total} 枚中 {index} 枚目の画像を表示中",
     lightboxTitle: "画像プレビュー",
     imageLoadFailedMessage: "画像の読み込みに失敗しました。",
     retryImageLabel: "再試行",
@@ -248,6 +252,7 @@ const pluginMediaCopy: Record<Language, PluginMediaCopy> = {
     nextImageLabel: "다음 이미지",
     thumbnailSelectLabel: "{total}장 중 {index}번째 이미지 보기",
     imageCounterLabel: "{index} / {total}",
+    imageStatusAnnouncement: "{total}장 중 {index}번째 이미지 표시 중",
     lightboxTitle: "이미지 미리보기",
     imageLoadFailedMessage: "이미지를 불러오지 못했습니다.",
     retryImageLabel: "다시 시도",

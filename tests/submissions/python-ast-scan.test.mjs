@@ -1745,3 +1745,99 @@ test("Python AST scanner closes all 7 open and pathlib.Path expression-wrapping 
     `Expected fail-closed depth error for deeply nested open, got ${JSON.stringify(deepResult.findings)}`,
   );
 });
+
+test("Python AST scanner handles 15,000-entry unescaped string dictionary linearly and preserves string/float edge cases", () => {
+  const lines = ["import os", "MESSAGES = {"];
+  for (let i = 0; i < 15_000; i += 1) {
+    lines.push(
+      `    "key_${String(i).padStart(6, "0")}": "localized message entry ${i} without escapes",`,
+    );
+  }
+  lines.push("}");
+  lines.push('ESCAPED = "line1\\n\\"quoted\\""');
+  lines.push('TRIPLE = """block without slash"""');
+  lines.push("FSTR = f\"{os.system('id')}\"");
+  lines.push("FLOAT_DUNDER = 1.0.__class__");
+  lines.push("FLOAT_UNICODE_ATTR = 1.＿＿class＿＿");
+
+  const source = lines.join("\n");
+  const startMs = performance.now();
+  const result = scanPythonSource(source, "i18n_table.py", []);
+  const elapsedMs = performance.now() - startMs;
+
+  // Linear backslash scanning should keep a ~1 MiB unescaped dictionary well under 500 ms even on slow CI runners.
+  assert.ok(
+    elapsedMs < 500,
+    `Expected 15,000-entry unescaped string dict to scan in <500 ms, took ${elapsedMs.toFixed(1)} ms`,
+  );
+  assert.ok(
+    result.findings.some(
+      (f) => f.category === CAPABILITY_CATEGORIES.PROCESS_EXECUTION && f.symbol === "os.system",
+    ),
+    `Expected os.system inside trailing f-string to be detected, got ${JSON.stringify(result.findings)}`,
+  );
+  assert.ok(
+    result.findings.some(
+      (f) =>
+        f.category === CAPABILITY_CATEGORIES.DYNAMIC_LOADING_OR_REFLECTION &&
+        f.symbol === ".__class__",
+    ),
+    `Expected 1.0.__class__ to be detected, got ${JSON.stringify(result.findings)}`,
+  );
+  assert.ok(
+    result.findings.some(
+      (f) =>
+        f.category === CAPABILITY_CATEGORIES.DYNAMIC_LOADING_OR_REFLECTION &&
+        f.symbol === "unicode __class__",
+    ),
+    `Expected non-ASCII identifier after float dot (1.＿＿class＿＿) to be detected, got ${JSON.stringify(result.findings)}`,
+  );
+});
+
+test("Python AST scanner preserves multi-hop alias propagation and permission Set reuse across high-frequency bindings", () => {
+  const lines = [
+    "import os",
+    "import json",
+    "import math",
+    "b0 = json",
+    // Reverse-order 5-hop sensitive alias chain to exercise fixed-point shrinking across passes
+    "c4 = c3",
+    "c3 = c2",
+    "c2 = c1",
+    "c1 = c0",
+    "c0 = os",
+  ];
+  for (let i = 0; i < 1500; i += 1) {
+    lines.push(`def fn_${i}(x, y):`);
+    lines.push(`    v_${i} = helper_${i % 10}(x, y)`);
+    lines.push(`    tmp_${i} = v_${i}`);
+    lines.push(`    res_${i} = b0.dumps(tmp_${i})`);
+    lines.push(`    return math.floor(len(res_${i})) + x.strip().lower().count("a")`);
+  }
+  lines.push("def trigger():");
+  lines.push('    return c4.popen("echo ok")');
+
+  const source = lines.join("\n");
+  const arrayResult = scanPythonSource(source, "dense_aliases.py", [PERMISSION_PROCESS_RUN]);
+  const setResult = scanPythonSource(source, "dense_aliases.py", new Set([PERMISSION_PROCESS_RUN]));
+
+  assert.deepEqual(setResult, arrayResult);
+  assert.deepEqual(arrayResult.findings, [
+    {
+      category: CAPABILITY_CATEGORIES.PROCESS_EXECUTION,
+      className: "dense_aliases.py",
+      symbol: "os.popen",
+      declaredPermissionMatched: true,
+    },
+  ]);
+
+  const undeclaredResult = scanPythonSource(source, "dense_aliases.py", []);
+  assert.deepEqual(undeclaredResult.findings, [
+    {
+      category: CAPABILITY_CATEGORIES.PROCESS_EXECUTION,
+      className: "dense_aliases.py",
+      symbol: "os.popen",
+      declaredPermissionMatched: false,
+    },
+  ]);
+});

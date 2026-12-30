@@ -11,6 +11,13 @@ import {
   SEARCH_CACHE_CONTROL,
   SEARCH_CONTENT_TYPE,
   SIGNATURE_CONTENT_TYPE,
+  getSearchResponseCacheStatsForTest,
+  loadVerifiedCurrentGeneration,
+  renderCatalogResponse,
+  renderSearchResponse,
+  renderSignatureResponse,
+  resetSearchResponseCacheForTest,
+  resetVerifiedGenerationCacheForTest,
   serveLiveCatalog,
   serveLiveSignature,
   serveLiveSearch,
@@ -739,6 +746,253 @@ test("publish staging refuses to overwrite an existing generation", async () => 
     assert.ok(!staged.ok);
     assert.ok(staged.message.includes("already exists"));
   } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("loadVerifiedCurrentGeneration precomputes immutable metadata and zero-copy responses preserve exact bytes", async () => {
+  resetVerifiedGenerationCacheForTest();
+  const dir = tempDir();
+  try {
+    const deployed = deployPair(dir);
+    const storage = storageFor(dir);
+    const loaded = loadVerifiedCurrentGeneration(storage.dir, storage.trustedKeysFile);
+    assert.equal(loaded.ok, true);
+
+    const expectedCatalogSha256 = createHash("sha256").update(deployed.catalogBytes).digest("hex");
+    const expectedSigSha256 = createHash("sha256").update(deployed.sigBytes).digest("hex");
+    assert.equal(loaded.catalogSha256, expectedCatalogSha256);
+    assert.equal(loaded.catalogEtag, `"${expectedCatalogSha256}"`);
+    assert.equal(loaded.sigSha256, expectedSigSha256);
+    assert.equal(loaded.sigEtag, `"${expectedSigSha256}"`);
+    assert.equal(loaded.envelopeValidated, true);
+
+    const catalogSnapshotCopy = Buffer.from(loaded.catalogBytes);
+    const sigSnapshotCopy = Buffer.from(loaded.sigBytes);
+
+    // Repeated GET, HEAD, and 304 responses must return exact bytes and never mutate cached Buffers.
+    for (let i = 0; i < 3; i += 1) {
+      const catGet = renderCatalogResponse(request("/api/v2/catalog.json"), loaded, false);
+      assert.equal(catGet.status, 200);
+      assert.equal(catGet.headers.get("etag"), loaded.catalogEtag);
+      assert.ok(Buffer.from(await catGet.arrayBuffer()).equals(catalogSnapshotCopy));
+
+      const catHead = renderCatalogResponse(
+        request("/api/v2/catalog.json", { method: "HEAD" }),
+        loaded,
+        true,
+      );
+      assert.equal(catHead.status, 200);
+      assert.equal(catHead.headers.get("content-length"), String(catalogSnapshotCopy.byteLength));
+      assert.equal((await catHead.arrayBuffer()).byteLength, 0);
+
+      const cat304 = renderCatalogResponse(
+        request("/api/v2/catalog.json", { headers: { "If-None-Match": loaded.catalogEtag } }),
+        loaded,
+        false,
+      );
+      assert.equal(cat304.status, 304);
+
+      const sigGet = renderSignatureResponse(request("/api/v2/catalog.json.sig"), loaded, false);
+      assert.equal(sigGet.status, 200);
+      assert.equal(sigGet.headers.get("etag"), loaded.sigEtag);
+      assert.ok(Buffer.from(await sigGet.arrayBuffer()).equals(sigSnapshotCopy));
+
+      const sig304 = renderSignatureResponse(
+        request("/api/v2/catalog.json.sig", { headers: { "If-None-Match": loaded.sigEtag } }),
+        loaded,
+        false,
+      );
+      assert.equal(sig304.status, 304);
+    }
+
+    assert.ok(loaded.catalogBytes.equals(catalogSnapshotCopy));
+    assert.ok(loaded.sigBytes.equals(sigSnapshotCopy));
+  } finally {
+    resetVerifiedGenerationCacheForTest();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("legacy pairs without precomputed metadata fall back safely and reject malformed sigBytes with 500", async () => {
+  resetSearchResponseCacheForTest();
+  const dir = tempDir();
+  try {
+    const deployed = deployPair(dir);
+    const catalogObj = JSON.parse(deployed.catalogBytes.toString("utf8"));
+    const legacyPair = {
+      catalogBytes: deployed.catalogBytes,
+      sigBytes: deployed.sigBytes,
+      catalog: catalogObj,
+    };
+
+    const catRes = renderCatalogResponse(request("/api/v2/catalog.json"), legacyPair, false);
+    assert.equal(catRes.status, 200);
+    assert.equal(
+      catRes.headers.get("etag"),
+      `"${createHash("sha256").update(deployed.catalogBytes).digest("hex")}"`,
+    );
+    assert.ok(Buffer.from(await catRes.arrayBuffer()).equals(deployed.catalogBytes));
+
+    const sigRes = renderSignatureResponse(request("/api/v2/catalog.json.sig"), legacyPair, false);
+    assert.equal(sigRes.status, 200);
+    assert.equal(
+      sigRes.headers.get("etag"),
+      `"${createHash("sha256").update(deployed.sigBytes).digest("hex")}"`,
+    );
+    assert.ok(Buffer.from(await sigRes.arrayBuffer()).equals(deployed.sigBytes));
+
+    // Legacy pair without catalogSha256/catalogEtag bypasses LRU cache cleanly.
+    const searchRes = renderSearchResponse(request("/api/v2/plugins"), legacyPair, false);
+    assert.equal(searchRes.status, 200);
+    assert.equal(getSearchResponseCacheStatsForTest().entries, 0);
+
+    // Malformed sigBytes without envelopeValidated === true fails closed with 500 catalog_invalid.
+    const brokenSigRes = renderSignatureResponse(
+      request("/api/v2/catalog.json.sig"),
+      { ...legacyPair, sigBytes: Buffer.from("not-valid-envelope", "utf8") },
+      false,
+    );
+    assert.equal(brokenSigRes.status, 500);
+    const brokenEnvelope = JSON.parse(await brokenSigRes.text());
+    assert.equal(brokenEnvelope.error.code, "catalog_invalid");
+  } finally {
+    resetSearchResponseCacheForTest();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("search LRU cache coalesces canonical queries, skips 400/406, evicts by entries and bytes, and invalidates on snapshot change", async () => {
+  resetVerifiedGenerationCacheForTest();
+  resetSearchResponseCacheForTest();
+  const dir = tempDir();
+  try {
+    const { commitPointer, stageGeneration } = await import("../../lib/catalog-v2/storage.mjs");
+    const { signCatalogBytes } = await import("../../lib/catalog-v2/catalog.mjs");
+
+    const first = deployPair(dir, {
+      catalog: makeCatalog({
+        catalogVersion: 1,
+        plugins: [
+          makePlugin({ id: "dev.turboism.plugin.alpha", slug: "alpha", name: "Alpha" }),
+          makePlugin({ id: "dev.turboism.plugin.beta", slug: "beta", name: "Beta" }),
+        ],
+      }),
+    });
+    const storage = storageFor(dir);
+
+    // 406 and 400 requests must never populate the search cache.
+    const badAccept = await serveLiveSearch(
+      request("/api/v2/plugins", { headers: { Accept: "text/html" } }),
+      storage,
+    );
+    assert.equal(badAccept.status, 406);
+    const badQuery = await serveLiveSearch(request("/api/v2/plugins?unknownParam=1"), storage);
+    assert.equal(badQuery.status, 400);
+    assert.equal(getSearchResponseCacheStatsForTest().entries, 0);
+
+    // Equivalent canonical queries share a single cache entry and ETag.
+    const res1 = await serveLiveSearch(request("/api/v2/plugins"), storage);
+    assert.equal(res1.status, 200);
+    const body1 = await res1.text();
+    const etag1 = res1.headers.get("etag");
+    assert.equal(getSearchResponseCacheStatsForTest().entries, 1);
+
+    const res2 = await serveLiveSearch(
+      request("/api/v2/plugins?sort=published-desc&locale=en&page=1&pageSize=20"),
+      storage,
+    );
+    assert.equal(res2.status, 200);
+    assert.equal(res2.headers.get("etag"), etag1);
+    assert.equal(await res2.text(), body1);
+    assert.equal(getSearchResponseCacheStatsForTest().entries, 1);
+
+    // 406 on a cached query still returns 406 (never bypassed by cache).
+    const badAcceptAfterWarm = await serveLiveSearch(
+      request("/api/v2/plugins", { headers: { Accept: "text/plain" } }),
+      storage,
+    );
+    assert.equal(badAcceptAfterWarm.status, 406);
+
+    // Conditional 304 and HEAD reuse the cached entry.
+    const res304 = await serveLiveSearch(
+      request("/api/v2/plugins", { headers: { "If-None-Match": etag1 } }),
+      storage,
+    );
+    assert.equal(res304.status, 304);
+    assert.equal(res304.headers.get("etag"), etag1);
+
+    const resHead = await serveLiveSearch(
+      request("/api/v2/plugins", { method: "HEAD" }),
+      storage,
+      true,
+    );
+    assert.equal(resHead.status, 200);
+    assert.equal(resHead.headers.get("content-length"), String(Buffer.byteLength(body1, "utf8")));
+    assert.equal(getSearchResponseCacheStatsForTest().entries, 1);
+
+    // Entry-count LRU eviction: cap at 2 entries, access A then B then A (promoting A), insert C -> B is evicted.
+    resetSearchResponseCacheForTest({ maxEntries: 2, maxBytes: 1024 * 1024 });
+    const aRes = await serveLiveSearch(request("/api/v2/plugins?q=alpha"), storage);
+    assert.equal(aRes.status, 200);
+    const bRes = await serveLiveSearch(request("/api/v2/plugins?q=beta"), storage);
+    assert.equal(bRes.status, 200);
+    assert.equal(getSearchResponseCacheStatsForTest().entries, 2);
+
+    // Touch A so B becomes least-recently-used.
+    assert.equal((await serveLiveSearch(request("/api/v2/plugins?q=alpha"), storage)).status, 200);
+    const cRes = await serveLiveSearch(request("/api/v2/plugins?q=gamma"), storage);
+    assert.equal(cRes.status, 200);
+    const statsAfterEntriesEvict = getSearchResponseCacheStatsForTest();
+    assert.equal(statsAfterEntriesEvict.entries, 2);
+    const expectedABytes = Buffer.byteLength(await aRes.text(), "utf8");
+    const expectedCBytes = Buffer.byteLength(await cRes.text(), "utf8");
+    assert.equal(statsAfterEntriesEvict.bytes, expectedABytes + expectedCBytes);
+
+    // Byte-cap LRU eviction: allow at most 1 entry's worth of bytes.
+    resetSearchResponseCacheForTest({ maxEntries: 10, maxBytes: expectedABytes + 10 });
+    assert.equal((await serveLiveSearch(request("/api/v2/plugins?q=alpha"), storage)).status, 200);
+    assert.equal(getSearchResponseCacheStatsForTest().entries, 1);
+    assert.equal((await serveLiveSearch(request("/api/v2/plugins?q=beta"), storage)).status, 200);
+    const statsAfterBytesEvict = getSearchResponseCacheStatsForTest();
+    assert.equal(statsAfterBytesEvict.entries, 1);
+    assert.ok(statsAfterBytesEvict.bytes <= expectedABytes + 10);
+
+    // Oversized single entry (maxBytes smaller than body) is served cleanly without caching.
+    resetSearchResponseCacheForTest({ maxEntries: 10, maxBytes: 16 });
+    const uncachedRes = await serveLiveSearch(request("/api/v2/plugins?q=alpha"), storage);
+    assert.equal(uncachedRes.status, 200);
+    assert.equal(getSearchResponseCacheStatsForTest().entries, 0);
+    assert.equal(getSearchResponseCacheStatsForTest().bytes, 0);
+
+    // Snapshot switch invalidation: commit generation 2 and verify /api/v2/plugins immediately serves v2.
+    resetSearchResponseCacheForTest();
+    const v1Search = await serveLiveSearch(request("/api/v2/plugins"), storage);
+    assert.equal(JSON.parse(await v1Search.text()).catalogVersion, 1);
+
+    const v2Catalog = makeCatalog({
+      catalogVersion: 2,
+      plugins: [makePlugin({ id: "dev.turboism.plugin.v2only", slug: "v2only", name: "V2 Only" })],
+    });
+    const v2Bytes = Buffer.from(stringifyCanonical(v2Catalog, "catalog"), "utf8");
+    const v2Signed = signCatalogBytes(v2Bytes, first.keys.privateKey, "turboism-test-v2");
+    assert.equal(v2Signed.ok, true);
+    const v2Sig = Buffer.from(stringifyCanonical(v2Signed.envelope, "envelope"), "utf8");
+    assert.equal(stageGeneration(dir, "00000002", v2Bytes, v2Sig).ok, true);
+    assert.equal(commitPointer(dir, "00000002").ok, true);
+
+    const v2Search = await serveLiveSearch(request("/api/v2/plugins"), storage);
+    assert.equal(v2Search.status, 200);
+    const v2Parsed = JSON.parse(await v2Search.text());
+    assert.equal(v2Parsed.catalogVersion, 2);
+    assert.deepEqual(
+      v2Parsed.items.map((item) => item.slug),
+      ["v2only"],
+    );
+    assert.notEqual(v2Search.headers.get("etag"), v1Search.headers.get("etag"));
+  } finally {
+    resetVerifiedGenerationCacheForTest();
+    resetSearchResponseCacheForTest();
     rmSync(dir, { recursive: true, force: true });
   }
 });

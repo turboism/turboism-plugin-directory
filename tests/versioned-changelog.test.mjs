@@ -847,6 +847,9 @@ function loadSubmitWizardForChangelogTest() {
     }
     if (id === "@/lib/directory-view.mjs") return { resolveLocalizedPlugin: (p) => p };
     if (id === "@/lib/permissions/taxonomy.mjs") return { summarizePermissionRisks: () => ({}) };
+    if (id === "@/lib/submissions/auto-merge-policy.mjs") {
+      return { evaluateAutoMergeEligibility: () => ({ eligible: true, manualReviewReasons: [] }) };
+    }
     if (id === "@/lib/submissions/slug-namespace.mjs") {
       return { resolvePluginPublicRoutePath: (s) => `/plugins/${s}` };
     }

@@ -775,7 +775,7 @@ test("check-upstream-permissions.yml validates token and PR API before pushing a
       fakeBinDir,
       runnerTemp,
       path.join(workRepo, "lib/permissions"),
-      path.join(workRepo, "scripts"),
+      path.join(workRepo, "scripts/lib"),
       path.join(workRepo, "upstream-turboism/sdk/src/main/resources/dev/turboism/sdk/permission"),
     ]);
 
@@ -783,6 +783,7 @@ test("check-upstream-permissions.yml validates token and PR API before pushing a
       "lib/permissions/permission-ids.txt",
       "lib/permissions/taxonomy.mjs",
       "lib/permissions/titles.mjs",
+      "scripts/lib/upstream-sync-cli.mjs",
       "scripts/sync-permissions.mjs",
     ]) {
       writeFileSync(path.join(workRepo, rel), readFileSync(path.join(REPO_ROOT, rel), "utf8"));

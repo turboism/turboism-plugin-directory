@@ -4,6 +4,7 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
+import { neonConfig } from "@neondatabase/serverless";
 import { SESSION_COOKIE_NAME, sealSession } from "../lib/auth/session.mjs";
 import { sortPlugins } from "../lib/directory-view.mjs";
 import { handleGetPluginMetrics, handleRecordPluginDownload } from "../lib/metrics/http.mjs";
@@ -1360,6 +1361,15 @@ test("Neon review queries parallelize loadPluginReviewsPage and minimize write/r
       if (emptySummaryMode) return [];
       const limit = Number(params[params.length - 2]);
       const offset = Number(params[params.length - 1]);
+      if (sql.includes("COUNT(*) OVER()::bigint AS total_count")) {
+        return allRows
+          .slice(0, 1)
+          .slice(offset, offset + limit)
+          .map((row) => ({
+            ...row,
+            total_count: "1",
+          }));
+      }
       return allRows.slice(offset, offset + limit);
     }
     if (sql.startsWith("WITH existing AS")) {
@@ -1432,7 +1442,7 @@ test("Neon review queries parallelize loadPluginReviewsPage and minimize write/r
   assert.equal(authStats.maxConcurrency, 3);
   assert.equal(authPage.ownReview?.reviewId, "rev_2");
 
-  // 3. Filtered loadPluginReviewsPage runs COUNT(*) in parallel
+  // 3. Filtered loadPluginReviewsPage merges COUNT(*) OVER() into the page query (no separate COUNT(*))
   resetStats();
   const filteredPage = await loadPluginReviewsPage({
     pluginId,
@@ -1442,9 +1452,19 @@ test("Neon review queries parallelize loadPluginReviewsPage and minimize write/r
   });
   const filteredStats = getStats();
   assert.equal(filteredStats.rounds, 1);
-  assert.equal(filteredStats.queryCount, 3);
-  assert.equal(filteredStats.maxConcurrency, 3);
+  assert.equal(filteredStats.queryCount, 2);
+  assert.equal(filteredStats.maxConcurrency, 2);
   assert.equal(filteredPage.pagination.totalItems, 1);
+  assert.equal(
+    filteredStats.queries.some((entry) => entry.sql.startsWith("SELECT COUNT(*)::bigint AS total")),
+    false,
+  );
+  assert.equal(
+    filteredStats.queries.some((entry) =>
+      entry.sql.includes("COUNT(*) OVER()::bigint AS total_count"),
+    ),
+    true,
+  );
 
   // 4. Out-of-bounds page clamps to totalPages and refetches the last page
   resetStats();
@@ -1846,23 +1866,26 @@ test("handleGetPluginReviews and loadPluginReviewsPage support unreplied=true/fa
   const badJson = await badRes.json();
   assert.equal(badJson.error.code, "invalid_unreplied_filter");
 
-  // SQL path uses LEFT JOIN plugin_review_replies and rr.review_id IS NULL in both COUNT(*) and SELECT
+  // SQL path uses NOT EXISTS anti-join and COUNT(*) OVER()::bigint AS total_count without a separate COUNT(*)
   resetNeonSnapshotCacheForTest();
   const sqlCalls = [];
   const mockSql = {
     async query(statement, params = []) {
       sqlCalls.push({ statement: String(statement), params });
-      if (statement.includes("COUNT(*)::bigint AS total")) {
-        return [{ total: "1" }];
-      }
-      if (statement.includes("GROUP BY rating")) {
-        return [{ rating: 4, count: "2" }];
-      }
-      if (statement.includes("SELECT DISTINCT plugin_version")) {
-        return [{ plugin_version: "1.0.0" }];
-      }
-      if (statement.includes("SELECT DISTINCT cubism_version")) {
-        return [];
+      if (statement.includes("ARRAY_AGG(DISTINCT BTRIM(plugin_version))")) {
+        return [
+          {
+            rating_count: "2",
+            rating_sum: "8",
+            star_1: "0",
+            star_2: "0",
+            star_3: "0",
+            star_4: "2",
+            star_5: "0",
+            plugin_versions: ["1.0.0"],
+            cubism_versions: [],
+          },
+        ];
       }
       if (statement.includes("ORDER BY")) {
         return [
@@ -1880,6 +1903,7 @@ test("handleGetPluginReviews and loadPluginReviewsPage support unreplied=true/fa
             created_at: "2026-12-01T00:00:00.000Z",
             updated_at: "2026-12-01T00:00:00.000Z",
             reply_author_github_id: null,
+            total_count: "1",
           },
         ];
       }
@@ -1896,17 +1920,736 @@ test("handleGetPluginReviews and loadPluginReviewsPage support unreplied=true/fa
   assert.equal(sqlPage.reviews.length, 1);
   assert.equal(sqlPage.reviews[0].reply, null);
 
-  const countCall = sqlCalls.find((c) => c.statement.includes("COUNT(*)::bigint AS total"));
-  assert.ok(countCall, "Expected COUNT(*) query when unreplied=true");
-  assert.match(
-    countCall.statement,
-    /LEFT JOIN plugin_review_replies rr ON rr\.review_id = r\.review_id/,
+  const separateCountCall = sqlCalls.find((c) =>
+    c.statement.trim().startsWith("SELECT COUNT(*)::bigint AS total"),
   );
-  assert.match(countCall.statement, /rr\.review_id IS NULL/);
+  assert.equal(
+    separateCountCall,
+    undefined,
+    "Expected no separate COUNT(*) when page returns rows",
+  );
 
   const pageCall = sqlCalls.find((c) => c.statement.includes("ORDER BY"));
   assert.ok(pageCall, "Expected paginated SELECT query when unreplied=true");
-  assert.match(pageCall.statement, /rr\.review_id IS NULL/);
+  assert.match(pageCall.statement, /COUNT\(\*\) OVER\(\)::bigint AS total_count/);
+  assert.match(
+    pageCall.statement,
+    /NOT EXISTS \(SELECT 1 FROM plugin_review_replies rr WHERE rr\.review_id = r\.review_id\)/,
+  );
+  assert.doesNotMatch(pageCall.statement, /rr\.review_id IS NULL/);
+});
+
+test("migration 0006 and ensureNeonReviewsSchemaInitialized define partial filter indexes for plugin_version and cubism_version", async () => {
+  const migrationSql = readFileSync(
+    path.join(REPO_ROOT, "db/migrations/0006_plugin_reviews_filter_indexes.sql"),
+    "utf8",
+  );
+  const neonStoreSrc = readFileSync(path.join(REPO_ROOT, "lib/storage/neon-store.mjs"), "utf8");
+
+  const pluginVersionIndexPattern =
+    /CREATE\s+INDEX\s+IF\s+NOT\s+EXISTS\s+idx_plugin_reviews_plugin_version\s+ON\s+plugin_reviews\s*\(\s*plugin_id\s*,\s*plugin_version\s*,\s*updated_at\s+DESC\s*\)\s+WHERE\s+hidden\s*=\s*FALSE/i;
+  const cubismVersionIndexPattern =
+    /CREATE\s+INDEX\s+IF\s+NOT\s+EXISTS\s+idx_plugin_reviews_plugin_cubism_version\s+ON\s+plugin_reviews\s*\(\s*plugin_id\s*,\s*cubism_version\s*,\s*updated_at\s+DESC\s*\)\s+WHERE\s+hidden\s*=\s*FALSE/i;
+
+  assert.match(migrationSql, pluginVersionIndexPattern);
+  assert.match(migrationSql, cubismVersionIndexPattern);
+  assert.match(neonStoreSrc, pluginVersionIndexPattern);
+  assert.match(neonStoreSrc, cubismVersionIndexPattern);
+
+  const ddlStatements = [];
+  const mockSql = {
+    async transaction(callback) {
+      await callback({
+        query: async (stmt) => {
+          ddlStatements.push(String(stmt));
+          return [];
+        },
+      });
+      return [];
+    },
+    async query(statement) {
+      if (String(statement).includes("ARRAY_AGG(DISTINCT BTRIM(plugin_version))")) {
+        return [
+          {
+            rating_count: "0",
+            rating_sum: "0",
+            star_1: "0",
+            star_2: "0",
+            star_3: "0",
+            star_4: "0",
+            star_5: "0",
+            plugin_versions: [],
+            cubism_versions: [],
+          },
+        ];
+      }
+      return [];
+    },
+  };
+
+  await loadPluginReviewsPage({
+    pluginId: "com.acme.index-check",
+    env: { DATABASE_URL: "postgres://user:pass@ep-index-check.neon.tech/neondb" },
+    sqlImpl: mockSql,
+  });
+
+  assert.ok(
+    ddlStatements.some((stmt) => pluginVersionIndexPattern.test(stmt)),
+    "Expected ensureNeonReviewsSchemaInitialized to create idx_plugin_reviews_plugin_version",
+  );
+  assert.ok(
+    ddlStatements.some((stmt) => cubismVersionIndexPattern.test(stmt)),
+    "Expected ensureNeonReviewsSchemaInitialized to create idx_plugin_reviews_plugin_cubism_version",
+  );
+});
+
+test("loadPluginReviewsPage window COUNT(*) OVER() handles first page, middle page, empty results, and out-of-bounds clamping", async () => {
+  const pluginId = "com.acme.window-count";
+  const env = { DATABASE_URL: "postgres://user:pass@ep-window-count.neon.tech/neondb" };
+
+  const dataset = [
+    makeReviewRow({
+      review_id: "rev_5",
+      plugin_id: pluginId,
+      plugin_version: "2.0.0",
+      cubism_version: "5.3.0",
+      rating: 5,
+      updated_at: "2026-05-05T00:00:00.000Z",
+    }),
+    makeReviewRow({
+      review_id: "rev_4",
+      plugin_id: pluginId,
+      plugin_version: "2.0.0",
+      cubism_version: "5.3.0",
+      rating: 4,
+      updated_at: "2026-05-04T00:00:00.000Z",
+    }),
+    makeReviewRow({
+      review_id: "rev_3",
+      plugin_id: pluginId,
+      plugin_version: "2.0.0",
+      cubism_version: "5.3.0",
+      rating: 3,
+      updated_at: "2026-05-03T00:00:00.000Z",
+    }),
+    makeReviewRow({
+      review_id: "rev_2",
+      plugin_id: pluginId,
+      plugin_version: "2.0.0",
+      cubism_version: "5.2.0",
+      rating: 5,
+      updated_at: "2026-05-02T00:00:00.000Z",
+    }),
+    makeReviewRow({
+      review_id: "rev_1",
+      plugin_id: pluginId,
+      plugin_version: "1.0.0",
+      cubism_version: "5.2.0",
+      rating: 2,
+      updated_at: "2026-05-01T00:00:00.000Z",
+      reply_body: "Fixed in 2.0.0",
+      reply_author_github_id: 9001,
+      reply_author_login: "maintainer",
+    }),
+  ];
+
+  let emptyPluginMode = false;
+  const { mockSql, getStats, resetStats } = createDelayedMockSql((sql, params) => {
+    const filterDataset = () => {
+      if (emptyPluginMode) return [];
+      let rows = [...dataset];
+      let paramIdx = 1;
+      if (sql.includes("r.rating = $")) {
+        const expectedRating = Number(params[paramIdx]);
+        paramIdx += 1;
+        rows = rows.filter((row) => row.rating === expectedRating);
+      }
+      if (sql.includes("r.plugin_version = $")) {
+        const expectedVersion = String(params[paramIdx]);
+        paramIdx += 1;
+        rows = rows.filter((row) => row.plugin_version === expectedVersion);
+      }
+      if (sql.includes("r.cubism_version = $")) {
+        const expectedCubism = String(params[paramIdx]);
+        paramIdx += 1;
+        rows = rows.filter((row) => row.cubism_version === expectedCubism);
+      }
+      if (sql.includes("NOT EXISTS (SELECT 1 FROM plugin_review_replies rr")) {
+        rows = rows.filter((row) => !row.reply_body);
+      }
+      return rows;
+    };
+
+    if (sql.includes("ARRAY_AGG(DISTINCT BTRIM(plugin_version))")) {
+      if (emptyPluginMode) {
+        return [
+          {
+            rating_count: "0",
+            rating_sum: "0",
+            star_1: "0",
+            star_2: "0",
+            star_3: "0",
+            star_4: "0",
+            star_5: "0",
+            plugin_versions: [],
+            cubism_versions: [],
+          },
+        ];
+      }
+      return [
+        {
+          rating_count: String(dataset.length),
+          rating_sum: String(dataset.reduce((acc, row) => acc + row.rating, 0)),
+          star_1: "0",
+          star_2: "1",
+          star_3: "1",
+          star_4: "1",
+          star_5: "2",
+          plugin_versions: ["1.0.0", "2.0.0"],
+          cubism_versions: ["5.2.0", "5.3.0"],
+        },
+      ];
+    }
+    if (sql.startsWith("SELECT COUNT(*)::bigint AS total FROM plugin_reviews r")) {
+      return [{ total: String(filterDataset().length) }];
+    }
+    if (sql.includes("FROM plugin_reviews r") && sql.includes("LIMIT $")) {
+      const matched = filterDataset();
+      const limit = Number(params[params.length - 2]);
+      const offset = Number(params[params.length - 1]);
+      const slice = matched.slice(offset, offset + limit);
+      if (sql.includes("COUNT(*) OVER()::bigint AS total_count")) {
+        return slice.map((row) => ({ ...row, total_count: String(matched.length) }));
+      }
+      return slice;
+    }
+    return [];
+  }, 5);
+
+  // 1. First page filtered by pluginVersion="2.0.0" (4 matches, pageSize=2 -> 2 pages, 0 fallback COUNT)
+  const firstPage = await loadPluginReviewsPage({
+    pluginId,
+    pluginVersion: "2.0.0",
+    page: 1,
+    pageSize: 2,
+    env,
+    sqlImpl: mockSql,
+  });
+  assert.deepEqual(firstPage.pagination, { page: 1, pageSize: 2, totalItems: 4, totalPages: 2 });
+  assert.deepEqual(
+    firstPage.reviews.map((r) => r.reviewId),
+    ["rev_5", "rev_4"],
+  );
+  assert.equal("total_count" in firstPage.reviews[0], false);
+  assert.equal(getStats().queryCount, 2);
+
+  // 2. Middle page (page=2 of 3 for cubismVersion="5.3.0" with pageSize=1)
+  resetStats();
+  const middlePage = await loadPluginReviewsPage({
+    pluginId,
+    cubismVersion: "5.3.0",
+    page: 2,
+    pageSize: 1,
+    env,
+    sqlImpl: mockSql,
+  });
+  assert.deepEqual(middlePage.pagination, { page: 2, pageSize: 1, totalItems: 3, totalPages: 3 });
+  assert.deepEqual(
+    middlePage.reviews.map((r) => r.reviewId),
+    ["rev_4"],
+  );
+  assert.equal(getStats().queryCount, 2);
+
+  // 3. Empty result on page 1 does NOT run fallback COUNT(*)
+  resetStats();
+  const emptyFilteredPage1 = await loadPluginReviewsPage({
+    pluginId,
+    pluginVersion: "9.9.9",
+    page: 1,
+    pageSize: 2,
+    env,
+    sqlImpl: mockSql,
+  });
+  assert.deepEqual(emptyFilteredPage1.pagination, {
+    page: 1,
+    pageSize: 2,
+    totalItems: 0,
+    totalPages: 1,
+  });
+  assert.deepEqual(emptyFilteredPage1.reviews, []);
+  assert.equal(getStats().queryCount, 2);
+
+  // 4. Out-of-bounds page with matching filtered rows runs exact fallback COUNT(*) with NOT EXISTS and clamps to last page
+  resetStats();
+  const outOfBoundsMatched = await loadPluginReviewsPage({
+    pluginId,
+    pluginVersion: "2.0.0",
+    unreplied: true,
+    page: 5,
+    pageSize: 2,
+    env,
+    sqlImpl: mockSql,
+  });
+  assert.deepEqual(outOfBoundsMatched.pagination, {
+    page: 2,
+    pageSize: 2,
+    totalItems: 4,
+    totalPages: 2,
+  });
+  assert.deepEqual(
+    outOfBoundsMatched.reviews.map((r) => r.reviewId),
+    ["rev_3", "rev_2"],
+  );
+  const fallbackCountQuery = getStats().queries.find((entry) =>
+    entry.sql.startsWith("SELECT COUNT(*)::bigint AS total FROM plugin_reviews r"),
+  );
+  assert.ok(fallbackCountQuery, "Expected exact fallback COUNT(*) query on out-of-bounds page");
+  assert.match(
+    fallbackCountQuery.sql,
+    /NOT EXISTS \(SELECT 1 FROM plugin_review_replies rr WHERE rr\.review_id = r\.review_id\)/,
+  );
+  assert.equal(getStats().queryCount, 4);
+
+  // 5. Out-of-bounds page with 0 matching filtered rows runs fallback COUNT(*) returning 0 and skips refetch
+  resetStats();
+  const outOfBoundsZero = await loadPluginReviewsPage({
+    pluginId,
+    pluginVersion: "9.9.9",
+    page: 4,
+    pageSize: 2,
+    env,
+    sqlImpl: mockSql,
+  });
+  assert.deepEqual(outOfBoundsZero.pagination, {
+    page: 1,
+    pageSize: 2,
+    totalItems: 0,
+    totalPages: 1,
+  });
+  assert.deepEqual(outOfBoundsZero.reviews, []);
+  assert.equal(getStats().queryCount, 3);
+
+  // 6. Out-of-bounds page on empty plugin skips fallback COUNT(*) because summary.ratingCount === 0
+  emptyPluginMode = true;
+  resetStats();
+  const outOfBoundsEmptyPlugin = await loadPluginReviewsPage({
+    pluginId,
+    pluginVersion: "2.0.0",
+    page: 4,
+    pageSize: 2,
+    env,
+    sqlImpl: mockSql,
+  });
+  assert.deepEqual(outOfBoundsEmptyPlugin.pagination, {
+    page: 1,
+    pageSize: 2,
+    totalItems: 0,
+    totalPages: 1,
+  });
+  assert.equal(getStats().queryCount, 2);
+});
+
+function createReviewsNeonHttpHarness(state, { delayMs = 10 } = {}) {
+  const counts = {
+    summarySelects: 0,
+    pageSelects: 0,
+    fallbackCountSelects: 0,
+    ownerSelects: 0,
+    upserts: 0,
+    deletes: 0,
+  };
+
+  const sqlResult = (fields, rows) => ({
+    command: "SELECT",
+    rowCount: rows.length,
+    fields,
+    rows,
+  });
+
+  const executeSingleQuery = (rawSql, params = []) => {
+    const sql = String(rawSql).trim();
+    if (
+      sql.startsWith("ALTER TABLE") ||
+      sql.startsWith("CREATE TABLE") ||
+      sql.startsWith("CREATE INDEX") ||
+      sql.startsWith("CREATE UNIQUE INDEX")
+    ) {
+      return sqlResult([], []);
+    }
+    if (sql.startsWith("SELECT generation_id, catalog_version")) {
+      return sqlResult([], []);
+    }
+    if (
+      sql.startsWith("INSERT INTO plugin_visibility") ||
+      sql.startsWith("INSERT INTO catalog_snapshots")
+    ) {
+      return sqlResult([], []);
+    }
+    if (sql.startsWith("SELECT owner_github_id FROM plugin_visibility WHERE plugin_id = $1")) {
+      counts.ownerSelects += 1;
+      const ownerId = state.owners.get(String(params[0]));
+      if (ownerId === undefined || ownerId === null) {
+        return sqlResult([{ name: "owner_github_id", dataTypeID: 20 }], []);
+      }
+      return sqlResult([{ name: "owner_github_id", dataTypeID: 20 }], [[String(ownerId)]]);
+    }
+    if (sql.includes("ARRAY_AGG(DISTINCT BTRIM(plugin_version))")) {
+      counts.summarySelects += 1;
+      const pluginId = String(params[0]);
+      const summary = state.summaries.get(pluginId) ?? {
+        ratingCount: 0,
+        ratingSum: 0,
+        histogram: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 },
+        pluginVersions: [],
+        cubismVersions: [],
+      };
+      return sqlResult(
+        [
+          { name: "rating_count", dataTypeID: 20 },
+          { name: "rating_sum", dataTypeID: 20 },
+          { name: "star_1", dataTypeID: 20 },
+          { name: "star_2", dataTypeID: 20 },
+          { name: "star_3", dataTypeID: 20 },
+          { name: "star_4", dataTypeID: 20 },
+          { name: "star_5", dataTypeID: 20 },
+          { name: "plugin_versions", dataTypeID: 1009 },
+          { name: "cubism_versions", dataTypeID: 1009 },
+        ],
+        [
+          [
+            String(summary.ratingCount),
+            String(summary.ratingSum),
+            String(summary.histogram[1] ?? 0),
+            String(summary.histogram[2] ?? 0),
+            String(summary.histogram[3] ?? 0),
+            String(summary.histogram[4] ?? 0),
+            String(summary.histogram[5] ?? 0),
+            `{${summary.pluginVersions.join(",")}}`,
+            `{${summary.cubismVersions.join(",")}}`,
+          ],
+        ],
+      );
+    }
+    if (sql.startsWith("SELECT COUNT(*)::bigint AS total FROM plugin_reviews r")) {
+      counts.fallbackCountSelects += 1;
+      return sqlResult([{ name: "total", dataTypeID: 20 }], [["0"]]);
+    }
+    if (sql.includes("FROM plugin_reviews r") && sql.includes("LIMIT $")) {
+      counts.pageSelects += 1;
+      return sqlResult([], []);
+    }
+    if (sql.includes("WHERE r.plugin_id = $1 AND r.author_key = $2 AND r.hidden = FALSE")) {
+      return sqlResult([], []);
+    }
+    if (sql.startsWith("WITH existing AS")) {
+      counts.upserts += 1;
+      const pluginId = String(params[1]);
+      const rating = Number(params[8]);
+      const pluginVersion = String(params[10]);
+      state.summaries.set(pluginId, {
+        ratingCount: 3,
+        ratingSum: 10 + rating,
+        histogram: { 1: 0, 2: 0, 3: 0, 4: 2, 5: 1 },
+        pluginVersions: ["1.0.0", pluginVersion],
+        cubismVersions: ["5.3.0"],
+      });
+      return sqlResult(
+        [
+          { name: "review_id", dataTypeID: 25 },
+          { name: "plugin_id", dataTypeID: 25 },
+          { name: "author_provider", dataTypeID: 25 },
+          { name: "author_login", dataTypeID: 25 },
+          { name: "author_name", dataTypeID: 25 },
+          { name: "author_avatar_url", dataTypeID: 25 },
+          { name: "rating", dataTypeID: 23 },
+          { name: "body", dataTypeID: 25 },
+          { name: "plugin_version", dataTypeID: 25 },
+          { name: "cubism_version", dataTypeID: 25 },
+          { name: "created_at", dataTypeID: 25 },
+          { name: "updated_at", dataTypeID: 25 },
+          { name: "reply_author_github_id", dataTypeID: 20 },
+          { name: "reply_author_login", dataTypeID: 25 },
+          { name: "reply_author_name", dataTypeID: 25 },
+          { name: "reply_author_avatar_url", dataTypeID: 25 },
+          { name: "reply_body", dataTypeID: 25 },
+          { name: "reply_created_at", dataTypeID: 25 },
+          { name: "reply_updated_at", dataTypeID: 25 },
+          { name: "downloads", dataTypeID: 20 },
+          { name: "likes", dataTypeID: 20 },
+          { name: "rating_count", dataTypeID: 20 },
+          { name: "rating_sum", dataTypeID: 20 },
+        ],
+        [
+          [
+            String(params[0]),
+            pluginId,
+            String(params[4]),
+            String(params[5]),
+            String(params[6]),
+            String(params[7]),
+            String(rating),
+            String(params[9]),
+            pluginVersion,
+            params[11] === null ? null : String(params[11]),
+            "2026-05-01T00:00:00.000Z",
+            "2026-05-01T00:00:00.000Z",
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            "0",
+            "0",
+            "3",
+            String(10 + rating),
+          ],
+        ],
+      );
+    }
+    if (sql.startsWith("WITH deleted AS")) {
+      counts.deletes += 1;
+      const pluginId = String(params[0]);
+      state.summaries.set(pluginId, {
+        ratingCount: 2,
+        ratingSum: 8,
+        histogram: { 1: 0, 2: 0, 3: 0, 4: 2, 5: 0 },
+        pluginVersions: ["1.0.0"],
+        cubismVersions: ["5.3.0"],
+      });
+      return sqlResult(
+        [
+          { name: "was_deleted", dataTypeID: 16 },
+          { name: "downloads", dataTypeID: 20 },
+          { name: "likes", dataTypeID: 20 },
+          { name: "rating_count", dataTypeID: 20 },
+          { name: "rating_sum", dataTypeID: 20 },
+        ],
+        [["t", "0", "0", "2", "8"]],
+      );
+    }
+    return sqlResult([], []);
+  };
+
+  const fetchFn = async (_url, init) => {
+    const body = JSON.parse(init.body);
+    if (delayMs > 0) {
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+    }
+    if (Array.isArray(body.queries)) {
+      const results = body.queries.map((entry) =>
+        executeSingleQuery(entry.query, entry.params ?? []),
+      );
+      return new Response(JSON.stringify({ results }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }
+    const result = executeSingleQuery(body.query, body.params ?? []);
+    return new Response(JSON.stringify(result), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  };
+
+  return { fetchFn, counts };
+}
+
+test("loadPluginReviewSummary caches within TTL, deduplicates concurrent reads, invalidates on upsert/delete, and clears on resetMemoryReviewsForTest", async () => {
+  resetMemoryReviewsForTest();
+  resetNeonSnapshotCacheForTest();
+  const prevFetch = neonConfig.fetchFunction;
+  try {
+    const pluginId = "com.acme.summary-cache";
+    const state = {
+      owners: new Map([[pluginId, 9001]]),
+      summaries: new Map([
+        [
+          pluginId,
+          {
+            ratingCount: 2,
+            ratingSum: 9,
+            histogram: { 1: 0, 2: 0, 3: 0, 4: 1, 5: 1 },
+            pluginVersions: ["1.0.0"],
+            cubismVersions: ["5.3.0"],
+          },
+        ],
+      ]),
+    };
+    const harness = createReviewsNeonHttpHarness(state, { delayMs: 15 });
+    neonConfig.fetchFunction = harness.fetchFn;
+
+    const envA = {
+      DATABASE_URL: `postgres://user:pass@ep-review-cache-a-${Date.now()}.neon.tech/neondb`,
+    };
+    const envB = {
+      DATABASE_URL: `postgres://user:pass@ep-review-cache-b-${Date.now()}.neon.tech/neondb`,
+    };
+
+    // 1. Concurrent reads deduplicate into 1 summary SQL query
+    const [first, second] = await Promise.all([
+      loadPluginReviewsPage({ pluginId, page: 1, env: envA }),
+      loadPluginReviewsPage({ pluginId, page: 2, env: envA }),
+    ]);
+    assert.equal(harness.counts.summarySelects, 1);
+    assert.equal(first.summary.ratingCount, 2);
+    assert.equal(second.summary.ratingCount, 2);
+
+    // Defensive clone prevents caller mutation from corrupting cached summary
+    first.summary.histogram[5] = 999;
+    first.summary.availablePluginVersions.push("mutated");
+
+    // 2. Subsequent sequential read within TTL hits cache (still 1 summary query)
+    const third = await loadPluginReviewsPage({
+      pluginId,
+      pluginVersion: "1.0.0",
+      env: envA,
+    });
+    assert.equal(harness.counts.summarySelects, 1);
+    assert.equal(third.summary.histogram[5], 1);
+    assert.deepEqual(third.summary.availablePluginVersions, ["1.0.0"]);
+
+    // 3. Different connectionKey is isolated and queries independently
+    await loadPluginReviewsPage({ pluginId, env: envB });
+    assert.equal(harness.counts.summarySelects, 2);
+
+    // 4. upsertPluginReview invalidates cache immediately and repopulates with fresh summary
+    const upserted = await upsertPluginReview({
+      pluginId,
+      authorKey: "u:github:101",
+      authorGithubId: 101,
+      authorProvider: "github",
+      authorLogin: "alice",
+      rating: 5,
+      body: "Fresh review",
+      pluginVersion: "2.0.0",
+      cubismVersion: "5.3.0",
+      env: envA,
+    });
+    assert.equal(harness.counts.summarySelects, 3);
+    assert.equal(upserted.summary.ratingCount, 3);
+    assert.deepEqual(upserted.summary.availablePluginVersions, ["2.0.0", "1.0.0"]);
+
+    // Next read sees fresh cached summary without extra summary query
+    const afterUpsert = await loadPluginReviewsPage({ pluginId, env: envA });
+    assert.equal(harness.counts.summarySelects, 3);
+    assert.equal(afterUpsert.summary.ratingCount, 3);
+
+    // 5. deletePluginReview invalidates cache immediately and repopulates with updated summary
+    const deleted = await deletePluginReview({
+      pluginId,
+      authorKey: "u:github:101",
+      env: envA,
+    });
+    assert.equal(harness.counts.summarySelects, 4);
+    assert.equal(deleted.deleted, true);
+    assert.equal(deleted.summary.ratingCount, 2);
+
+    const afterDelete = await loadPluginReviewsPage({ pluginId, env: envA });
+    assert.equal(harness.counts.summarySelects, 4);
+    assert.equal(afterDelete.summary.ratingCount, 2);
+
+    // 6. resetMemoryReviewsForTest clears summary cache so next read refetches
+    resetMemoryReviewsForTest();
+    await loadPluginReviewsPage({ pluginId, env: envA, summaryCacheTtlMs: 25 });
+    assert.equal(harness.counts.summarySelects, 5);
+
+    // 7. After short TTL expires, next read refetches summary
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    await loadPluginReviewsPage({ pluginId, env: envA, summaryCacheTtlMs: 25 });
+    assert.equal(harness.counts.summarySelects, 6);
+  } finally {
+    neonConfig.fetchFunction = prevFetch;
+    resetMemoryReviewsForTest();
+    resetNeonSnapshotCacheForTest();
+  }
+});
+
+test("handleGetPluginReviews skips owner query for anonymous/non-GitHub sessions and caches owner lookup for GitHub sessions", async () => {
+  resetMemoryReviewsForTest();
+  resetNeonSnapshotCacheForTest();
+  const prevFetch = neonConfig.fetchFunction;
+  try {
+    const pluginId = "com.acme.owner-cache";
+    const state = {
+      owners: new Map([[pluginId, 9001]]),
+      summaries: new Map([
+        [
+          pluginId,
+          {
+            ratingCount: 1,
+            ratingSum: 5,
+            histogram: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 1 },
+            pluginVersions: ["1.0.0"],
+            cubismVersions: [],
+          },
+        ],
+      ]),
+    };
+    const harness = createReviewsNeonHttpHarness(state, { delayMs: 5 });
+    neonConfig.fetchFunction = harness.fetchFn;
+
+    const env = {
+      AUTH_SESSION_SECRET: TEST_SESSION_SECRET,
+      DATABASE_URL: `postgres://user:pass@ep-owner-cache-${Date.now()}.neon.tech/neondb`,
+    };
+
+    // 1. Anonymous request triggers 0 plugin_visibility owner queries
+    const anonRes = await handleGetPluginReviews(
+      makeRequest(`${TEST_PUBLIC_ORIGIN}/api/v2/reviews?pluginId=${pluginId}`),
+      { env },
+    );
+    assert.equal(anonRes.status, 200);
+    assert.equal((await anonRes.json()).viewer.canReply, false);
+    assert.equal(harness.counts.ownerSelects, 0);
+
+    // 2. Discord session triggers 0 plugin_visibility owner queries
+    const discordCookie = buildSessionCookie({
+      githubId: 9001,
+      login: "discord_user",
+      provider: "discord",
+    });
+    const discordRes = await handleGetPluginReviews(
+      makeRequest(`${TEST_PUBLIC_ORIGIN}/api/v2/reviews?pluginId=${pluginId}`, {
+        cookie: discordCookie,
+      }),
+      { env },
+    );
+    assert.equal(discordRes.status, 200);
+    assert.equal((await discordRes.json()).viewer.canReply, false);
+    assert.equal(harness.counts.ownerSelects, 0);
+
+    // 3. GitHub owner session queries plugin_visibility once and reuses cached owner across subsequent requests
+    const githubOwnerCookie = buildSessionCookie({
+      githubId: 9001,
+      login: "plugin-owner",
+      provider: "github",
+    });
+    const firstGhRes = await handleGetPluginReviews(
+      makeRequest(`${TEST_PUBLIC_ORIGIN}/api/v2/reviews?pluginId=${pluginId}`, {
+        cookie: githubOwnerCookie,
+      }),
+      { env },
+    );
+    assert.equal(firstGhRes.status, 200);
+    assert.equal((await firstGhRes.json()).viewer.canReply, true);
+    assert.equal(harness.counts.ownerSelects, 1);
+
+    const secondGhRes = await handleGetPluginReviews(
+      makeRequest(`${TEST_PUBLIC_ORIGIN}/api/v2/reviews?pluginId=${pluginId}&page=2`, {
+        cookie: githubOwnerCookie,
+      }),
+      { env },
+    );
+    assert.equal(secondGhRes.status, 200);
+    assert.equal((await secondGhRes.json()).viewer.canReply, true);
+    assert.equal(harness.counts.ownerSelects, 1);
+  } finally {
+    neonConfig.fetchFunction = prevFetch;
+    resetMemoryReviewsForTest();
+    resetNeonSnapshotCacheForTest();
+  }
 });
 
 test("PluginReviewsSection and i18n implement unreplied filter toggle, URL sync, empty reset, and 4-locale keys", () => {

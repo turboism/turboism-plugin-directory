@@ -14,6 +14,7 @@ export type PublisherProfileCopy = {
   statRatingLabel: string;
   statRatingCountLabel: string;
   statNoRatingsLabel: string;
+  backToPublisherProfile: string;
 };
 
 const PUBLISHER_PROFILE_COPY: Record<Language, PublisherProfileCopy> = {
@@ -31,6 +32,7 @@ const PUBLISHER_PROFILE_COPY: Record<Language, PublisherProfileCopy> = {
     statRatingLabel: "가중 평균 평점",
     statRatingCountLabel: "리뷰 {count}건",
     statNoRatingsLabel: "평점 없음",
+    backToPublisherProfile: "제작자 프로필로 돌아가기",
   },
   en: {
     officialTeamBadge: "Official Team",
@@ -46,6 +48,7 @@ const PUBLISHER_PROFILE_COPY: Record<Language, PublisherProfileCopy> = {
     statRatingLabel: "Weighted Rating",
     statRatingCountLabel: "{count} ratings",
     statNoRatingsLabel: "No ratings yet",
+    backToPublisherProfile: "Back to Creator Profile",
   },
   zh: {
     officialTeamBadge: "官方团队",
@@ -61,6 +64,7 @@ const PUBLISHER_PROFILE_COPY: Record<Language, PublisherProfileCopy> = {
     statRatingLabel: "综合评分",
     statRatingCountLabel: "{count} 条评分",
     statNoRatingsLabel: "暂无评分",
+    backToPublisherProfile: "返回创作者主页",
   },
   ja: {
     officialTeamBadge: "公式チーム",
@@ -76,6 +80,7 @@ const PUBLISHER_PROFILE_COPY: Record<Language, PublisherProfileCopy> = {
     statRatingLabel: "加重平均評価",
     statRatingCountLabel: "{count} 件の評価",
     statNoRatingsLabel: "評価なし",
+    backToPublisherProfile: "クリエイタープロフィールに戻る",
   },
 };
 

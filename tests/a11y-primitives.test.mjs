@@ -117,8 +117,43 @@ test("directory-browser.tsx and plugin-detail-view.tsx adopt LiveRegion, StatusB
   );
   const detailFocusRingMatches = detailView.match(/tb-focus-ring/g) ?? [];
   assert.ok(
-    detailFocusRingMatches.length >= 2,
-    `Expected version button and controls in plugin-detail-view.tsx to use tb-focus-ring, found ${detailFocusRingMatches.length}`,
+    detailFocusRingMatches.length >= 6,
+    `Expected version selector, compare button, collapsible toggles, and other controls in plugin-detail-view.tsx to use tb-focus-ring, found ${detailFocusRingMatches.length}`,
+  );
+  assert.doesNotMatch(
+    detailView,
+    /focus-visible:ring-\[var\(--tb-violet\)\]\/(?:40|50)/,
+    "Expected plugin-detail-view.tsx to replace translucent /40 and /50 violet focus rings with .tb-focus-ring",
+  );
+  assert.match(
+    detailView,
+    /<select[\s\S]*?id="plugin-version-selector"[\s\S]*?className="[^"]*tb-focus-ring[^"]*"/,
+    "Expected #plugin-version-selector to use tb-focus-ring",
+  );
+  assert.match(
+    detailView,
+    /ref=\{compareButtonRef\}[\s\S]*?className=\{`[^`]*tb-focus-ring[^`]*`\}/,
+    "Expected compareButtonRef button to use tb-focus-ring",
+  );
+  assert.match(
+    detailView,
+    /aria-controls="plugin-version-history"[\s\S]*?className="[^"]*tb-focus-ring[^"]*"/,
+    "Expected version history toggle button to use tb-focus-ring",
+  );
+  const permissionsSectionMatch = detailView.match(
+    /<section[\s\S]*?id="plugin-permissions-section"[\s\S]*?<\/section>/,
+  );
+  assert.ok(permissionsSectionMatch, "Expected #plugin-permissions-section block in detail view");
+  const permissionsSection = permissionsSectionMatch[0];
+  assert.match(
+    permissionsSection,
+    /aria-labelledby="plugin-permissions-heading"/,
+    "Expected #plugin-permissions-section to reference #plugin-permissions-heading via aria-labelledby",
+  );
+  assert.match(
+    permissionsSection,
+    /<h2\s+id="plugin-permissions-heading"\s+className="m-0">\s*<button[\s\S]*?ref=\{permissionsToggleRef\}[\s\S]*?aria-controls="plugin-declared-permissions"[\s\S]*?className=\{`[^`]*tb-focus-ring[^`]*`\}[\s\S]*?<\/button>\s*<\/h2>/,
+    'Expected #plugin-permissions-section to wrap the permissions toggle button in <h2 id="plugin-permissions-heading" className="m-0"> with tb-focus-ring',
   );
 });
 
@@ -569,9 +604,69 @@ test("directory-browser.tsx enforces 24px filter/card targets, >=4.5:1 popover c
     `Expected Cubism, category, and tag counts to switch to --tb-muted-on-soft when active, found ${mutedOnSoftCountMatches.length}`,
   );
 
-  // Deterministic focus restoration refs for filter trigger and active filter chips
+  // Filter popover Liked only count uses opaque semantic colors instead of opacity-80
+  assert.doesNotMatch(browser, /opacity-80[^>]*>\{likedPluginCount\}/);
+  assert.match(
+    browser,
+    /likedOnly\s*\?\s*"text-rose-700"\s*:\s*"text-\[var\(--tb-muted\)\]"[\s\S]*?\{likedPluginCount\}/,
+  );
+
+  // Deterministic focus restoration refs for filter trigger, active filter chips, and unlike in likedOnly view
   assert.match(browser, /<Popover\.Trigger[\s\S]*?ref=\{filterTriggerRef\}/);
   assert.match(browser, /activeBarChipRefs/);
+  assert.match(browser, /pluginLikeButtonRefs/);
+  assert.match(browser, /onLikeButtonRef/);
   assert.match(browser, /pendingFocusTargetRef/);
+  assert.match(browser, /kind:\s*"plugin-like"/);
+  assert.match(browser, /target\.kind === "plugin-like"/);
   assert.match(browser, /filterTriggerRef\.current\?\.focus\(\)/);
+});
+
+test("PluginCard author row keeps outer <p> free of truncate clipping, truncates inner text nodes, and suppresses self-links on current publisher profile", () => {
+  const browser = read("components/directory-browser.tsx");
+
+  const authorBlockMatch = browser.match(/const isCurrentPublisherProfile =[\s\S]*?<\/p>/);
+  assert.ok(authorBlockMatch, "Expected PluginCard author row block in directory-browser.tsx");
+  const authorBlock = authorBlockMatch[0];
+
+  // Self-link suppression compares publisherSlug and currentPublisherSlug case-insensitively
+  assert.match(
+    authorBlock,
+    /publisherSlug!\.toLowerCase\(\)\s*===\s*currentPublisherSlug!\.toLowerCase\(\)/,
+  );
+  assert.match(
+    authorBlock,
+    /const publisherHref =\s*publisherSlug && !isCurrentPublisherProfile\s*\?\s*buildPublisherProfilePath\(publisherSlug\)\s*:\s*null;/,
+  );
+
+  // Outer <p> must use non-clipping flex layout instead of truncate (overflow: hidden)
+  const pTagMatch = authorBlock.match(/<p className="([^"]+)">/);
+  assert.ok(pTagMatch, "Expected outer <p> with className in PluginCard author row");
+  const pClasses = pTagMatch[1].split(/\s+/);
+  assert.ok(
+    !pClasses.includes("truncate") && !pClasses.includes("overflow-hidden"),
+    `Expected PluginCard author row <p> not to clip focus rings, found: ${pTagMatch[1]}`,
+  );
+  assert.ok(
+    pClasses.includes("flex") &&
+      pClasses.includes("items-center") &&
+      pClasses.includes("gap-1") &&
+      pClasses.includes("min-w-0"),
+    `Expected PluginCard author row <p> to use flex items-center gap-1 min-w-0, found: ${pTagMatch[1]}`,
+  );
+
+  // Prefix label does not shrink or wrap
+  assert.match(authorBlock, /<span className="shrink-0">\{copy\.authorFilterLabel\}:<\/span>/);
+
+  // Publisher <Link> keeps tb-focus-ring with min-w-0 and delegates truncate + underline to inner <span>
+  assert.match(
+    authorBlock,
+    /<Link[\s\S]*?className="[^"]*\btb-focus-ring\b[^"]*\bmin-w-0\b[^"]*"[\s\S]*?>\s*<span className="[^"]*\btruncate\b[^"]*underline[^"]*">\s*\{plugin\.author\}\s*<\/span>\s*<\/Link>/,
+  );
+
+  // Non-linked fallback author <span> also truncates long names
+  assert.match(
+    authorBlock,
+    /:\s*\(\s*<span className="[^"]*\btruncate\b[^"]*">\{plugin\.author\}<\/span>\s*\)/,
+  );
 });

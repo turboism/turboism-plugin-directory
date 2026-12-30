@@ -271,6 +271,119 @@ test("docs/plugin-directory-api-v2.md aligns with publish-contract.json and Open
     "Section 3 must not claim GET /api/v2/metrics unconditionally uses public caching",
   );
 
+  // Section 3 must document GET /api/v2/reviews query params, error codes, identity-split caching, and response shape
+  const reviewsGetMatch = section3.match(/`?GET \/api\/v2\/reviews`?[\s\S]*?(?=\n\n|$)/);
+  assert.ok(
+    reviewsGetMatch,
+    "Section 3 of docs/plugin-directory-api-v2.md must include a GET /api/v2/reviews contract paragraph",
+  );
+  const reviewsGetDoc = reviewsGetMatch[0];
+  for (const param of [
+    "pluginId",
+    "page",
+    "pageSize",
+    "sort",
+    "rating",
+    "pluginVersion",
+    "cubismVersion",
+    "unreplied",
+  ]) {
+    assert.match(
+      reviewsGetDoc,
+      new RegExp(`\\b${param}\\b`),
+      `GET /api/v2/reviews docs in Section 3 must document query parameter "${param}"`,
+    );
+  }
+  for (const sortValue of ["newest", "rating-desc", "rating-asc"]) {
+    assert.ok(
+      reviewsGetDoc.includes(sortValue),
+      `GET /api/v2/reviews docs in Section 3 must document sort value "${sortValue}"`,
+    );
+  }
+  for (const [status, code] of [
+    ["400", "invalid_plugin_id"],
+    ["400", "invalid_rating_filter"],
+    ["400", "invalid_plugin_version"],
+    ["400", "invalid_cubism_version"],
+    ["400", "invalid_unreplied_filter"],
+    ["503", "reviews_unavailable"],
+  ]) {
+    assert.match(
+      reviewsGetDoc,
+      new RegExp(
+        `\\b${status}\\b[\\s\\S]{0,40}\\b${code}\\b|\\b${code}\\b[\\s\\S]{0,40}\\b${status}\\b`,
+      ),
+      `GET /api/v2/reviews docs in Section 3 must document HTTP ${status} ${code}`,
+    );
+  }
+  assert.match(
+    reviewsGetDoc,
+    /public,\s*s-maxage=30,\s*stale-while-revalidate=60/,
+    "GET /api/v2/reviews docs in Section 3 must document anonymous public cache headers",
+  );
+  assert.match(
+    reviewsGetDoc,
+    /Vary:\s*Cookie(?![,\s]*X-Turboism-Client-Id)/,
+    "GET /api/v2/reviews docs in Section 3 must document Vary: Cookie (without X-Turboism-Client-Id)",
+  );
+  assert.match(
+    reviewsGetDoc,
+    /private,\s*no-store/,
+    "GET /api/v2/reviews docs in Section 3 must document private, no-store caching for cookie-bearing requests",
+  );
+  for (const field of [
+    "summary",
+    "reviews",
+    "pagination",
+    "filters",
+    "viewer",
+    "authenticated",
+    "canReply",
+    "ownReview",
+  ]) {
+    assert.match(
+      reviewsGetDoc,
+      new RegExp(`\\b${field}\\b`),
+      `GET /api/v2/reviews docs in Section 3 must document response field "${field}"`,
+    );
+  }
+
+  // Section 2 and Section 3 must document GET /api/submissions/mine companion endpoint, auth, stats, and degradation flags
+  assert.ok(
+    section3.includes("/api/submissions/mine"),
+    "Section 3 of docs/plugin-directory-api-v2.md must document /api/submissions/mine",
+  );
+  const submissionsMineMatch = section3.match(/`?GET \/api\/submissions\/mine`?[\s\S]*?(?=\n\n|$)/);
+  assert.ok(
+    submissionsMineMatch,
+    "Section 3 of docs/plugin-directory-api-v2.md must include a GET /api/submissions/mine contract paragraph",
+  );
+  const submissionsMineDoc = submissionsMineMatch[0];
+  assert.match(
+    submissionsMineDoc,
+    /\b401\b[\s\S]{0,40}\bunauthorized\b|\bunauthorized\b[\s\S]{0,40}\b401\b/,
+    "GET /api/submissions/mine docs in Section 3 must document HTTP 401 unauthorized",
+  );
+  for (const field of [
+    "totalUnrepliedReviewCount",
+    "hiddenUnrepliedReviewCount",
+    "metricsAvailable",
+    "reviewStatsAvailable",
+    "catalogedPlugins",
+    "downloads",
+    "likes",
+    "ratingCount",
+    "ratingAverage",
+    "unrepliedReviewCount",
+    "latestReviewAt",
+  ]) {
+    assert.match(
+      submissionsMineDoc,
+      new RegExp(`\\b${field}\\b`),
+      `GET /api/submissions/mine docs in Section 3 must document field "${field}"`,
+    );
+  }
+
   // Section 6 must document every query parameter defined in OpenAPI for GET /api/v2/plugins
   const section6Match = apiDoc.match(/## 6\.[\s\S]*?(?=## 7\.)/);
   assert.ok(section6Match, "Expected Section 6 in docs/plugin-directory-api-v2.md");
@@ -291,6 +404,10 @@ test("docs/plugin-directory-api-v2.md aligns with publish-contract.json and Open
   assert.doesNotMatch(apiDoc, /self-service publication/i);
   const nonGoalsMatch = apiDoc.match(/### Non-goals[\s\S]*?(?=## 3\.)/);
   assert.ok(nonGoalsMatch, "Expected Non-goals subsection in docs/plugin-directory-api-v2.md");
+  assert.ok(
+    nonGoalsMatch[0].includes("/api/submissions/mine"),
+    "Section 2 Non-goals companion endpoints list must include /api/submissions/mine",
+  );
   assert.doesNotMatch(
     nonGoalsMatch[0],
     /User accounts,\s*ratings,\s*download counts,\s*recommendations/i,
@@ -371,8 +488,8 @@ test("canonical permission taxonomy matches lib/permissions/permission-ids.txt",
 
   assert.equal(
     filePermissionIds.length,
-    81,
-    "Expected 81 canonical SDK permissions in permission-ids.txt",
+    82,
+    "Expected 82 canonical SDK permissions in permission-ids.txt",
   );
   assert.equal(
     taxonomyIds.length,

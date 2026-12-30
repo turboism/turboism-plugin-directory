@@ -143,6 +143,10 @@ export type SubmitWizardCopy = {
   acknowledgementDirectUploadText: string;
   submitPrButton: string;
   submittingPr: string;
+  submitManualReviewButton: string;
+  submittingManualReviewPr: string;
+  preflightManualReviewBannerTitle: string;
+  preflightManualReviewBannerBody: string;
   submitSuccessTitle: string;
   submitManualReviewTitle: string;
   submitManualReviewBody: string;
@@ -367,6 +371,11 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
       "본인은 업로드한 플러그인 패키지의 합법적 배포 권한을 보유하고 있으며, Turboism이 서드파티 플러그인의 보안성이나 문제를 보증하지 않음을 이해하고 자동 호스팅 및 게시에 동의합니다.",
     submitPrButton: "자동 병합 및 게시하기",
     submittingPr: "패키지 호스팅 및 App Bot 자동 병합 중...",
+    submitManualReviewButton: "제출하고 수동 보안 검토 요청",
+    submittingManualReviewPr: "패키지 호스팅 및 수동 보안 검토 PR 생성 중...",
+    preflightManualReviewBannerTitle: "제출 시 수동 보안 검토가 필요합니다",
+    preflightManualReviewBannerBody:
+      "이 패키지는 아래 보안 게이트 조건에 해당합니다. 계속 제출하면 자동 병합 대신 유지 관리자 수동 보안 검토용 Pull Request가 생성됩니다.",
     submitSuccessTitle: "자동 병합 및 게시가 트리거되었습니다",
     submitManualReviewTitle: "PR이 생성되었으며 수동 보안 검토 대기 중입니다",
     submitManualReviewBody:
@@ -375,6 +384,7 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
       "아래 검토 사유 목록과 GitHub Pull Request에서 진행 상태를 확인할 수 있습니다.",
     manualReviewReasonsTitle: "수동 보안 검토 사유",
     manualReviewReasonLabels: {
+      missing_security_audit: "정적 보안 감사 리포트가 누락됨",
       high_risk_level: "정적 감사 위험 등급이 높음(high)으로 평가됨",
       undeclared_capabilities: "선언되지 않은 민감 권한 호출이 감지됨",
       native_extension_binaries: "네이티브 바이너리 확장 파일이 포함됨",
@@ -600,6 +610,11 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
       "I confirm that I hold lawful distribution rights for this plugin package, understand that Turboism provides no guarantee regarding the security or issues of third-party plugins, and authorize automated hosting and publication.",
     submitPrButton: "Publish plugin automatically",
     submittingPr: "Staging package & auto-merging via App Bot...",
+    submitManualReviewButton: "Submit for manual security review",
+    submittingManualReviewPr: "Staging package & submitting for manual security review...",
+    preflightManualReviewBannerTitle: "Manual security review required on submission",
+    preflightManualReviewBannerBody:
+      "This package triggers the security gate below. Submitting will open a pull request for maintainer review instead of auto-merging.",
     submitSuccessTitle: "Plugin auto-merged & queued for publication",
     submitManualReviewTitle: "Pull request created — awaiting manual security review",
     submitManualReviewBody:
@@ -608,6 +623,7 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
       "Review the reasons listed below and track progress on the GitHub pull request.",
     manualReviewReasonsTitle: "Reasons manual security review is required",
     manualReviewReasonLabels: {
+      missing_security_audit: "Static security audit report is missing",
       high_risk_level: "Static audit reported high risk level",
       undeclared_capabilities: "Undeclared sensitive capabilities detected",
       native_extension_binaries: "Package contains native extension binaries",
@@ -829,6 +845,11 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
       "本人确认拥有所上传插件包的合法分发权，知悉第三方插件由机器人自动合入发布（Turboism 不保证插件的安全性及任何潜在问题），并授权通过插件目录仓库进行不可变 Release 托管分发。",
     submitPrButton: "确认并自动合入发布",
     submittingPr: "正在托管插件包并由 App Bot 自动合入发布...",
+    submitManualReviewButton: "提交并等待人工安全审查",
+    submittingManualReviewPr: "正在托管插件包并提交人工安全审查 PR...",
+    preflightManualReviewBannerTitle: "提交后将进入人工安全审查",
+    preflightManualReviewBannerBody:
+      "当前插件包触发了以下安全门禁策略。继续提交将创建 Pull Request 并等待维护者人工安全复核，不会自动合入发布。",
     submitSuccessTitle: "已由 App Bot 自动合入并触发签名发布",
     submitManualReviewTitle: "PR 已创建，等待人工安全审查",
     submitManualReviewBody:
@@ -837,6 +858,7 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
       "请查看下方人工审核原因清单，并前往 GitHub Pull Request 跟踪后续审查进度。",
     manualReviewReasonsTitle: "触发人工安全审查的原因",
     manualReviewReasonLabels: {
+      missing_security_audit: "缺少静态安全审计报告",
       high_risk_level: "静态安全审计风险等级为高风险（high）",
       undeclared_capabilities: "检测到未在清单中声明的敏感能力调用",
       native_extension_binaries: "插件包内包含原生二进制扩展文件",
@@ -1065,6 +1087,11 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
       "私はアップロードしたプラグインパッケージの正当な配布権限を保持していること、Turboism がサードパーティ製プラグインの安全性や不具合を保証しないことを理解し、自動ホスティングおよび公開に同意します。",
     submitPrButton: "自動マージして公開する",
     submittingPr: "パッケージをステージングし App Bot で自動マージ中...",
+    submitManualReviewButton: "手動セキュリティレビュー向けに提出",
+    submittingManualReviewPr: "パッケージをステージングし手動セキュリティレビュー用 PR を作成中...",
+    preflightManualReviewBannerTitle: "提出後は手動セキュリティレビュー対象になります",
+    preflightManualReviewBannerBody:
+      "このパッケージは以下のセキュリティゲート条件に該当します。このまま提出すると自動マージはスキップされ、メンテナーによる手動セキュリティレビュー用の Pull Request が作成されます。",
     submitSuccessTitle: "App Bot による自動マージと公開が開始されました",
     submitManualReviewTitle: "PR を作成しました — 手動セキュリティレビュー待ち",
     submitManualReviewBody:
@@ -1073,6 +1100,7 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
       "以下のレビュー理由一覧と GitHub Pull Request で審査状況を確認できます。",
     manualReviewReasonsTitle: "手動セキュリティレビューが必要な理由",
     manualReviewReasonLabels: {
+      missing_security_audit: "静的セキュリティ監査レポートが不足しています",
       high_risk_level: "静的監査のリスクレベルが高（high）と判定されました",
       undeclared_capabilities: "未宣言の機密機能呼び出しが検出されました",
       native_extension_binaries: "ネイティブ拡張バイナリファイルが含まれています",

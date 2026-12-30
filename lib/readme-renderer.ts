@@ -1,6 +1,18 @@
+/**
+ * @server-only
+ * Server-side Markdown parsing and HTML sanitization pipeline.
+ * Must NEVER be imported by browser / "use client" modules.
+ */
 import { Marked } from "marked";
 import sanitizeHtml from "sanitize-html";
 import type { IOptions as SanitizeHtmlOptions } from "sanitize-html";
+import { selectLocalizedReadme } from "./localized-doc.mjs";
+
+if (typeof window !== "undefined") {
+  throw new Error(
+    "lib/readme-renderer.ts is server-only and must not be imported in client bundles.",
+  );
+}
 
 const TABLE_SCROLL_REGION_CLASSES = [
   "tb-scroll-region",
@@ -628,29 +640,25 @@ export function renderSafeReadmeMarkdown(
 }
 
 /**
- * Selects the appropriate README from available localized texts for a given locale,
- * falling back to English.
+ * Renders a localized map of raw Markdown documents into a localized map of
+ * sanitized HTML strings on the server.
  */
-export function selectLocalizedReadme(
-  readmes: Record<string, string>,
-  locale: string,
-): { content: string; locale: string } {
-  if (!readmes) return { content: "", locale: "en" };
-
-  const norm = locale.trim().toLowerCase();
-  if (norm.startsWith("zh")) {
-    if (readmes.zh) return { content: readmes.zh, locale: "zh" };
-  } else if (norm.startsWith("ja")) {
-    if (readmes.ja) return { content: readmes.ja, locale: "ja" };
-  } else if (norm.startsWith("ko")) {
-    if (readmes.ko) return { content: readmes.ko, locale: "ko" };
+export function renderLocalizedMarkdownMap(
+  docs: Record<string, string> | null | undefined,
+  repositoryUrl?: string,
+  options?: ReadmeRenderOptions,
+): Record<string, string> {
+  const rendered: Record<string, string> = {};
+  if (!docs || typeof docs !== "object") return rendered;
+  for (const [locale, markdown] of Object.entries(docs)) {
+    if (typeof markdown === "string" && markdown.trim().length > 0) {
+      const html = renderSafeReadmeMarkdown(markdown, repositoryUrl, options);
+      if (html) {
+        rendered[locale] = html;
+      }
+    }
   }
-
-  // Fallback to English
-  if (readmes.en) return { content: readmes.en, locale: "en" };
-
-  // If en is absent, return any available or empty
-  const firstKey = Object.keys(readmes)[0];
-  if (firstKey) return { content: readmes[firstKey], locale: firstKey };
-  return { content: "", locale: "en" };
+  return rendered;
 }
+
+export { selectLocalizedReadme };

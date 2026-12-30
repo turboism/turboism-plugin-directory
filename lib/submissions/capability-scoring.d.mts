@@ -43,7 +43,7 @@ export interface FinalizedCapabilityFindings<T extends CapabilityFinding = Capab
 }
 
 export function normalizeDeclaredPermissions(
-  declaredPermissions?: readonly DeclaredPermissionInput[] | unknown,
+  declaredPermissions?: readonly DeclaredPermissionInput[] | ReadonlySet<string> | unknown,
 ): Set<string>;
 
 export function computeRiskLevel(

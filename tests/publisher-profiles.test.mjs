@@ -4,6 +4,7 @@ import path from "node:path";
 import { test } from "node:test";
 import {
   OFFICIAL_PUBLISHER_SLUG,
+  aggregatePublisherProfileBySlug,
   aggregatePublisherProfiles,
   buildPublisherProfilePath,
   computePublisherMetrics,
@@ -329,8 +330,179 @@ test("publisher-profile i18n defines all 4 locales and PublisherProfileView resp
   for (const locale of ["ko", "en", "zh", "ja"]) {
     assert.match(i18nSource, new RegExp(`^\\s*${locale}:\\s*\\{`, "m"));
   }
+  assert.equal(
+    [...i18nSource.matchAll(/backToPublisherProfile:\s*"[^"]+"/g)].length,
+    4,
+    "Expected backToPublisherProfile copy for all 4 locales",
+  );
 
   const viewSource = readRepoFile("components/publisher-profile-view.tsx");
   assert.equal([...viewSource.matchAll(/<main\b/g)].length, 0);
   assert.equal([...viewSource.matchAll(/<h1\b/g)].length, 1);
+  assert.match(
+    viewSource,
+    /currentPublisherSlug=\{profile\.slug\}/,
+    "PublisherProfileView must pass currentPublisherSlug={profile.slug} to DirectoryBrowser",
+  );
+
+  const browserSource = readRepoFile("components/directory-browser.tsx");
+  assert.match(
+    browserSource,
+    /buildPluginDetailHref\(\s*plugin\.routePath \?\? `\/\$\{plugin\.slug\}`,\s*currentDirectoryQuery,\s*returnBasePath,\s*\)/,
+    "DirectoryBrowser must pass returnBasePath to buildPluginDetailHref",
+  );
+  assert.match(
+    browserSource,
+    /currentPublisherSlug=\{normalizedCurrentPublisherSlug\}/,
+    "DirectoryBrowser must pass normalizedCurrentPublisherSlug to PluginCard",
+  );
+});
+
+test("aggregatePublisherProfileBySlug matches aggregatePublisherProfiles exactly and only parses target publisher timestamps", () => {
+  const plugins = [
+    makeListingPlugin({
+      id: "dev.turboism.plugin.b",
+      slug: "official-b",
+      trust: "official",
+      author: "Turboism",
+      publishedAt: "2026-12-10T00:00:00Z",
+    }),
+    makeListingPlugin({
+      id: "dev.turboism.plugin.a",
+      slug: "official-a",
+      trust: "official",
+      author: "Turboism",
+      publishedAt: "2026-12-10T00:00:00Z",
+    }),
+    makeListingPlugin({
+      id: "local.alice.old",
+      slug: "alice-old",
+      trust: "reviewed-third-party",
+      author: "Alice Legacy",
+      publishedAt: "2026-11-01T00:00:00Z",
+    }),
+    makeListingPlugin({
+      id: "local.alice.new",
+      slug: "alice-new",
+      trust: "reviewed-third-party",
+      author: "Alice Studio",
+      publishedAt: "2026-12-20T00:00:00Z",
+    }),
+    makeListingPlugin({
+      id: "local.alice.hidden",
+      slug: "alice-hidden",
+      trust: "reviewed-third-party",
+      author: "Hidden Alias",
+      publishedAt: "2026-12-25T00:00:00Z",
+    }),
+    makeListingPlugin({
+      id: "local.ghost.only",
+      slug: "ghost-only",
+      trust: "reviewed-third-party",
+      author: "Ghost",
+      publishedAt: "2026-12-15T00:00:00Z",
+    }),
+    ...Array.from({ length: 40 }, (_, i) =>
+      makeListingPlugin({
+        id: `local.other.p${i}`,
+        slug: `other-p${i}`,
+        trust: "reviewed-third-party",
+        author: `Other ${i % 10}`,
+        publishedAt: `2026-10-${String((i % 28) + 1).padStart(2, "0")}T00:00:00Z`,
+      }),
+    ),
+  ];
+
+  const claims = {
+    "local.alice.old": {
+      slug: "old",
+      ownerGithubId: 100,
+      ownerLogin: "alicecreator",
+      repoId: 1,
+      repository: "https://github.com/AliceCreator/old",
+      claimedAt: "2026-11-01T00:00:00Z",
+    },
+    "local.alice.new": {
+      slug: "new",
+      ownerGithubId: 100,
+      ownerLogin: "AliceCreator",
+      repoId: 2,
+      repository: "https://github.com/AliceCreator/new",
+      claimedAt: "2026-12-20T00:00:00Z",
+    },
+    "local.alice.hidden": {
+      slug: "hidden",
+      ownerGithubId: 100,
+      ownerLogin: "AliceCreator",
+      repoId: 3,
+      repository: "https://github.com/AliceCreator/hidden",
+      claimedAt: "2026-12-25T00:00:00Z",
+      hidden: true,
+    },
+    "local.ghost.only": {
+      slug: "ghost",
+      ownerGithubId: 200,
+      ownerLogin: "GhostDev",
+      repoId: 4,
+      repository: "https://github.com/GhostDev/ghost",
+      claimedAt: "2026-12-15T00:00:00Z",
+      hidden: true,
+    },
+  };
+  for (let i = 0; i < 40; i += 1) {
+    claims[`local.other.p${i}`] = {
+      slug: `p${i}`,
+      ownerGithubId: 300 + (i % 10),
+      ownerLogin: `OtherOwner${i % 10}`,
+      repoId: 100 + i,
+      repository: `https://github.com/OtherOwner${i % 10}/p${i}`,
+      claimedAt: "2026-10-01T00:00:00Z",
+    };
+  }
+
+  const metricsMap = {
+    "dev.turboism.plugin.a": { downloads: 10, likes: 2, ratingCount: 1, ratingSum: 5 },
+    "dev.turboism.plugin.b": { downloads: 20, likes: 4, ratingCount: 1, ratingSum: 4 },
+    "local.alice.old": { downloads: 50, likes: 5, ratingCount: 2, ratingSum: 8 },
+    "local.alice.new": { downloads: 150, likes: 15, ratingCount: 2, ratingSum: 10 },
+  };
+
+  const allProfiles = aggregatePublisherProfiles(plugins, claims, metricsMap);
+  const expectedOfficial = allProfiles.find((p) => p.slug === OFFICIAL_PUBLISHER_SLUG);
+  const expectedAlice = allProfiles.find((p) => p.slug === "AliceCreator");
+  assert.ok(expectedOfficial);
+  assert.ok(expectedAlice);
+
+  // Case-insensitive lookup and exact equivalence for official + multi-alias creator + hidden-only
+  assert.deepEqual(
+    aggregatePublisherProfileBySlug("TURBOISM", plugins, claims, metricsMap),
+    expectedOfficial,
+  );
+  assert.deepEqual(
+    aggregatePublisherProfileBySlug("  alicecreator ", plugins, claims, metricsMap),
+    expectedAlice,
+  );
+  assert.equal(aggregatePublisherProfileBySlug("ghostdev", plugins, claims, metricsMap), null);
+  assert.equal(aggregatePublisherProfileBySlug("   ", plugins, claims, metricsMap), null);
+
+  // Tie-break by id ASC when publishedAt matches
+  assert.deepEqual(
+    expectedOfficial.plugins.map((p) => p.id),
+    ["dev.turboism.plugin.a", "dev.turboism.plugin.b"],
+  );
+
+  // Date.parse must be called once per matched target plugin (2 for AliceCreator), not for all 46 plugins.
+  const originalDateParse = Date.parse;
+  let parseCalls = 0;
+  Date.parse = (...args) => {
+    parseCalls += 1;
+    return originalDateParse(...args);
+  };
+  try {
+    const targeted = aggregatePublisherProfileBySlug("alicecreator", plugins, claims, metricsMap);
+    assert.deepEqual(targeted, expectedAlice);
+    assert.equal(parseCalls, 2);
+  } finally {
+    Date.parse = originalDateParse;
+  }
 });

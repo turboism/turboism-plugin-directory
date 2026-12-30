@@ -22,6 +22,7 @@ import { Popover } from "@base-ui/react/popover";
 import {
   type CSSProperties,
   type ReactNode,
+  type Ref,
   useCallback,
   useDeferredValue,
   useEffect,
@@ -124,7 +125,8 @@ interface ActiveFilterChipItem {
 
 type PendingFocusTarget =
   | { kind: "chip"; removedKey: string; nextKey: string; scope: "bar" | "empty" }
-  | { kind: "filter-trigger"; removedKey?: string };
+  | { kind: "filter-trigger"; removedKey?: string }
+  | { kind: "plugin-like"; removedPluginId: string; nextPluginId: string | null };
 
 function normalizeRuntimeParam(rawRuntime: string | null): PluginRuntime | null {
   if (rawRuntime === "java" || rawRuntime === "python") {
@@ -197,6 +199,7 @@ export function DirectoryBrowser({
   header,
   headingId = "directory-heading",
   hideSourceFilter = false,
+  currentPublisherSlug = null,
   onMetricsChange,
 }: {
   plugins?: DirectoryListingEntry[];
@@ -205,9 +208,17 @@ export function DirectoryBrowser({
   header?: ReactNode;
   headingId?: string;
   hideSourceFilter?: boolean;
+  currentPublisherSlug?: string | null;
   onMetricsChange?: (metrics: Record<string, PluginMetricCounts>) => void;
 }) {
   const { copy, catalogLocale, language } = useLanguage();
+  const normalizedCurrentPublisherSlug =
+    typeof currentPublisherSlug === "string" && currentPublisherSlug.trim()
+      ? currentPublisherSlug.trim()
+      : null;
+  const returnBasePath = normalizedCurrentPublisherSlug
+    ? buildPublisherProfilePath(normalizedCurrentPublisherSlug)
+    : null;
   const searchParams = useSearchParams();
   const [metricsById, setMetricsById] =
     useState<Record<string, PluginMetricCounts>>(initialMetrics);
@@ -310,77 +321,6 @@ export function DirectoryBrowser({
     });
   }, []);
 
-  const handleToggleLike = useCallback(
-    async (pluginId: string) => {
-      if (togglingLikeId === pluginId) return;
-      setTogglingLikeId(pluginId);
-      setLikeErrorById((prev) => {
-        if (!prev[pluginId]) return prev;
-        const next = { ...prev };
-        delete next[pluginId];
-        return next;
-      });
-      const wasLiked = likedIds.has(pluginId);
-      const previousMetric = metricsById[pluginId] ?? { downloads: 0, likes: 0 };
-      setLikedIds((prev) => {
-        const next = new Set(prev);
-        if (wasLiked) next.delete(pluginId);
-        else next.add(pluginId);
-        return next;
-      });
-      setMetricsById((prev) => {
-        const current = prev[pluginId] ?? previousMetric;
-        return {
-          ...prev,
-          [pluginId]: {
-            ...current,
-            likes: Math.max(0, current.likes + (wasLiked ? -1 : 1)),
-          },
-        };
-      });
-      try {
-        const updated = await togglePluginLikeRequest(pluginId);
-        if (updated) {
-          setLikedIds((prev) => {
-            const next = new Set(prev);
-            if (updated.liked) next.add(pluginId);
-            else next.delete(pluginId);
-            return next;
-          });
-          setMetricsById((prev) => ({
-            ...prev,
-            [pluginId]: {
-              ...prev[pluginId],
-              downloads: updated.downloads,
-              likes: updated.likes,
-            },
-          }));
-        } else {
-          setLikedIds((prev) => {
-            const next = new Set(prev);
-            if (wasLiked) next.add(pluginId);
-            else next.delete(pluginId);
-            return next;
-          });
-          setMetricsById((prev) => {
-            const current = prev[pluginId] ?? previousMetric;
-            return {
-              ...prev,
-              [pluginId]: {
-                ...current,
-                likes: previousMetric.likes,
-              },
-            };
-          });
-          setLikeErrorById((prev) => ({ ...prev, [pluginId]: true }));
-        }
-      } finally {
-        setTogglingLikeId(null);
-      }
-    },
-    [likedIds, metricsById, togglingLikeId],
-  );
-
   const authorParam = searchParams.get("author") || null;
   const licenseParam = searchParams.get("license") || null;
   const categoryParam = searchParams.get("category") || null;
@@ -413,6 +353,8 @@ export function DirectoryBrowser({
   const tagSearchInputRef = useRef<HTMLInputElement | null>(null);
   const activeBarChipRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
   const emptyChipRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const emptyResetButtonRef = useRef<HTMLButtonElement | null>(null);
+  const pluginLikeButtonRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
   const pendingFocusTargetRef = useRef<PendingFocusTarget | null>(null);
 
   useEffect(() => {
@@ -1021,6 +963,98 @@ export function DirectoryBrowser({
     }
   }, []);
 
+  const setPluginLikeButtonRef = useCallback((pluginId: string, node: HTMLButtonElement | null) => {
+    if (node) {
+      pluginLikeButtonRefs.current.set(pluginId, node);
+    } else {
+      pluginLikeButtonRefs.current.delete(pluginId);
+    }
+  }, []);
+
+  const handleToggleLike = useCallback(
+    async (pluginId: string) => {
+      if (togglingLikeId === pluginId) return;
+      setTogglingLikeId(pluginId);
+      setLikeErrorById((prev) => {
+        if (!prev[pluginId]) return prev;
+        const next = { ...prev };
+        delete next[pluginId];
+        return next;
+      });
+      const wasLiked = likedIds.has(pluginId);
+      if (likedOnly && wasLiked) {
+        const currentIndex = paginated.items.findIndex((item) => item.id === pluginId);
+        if (currentIndex !== -1) {
+          const remaining = paginated.items.filter((item) => item.id !== pluginId);
+          const nextPlugin =
+            remaining.length > 0 ? remaining[Math.min(currentIndex, remaining.length - 1)] : null;
+          pendingFocusTargetRef.current = {
+            kind: "plugin-like",
+            removedPluginId: pluginId,
+            nextPluginId: nextPlugin?.id ?? null,
+          };
+        }
+      }
+      const previousMetric = metricsById[pluginId] ?? { downloads: 0, likes: 0 };
+      setLikedIds((prev) => {
+        const next = new Set(prev);
+        if (wasLiked) next.delete(pluginId);
+        else next.add(pluginId);
+        return next;
+      });
+      setMetricsById((prev) => {
+        const current = prev[pluginId] ?? previousMetric;
+        return {
+          ...prev,
+          [pluginId]: {
+            ...current,
+            likes: Math.max(0, current.likes + (wasLiked ? -1 : 1)),
+          },
+        };
+      });
+      try {
+        const updated = await togglePluginLikeRequest(pluginId);
+        if (updated) {
+          setLikedIds((prev) => {
+            const next = new Set(prev);
+            if (updated.liked) next.add(pluginId);
+            else next.delete(pluginId);
+            return next;
+          });
+          setMetricsById((prev) => ({
+            ...prev,
+            [pluginId]: {
+              ...prev[pluginId],
+              downloads: updated.downloads,
+              likes: updated.likes,
+            },
+          }));
+        } else {
+          setLikedIds((prev) => {
+            const next = new Set(prev);
+            if (wasLiked) next.add(pluginId);
+            else next.delete(pluginId);
+            return next;
+          });
+          setMetricsById((prev) => {
+            const current = prev[pluginId] ?? previousMetric;
+            return {
+              ...prev,
+              [pluginId]: {
+                ...current,
+                likes: previousMetric.likes,
+              },
+            };
+          });
+          setLikeErrorById((prev) => ({ ...prev, [pluginId]: true }));
+        }
+      } finally {
+        setTogglingLikeId(null);
+      }
+    },
+    [likedIds, likedOnly, metricsById, paginated.items, togglingLikeId],
+  );
+
   const handleRemoveActiveFilter = (item: ActiveFilterChipItem, scope: "bar" | "empty" = "bar") => {
     const currentIndex = activeFilterChips.findIndex((chip) => chip.key === item.key);
     if (currentIndex !== -1) {
@@ -1088,10 +1122,37 @@ export function DirectoryBrowser({
     selectedTurboismApi,
   );
   const activeFilterKeys = activeFilterChips.map((chip) => chip.key).join("|");
+  const currentPagePluginIdsKey = paginated.items.map((plugin) => plugin.id).join("|");
 
   useEffect(() => {
     const target = pendingFocusTargetRef.current;
     if (!target) return;
+
+    if (target.kind === "plugin-like") {
+      const currentPluginIds = currentPagePluginIdsKey ? currentPagePluginIdsKey.split("|") : [];
+      if (currentPluginIds.includes(target.removedPluginId)) {
+        return;
+      }
+      const nextLikeButton = target.nextPluginId
+        ? pluginLikeButtonRefs.current.get(target.nextPluginId)
+        : undefined;
+      const lastPluginId =
+        currentPluginIds.length > 0 ? currentPluginIds[currentPluginIds.length - 1] : null;
+      const fallbackLikeButton = lastPluginId
+        ? pluginLikeButtonRefs.current.get(lastPluginId)
+        : undefined;
+      const focusTarget =
+        nextLikeButton ??
+        fallbackLikeButton ??
+        emptyChipRefs.current.get("liked") ??
+        emptyResetButtonRef.current ??
+        resultsTopRef.current ??
+        (!filterOpen ? filterTriggerRef.current : null);
+      focusTarget?.focus();
+      pendingFocusTargetRef.current = null;
+      return;
+    }
+
     const currentKeys = activeFilterKeys ? activeFilterKeys.split("|") : [];
 
     if (target.kind === "chip") {
@@ -1124,7 +1185,7 @@ export function DirectoryBrowser({
       filterTriggerRef.current?.focus();
     }
     pendingFocusTargetRef.current = null;
-  }, [activeFilterKeys, filterOpen, hasActiveFilters]);
+  }, [activeFilterKeys, currentPagePluginIdsKey, filterOpen, hasActiveFilters]);
   const hasAnyFilter = Boolean(query || hasActiveFilters);
   const liveStatusMessage =
     likedSyncPending && filteredPlugins.length === 0
@@ -1390,7 +1451,13 @@ export function DirectoryBrowser({
                         />
                         <span>{copy.likedOnlyFilterLabel}</span>
                       </span>
-                      <span className="font-mono text-[11px] opacity-80">{likedPluginCount}</span>
+                      <span
+                        className={`font-mono text-[11px] ${
+                          likedOnly ? "text-rose-700" : "text-[var(--tb-muted)]"
+                        }`}
+                      >
+                        {likedPluginCount}
+                      </span>
                     </button>
                   </div>
 
@@ -1854,6 +1921,7 @@ export function DirectoryBrowser({
             hasAnyLikes={likedPluginCount > 0}
             onRemoveFilter={(chip) => handleRemoveActiveFilter(chip, "empty")}
             onChipRef={setEmptyChipRef}
+            resetButtonRef={emptyResetButtonRef}
             onClearQuery={clearSearchQuery}
             onReset={clearAllFilters}
           />
@@ -1868,7 +1936,9 @@ export function DirectoryBrowser({
                   detailHref={buildPluginDetailHref(
                     plugin.routePath ?? `/${plugin.slug}`,
                     currentDirectoryQuery,
+                    returnBasePath,
                   )}
+                  currentPublisherSlug={normalizedCurrentPublisherSlug}
                   frameworkChannels={frameworkChannels}
                   metric={metricsById[plugin.id] ?? { downloads: 0, likes: 0 }}
                   liked={likedIds.has(plugin.id)}
@@ -1880,6 +1950,7 @@ export function DirectoryBrowser({
                   onToggleTag={toggleTag}
                   onDownload={handleTrackDownload}
                   onToggleLike={handleToggleLike}
+                  onLikeButtonRef={(node) => setPluginLikeButtonRef(plugin.id, node)}
                   onDismissLikeError={handleDismissLikeError}
                 />
               ))}
@@ -1953,6 +2024,7 @@ function EmptyDirectory({
   hasAnyLikes = false,
   onRemoveFilter,
   onChipRef,
+  resetButtonRef,
   onClearQuery,
   onReset,
 }: {
@@ -1963,6 +2035,7 @@ function EmptyDirectory({
   hasAnyLikes?: boolean;
   onRemoveFilter: (item: ActiveFilterChipItem) => void;
   onChipRef?: (key: string, node: HTMLButtonElement | null) => void;
+  resetButtonRef?: Ref<HTMLButtonElement>;
   onClearQuery?: () => void;
   onReset?: () => void;
 }) {
@@ -2056,6 +2129,7 @@ function EmptyDirectory({
             </button>
           )}
           <button
+            ref={resetButtonRef}
             type="button"
             onClick={onReset}
             className="tb-focus-ring inline-flex items-center gap-2 rounded-full bg-[var(--tb-violet)] text-white px-5 py-2.5 text-sm font-medium hover:bg-[var(--tb-deep)] transition-colors shadow-sm cursor-pointer"
@@ -2080,6 +2154,7 @@ function PluginCard({
   plugin,
   cardIndex = 0,
   detailHref,
+  currentPublisherSlug = null,
   frameworkChannels,
   metric = { downloads: 0, likes: 0 },
   liked = false,
@@ -2091,11 +2166,13 @@ function PluginCard({
   onToggleTag,
   onDownload,
   onToggleLike,
+  onLikeButtonRef,
   onDismissLikeError,
 }: {
   plugin: DirectoryListingEntry;
   cardIndex?: number;
   detailHref: string;
+  currentPublisherSlug?: string | null;
   frameworkChannels: FrameworkChannelHeads;
   metric?: PluginMetricCounts;
   liked?: boolean;
@@ -2107,6 +2184,7 @@ function PluginCard({
   onToggleTag?: (tag: string) => void;
   onDownload?: (pluginId: string) => void;
   onToggleLike?: (pluginId: string) => void;
+  onLikeButtonRef?: (node: HTMLButtonElement | null) => void;
   onDismissLikeError?: (pluginId: string) => void;
 }) {
   const { copy, catalogLocale } = useLanguage();
@@ -2127,6 +2205,13 @@ function PluginCard({
   const formattedDownloads = formatMetricCount(metric.downloads);
   const formattedLikes = formatMetricCount(metric.likes);
   const likeButtonRef = useRef<HTMLButtonElement | null>(null);
+  const setLikeButtonRef = useCallback(
+    (node: HTMLButtonElement | null) => {
+      likeButtonRef.current = node;
+      onLikeButtonRef?.(node);
+    },
+    [onLikeButtonRef],
+  );
 
   const cardEntranceStyle = {
     [CARD_STAGGER_INDEX_VAR]: cardIndex,
@@ -2223,20 +2308,29 @@ function PluginCard({
           const publisherSlug =
             plugin.publisherSlug ??
             resolvePluginPublisherSlug(plugin, plugin.verifiedOwnerLogin ?? null);
-          const publisherHref = publisherSlug ? buildPublisherProfilePath(publisherSlug) : null;
+          const isCurrentPublisherProfile =
+            Boolean(publisherSlug) &&
+            Boolean(currentPublisherSlug) &&
+            publisherSlug!.toLowerCase() === currentPublisherSlug!.toLowerCase();
+          const publisherHref =
+            publisherSlug && !isCurrentPublisherProfile
+              ? buildPublisherProfilePath(publisherSlug)
+              : null;
           return (
-            <p className="text-xs font-medium text-[var(--tb-muted)] mb-2 truncate">
-              {copy.authorFilterLabel}:{" "}
+            <p className="flex items-center gap-1 min-w-0 text-xs font-medium text-[var(--tb-muted)] mb-2">
+              <span className="shrink-0">{copy.authorFilterLabel}:</span>
               {publisherHref ? (
                 <Link
                   href={publisherHref}
                   aria-label={copy.viewPublisherProfileAria.replace("{name}", plugin.author)}
-                  className="tb-focus-ring rounded-sm text-[var(--tb-ink)] hover:text-[var(--tb-violet)] hover:underline transition-colors"
+                  className="tb-focus-ring group/author inline-flex items-center min-w-0 max-w-full rounded-sm text-[var(--tb-ink)] hover:text-[var(--tb-violet)] transition-colors"
                 >
-                  {plugin.author}
+                  <span className="truncate group-hover/author:underline group-focus-visible/author:underline">
+                    {plugin.author}
+                  </span>
                 </Link>
               ) : (
-                <span className="text-[var(--tb-ink)]">{plugin.author}</span>
+                <span className="min-w-0 truncate text-[var(--tb-ink)]">{plugin.author}</span>
               )}
             </p>
           );
@@ -2277,7 +2371,7 @@ function PluginCard({
             </span>
           </span>
           <PluginLikeButton
-            ref={likeButtonRef}
+            ref={setLikeButtonRef}
             actionLabel={copy.likePluginLabel.replace("{name}", localized.name)}
             formattedLikes={formattedLikes}
             liked={liked}

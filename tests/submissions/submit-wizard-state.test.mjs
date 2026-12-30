@@ -8,6 +8,7 @@ import ts from "typescript";
 import { resolveLocalizedPlugin } from "../../lib/directory-view.mjs";
 import { buildMediaPublicUrl, createEmptyMediaManifest } from "../../lib/media/media-manifest.mjs";
 import { summarizePermissionRisks } from "../../lib/permissions/taxonomy.mjs";
+import { evaluateAutoMergeEligibility } from "../../lib/submissions/auto-merge-policy.mjs";
 import {
   EMPTY_SUBMIT_OVERRIDES_DRAFT,
   MAX_DRAFT_CHANGELOG_BYTES,
@@ -169,6 +170,9 @@ function loadSubmitWizardComponents(mediaManagerSpy) {
       }
       if (id === "@/lib/directory-view.mjs") return { resolveLocalizedPlugin };
       if (id === "@/lib/permissions/taxonomy.mjs") return { summarizePermissionRisks };
+      if (id === "@/lib/submissions/auto-merge-policy.mjs") {
+        return { evaluateAutoMergeEligibility };
+      }
       if (id === "@/lib/submissions/slug-namespace.mjs") return { resolvePluginPublicRoutePath };
       if (id === "@/lib/submissions/client-chunk-packer") {
         return {

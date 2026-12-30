@@ -12,7 +12,7 @@ export interface PythonSourceScanResult {
 export function scanPythonSource(
   source: string,
   entryName?: string,
-  declaredPermissions?: readonly DeclaredPermissionInput[],
+  declaredPermissions?: readonly DeclaredPermissionInput[] | ReadonlySet<string>,
 ): PythonSourceScanResult;
 
 export function scanPythonZip(

@@ -1545,3 +1545,299 @@ test("Python AST scanner blocks combined bypass probe plugin from auto-merge", (
   const eligibility = evaluateAutoMergeEligibility({ bytecodeAudit: audit });
   assert.equal(eligibility.eligible, false);
 });
+
+test("Python AST scanner closes all 7 open and pathlib.Path expression-wrapping bypasses with CLI-aligned permissions", () => {
+  const bypassCases = [
+    {
+      name: "parenthesized open write",
+      source: 'def on_enable(ctx):\n    (open)("x", "w")\n',
+      expectedSymbol: "open",
+      requiredPermissions: [PERMISSION_FILE_WRITE],
+      insufficientPermissions: [PERMISSION_FILE_READ],
+    },
+    {
+      name: "parenthesized open read",
+      source: 'def on_enable(ctx):\n    (open)("x", "r")\n',
+      expectedSymbol: "open",
+      requiredPermissions: [PERMISSION_FILE_READ],
+      insufficientPermissions: [PERMISSION_FILE_WRITE],
+    },
+    {
+      name: "doubly parenthesized open write",
+      source: 'def on_enable(ctx):\n    ((open))("x", "w")\n',
+      expectedSymbol: "open",
+      requiredPermissions: [PERMISSION_FILE_WRITE],
+      insufficientPermissions: [PERMISSION_FILE_READ],
+    },
+    {
+      name: "walrus-wrapped open write",
+      source: 'def on_enable(ctx):\n    (f := open)("x", "w")\n',
+      expectedSymbol: "open",
+      requiredPermissions: [PERMISSION_FILE_READ, PERMISSION_FILE_WRITE],
+      insufficientPermissions: [PERMISSION_FILE_WRITE],
+    },
+    {
+      name: "container-subscript open write",
+      source: 'def on_enable(ctx):\n    [open][0]("x", "w")\n',
+      expectedSymbol: "open",
+      requiredPermissions: [PERMISSION_FILE_READ, PERMISSION_FILE_WRITE],
+      insufficientPermissions: [PERMISSION_FILE_WRITE],
+    },
+    {
+      name: "Path division join open write",
+      source: 'from pathlib import Path\ndef on_enable(ctx):\n    (Path("a") / "b").open("w")\n',
+      expectedSymbol: "pathlib.Path.open",
+      requiredPermissions: [PERMISSION_FILE_WRITE],
+      insufficientPermissions: [PERMISSION_FILE_READ],
+    },
+    {
+      name: "Path division join open read",
+      source: 'from pathlib import Path\ndef on_enable(ctx):\n    (Path("a") / "b").open("r")\n',
+      expectedSymbol: "pathlib.Path.open",
+      requiredPermissions: [PERMISSION_FILE_READ],
+      insufficientPermissions: [PERMISSION_FILE_WRITE],
+    },
+    {
+      name: "walrus-wrapped Path open write",
+      source: 'from pathlib import Path\ndef on_enable(ctx):\n    (p := Path("a")).open("w")\n',
+      expectedSymbol: "pathlib.Path.open",
+      requiredPermissions: [PERMISSION_FILE_WRITE],
+      insufficientPermissions: [PERMISSION_FILE_READ],
+    },
+    {
+      name: "walrus-wrapped Path open read",
+      source: 'from pathlib import Path\ndef on_enable(ctx):\n    (p := Path("a")).open("r")\n',
+      expectedSymbol: "pathlib.Path.open",
+      requiredPermissions: [PERMISSION_FILE_READ],
+      insufficientPermissions: [PERMISSION_FILE_WRITE],
+    },
+    {
+      name: "Path.parent.open write",
+      source: 'from pathlib import Path\ndef on_enable(ctx):\n    Path("a").parent.open("w")\n',
+      expectedSymbol: "pathlib.Path.open",
+      requiredPermissions: [PERMISSION_FILE_WRITE],
+      insufficientPermissions: [PERMISSION_FILE_READ],
+    },
+    {
+      name: "Path.resolve().open write",
+      source: 'from pathlib import Path\ndef on_enable(ctx):\n    Path("a").resolve().open("w")\n',
+      expectedSymbol: "pathlib.Path.open",
+      requiredPermissions: [PERMISSION_FILE_WRITE],
+      insufficientPermissions: [PERMISSION_FILE_READ],
+    },
+    {
+      name: "assigned Path division join open write",
+      source:
+        'from pathlib import Path\ndef on_enable(ctx):\n    p = Path("a") / "b"\n    p.open("w")\n',
+      expectedSymbol: "pathlib.Path.open",
+      requiredPermissions: [PERMISSION_FILE_WRITE],
+      insufficientPermissions: [PERMISSION_FILE_READ],
+    },
+    {
+      name: "assigned parenthesized Path division join open write",
+      source:
+        'from pathlib import Path\ndef on_enable(ctx):\n    p = (Path("a") / "b")\n    p.open("w")\n',
+      expectedSymbol: "pathlib.Path.open",
+      requiredPermissions: [PERMISSION_FILE_WRITE],
+      insufficientPermissions: [PERMISSION_FILE_READ],
+    },
+    {
+      name: "assigned Path.parent open write",
+      source:
+        'from pathlib import Path\ndef on_enable(ctx):\n    p = Path("a").parent\n    p.open("w")\n',
+      expectedSymbol: "pathlib.Path.open",
+      requiredPermissions: [PERMISSION_FILE_WRITE],
+      insufficientPermissions: [PERMISSION_FILE_READ],
+    },
+    {
+      name: "assigned Path.resolve() open write",
+      source:
+        'from pathlib import Path\ndef on_enable(ctx):\n    p = Path("a").resolve()\n    p.open("w")\n',
+      expectedSymbol: "pathlib.Path.open",
+      requiredPermissions: [PERMISSION_FILE_WRITE],
+      insufficientPermissions: [PERMISSION_FILE_READ],
+    },
+    {
+      name: "chained alias p.resolve() open write",
+      source:
+        'from pathlib import Path\ndef on_enable(ctx):\n    p = Path("a")\n    q = p.resolve()\n    q.open("w")\n',
+      expectedSymbol: "pathlib.Path.open",
+      requiredPermissions: [PERMISSION_FILE_WRITE],
+      insufficientPermissions: [PERMISSION_FILE_READ],
+    },
+  ];
+
+  for (const tc of bypassCases) {
+    const undeclared = scanPythonZip(makePythonZipWithSource(tc.source, []), []);
+    assert.ok(
+      undeclared.undeclaredCapabilities.includes(CAPABILITY_CATEGORIES.FILESYSTEM_IO),
+      `Expected undeclared filesystem_io for ${tc.name}, got ${JSON.stringify(undeclared.undeclaredCapabilities)}`,
+    );
+    assert.ok(
+      undeclared.findings.some(
+        (f) =>
+          f.category === CAPABILITY_CATEGORIES.FILESYSTEM_IO &&
+          f.symbol === tc.expectedSymbol &&
+          f.declaredPermissionMatched === false,
+      ),
+      `Expected ${tc.expectedSymbol} finding for ${tc.name}, got ${JSON.stringify(undeclared.findings)}`,
+    );
+    assert.equal(
+      evaluateAutoMergeEligibility({ bytecodeAudit: undeclared }).eligible,
+      false,
+      `Expected auto-merge blocked for ${tc.name}`,
+    );
+
+    const insufficient = scanPythonSource(tc.source, "main.py", tc.insufficientPermissions);
+    assert.ok(
+      insufficient.findings.some(
+        (f) => f.symbol === tc.expectedSymbol && f.declaredPermissionMatched === false,
+      ),
+      `Expected ${tc.insufficientPermissions.join(", ")} to be insufficient for ${tc.name}`,
+    );
+
+    const declared = scanPythonZip(
+      makePythonZipWithSource(tc.source, tc.requiredPermissions),
+      tc.requiredPermissions,
+    );
+    assert.deepEqual(
+      declared.undeclaredCapabilities,
+      [],
+      `Expected ${tc.requiredPermissions.join(", ")} to satisfy ${tc.name}, got ${JSON.stringify(declared.findings)}`,
+    );
+  }
+
+  // Benign code using custom .open() method, keyword open=, comments, and string literals
+  // must produce zero findings.
+  const benignSource = [
+    "# open('/etc/passwd', 'w') and (Path('a') / 'b').open('w')",
+    "DOC = \"open('x', 'w')\"",
+    "class Door:",
+    "    def open(self):",
+    "        return True",
+    "",
+    "def helper(open=False):",
+    "    d = Door()",
+    "    return d.open()",
+    "",
+    "def on_enable(ctx):",
+    "    return helper(open=True)",
+  ].join("\n");
+  const benignReport = scanPythonZip(makePythonZipWithSource(benignSource, []), []);
+  assert.equal(benignReport.riskLevel, RISK_LEVELS.LOW);
+  assert.deepEqual(benignReport.findings, []);
+  assert.deepEqual(benignReport.undeclaredCapabilities, []);
+
+  // Excessive parenthesized nesting must still fail closed.
+  const deepOpen = `${"(".repeat(140)}open${")".repeat(140)}("x", "w")\n`;
+  const deepResult = scanPythonSource(deepOpen, "main.py", [
+    PERMISSION_FILE_READ,
+    PERMISSION_FILE_WRITE,
+    PERMISSION_HOST_UNSAFE,
+  ]);
+  assert.ok(
+    deepResult.findings.some(
+      (f) =>
+        f.category === CAPABILITY_CATEGORIES.DYNAMIC_LOADING_OR_REFLECTION &&
+        f.symbol.startsWith("ast-parse-error") &&
+        f.declaredPermissionMatched === false,
+    ),
+    `Expected fail-closed depth error for deeply nested open, got ${JSON.stringify(deepResult.findings)}`,
+  );
+});
+
+test("Python AST scanner handles 15,000-entry unescaped string dictionary linearly and preserves string/float edge cases", () => {
+  const lines = ["import os", "MESSAGES = {"];
+  for (let i = 0; i < 15_000; i += 1) {
+    lines.push(
+      `    "key_${String(i).padStart(6, "0")}": "localized message entry ${i} without escapes",`,
+    );
+  }
+  lines.push("}");
+  lines.push('ESCAPED = "line1\\n\\"quoted\\""');
+  lines.push('TRIPLE = """block without slash"""');
+  lines.push("FSTR = f\"{os.system('id')}\"");
+  lines.push("FLOAT_DUNDER = 1.0.__class__");
+  lines.push("FLOAT_UNICODE_ATTR = 1.＿＿class＿＿");
+
+  const source = lines.join("\n");
+  const startMs = performance.now();
+  const result = scanPythonSource(source, "i18n_table.py", []);
+  const elapsedMs = performance.now() - startMs;
+
+  // Linear backslash scanning should keep a ~1 MiB unescaped dictionary well under 500 ms even on slow CI runners.
+  assert.ok(
+    elapsedMs < 500,
+    `Expected 15,000-entry unescaped string dict to scan in <500 ms, took ${elapsedMs.toFixed(1)} ms`,
+  );
+  assert.ok(
+    result.findings.some(
+      (f) => f.category === CAPABILITY_CATEGORIES.PROCESS_EXECUTION && f.symbol === "os.system",
+    ),
+    `Expected os.system inside trailing f-string to be detected, got ${JSON.stringify(result.findings)}`,
+  );
+  assert.ok(
+    result.findings.some(
+      (f) =>
+        f.category === CAPABILITY_CATEGORIES.DYNAMIC_LOADING_OR_REFLECTION &&
+        f.symbol === ".__class__",
+    ),
+    `Expected 1.0.__class__ to be detected, got ${JSON.stringify(result.findings)}`,
+  );
+  assert.ok(
+    result.findings.some(
+      (f) =>
+        f.category === CAPABILITY_CATEGORIES.DYNAMIC_LOADING_OR_REFLECTION &&
+        f.symbol === "unicode __class__",
+    ),
+    `Expected non-ASCII identifier after float dot (1.＿＿class＿＿) to be detected, got ${JSON.stringify(result.findings)}`,
+  );
+});
+
+test("Python AST scanner preserves multi-hop alias propagation and permission Set reuse across high-frequency bindings", () => {
+  const lines = [
+    "import os",
+    "import json",
+    "import math",
+    "b0 = json",
+    // Reverse-order 5-hop sensitive alias chain to exercise fixed-point shrinking across passes
+    "c4 = c3",
+    "c3 = c2",
+    "c2 = c1",
+    "c1 = c0",
+    "c0 = os",
+  ];
+  for (let i = 0; i < 1500; i += 1) {
+    lines.push(`def fn_${i}(x, y):`);
+    lines.push(`    v_${i} = helper_${i % 10}(x, y)`);
+    lines.push(`    tmp_${i} = v_${i}`);
+    lines.push(`    res_${i} = b0.dumps(tmp_${i})`);
+    lines.push(`    return math.floor(len(res_${i})) + x.strip().lower().count("a")`);
+  }
+  lines.push("def trigger():");
+  lines.push('    return c4.popen("echo ok")');
+
+  const source = lines.join("\n");
+  const arrayResult = scanPythonSource(source, "dense_aliases.py", [PERMISSION_PROCESS_RUN]);
+  const setResult = scanPythonSource(source, "dense_aliases.py", new Set([PERMISSION_PROCESS_RUN]));
+
+  assert.deepEqual(setResult, arrayResult);
+  assert.deepEqual(arrayResult.findings, [
+    {
+      category: CAPABILITY_CATEGORIES.PROCESS_EXECUTION,
+      className: "dense_aliases.py",
+      symbol: "os.popen",
+      declaredPermissionMatched: true,
+    },
+  ]);
+
+  const undeclaredResult = scanPythonSource(source, "dense_aliases.py", []);
+  assert.deepEqual(undeclaredResult.findings, [
+    {
+      category: CAPABILITY_CATEGORIES.PROCESS_EXECUTION,
+      className: "dense_aliases.py",
+      symbol: "os.popen",
+      declaredPermissionMatched: false,
+    },
+  ]);
+});

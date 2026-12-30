@@ -28,6 +28,11 @@ export interface SignedCatalogSnapshot {
   catalogBytes: Buffer;
   sigBytes: Buffer;
   catalog: RawCatalogV2;
+  catalogSha256?: string;
+  catalogEtag?: string;
+  sigSha256?: string;
+  sigEtag?: string;
+  envelopeValidated?: boolean;
 }
 
 export interface NeonVisibilityUpdateResult {
@@ -72,8 +77,15 @@ export function loadPluginMetrics(
   pluginId: string,
   options?: NeonStoreOptions,
 ): Promise<PluginMetricCounts>;
+export interface ReadonlyMapLoadOptions extends NeonStoreOptions {
+  readonly?: boolean;
+}
+
 export function loadPluginMetricsMap(
-  options?: NeonStoreOptions,
+  options: NeonStoreOptions & { readonly: true },
+): Promise<Readonly<Record<string, Readonly<PluginMetricCounts>>>>;
+export function loadPluginMetricsMap(
+  options?: ReadonlyMapLoadOptions,
 ): Promise<Record<string, PluginMetricCounts>>;
 export function loadActorLikedPluginIds(
   actorKey: string,
@@ -142,7 +154,8 @@ export interface LoadedMediaBlob {
   width: number;
   height: number;
   sha256: string;
-  bytes: Buffer;
+  bytes: Buffer | null;
+  notModified: boolean;
 }
 
 export function resetNeonMediaCacheForTest(): void;
@@ -164,7 +177,7 @@ export function stagePluginMediaUpload(params: {
 
 export function loadPluginMediaBlob(
   mediaId: string,
-  options?: NeonStoreOptions,
+  options?: NeonStoreOptions & { ifNoneMatchSha256?: string | null },
 ): Promise<LoadedMediaBlob | null>;
 
 export function prefetchPluginMedia(options?: NeonStoreOptions): void;
@@ -175,7 +188,10 @@ export function loadPluginMedia(
 ): Promise<PluginMediaManifest>;
 
 export function loadPluginMediaMap(
-  options?: NeonStoreOptions,
+  options: NeonStoreOptions & { readonly: true },
+): Promise<Readonly<Record<string, Readonly<PluginMediaManifest>>>>;
+export function loadPluginMediaMap(
+  options?: ReadonlyMapLoadOptions,
 ): Promise<Record<string, PluginMediaManifest>>;
 
 export function savePluginMediaManifest(params: {
@@ -254,6 +270,7 @@ export function loadPluginReviewsPage(params: {
   cubismVersion?: string | null;
   unreplied?: boolean;
   viewerAuthorKey?: string | null;
+  summaryCacheTtlMs?: number;
   env?: Record<string, string | undefined>;
   sqlImpl?: NeonStoreOptions["sqlImpl"];
 }): Promise<PluginReviewsPageResult>;

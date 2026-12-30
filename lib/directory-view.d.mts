@@ -364,9 +364,23 @@ export function resolveExternalPluginLink(
 
 export function sanitizeDirectoryQueryString(rawQuery: string | null | undefined): string;
 
+export interface DirectoryReturnContext {
+  kind: "directory" | "publisher";
+  basePath: string;
+  publisherSlug: string | null;
+  query: string;
+  href: string;
+  fromParam: string;
+}
+
+export function parseDirectoryReturnContext(
+  rawFrom: string | null | undefined,
+): DirectoryReturnContext;
+
 export function buildPluginDetailHref(
   routePath: string | null | undefined,
   directorySearch?: string | null,
+  returnBasePath?: string | null,
 ): string;
 
 export function buildDirectoryReturnHref(rawFrom: string | null | undefined): string;
@@ -396,7 +410,7 @@ export interface RelatedPluginMatch<T extends RelatedPluginCandidate> {
 export interface SelectRelatedPluginsOptions {
   maxRelated?: number;
   maxSameAuthor?: number;
-  claims?: Readonly<Record<string, { hidden?: boolean }>> | null;
+  claims?: Readonly<Record<string, { hidden?: boolean; ownerLogin?: string | null }>> | null;
   excludeSameAuthorFromRelated?: boolean;
 }
 

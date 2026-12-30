@@ -421,7 +421,7 @@ const dashboardCopy: Record<Language, DashboardCopy> = {
     metricNoRatingYet: "暂无评分",
     metricUnavailablePlaceholder: "暂不可用",
     unrepliedReviewsBadge: "{count} 条待回复",
-    unrepliedReviewsJumpTitle: "前往查看并回复 {name} 的 {count} 条未回复评论",
+    unrepliedReviewsJumpTitle: "前往查看并回复 {name} 的 {count} 条待回复评论",
     viewReviewsJumpTitle: "查看 {name} 的用户评价",
     unrepliedFilterHint: "点击筛选有待回复评论的插件",
     unrepliedFilterActiveLabel: "仅展示有待回复评论的插件",

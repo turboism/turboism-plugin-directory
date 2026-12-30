@@ -63,6 +63,7 @@ import { withBasePath } from "@/lib/base-path.mjs";
 import { OFFICIAL_CATEGORIES } from "@/lib/catalog-v2/categories.mjs";
 import { resolveLocalizedPlugin } from "@/lib/directory-view.mjs";
 import { summarizePermissionRisks } from "@/lib/permissions/taxonomy.mjs";
+import { evaluateAutoMergeEligibility } from "@/lib/submissions/auto-merge-policy.mjs";
 import { resolvePluginPublicRoutePath } from "@/lib/submissions/slug-namespace.mjs";
 import {
   CHUNK_BYTE_SIZE,
@@ -3523,6 +3524,11 @@ export function Step2PreflightAndSubmit({
     typeof bytecodeAudit.vendoredFileCount === "number" &&
     bytecodeAudit.vendoredFileCount > 0;
   const hasNativeExtensionFiles = bytecodeAudit.nativeExtensionFiles.length > 0;
+  const preflightAutoMergeGate = useMemo(
+    () => evaluateAutoMergeEligibility({ bytecodeAudit: rawBytecodeAudit }),
+    [rawBytecodeAudit],
+  );
+  const requiresManualSecurityReview = !preflightAutoMergeGate.eligible;
   const manualReviewReasons =
     submitResult && !submitResult.simulated && Array.isArray(submitResult.pr.manualReviewReasons)
       ? submitResult.pr.manualReviewReasons
@@ -3889,6 +3895,43 @@ export function Step2PreflightAndSubmit({
               </p>
             )}
 
+            {requiresManualSecurityReview && (
+              <div
+                data-testid="preflight-manual-review-banner"
+                className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 space-y-2"
+              >
+                <div className="flex items-start gap-2">
+                  <ShieldAlert
+                    size={16}
+                    className="text-amber-700 shrink-0 mt-0.5"
+                    aria-hidden="true"
+                  />
+                  <div className="space-y-1">
+                    <p className="font-semibold">{submitCopy.preflightManualReviewBannerTitle}</p>
+                    <p className="text-xs text-amber-900 leading-relaxed">
+                      {submitCopy.preflightManualReviewBannerBody}
+                    </p>
+                  </div>
+                </div>
+                {preflightAutoMergeGate.manualReviewReasons.length > 0 && (
+                  <ul className="list-disc pl-6 space-y-1 text-xs">
+                    {preflightAutoMergeGate.manualReviewReasons.map((reason, index) => (
+                      <li key={`${reason.code}-${index}`}>
+                        <span className="font-medium">
+                          {submitCopy.manualReviewReasonLabels[reason.code] ?? reason.message}
+                        </span>
+                        {Array.isArray(reason.details) && reason.details.length > 0 && (
+                          <span className="font-mono ml-1.5 text-amber-900">
+                            ({reason.details.join(", ")})
+                          </span>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+
             {undeclaredRemediation && (
               <div
                 data-testid="undeclared-capabilities-card"
@@ -4055,8 +4098,9 @@ export function Step2PreflightAndSubmit({
                           className="rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] px-3.5 py-2.5 text-xs space-y-1"
                         >
                           <div className="flex flex-wrap items-center justify-between gap-2">
-                            <span className="font-mono font-semibold text-[var(--tb-ink)]">
-                              {finding.category}
+                            <span className="font-semibold text-[var(--tb-ink)]">
+                              {submitCopy.capabilityCategoryLabels[finding.category] ??
+                                finding.category}
                             </span>
                             <span
                               className={`rounded px-2 py-0.5 font-mono text-[10px] font-semibold ${
@@ -4328,7 +4372,13 @@ export function Step2PreflightAndSubmit({
                 ) : (
                   <GitPullRequest size={16} />
                 )}
-                {submittingPr ? submitCopy.submittingPr : submitCopy.submitPrButton}
+                {submittingPr
+                  ? requiresManualSecurityReview
+                    ? submitCopy.submittingManualReviewPr
+                    : submitCopy.submittingPr
+                  : requiresManualSecurityReview
+                    ? submitCopy.submitManualReviewButton
+                    : submitCopy.submitPrButton}
               </button>
             </div>
           </div>

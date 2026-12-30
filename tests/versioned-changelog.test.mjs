@@ -675,7 +675,15 @@ test("useVersionedChangelog, PluginDetailView, SubmitWizard, and i18n satisfy UI
   assert.match(detailView, /id="plugin-changelog-section"/);
   assert.match(detailView, /release\.releaseUrl/);
   assert.match(detailView, /VersionHistoryChangelogRow/);
-  assert.match(detailView, /renderSafeReadmeMarkdown/);
+  assert.doesNotMatch(
+    detailView,
+    /renderSafeReadmeMarkdown/,
+    "PluginDetailView must consume server-rendered HTML instead of invoking renderSafeReadmeMarkdown on the client",
+  );
+  const detailPage = read("app/[...slug]/page.tsx");
+  assert.match(detailPage, /renderLocalizedMarkdownMap/);
+  const renderedDocHttp = read("lib/versioned-doc-http.mjs");
+  assert.match(renderedDocHttp, /renderSafeReadmeMarkdown/);
 
   const lang = read("components/language-provider.tsx");
   const requiredLangKeys = [
@@ -847,6 +855,9 @@ function loadSubmitWizardForChangelogTest() {
     }
     if (id === "@/lib/directory-view.mjs") return { resolveLocalizedPlugin: (p) => p };
     if (id === "@/lib/permissions/taxonomy.mjs") return { summarizePermissionRisks: () => ({}) };
+    if (id === "@/lib/submissions/auto-merge-policy.mjs") {
+      return { evaluateAutoMergeEligibility: () => ({ eligible: true, manualReviewReasons: [] }) };
+    }
     if (id === "@/lib/submissions/slug-namespace.mjs") {
       return { resolvePluginPublicRoutePath: (s) => `/plugins/${s}` };
     }

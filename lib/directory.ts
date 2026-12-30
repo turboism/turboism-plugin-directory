@@ -560,7 +560,10 @@ export async function loadLiveDirectorySnapshot(
         ownershipFile,
       });
       if (neonPair !== null) {
-        const sigDigest = createHash("sha256").update(neonPair.sigBytes).digest("hex");
+        const sigDigest =
+          typeof neonPair.sigSha256 === "string" && neonPair.sigSha256.length > 0
+            ? neonPair.sigSha256
+            : createHash("sha256").update(neonPair.sigBytes).digest("hex");
         const liveKey = `${neonPair.generationId}\0${neonPair.catalogVersion}\0${sigDigest}`;
         const cached = liveSnapshotCache.get(liveKey);
         if (cached !== undefined) {

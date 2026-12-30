@@ -28,6 +28,11 @@ export interface SignedCatalogSnapshot {
   catalogBytes: Buffer;
   sigBytes: Buffer;
   catalog: RawCatalogV2;
+  catalogSha256?: string;
+  catalogEtag?: string;
+  sigSha256?: string;
+  sigEtag?: string;
+  envelopeValidated?: boolean;
 }
 
 export interface NeonVisibilityUpdateResult {

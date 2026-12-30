@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
+  AlertCircle,
   ArrowDown,
   ArrowDownWideNarrow,
   ArrowUpNarrowWide,
@@ -13,6 +14,7 @@ import {
   Heart,
   Loader2,
   PlusCircle,
+  RotateCw,
   Search,
   SlidersHorizontal,
   Star,
@@ -50,6 +52,8 @@ import { OFFICIAL_CATEGORIES } from "@/lib/catalog-v2/categories.mjs";
 import {
   DIRECTORY_PAGE_SIZE,
   DIRECTORY_REPORT_URL,
+  type LikedSyncEvent,
+  type LikedSyncStatus,
   buildPluginDetailHref,
   collectAvailableCubismVersions,
   collectCategoryCounts,
@@ -62,7 +66,9 @@ import {
   normalizeTurboismApiParam,
   paginateDirectoryItems,
   resolveLocalizedPlugin,
+  shouldAutoSyncLikedMetrics,
   sortPlugins,
+  transitionLikedSyncStatus,
 } from "@/lib/directory-view.mjs";
 import { useLanguage } from "@/components/language-provider";
 import {
@@ -226,11 +232,16 @@ export function DirectoryBrowser({
     useState<Record<string, PluginMetricCounts>>(initialMetrics);
   const metricsByIdRef = useRef<Record<string, PluginMetricCounts>>(metricsById);
   const [likedIds, setLikedIds] = useState<Set<string>>(() => new Set());
-  const [likedMetricsSynced, setLikedMetricsSynced] = useState(false);
+  const [likedSyncStatus, setLikedSyncStatus] = useState<LikedSyncStatus>("idle");
+  const likedSyncStatusRef = useRef<LikedSyncStatus>("idle");
+  const activeMetricsControllerRef = useRef<AbortController | null>(null);
+  const wasAuthenticatedRef = useRef<boolean>(getLastKnownAuthenticated());
   const [togglingLikeId, setTogglingLikeId] = useState<string | null>(null);
   const [likeErrorById, setLikeErrorById] = useState<Record<string, boolean>>({});
   const likedOnly = searchParams.get("liked") === "1";
-  const likedSyncPending = likedOnly && !likedMetricsSynced;
+  const likedSyncPending =
+    likedOnly && (likedSyncStatus === "idle" || likedSyncStatus === "loading");
+  const likedSyncError = likedOnly && likedSyncStatus === "error";
 
   useEffect(() => {
     metricsByIdRef.current = metricsById;
@@ -238,58 +249,87 @@ export function DirectoryBrowser({
   }, [metricsById, onMetricsChange]);
 
   const hasInitialMetrics = Object.keys(initialMetrics).length > 0;
-  const hasSyncedMetricsRef = useRef(false);
+
+  const applyLikedSyncEvent = useCallback((event: LikedSyncEvent, aborted = false) => {
+    const nextStatus = transitionLikedSyncStatus(likedSyncStatusRef.current, event, { aborted });
+    likedSyncStatusRef.current = nextStatus;
+    setLikedSyncStatus(nextStatus);
+  }, []);
+
+  const syncMetrics = useCallback(() => {
+    activeMetricsControllerRef.current?.abort();
+    const controller = new AbortController();
+    activeMetricsControllerRef.current = controller;
+    applyLikedSyncEvent("start");
+    void fetchPluginMetrics(controller.signal)
+      .then((payload) => {
+        if (controller.signal.aborted) return;
+        if (activeMetricsControllerRef.current === controller) {
+          activeMetricsControllerRef.current = null;
+        }
+        setMetricsById((prev) => ({ ...prev, ...payload.metrics }));
+        if (!hasInitialMetrics) {
+          setSortMetricsSnapshot((prev) => ({ ...prev, ...payload.metrics }));
+        }
+        setLikedIds(new Set(payload.likedIds));
+        applyLikedSyncEvent("success");
+      })
+      .catch(() => {
+        if (controller.signal.aborted) return;
+        if (activeMetricsControllerRef.current === controller) {
+          activeMetricsControllerRef.current = null;
+        }
+        // Keep SSR metrics when client refresh fails, and expose an explicit error state.
+        applyLikedSyncEvent("error");
+      });
+  }, [applyLikedSyncEvent, hasInitialMetrics]);
 
   useEffect(() => {
-    let activeController: AbortController | null = null;
-
-    const syncMetrics = () => {
-      activeController?.abort();
-      const controller = new AbortController();
-      activeController = controller;
-      hasSyncedMetricsRef.current = true;
-      void fetchPluginMetrics(controller.signal)
-        .then((payload) => {
-          if (controller.signal.aborted) return;
-          setMetricsById((prev) => ({ ...prev, ...payload.metrics }));
-          if (!hasInitialMetrics) {
-            setSortMetricsSnapshot((prev) => ({ ...prev, ...payload.metrics }));
-          }
-          setLikedIds(new Set(payload.likedIds));
-          setLikedMetricsSynced(true);
-        })
-        .catch(() => {
-          if (controller.signal.aborted) return;
-          // Keep SSR metrics when client refresh fails, but unblock liked filter empty state.
-          setLikedMetricsSynced(true);
-        });
-    };
-
     if (
-      !hasSyncedMetricsRef.current &&
-      (!hasInitialMetrics || hasClientLikeIdentity() || getLastKnownAuthenticated() || likedOnly)
+      shouldAutoSyncLikedMetrics({
+        status: likedSyncStatusRef.current,
+        hasInitialMetrics,
+        hasClientLikeIdentity: hasClientLikeIdentity(),
+        isAuthenticated: getLastKnownAuthenticated(),
+        likedOnly,
+      })
     ) {
       syncMetrics();
     }
+  }, [hasInitialMetrics, likedOnly, syncMetrics]);
 
+  useEffect(() => {
     const handleAuthSessionSync = (event: Event) => {
       const authenticated = Boolean(
         (event as CustomEvent<{ authenticated?: boolean }>).detail?.authenticated,
       );
+      const wasAuthenticated = wasAuthenticatedRef.current;
+      wasAuthenticatedRef.current = authenticated;
       if (authenticated || hasClientLikeIdentity()) {
         syncMetrics();
-      } else {
+      } else if (wasAuthenticated) {
+        activeMetricsControllerRef.current?.abort();
+        activeMetricsControllerRef.current = null;
         setLikedIds((prev) => (prev.size === 0 ? prev : new Set()));
-        setLikedMetricsSynced(true);
+        applyLikedSyncEvent("signed-out");
       }
     };
 
     window.addEventListener(AUTH_SESSION_SYNCED_EVENT, handleAuthSessionSync);
     return () => {
-      activeController?.abort();
       window.removeEventListener(AUTH_SESSION_SYNCED_EVENT, handleAuthSessionSync);
     };
-  }, [hasInitialMetrics, likedOnly]);
+  }, [applyLikedSyncEvent, syncMetrics]);
+
+  useEffect(() => {
+    return () => {
+      activeMetricsControllerRef.current?.abort();
+      activeMetricsControllerRef.current = null;
+      if (likedSyncStatusRef.current === "loading") {
+        likedSyncStatusRef.current = "idle";
+      }
+    };
+  }, []);
 
   const handleTrackDownload = useCallback((pluginId: string) => {
     setMetricsById((prev) => {
@@ -1190,20 +1230,22 @@ export function DirectoryBrowser({
   const liveStatusMessage =
     likedSyncPending && filteredPlugins.length === 0
       ? copy.likedSyncLoading
-      : filteredPlugins.length === 0
-        ? likedOnly && likedPluginCount === 0
-          ? copy.noLikedPluginsTitle
-          : hasAnyFilter
-            ? copy.noMatchTitle
-            : copy.emptyTitle
-        : paginated.totalPages > FIRST_PAGE
-          ? `${copy.paginationRangeSummary
-              .replace("{start}", String(paginated.startItem))
-              .replace("{end}", String(paginated.endItem))
-              .replace("{total}", String(paginated.totalItems))} · ${copy.paginationPageStatus
-              .replace("{page}", String(paginated.page))
-              .replace("{total}", String(paginated.totalPages))}`
-          : copy.filteredResultsCount.replace("{count}", String(filteredPlugins.length));
+      : likedSyncError && filteredPlugins.length === 0
+        ? copy.likedSyncErrorTitle
+        : filteredPlugins.length === 0
+          ? likedOnly && likedPluginCount === 0
+            ? copy.noLikedPluginsTitle
+            : hasAnyFilter
+              ? copy.noMatchTitle
+              : copy.emptyTitle
+          : paginated.totalPages > FIRST_PAGE
+            ? `${copy.paginationRangeSummary
+                .replace("{start}", String(paginated.startItem))
+                .replace("{end}", String(paginated.endItem))
+                .replace("{total}", String(paginated.totalItems))} · ${copy.paginationPageStatus
+                .replace("{page}", String(paginated.page))
+                .replace("{total}", String(paginated.totalPages))}`
+            : copy.filteredResultsCount.replace("{count}", String(filteredPlugins.length));
 
   return (
     <section
@@ -1918,7 +1960,9 @@ export function DirectoryBrowser({
             activeFilters={activeFilterChips}
             likedOnly={likedOnly}
             likedSyncPending={likedSyncPending}
+            likedSyncError={likedSyncError}
             hasAnyLikes={likedPluginCount > 0}
+            onRetryLikedSync={syncMetrics}
             onRemoveFilter={(chip) => handleRemoveActiveFilter(chip, "empty")}
             onChipRef={setEmptyChipRef}
             resetButtonRef={emptyResetButtonRef}
@@ -2021,7 +2065,9 @@ function EmptyDirectory({
   activeFilters,
   likedOnly = false,
   likedSyncPending = false,
+  likedSyncError = false,
   hasAnyLikes = false,
+  onRetryLikedSync,
   onRemoveFilter,
   onChipRef,
   resetButtonRef,
@@ -2032,7 +2078,9 @@ function EmptyDirectory({
   activeFilters: readonly ActiveFilterChipItem[];
   likedOnly?: boolean;
   likedSyncPending?: boolean;
+  likedSyncError?: boolean;
   hasAnyLikes?: boolean;
+  onRetryLikedSync?: () => void;
   onRemoveFilter: (item: ActiveFilterChipItem) => void;
   onChipRef?: (key: string, node: HTMLButtonElement | null) => void;
   resetButtonRef?: Ref<HTMLButtonElement>;
@@ -2057,6 +2105,46 @@ function EmptyDirectory({
           <Loader2 size={20} className="animate-spin" aria-hidden="true" />
         </div>
         <p className="text-sm font-medium text-[var(--tb-ink)]">{copy.likedSyncLoading}</p>
+      </StatusBanner>
+    );
+  }
+
+  if (likedSyncError) {
+    return (
+      <StatusBanner
+        tone="error"
+        layout="custom"
+        className="flex flex-col items-center justify-center p-12 text-center rounded-3xl border border-dashed border-rose-300 bg-white max-w-xl mx-auto my-12"
+      >
+        <div className="w-12 h-12 rounded-full bg-rose-50 flex items-center justify-center text-rose-600 mb-4">
+          <AlertCircle size={20} aria-hidden="true" />
+        </div>
+        <h2 className="text-xl font-bold text-[var(--tb-ink)] mb-2">{copy.likedSyncErrorTitle}</h2>
+        <p className="text-[var(--tb-muted)] text-sm max-w-md mb-6 leading-relaxed">
+          {copy.likedSyncErrorGuidance}
+        </p>
+        <div className="flex flex-wrap items-center justify-center gap-3">
+          {onRetryLikedSync && (
+            <button
+              type="button"
+              onClick={onRetryLikedSync}
+              className="tb-focus-ring inline-flex items-center gap-2 rounded-full bg-[var(--tb-violet)] text-white px-5 py-2.5 text-sm font-medium hover:bg-[var(--tb-deep)] transition-colors shadow-sm cursor-pointer"
+            >
+              <RotateCw size={15} aria-hidden="true" />
+              {copy.retryAction}
+            </button>
+          )}
+          {hasFilter && onReset && (
+            <button
+              ref={resetButtonRef}
+              type="button"
+              onClick={onReset}
+              className="tb-focus-ring inline-flex items-center gap-2 rounded-full border border-[var(--tb-border)] bg-white text-[var(--tb-ink)] px-5 py-2.5 text-sm font-medium hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)] transition-colors cursor-pointer"
+            >
+              {copy.clearAllFilters}
+            </button>
+          )}
+        </div>
       </StatusBanner>
     );
   }

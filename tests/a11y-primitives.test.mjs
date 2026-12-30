@@ -220,6 +220,11 @@ test("directory-browser.tsx, plugin-detail-view.tsx, and plugin-directory-shared
   assert.match(shared, /min-h-6 min-w-6 items-center justify-center[\s\S]*?tb-focus-ring/);
   assert.match(
     shared,
+    /isCard[\s\S]*?liked\s*\?\s*"text-rose-700 bg-rose-50 hover:bg-rose-100"\s*:\s*"text-\[var\(--tb-muted\)\] hover:text-rose-700 hover:bg-rose-50\/70"/,
+  );
+  assert.doesNotMatch(shared, /(?:hover:)?text-rose-600/);
+  assert.match(
+    shared,
     /<span className="sr-only">\{actionLabel\} <\/span>\s*<span>\{formattedLikes\}<\/span>/,
   );
   const browserLikeButtonUsages = browser.match(/<PluginLikeButton\b/g) ?? [];

@@ -1162,6 +1162,7 @@ test("python-ast-rules.json stays consistent with python-ast-scan.mjs and capabi
     "asyncio",
     "sys",
     "operator",
+    "_operator",
     "pathlib",
   ]);
   assert.deepEqual(pythonAstRules.rules.asyncioNetworkAttrs, [
@@ -2330,4 +2331,259 @@ test("Python AST scanner preserves multi-hop alias propagation and permission Se
       declaredPermissionMatched: false,
     },
   ]);
+});
+
+test("Python AST scanner detects all newly added high-risk stdlib and C-extension modules and blocks auto-merge", () => {
+  const moduleCases = [
+    {
+      mod: "pydoc",
+      member: "locate",
+      category: CAPABILITY_CATEGORIES.DYNAMIC_LOADING_OR_REFLECTION,
+      riskLevel: RISK_LEVELS.HIGH,
+      expectHighRiskReason: true,
+    },
+    {
+      mod: "pkgutil",
+      member: "resolve_name",
+      category: CAPABILITY_CATEGORIES.DYNAMIC_LOADING_OR_REFLECTION,
+      riskLevel: RISK_LEVELS.HIGH,
+      expectHighRiskReason: true,
+    },
+    {
+      mod: "_pickle",
+      member: "loads",
+      category: CAPABILITY_CATEGORIES.DYNAMIC_LOADING_OR_REFLECTION,
+      riskLevel: RISK_LEVELS.HIGH,
+      expectHighRiskReason: true,
+    },
+    {
+      mod: "_imp",
+      member: "create_builtin",
+      category: CAPABILITY_CATEGORIES.DYNAMIC_LOADING_OR_REFLECTION,
+      riskLevel: RISK_LEVELS.HIGH,
+      expectHighRiskReason: true,
+    },
+    {
+      mod: "_frozen_importlib",
+      member: "import_module",
+      category: CAPABILITY_CATEGORIES.DYNAMIC_LOADING_OR_REFLECTION,
+      riskLevel: RISK_LEVELS.HIGH,
+      expectHighRiskReason: true,
+    },
+    {
+      mod: "_frozen_importlib_external",
+      member: "SourceFileLoader",
+      category: CAPABILITY_CATEGORIES.DYNAMIC_LOADING_OR_REFLECTION,
+      riskLevel: RISK_LEVELS.HIGH,
+      expectHighRiskReason: true,
+    },
+    {
+      mod: "zipimport",
+      member: "zipimporter",
+      category: CAPABILITY_CATEGORIES.DYNAMIC_LOADING_OR_REFLECTION,
+      riskLevel: RISK_LEVELS.HIGH,
+      expectHighRiskReason: true,
+    },
+    {
+      mod: "_socket",
+      member: "socket",
+      category: CAPABILITY_CATEGORIES.NETWORK_IO,
+      riskLevel: RISK_LEVELS.MEDIUM,
+      expectHighRiskReason: false,
+    },
+    {
+      mod: "_ssl",
+      member: "_create_stdlib_context",
+      category: CAPABILITY_CATEGORIES.NETWORK_IO,
+      riskLevel: RISK_LEVELS.MEDIUM,
+      expectHighRiskReason: false,
+    },
+    {
+      mod: "_sqlite3",
+      member: "connect",
+      category: CAPABILITY_CATEGORIES.FILESYSTEM_IO,
+      riskLevel: RISK_LEVELS.MEDIUM,
+      expectHighRiskReason: false,
+    },
+    {
+      mod: "_lzma",
+      member: "LZMADecompressor",
+      category: CAPABILITY_CATEGORIES.FILESYSTEM_IO,
+      riskLevel: RISK_LEVELS.MEDIUM,
+      expectHighRiskReason: false,
+    },
+    {
+      mod: "_bz2",
+      member: "BZ2Decompressor",
+      category: CAPABILITY_CATEGORIES.FILESYSTEM_IO,
+      riskLevel: RISK_LEVELS.MEDIUM,
+      expectHighRiskReason: false,
+    },
+    {
+      mod: "_codecs",
+      member: "lookup",
+      category: CAPABILITY_CATEGORIES.FILESYSTEM_IO,
+      riskLevel: RISK_LEVELS.MEDIUM,
+      expectHighRiskReason: false,
+    },
+    {
+      mod: "_dbm",
+      member: "open",
+      category: CAPABILITY_CATEGORIES.FILESYSTEM_IO,
+      riskLevel: RISK_LEVELS.MEDIUM,
+      expectHighRiskReason: false,
+    },
+    {
+      mod: "_gdbm",
+      member: "open",
+      category: CAPABILITY_CATEGORIES.FILESYSTEM_IO,
+      riskLevel: RISK_LEVELS.MEDIUM,
+      expectHighRiskReason: false,
+    },
+    {
+      mod: "_multiprocessing",
+      member: "SemLock",
+      category: CAPABILITY_CATEGORIES.PROCESS_EXECUTION,
+      riskLevel: RISK_LEVELS.HIGH,
+      expectHighRiskReason: true,
+    },
+  ];
+
+  for (const { mod, member, category, riskLevel, expectHighRiskReason } of moduleCases) {
+    const variants = [
+      `import ${mod}\n`,
+      `from ${mod} import ${member}\n`,
+      `import ${mod} as aliased_mod\nref = aliased_mod\nref.${member}()\n`,
+    ];
+    for (const source of variants) {
+      const zipBytes = makePythonZipWithSource(source, []);
+      const audit = scanPythonZip(zipBytes, []);
+      assert.ok(
+        audit.findings.length > 0,
+        `Expected findings for ${mod} (${source.trim()}), got empty`,
+      );
+      assert.ok(
+        audit.undeclaredCapabilities.includes(category),
+        `Expected undeclared capability ${category} for ${mod}, got ${JSON.stringify(audit.undeclaredCapabilities)}`,
+      );
+      assert.equal(audit.riskLevel, riskLevel, `Unexpected riskLevel for ${mod}`);
+
+      const eligibility = evaluateAutoMergeEligibility({ bytecodeAudit: audit });
+      const reasonCodes = eligibility.manualReviewReasons.map((r) => r.code);
+      assert.equal(eligibility.eligible, false, `Expected auto-merge denial for ${mod}`);
+      assert.ok(
+        reasonCodes.includes("undeclared_capabilities"),
+        `Expected undeclared_capabilities reason for ${mod}, got ${JSON.stringify(eligibility.manualReviewReasons)}`,
+      );
+      if (expectHighRiskReason) {
+        assert.ok(
+          reasonCodes.includes("high_risk_level"),
+          `Expected high_risk_level reason for ${mod}, got ${JSON.stringify(eligibility.manualReviewReasons)}`,
+        );
+      }
+    }
+  }
+
+  // _operator.attrgetter: direct access, from-import, alias propagation, and wildcard import.
+  const operatorCases = [
+    'import _operator\n_operator.attrgetter("system")\n',
+    'from _operator import attrgetter\nattrgetter("system")\n',
+    'import _operator as op\nref = op\nref.attrgetter("system")\n',
+    'from _operator import *\nattrgetter("system")\n',
+  ];
+  for (const source of operatorCases) {
+    const zipBytes = makePythonZipWithSource(source, []);
+    const audit = scanPythonZip(zipBytes, []);
+    assert.ok(audit.findings.length > 0, `Expected findings for _operator case: ${source.trim()}`);
+    assert.ok(
+      audit.undeclaredCapabilities.includes(CAPABILITY_CATEGORIES.DYNAMIC_LOADING_OR_REFLECTION),
+      `Expected dynamic_loading_or_reflection for _operator case: ${source.trim()}`,
+    );
+    assert.equal(audit.riskLevel, RISK_LEVELS.HIGH);
+
+    const eligibility = evaluateAutoMergeEligibility({ bytecodeAudit: audit });
+    const reasonCodes = eligibility.manualReviewReasons.map((r) => r.code);
+    assert.equal(eligibility.eligible, false);
+    assert.ok(reasonCodes.includes("undeclared_capabilities"));
+    assert.ok(reasonCodes.includes("high_risk_level"));
+  }
+
+  // Combined zero-permission plugin importing all newly added modules.
+  const combinedSource = [
+    "import pydoc, pkgutil, _socket, _ssl, _pickle, _imp, _frozen_importlib,",
+    "    _frozen_importlib_external, zipimport, _sqlite3, _lzma, _bz2, _codecs,",
+    "    _dbm, _gdbm, _multiprocessing, _operator",
+    '_operator.attrgetter("system")',
+  ]
+    .join(" ")
+    .replace(" _operator _operator.attrgetter", " _operator\n_operator.attrgetter");
+  const combinedAudit = scanPythonZip(makePythonZipWithSource(combinedSource, []), []);
+  assert.ok(combinedAudit.findings.length > 0);
+  assert.equal(combinedAudit.riskLevel, RISK_LEVELS.HIGH);
+  assert.deepEqual(combinedAudit.undeclaredCapabilities, [
+    CAPABILITY_CATEGORIES.DYNAMIC_LOADING_OR_REFLECTION,
+    CAPABILITY_CATEGORIES.FILESYSTEM_IO,
+    CAPABILITY_CATEGORIES.NETWORK_IO,
+    CAPABILITY_CATEGORIES.PROCESS_EXECUTION,
+  ]);
+  const combinedEligibility = evaluateAutoMergeEligibility({ bytecodeAudit: combinedAudit });
+  const combinedReasonCodes = combinedEligibility.manualReviewReasons.map((r) => r.code);
+  assert.equal(combinedEligibility.eligible, false);
+  assert.ok(combinedReasonCodes.includes("undeclared_capabilities"));
+  assert.ok(combinedReasonCodes.includes("high_risk_level"));
+});
+
+test("python-ast-rules.json keeps stdlib public modules aligned with CPython C-extension counterparts without false positives", () => {
+  const rules = pythonAstRules.rules;
+  const alignmentPairs = [
+    ["processModules", "subprocess", ["_posixsubprocess"]],
+    ["processModules", "multiprocessing", ["_multiprocessing"]],
+    ["ioLikeModules", "io", ["_io"]],
+    ["nativeUnsafeModules", "ctypes", ["_ctypes"]],
+    ["networkModules", "socket", ["_socket"]],
+    ["networkModules", "ssl", ["_ssl"]],
+    ["filesystemModules", "codecs", ["_codecs"]],
+    ["filesystemModules", "bz2", ["_bz2"]],
+    ["filesystemModules", "lzma", ["_lzma"]],
+    ["filesystemModules", "dbm", ["_dbm", "_gdbm"]],
+    ["filesystemModules", "sqlite3", ["_sqlite3"]],
+    ["dynamicModules", "pickle", ["_pickle"]],
+    [
+      "dynamicModules",
+      "importlib",
+      ["_imp", "_frozen_importlib", "_frozen_importlib_external", "zipimport"],
+    ],
+    ["dynamicModules", "operator.attrgetter", ["_operator.attrgetter"]],
+    ["sensitiveWildcardExtraModules", "operator", ["_operator"]],
+    ["partialSensitiveModules", "operator", ["_operator"]],
+  ];
+
+  for (const [ruleKey, publicMod, cExtMods] of alignmentPairs) {
+    const entries = new Set(rules[ruleKey]);
+    assert.ok(entries.has(publicMod), `Expected ${publicMod} in rules.${ruleKey}`);
+    for (const cExtMod of cExtMods) {
+      assert.ok(
+        entries.has(cExtMod),
+        `Expected C-extension counterpart ${cExtMod} for ${publicMod} in rules.${ruleKey}`,
+      );
+    }
+  }
+
+  // Benign pure-computation zero-permission plugin must produce zero findings and remain eligible.
+  const benignSource = [
+    "import math",
+    "import json",
+    "import re",
+    "import _operator",
+    "def compute(x):",
+    "    val = _operator.add(math.floor(x), 1)",
+    '    return json.dumps({"ok": bool(re.match(r"^\\d+$", str(val)))})',
+  ].join("\n");
+  const benignAudit = scanPythonZip(makePythonZipWithSource(benignSource, []), []);
+  assert.deepEqual(benignAudit.findings, []);
+  assert.deepEqual(benignAudit.undeclaredCapabilities, []);
+  assert.equal(benignAudit.riskLevel, RISK_LEVELS.LOW);
+  const benignEligibility = evaluateAutoMergeEligibility({ bytecodeAudit: benignAudit });
+  assert.equal(benignEligibility.eligible, true);
+  assert.deepEqual(benignEligibility.manualReviewReasons, []);
 });

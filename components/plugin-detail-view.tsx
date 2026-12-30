@@ -151,6 +151,34 @@ const COMPACT_CHANGELOG_PROSE_CLASS =
   "[&>ol]:my-2 [&>ol]:list-decimal [&>ol]:pl-5 [&>ol]:space-y-1 " +
   "[&_code]:font-mono [&_code]:text-xs [&_code]:bg-[var(--tb-soft)] [&_code]:px-1 [&_code]:py-0.5 [&_code]:rounded";
 
+const RELEASE_NOTES_INLINE_LINK_CLASS =
+  "tb-focus-ring inline-flex items-center gap-1 rounded-sm text-xs font-medium text-[var(--tb-violet)] hover:text-[var(--tb-deep)] hover:underline transition-colors";
+
+function ReleaseNotesLink({
+  href,
+  version,
+  copy,
+  iconSize = 12,
+  className = RELEASE_NOTES_INLINE_LINK_CLASS,
+}: {
+  href: string;
+  version: string;
+  copy: Pick<LanguageCopy, "viewReleaseNotes" | "viewReleaseNotesForVersion">;
+  iconSize?: number;
+  className?: string;
+}) {
+  return (
+    <a href={href} target="_blank" rel="noreferrer" className={className}>
+      <span>{copy.viewReleaseNotes}</span>
+      <ArrowUpRight size={iconSize} aria-hidden="true" />
+      <span className="sr-only">
+        {" — "}
+        {copy.viewReleaseNotesForVersion.replace("{version}", version)}
+      </span>
+    </a>
+  );
+}
+
 function VersionHistoryChangelogRow({
   version,
   recommendedVersion,
@@ -212,16 +240,12 @@ function VersionHistoryChangelogRow({
             />
             {safeReleaseUrl && (
               <div>
-                <a
+                <ReleaseNotesLink
                   href={safeReleaseUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  aria-label={copy.viewReleaseNotesForVersion.replace("{version}", version)}
-                  className="tb-focus-ring inline-flex items-center gap-1 rounded-sm text-xs font-medium text-[var(--tb-violet)] hover:text-[var(--tb-deep)] hover:underline transition-colors"
-                >
-                  <span>{copy.viewReleaseNotes}</span>
-                  <ArrowUpRight size={13} aria-hidden="true" />
-                </a>
+                  version={version}
+                  copy={copy}
+                  iconSize={13}
+                />
               </div>
             )}
           </div>
@@ -240,16 +264,12 @@ function VersionHistoryChangelogRow({
                 </button>
               )}
               {safeReleaseUrl && (
-                <a
+                <ReleaseNotesLink
                   href={safeReleaseUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  aria-label={copy.viewReleaseNotesForVersion.replace("{version}", version)}
-                  className="tb-focus-ring inline-flex items-center gap-1 rounded-sm font-medium text-[var(--tb-violet)] hover:text-[var(--tb-deep)] hover:underline transition-colors"
-                >
-                  <span>{copy.viewReleaseNotes}</span>
-                  <ArrowUpRight size={13} aria-hidden="true" />
-                </a>
+                  version={version}
+                  copy={copy}
+                  iconSize={13}
+                />
               )}
             </div>
           </div>
@@ -1043,16 +1063,6 @@ export function PluginDetailView({
           />
           <a
             href="#plugin-reviews"
-            aria-label={
-              (metric.ratingCount ?? 0) > 0 && typeof metric.ratingAverage === "number"
-                ? `${copy.ratingBadgeLabel
-                    .replace("{rating}", formatRatingAverage(metric.ratingAverage))
-                    .replace(
-                      "{count}",
-                      String(metric.ratingCount ?? 0),
-                    )} — ${copy.jumpToReviewsLabel}`
-                : `${copy.ratingNoReviews} — ${copy.jumpToReviewsLabel}`
-            }
             className="tb-focus-ring inline-flex items-center gap-1.5 rounded-full border border-[var(--tb-border)] bg-white px-3.5 py-2 font-mono text-xs font-semibold text-[var(--tb-ink)] hover:border-yellow-400 hover:bg-yellow-50/70 hover:text-[var(--tb-star-gold-text)] transition-colors"
           >
             <Star
@@ -1065,14 +1075,28 @@ export function PluginDetailView({
               }
             />
             {(metric.ratingCount ?? 0) > 0 && typeof metric.ratingAverage === "number" ? (
-              <span aria-hidden="true">
-                {formatRatingAverage(metric.ratingAverage)} (
-                {formatMetricCount(metric.ratingCount ?? 0)})
-              </span>
+              <>
+                <span>
+                  {formatRatingAverage(metric.ratingAverage)} (
+                  {formatMetricCount(metric.ratingCount ?? 0)})
+                </span>
+                <span className="sr-only">
+                  {" — "}
+                  {copy.ratingBadgeLabel
+                    .replace("{rating}", formatRatingAverage(metric.ratingAverage))
+                    .replace("{count}", formatMetricCount(metric.ratingCount ?? 0))}
+                  {" — "}
+                  {copy.jumpToReviewsLabel}
+                </span>
+              </>
             ) : (
-              <span aria-hidden="true" className="text-[var(--tb-muted)]">
-                {copy.ratingNoReviews}
-              </span>
+              <>
+                <span className="text-[var(--tb-muted)]">{copy.ratingNoReviews}</span>
+                <span className="sr-only">
+                  {" — "}
+                  {copy.jumpToReviewsLabel}
+                </span>
+              </>
             )}
           </a>
         </div>
@@ -1374,19 +1398,11 @@ export function PluginDetailView({
                       )}
                       {activeReleaseUrl && (
                         <div className="mt-2">
-                          <a
+                          <ReleaseNotesLink
                             href={activeReleaseUrl}
-                            target="_blank"
-                            rel="noreferrer"
-                            aria-label={copy.viewReleaseNotesForVersion.replace(
-                              "{version}",
-                              activeRelease.version,
-                            )}
-                            className="tb-focus-ring inline-flex items-center gap-1 rounded-sm text-xs font-medium text-[var(--tb-violet)] hover:text-[var(--tb-deep)] hover:underline transition-colors"
-                          >
-                            <span>{copy.viewReleaseNotes}</span>
-                            <ArrowUpRight size={12} aria-hidden="true" />
-                          </a>
+                            version={activeRelease.version}
+                            copy={copy}
+                          />
                         </div>
                       )}
                     </td>
@@ -1403,19 +1419,11 @@ export function PluginDetailView({
                       )}
                       {recommendedReleaseUrl && (
                         <div className="mt-2">
-                          <a
+                          <ReleaseNotesLink
                             href={recommendedReleaseUrl}
-                            target="_blank"
-                            rel="noreferrer"
-                            aria-label={copy.viewReleaseNotesForVersion.replace(
-                              "{version}",
-                              recommendedRelease.version,
-                            )}
-                            className="tb-focus-ring inline-flex items-center gap-1 rounded-sm text-xs font-medium text-[var(--tb-violet)] hover:text-[var(--tb-deep)] hover:underline transition-colors"
-                          >
-                            <span>{copy.viewReleaseNotes}</span>
-                            <ArrowUpRight size={12} aria-hidden="true" />
-                          </a>
+                            version={recommendedRelease.version}
+                            copy={copy}
+                          />
                         </div>
                       )}
                     </td>
@@ -1502,16 +1510,12 @@ export function PluginDetailView({
                 </span>
               </div>
               {activeReleaseUrl && (activeChangelogHtml || changelogStatus === "loading") && (
-                <a
+                <ReleaseNotesLink
                   href={activeReleaseUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  aria-label={copy.viewReleaseNotesForVersion.replace("{version}", activeVersion)}
-                  className="tb-focus-ring inline-flex items-center gap-1 rounded-sm text-xs font-medium text-[var(--tb-violet)] hover:text-[var(--tb-deep)] hover:underline transition-colors"
-                >
-                  <span>{copy.viewReleaseNotes}</span>
-                  <ArrowUpRight size={14} aria-hidden="true" />
-                </a>
+                  version={activeVersion}
+                  copy={copy}
+                  iconSize={14}
+                />
               )}
             </div>
             {changelogStatus === "loading" ? (
@@ -1553,19 +1557,13 @@ export function PluginDetailView({
                     </button>
                   )}
                   {activeReleaseUrl && (
-                    <a
+                    <ReleaseNotesLink
                       href={activeReleaseUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      aria-label={copy.viewReleaseNotesForVersion.replace(
-                        "{version}",
-                        activeVersion,
-                      )}
+                      version={activeVersion}
+                      copy={copy}
+                      iconSize={13}
                       className="tb-focus-ring inline-flex items-center gap-1.5 rounded-lg border border-[var(--tb-violet)]/30 bg-[var(--tb-soft)]/70 px-3 py-1.5 text-xs font-semibold text-[var(--tb-violet)] hover:bg-[var(--tb-soft)] transition-colors"
-                    >
-                      <span>{copy.viewReleaseNotes}</span>
-                      <ArrowUpRight size={13} aria-hidden="true" />
-                    </a>
+                    />
                   )}
                 </div>
               </div>
@@ -2003,19 +2001,11 @@ export function PluginDetailView({
                                   />
                                 </button>
                                 {safeRowReleaseUrl && (
-                                  <a
+                                  <ReleaseNotesLink
                                     href={safeRowReleaseUrl}
-                                    target="_blank"
-                                    rel="noreferrer"
-                                    aria-label={copy.viewReleaseNotesForVersion.replace(
-                                      "{version}",
-                                      release.version,
-                                    )}
-                                    className="tb-focus-ring inline-flex items-center gap-1 rounded-sm text-xs font-medium text-[var(--tb-violet)] hover:text-[var(--tb-deep)] hover:underline transition-colors"
-                                  >
-                                    <span>{copy.viewReleaseNotes}</span>
-                                    <ArrowUpRight size={12} aria-hidden="true" />
-                                  </a>
+                                    version={release.version}
+                                    copy={copy}
+                                  />
                                 )}
                               </div>
                             </td>

@@ -1053,3 +1053,215 @@ test("runSubmissionPreflight preserves release and repository metadata error ord
     ["artifact.fileName", "artifact.url", "release.releaseUrl"],
   );
 });
+
+test("bytecode scanner detects URL.getContent, HttpServer, JNDI, ImageIO URL/File, ZipFile, JarFile, and file-backed Formatter without false positives on in-memory usage", () => {
+  // 1. Network APIs: URL.getContent, com/sun/net/httpserver/*, ImageIO.read(URL)
+  const networkCases = [
+    {
+      label: "URL.getContent()",
+      ref: { owner: "java/net/URL", name: "getContent", descriptor: "()Ljava/lang/Object;" },
+    },
+    {
+      label: "URL.getContent(Class[])",
+      ref: {
+        owner: "java/net/URL",
+        name: "getContent",
+        descriptor: "([Ljava/lang/Class;)Ljava/lang/Object;",
+      },
+    },
+    {
+      label: "HttpServer.create",
+      ref: {
+        owner: "com/sun/net/httpserver/HttpServer",
+        name: "create",
+        descriptor: "(Ljava/net/InetSocketAddress;I)Lcom/sun/net/httpserver/HttpServer;",
+      },
+    },
+    {
+      label: "HttpsServer.create",
+      ref: {
+        owner: "com/sun/net/httpserver/HttpsServer",
+        name: "create",
+        descriptor: "(Ljava/net/InetSocketAddress;I)Lcom/sun/net/httpserver/HttpsServer;",
+      },
+    },
+    {
+      label: "ImageIO.read(URL)",
+      ref: {
+        owner: "javax/imageio/ImageIO",
+        name: "read",
+        descriptor: "(Ljava/net/URL;)Ljava/awt/image/BufferedImage;",
+      },
+    },
+  ];
+  for (const tc of networkCases) {
+    const cls = buildSyntheticClassBytes({ methodRefs: [tc.ref] });
+    const jar = makeZip([{ name: "com/acme/meshhelper/NetProbePlugin.class", data: cls }]);
+    const undeclared = scanJarBytecode(jar, []);
+    assert.deepEqual(undeclared.undeclaredCapabilities, ["network_io"], tc.label);
+    assert.equal(undeclared.findings.length, 1, tc.label);
+    assert.equal(undeclared.findings[0].declaredPermissionMatched, false, tc.label);
+    assert.equal(
+      evaluateAutoMergeEligibility({ bytecodeAudit: undeclared }).eligible,
+      false,
+      tc.label,
+    );
+
+    const declared = scanJarBytecode(jar, [{ id: "turboism.network.fetch" }]);
+    assert.deepEqual(declared.undeclaredCapabilities, [], tc.label);
+    assert.equal(declared.riskLevel, "medium", tc.label);
+    assert.equal(declared.findings[0].declaredPermissionMatched, true, tc.label);
+  }
+
+  // 2. JNDI (javax/naming/*) -> dynamic_loading_or_reflection, high risk when undeclared
+  const jndiCls = buildSyntheticClassBytes({
+    methodRefs: [
+      {
+        owner: "javax/naming/InitialContext",
+        name: "lookup",
+        descriptor: "(Ljava/lang/String;)Ljava/lang/Object;",
+      },
+    ],
+  });
+  const jndiJar = makeZip([{ name: "com/acme/meshhelper/JndiProbePlugin.class", data: jndiCls }]);
+  const jndiUndeclared = scanJarBytecode(jndiJar, []);
+  assert.equal(jndiUndeclared.riskLevel, "high");
+  assert.deepEqual(jndiUndeclared.undeclaredCapabilities, ["dynamic_loading_or_reflection"]);
+  assert.equal(jndiUndeclared.findings[0].symbol, "javax/naming/InitialContext.lookup");
+  assert.equal(evaluateAutoMergeEligibility({ bytecodeAudit: jndiUndeclared }).eligible, false);
+
+  const jndiDeclared = scanJarBytecode(jndiJar, [{ id: "turboism.host.unsafe" }]);
+  assert.equal(jndiDeclared.riskLevel, "medium");
+  assert.deepEqual(jndiDeclared.undeclaredCapabilities, []);
+  assert.equal(jndiDeclared.findings[0].declaredPermissionMatched, true);
+
+  // 3. File read APIs: ZipFile, JarFile, ImageIO.read(File), ImageIO.createImageInputStream(File)
+  const fileReadCases = [
+    {
+      label: "ZipFile(String)",
+      ref: { owner: "java/util/zip/ZipFile", name: "<init>", descriptor: "(Ljava/lang/String;)V" },
+    },
+    {
+      label: "JarFile(String)",
+      ref: { owner: "java/util/jar/JarFile", name: "<init>", descriptor: "(Ljava/lang/String;)V" },
+    },
+    {
+      label: "ImageIO.read(File)",
+      ref: {
+        owner: "javax/imageio/ImageIO",
+        name: "read",
+        descriptor: "(Ljava/io/File;)Ljava/awt/image/BufferedImage;",
+      },
+    },
+    {
+      label: "ImageIO.createImageInputStream(File)",
+      ref: {
+        owner: "javax/imageio/ImageIO",
+        name: "createImageInputStream",
+        descriptor: "(Ljava/io/File;)Ljavax/imageio/stream/ImageInputStream;",
+      },
+    },
+  ];
+  for (const tc of fileReadCases) {
+    const cls = buildSyntheticClassBytes({ methodRefs: [tc.ref] });
+    const jar = makeZip([{ name: "com/acme/meshhelper/FileReadProbePlugin.class", data: cls }]);
+    const undeclared = scanJarBytecode(jar, []);
+    assert.deepEqual(undeclared.undeclaredCapabilities, ["filesystem_io"], tc.label);
+    assert.equal(undeclared.findings.length, 1, tc.label);
+    assert.equal(
+      evaluateAutoMergeEligibility({ bytecodeAudit: undeclared }).eligible,
+      false,
+      tc.label,
+    );
+
+    const declared = scanJarBytecode(jar, [{ id: "turboism.file.read" }]);
+    assert.deepEqual(declared.undeclaredCapabilities, [], tc.label);
+    assert.equal(declared.findings[0].declaredPermissionMatched, true, tc.label);
+  }
+
+  // 4. File write APIs: Formatter(File/String), ImageIO.write(..., File), ImageIO.createImageOutputStream(File)
+  const fileWriteCases = [
+    {
+      label: "Formatter(File)",
+      ref: { owner: "java/util/Formatter", name: "<init>", descriptor: "(Ljava/io/File;)V" },
+    },
+    {
+      label: "Formatter(String)",
+      ref: { owner: "java/util/Formatter", name: "<init>", descriptor: "(Ljava/lang/String;)V" },
+    },
+    {
+      label: "ImageIO.write(RenderedImage, String, File)",
+      ref: {
+        owner: "javax/imageio/ImageIO",
+        name: "write",
+        descriptor: "(Ljava/awt/image/RenderedImage;Ljava/lang/String;Ljava/io/File;)Z",
+      },
+    },
+    {
+      label: "ImageIO.createImageOutputStream(File)",
+      ref: {
+        owner: "javax/imageio/ImageIO",
+        name: "createImageOutputStream",
+        descriptor: "(Ljava/io/File;)Ljavax/imageio/stream/ImageOutputStream;",
+      },
+    },
+  ];
+  for (const tc of fileWriteCases) {
+    const cls = buildSyntheticClassBytes({ methodRefs: [tc.ref] });
+    const jar = makeZip([{ name: "com/acme/meshhelper/FileWriteProbePlugin.class", data: cls }]);
+    const undeclared = scanJarBytecode(jar, []);
+    assert.deepEqual(undeclared.undeclaredCapabilities, ["filesystem_io"], tc.label);
+    assert.equal(undeclared.findings.length, 1, tc.label);
+    assert.equal(
+      evaluateAutoMergeEligibility({ bytecodeAudit: undeclared }).eligible,
+      false,
+      tc.label,
+    );
+
+    // file.read must NOT satisfy file-write APIs
+    const readOnly = scanJarBytecode(jar, [{ id: "turboism.file.read" }]);
+    assert.deepEqual(readOnly.undeclaredCapabilities, ["filesystem_io"], tc.label);
+    assert.equal(readOnly.findings[0].declaredPermissionMatched, false, tc.label);
+
+    const declared = scanJarBytecode(jar, [{ id: "turboism.file.write" }]);
+    assert.deepEqual(declared.undeclaredCapabilities, [], tc.label);
+    assert.equal(declared.findings[0].declaredPermissionMatched, true, tc.label);
+  }
+
+  // 5. Benign in-memory Formatter and ImageIO stream calls must NOT false-positive
+  const benignClass = buildSyntheticClassBytes({
+    methodRefs: [
+      { owner: "java/util/Formatter", name: "<init>", descriptor: "()V" },
+      { owner: "java/util/Formatter", name: "<init>", descriptor: "(Ljava/lang/Appendable;)V" },
+      { owner: "java/util/Formatter", name: "<init>", descriptor: "(Ljava/io/OutputStream;)V" },
+      {
+        owner: "java/util/Formatter",
+        name: "format",
+        descriptor: "(Ljava/lang/String;[Ljava/lang/Object;)Ljava/util/Formatter;",
+      },
+      {
+        owner: "javax/imageio/ImageIO",
+        name: "read",
+        descriptor: "(Ljava/io/InputStream;)Ljava/awt/image/BufferedImage;",
+      },
+      {
+        owner: "javax/imageio/ImageIO",
+        name: "read",
+        descriptor: "(Ljavax/imageio/stream/ImageInputStream;)Ljava/awt/image/BufferedImage;",
+      },
+      {
+        owner: "javax/imageio/ImageIO",
+        name: "write",
+        descriptor: "(Ljava/awt/image/RenderedImage;Ljava/lang/String;Ljava/io/OutputStream;)Z",
+      },
+    ],
+  });
+  const benignJar = makeZip([
+    { name: "com/acme/meshhelper/BenignFormatterImageIoPlugin.class", data: benignClass },
+  ]);
+  const benignReport = scanJarBytecode(benignJar, []);
+  assert.equal(benignReport.riskLevel, "low");
+  assert.deepEqual(benignReport.findings, []);
+  assert.deepEqual(benignReport.undeclaredCapabilities, []);
+  assert.equal(evaluateAutoMergeEligibility({ bytecodeAudit: benignReport }).eligible, true);
+});

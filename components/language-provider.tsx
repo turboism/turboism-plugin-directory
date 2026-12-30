@@ -222,6 +222,8 @@ export type Copy = {
   likedFilterLabel: string;
   likedOnlyFilterLabel: string;
   likedSyncLoading: string;
+  likedSyncErrorTitle: string;
+  likedSyncErrorGuidance: string;
   noLikedPluginsTitle: string;
   noLikedPluginsGuidance: string;
   noLikedMatchTitle: string;
@@ -460,6 +462,9 @@ const copy: Record<Language, Copy> = {
     likedFilterLabel: "좋아요",
     likedOnlyFilterLabel: "좋아요한 플러그인만",
     likedSyncLoading: "좋아요 목록을 동기화하는 중...",
+    likedSyncErrorTitle: "좋아요한 플러그인을 불러오지 못했습니다.",
+    likedSyncErrorGuidance:
+      "지금은 좋아요 목록을 동기화할 수 없습니다. 다시 시도하거나 필터를 초기화해 전체 디렉터리를 둘러보세요.",
     noLikedPluginsTitle: "아직 좋아요한 플러그인이 없습니다.",
     noLikedPluginsGuidance: "플러그인 카드나 상세 페이지에서 하트를 눌러 즐겨찾기를 모아보세요.",
     noLikedMatchTitle: "현재 필터와 일치하는 좋아요한 플러그인이 없습니다.",
@@ -743,6 +748,9 @@ const copy: Record<Language, Copy> = {
     likedFilterLabel: "Liked",
     likedOnlyFilterLabel: "Liked only",
     likedSyncLoading: "Syncing your liked plugins...",
+    likedSyncErrorTitle: "Couldn't load your liked plugins.",
+    likedSyncErrorGuidance:
+      "We couldn't sync your liked plugins right now. Try again, or clear filters to browse the full directory.",
     noLikedPluginsTitle: "No liked plugins yet.",
     noLikedPluginsGuidance:
       "Click the heart on any plugin card or detail page to save it here for quick access.",
@@ -1021,6 +1029,8 @@ const copy: Record<Language, Copy> = {
     likedFilterLabel: "已点赞",
     likedOnlyFilterLabel: "仅看已点赞",
     likedSyncLoading: "正在同步已点赞插件...",
+    likedSyncErrorTitle: "无法加载已点赞插件",
+    likedSyncErrorGuidance: "当前无法同步你的已点赞插件，请重试或清除筛选以浏览全部目录。",
     noLikedPluginsTitle: "暂无已点赞插件",
     noLikedPluginsGuidance: "在插件卡片或详情页点击点赞按钮后，即可在此快速回看收藏的插件",
     noLikedMatchTitle: "当前筛选条件下没有已点赞插件",
@@ -1298,6 +1308,9 @@ const copy: Record<Language, Copy> = {
     likedFilterLabel: "いいね済み",
     likedOnlyFilterLabel: "いいね済みのみ",
     likedSyncLoading: "いいね済みプラグインを同期中...",
+    likedSyncErrorTitle: "いいね済みプラグインを読み込めませんでした。",
+    likedSyncErrorGuidance:
+      "現在、いいね済みプラグインを同期できませんでした。再試行するか、フィルターを解除してディレクトリ全体をご覧ください。",
     noLikedPluginsTitle: "いいね済みのプラグインはまだありません。",
     noLikedPluginsGuidance:
       "プラグインカードや詳細ページでハートを押すと、ここにまとめて表示されます。",

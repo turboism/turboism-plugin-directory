@@ -28,6 +28,12 @@
   box-shadow: 0 0 0 2px var(--tb-paper);
 }
 
+.tb-focus-ring-inset:focus-visible {
+  outline: 2px solid var(--tb-violet);
+  outline-offset: -4px;
+  box-shadow: inset 0 0 0 2px var(--tb-paper);
+}
+
 /* The search pill renders a unified focus outline, avoiding a duplicate box on the inner input. */
 .tb-search-field:focus-within {
   outline: 2px solid var(--tb-violet);
@@ -45,6 +51,11 @@
 }
 
 @media (forced-colors: active) {
+  .tb-focus-ring-inset:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: -4px;
+  }
+
   .tb-search-field:focus-within {
     outline: 2px solid Highlight;
     outline-offset: 2px;

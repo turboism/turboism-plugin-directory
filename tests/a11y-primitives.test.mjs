@@ -220,6 +220,11 @@ test("directory-browser.tsx, plugin-detail-view.tsx, and plugin-directory-shared
   assert.match(shared, /min-h-6 min-w-6 items-center justify-center[\s\S]*?tb-focus-ring/);
   assert.match(
     shared,
+    /isCard[\s\S]*?liked\s*\?\s*"text-rose-700 bg-rose-50 hover:bg-rose-100"\s*:\s*"text-\[var\(--tb-muted\)\] hover:text-rose-700 hover:bg-rose-50\/70"/,
+  );
+  assert.doesNotMatch(shared, /(?:hover:)?text-rose-600/);
+  assert.match(
+    shared,
     /<span className="sr-only">\{actionLabel\} <\/span>\s*<span>\{formattedLikes\}<\/span>/,
   );
   const browserLikeButtonUsages = browser.match(/<PluginLikeButton\b/g) ?? [];
@@ -668,5 +673,55 @@ test("PluginCard author row keeps outer <p> free of truncate clipping, truncates
   assert.match(
     authorBlock,
     /:\s*\(\s*<span className="[^"]*\btruncate\b[^"]*">\{plugin\.author\}<\/span>\s*\)/,
+  );
+});
+
+test("PluginReviewsSection and PluginDetailView preserve WCAG 2.2 SC 2.5.3 Label in Name via sr-only context and shared ReleaseNotesLink", () => {
+  const reviewsSection = read("components/plugin-reviews-section.tsx");
+  const detailView = read("components/plugin-detail-view.tsx");
+
+  // 1. Star histogram filter buttons must not override visible text with aria-label
+  assert.doesNotMatch(reviewsSection, /aria-label=\{reviewsCopy\.filterByStarHint/);
+  assert.match(
+    reviewsSection,
+    /aria-pressed=\{isSelected\}[\s\S]*?\{reviewsCopy\.starRowLabel\.replace\("\{star\}", String\(star\)\)\}[\s\S]*?\{count\}[\s\S]*?<span className="sr-only">\s*\{" — "\}\s*\{reviewsCopy\.filterByStarHint\.replace\("\{star\}", String\(star\)\)\}\s*<\/span>/,
+  );
+
+  // 2. All 7 Release Notes links in PluginDetailView must reuse ReleaseNotesLink without aria-label
+  assert.doesNotMatch(detailView, /aria-label=\{copy\.viewReleaseNotesForVersion/);
+  const releaseNotesComponentMatch = detailView.match(/function ReleaseNotesLink\([\s\S]*?\n\}\n/);
+  assert.ok(
+    releaseNotesComponentMatch,
+    "Expected shared ReleaseNotesLink component in components/plugin-detail-view.tsx",
+  );
+  const releaseNotesComponent = releaseNotesComponentMatch[0];
+  assert.doesNotMatch(releaseNotesComponent, /\baria-label=/);
+  assert.match(
+    releaseNotesComponent,
+    /<span>\{copy\.viewReleaseNotes\}<\/span>\s*<ArrowUpRight size=\{iconSize\} aria-hidden="true" \/>\s*<span className="sr-only">\s*\{" — "\}\s*\{copy\.viewReleaseNotesForVersion\.replace\("\{version\}", version\)\}\s*<\/span>/,
+  );
+  const releaseNotesUsages = detailView.match(/<ReleaseNotesLink\b/g) ?? [];
+  assert.equal(
+    releaseNotesUsages.length,
+    7,
+    `Expected all 7 Release Notes links in PluginDetailView to reuse ReleaseNotesLink, found ${releaseNotesUsages.length}`,
+  );
+
+  // 3. Header rating jump link must keep visible rating text exposed and append sr-only context
+  const ratingJumpMatch = detailView.match(/<a\s+href="#plugin-reviews"[\s\S]*?<\/a>/);
+  assert.ok(
+    ratingJumpMatch,
+    "Expected header rating jump link in components/plugin-detail-view.tsx",
+  );
+  const ratingJump = ratingJumpMatch[0];
+  assert.doesNotMatch(ratingJump, /\baria-label=/);
+  assert.doesNotMatch(ratingJump, /<span[^>]*aria-hidden="true"/);
+  assert.match(
+    ratingJump,
+    /<span className="sr-only">\s*\{" — "\}\s*\{copy\.ratingBadgeLabel[\s\S]*?\{" — "\}\s*\{copy\.jumpToReviewsLabel\}\s*<\/span>/,
+  );
+  assert.match(
+    ratingJump,
+    /<span className="text-\[var\(--tb-muted\)\]">\{copy\.ratingNoReviews\}<\/span>\s*<span className="sr-only">\s*\{" — "\}\s*\{copy\.jumpToReviewsLabel\}\s*<\/span>/,
   );
 });

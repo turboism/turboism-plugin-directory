@@ -777,7 +777,6 @@ export function PluginReviewsSection({
                   setPage(1);
                 }}
                 aria-pressed={isSelected}
-                aria-label={reviewsCopy.filterByStarHint.replace("{star}", String(star))}
                 className={`tb-focus-ring group flex items-center gap-3 rounded-lg px-2 py-1 text-left transition-colors cursor-pointer ${
                   isSelected
                     ? "bg-[var(--tb-soft)] text-[var(--tb-violet)]"
@@ -799,6 +798,10 @@ export function PluginReviewsSection({
                   }`}
                 >
                   {count}
+                </span>
+                <span className="sr-only">
+                  {" — "}
+                  {reviewsCopy.filterByStarHint.replace("{star}", String(star))}
                 </span>
               </button>
             );

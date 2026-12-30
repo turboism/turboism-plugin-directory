@@ -26,9 +26,7 @@ import {
   formatFrameworkRequirement,
   formatPluginVersionLabel,
   frameworkFloorOf,
-  getDirectoryPluginBySlug,
   getDirectoryPlugins,
-  getDirectoryListingPlugins,
   getLiveDirectoryListingPlugins,
   getLivePluginDetail,
   getPluginReadmes,
@@ -37,7 +35,6 @@ import {
   projectCatalogToDirectory,
   resetLiveOwnershipStateForTest,
   resolveLocalizedPlugin,
-  serveLegacyPlugins,
   serveLiveLegacyPlugins,
   sortPlugins,
 } from "../../lib/directory.ts";
@@ -73,7 +70,7 @@ test("lib/directory.json is retired and current committed generation loads clean
   assert.equal(snapshot.catalogVersion, catalog.catalogVersion);
   assert.ok(snapshot.plugins.length > 0);
 
-  const response = serveLegacyPlugins();
+  const response = await serveLiveLegacyPlugins({ env: {} });
   assert.equal(response.status, 200);
   assert.equal(
     response.headers.get("cache-control"),
@@ -92,7 +89,7 @@ test("populated signed generation projects latest active releases, 5 locales wit
       purpose: "production",
       generationId: "00000001",
     });
-    const storage = { dir, trustedKeysFile: path.join(dir, "trusted-keys.json") };
+    const storage = { dir, trustedKeysFile: path.join(dir, "trusted-keys.json"), env: {} };
     const snapshot = loadDirectorySnapshot(storage);
     assert.equal(snapshot.generationId, "00000001");
     assert.equal(snapshot.catalogVersion, 3);
@@ -100,7 +97,7 @@ test("populated signed generation projects latest active releases, 5 locales wit
     assert.deepEqual(snapshot.availableCategories, ["integration", "workflow"]);
     assert.deepEqual(snapshot.availableTags, ["agent", "automation", "backup", "mcp", "webdav"]);
 
-    const mcp = getDirectoryPluginBySlug("mcp", storage);
+    const mcp = (await getLivePluginDetail("mcp", storage))?.plugin;
     assert.ok(mcp);
     assert.equal(mcp.id, "dev.turboism.plugin.mcp");
     assert.equal(mcp.latestVersion, "0.2.0");
@@ -132,7 +129,7 @@ test("populated signed generation projects latest active releases, 5 locales wit
 
     // webdav-backup: 0.2.0 is yanked so 0.1.0 is the latest active version;
     // zh-Hant falls back to zh-Hans, and ko falls back to English.
-    const webdav = getDirectoryPluginBySlug("webdav-backup", storage);
+    const webdav = (await getLivePluginDetail("webdav-backup", storage))?.plugin;
     assert.ok(webdav);
     assert.equal(webdav.latestVersion, "0.1.0");
     assert.equal(webdav.requiresCubism, false);
@@ -142,7 +139,7 @@ test("populated signed generation projects latest active releases, 5 locales wit
 
     // Filtering by localized query, tag, and category
     const all = getDirectoryPlugins(storage);
-    const listing = getDirectoryListingPlugins(storage);
+    const listing = await getLiveDirectoryListingPlugins(storage);
     assert.equal(listing.length, all.length);
     assert.deepEqual(
       listing.map((p) => p.slug),
@@ -217,7 +214,7 @@ test("populated signed generation projects latest active releases, 5 locales wit
     assert.deepEqual(collectAvailableCategories(all), ["integration", "workflow"]);
 
     // /api/plugins response on populated storage
-    const apiRes = serveLegacyPlugins(storage);
+    const apiRes = await serveLiveLegacyPlugins(storage);
     assert.equal(apiRes.status, 200);
     const apiBody = await apiRes.json();
     assert.equal(apiBody.length, 2);
@@ -232,8 +229,10 @@ test("populated signed generation projects latest active releases, 5 locales wit
     tampered[tampered.length - 1] = 0x7e;
     writeFileSync(catalogFile, tampered);
     assert.throws(() => loadDirectorySnapshot(storage), /Verified catalog generation unavailable/);
-    const failedRes = serveLegacyPlugins(storage);
-    assert.equal(failedRes.status, 500);
+    await assert.rejects(
+      () => serveLiveLegacyPlugins(storage),
+      /Verified catalog generation unavailable/,
+    );
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -323,7 +322,7 @@ test("plugin version label renders plain version without channel suffix", () => 
   assert.equal(formatPluginVersionLabel(""), "");
 });
 
-test("directory view preserves reviewed-third-party trust, forwards permissions, filters by trust, and normalizes basePath", () => {
+test("directory view preserves reviewed-third-party trust, forwards permissions, filters by trust, and normalizes basePath", async () => {
   const dir = tempDir();
   try {
     const permissions = [
@@ -357,14 +356,14 @@ test("directory view preserves reviewed-third-party trust, forwards permissions,
       purpose: "production",
       generationId: "00000001",
     });
-    const storage = { dir, trustedKeysFile: path.join(dir, "trusted-keys.json") };
+    const storage = { dir, trustedKeysFile: path.join(dir, "trusted-keys.json"), env: {} };
 
-    const detail = getDirectoryPluginBySlug("mesh-sync", storage);
+    const detail = (await getLivePluginDetail("mesh-sync", storage))?.plugin;
     assert.ok(detail);
     assert.equal(detail.trust, "reviewed-third-party");
     assert.deepEqual(detail.permissions, permissions);
 
-    const listing = getDirectoryListingPlugins(storage);
+    const listing = await getLiveDirectoryListingPlugins(storage);
     assert.equal(listing.find((p) => p.slug === "mesh-sync")?.trust, "reviewed-third-party");
     assert.deepEqual(
       filterPlugins(listing, "", null, null, "en", null, null, "official").map((p) => p.slug),

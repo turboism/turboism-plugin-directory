@@ -535,16 +535,6 @@ function mapDirectoryListingEntry(
   };
 }
 
-export function getDirectoryListingPlugins(
-  storage?: DirectoryStorageOptions,
-): DirectoryListingEntry[] {
-  const { ownershipFile } = resolveStoragePaths(storage);
-  const claims = mergeVisibilityOverrides(loadBundledOwnershipClaims(ownershipFile));
-  return loadDirectorySnapshot(storage)
-    .plugins.filter((plugin) => claims[plugin.id]?.hidden !== true)
-    .map((plugin) => mapDirectoryListingEntry(plugin, claims));
-}
-
 /** Loads the freshest verified directory snapshot, preferring Neon Postgres when configured. */
 export async function loadLiveDirectorySnapshot(
   storage?: DirectoryStorageOptions,
@@ -882,13 +872,6 @@ export async function getLivePublisherProfile(
   return { profile: matched, pluginMetrics };
 }
 
-export function getDirectoryPluginBySlug(
-  slug: string,
-  storage?: DirectoryStorageOptions,
-): PluginEntry | undefined {
-  return getDirectoryPlugins(storage).find((entry) => entry.slug === slug);
-}
-
 export interface DependencyPluginTarget {
   slug: string;
   name: string;
@@ -1168,45 +1151,6 @@ export function getPluginChangelogs(
       : (storageOrGenerationId?.generationId ?? undefined);
   const { dir } = resolveStoragePaths(storage);
   return loadPluginChangelogsFromStorage(pluginId, version, { dir, generationId });
-}
-
-function buildLegacyPluginsResponse(
-  claims: Record<string, OwnershipClaim>,
-  storage?: DirectoryStorageOptions,
-): Response {
-  const { dir, trustedKeysFile } = resolveStoragePaths(storage);
-  const verified = loadVerifiedCurrentGeneration(dir, trustedKeysFile);
-  if (!verified.ok) {
-    const status = verified.code === "catalog_unavailable" ? 503 : 500;
-    return Response.json(
-      { error: { code: verified.code, message: verified.message } },
-      {
-        status,
-        headers: {
-          "Access-Control-Allow-Origin": "*",
-          "X-Content-Type-Options": "nosniff",
-        },
-      },
-    );
-  }
-  const snapshot = projectCatalogToDirectory(
-    verified.catalog as RawCatalogV2,
-    verified.generationId,
-  );
-  const visiblePlugins = snapshot.plugins.filter((plugin) => claims[plugin.id]?.hidden !== true);
-  return Response.json(visiblePlugins, {
-    headers: {
-      "Access-Control-Allow-Origin": "*",
-      "Cache-Control": CATALOG_CACHE_CONTROL,
-      "X-Content-Type-Options": "nosniff",
-    },
-  });
-}
-
-export function serveLegacyPlugins(storage?: DirectoryStorageOptions): Response {
-  const { ownershipFile } = resolveStoragePaths(storage);
-  const claims = mergeVisibilityOverrides(loadBundledOwnershipClaims(ownershipFile));
-  return buildLegacyPluginsResponse(claims, storage);
 }
 
 /** Serves the legacy plugin array endpoint filtered by live ownership visibility state. */

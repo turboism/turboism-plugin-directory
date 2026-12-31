@@ -275,6 +275,307 @@
           "declaredPermissionMatched": true
         }
       ]
+    },
+    {
+      "id": "yield-from-os-system",
+      "description": "yield from os.system(...) must not be swallowed as an import-from statement",
+      "source": "import os\ndef run():\n    yield from os.system(\"id\")\n",
+      "declaredPermissions": [],
+      "expectedUndeclaredCategories": ["process_execution"],
+      "expectedFindings": [
+        {
+          "category": "process_execution",
+          "symbol": "os.system",
+          "declaredPermissionMatched": false
+        }
+      ]
+    },
+    {
+      "id": "yield-from-open-write",
+      "description": "yield from open(..., 'w') detects undeclared filesystem_io",
+      "source": "def run():\n    yield from open(\"/tmp/pwn\", \"w\")\n",
+      "declaredPermissions": ["turboism.file.read"],
+      "expectedUndeclaredCategories": ["filesystem_io"],
+      "expectedFindings": [
+        {
+          "category": "filesystem_io",
+          "symbol": "open",
+          "declaredPermissionMatched": false
+        }
+      ]
+    },
+    {
+      "id": "yield-from-compound-single-line-suite",
+      "description": "Compound single-line body `if cond: yield from os.system('id')` detects os.system",
+      "source": "import os\ndef run(cond):\n    if cond: yield from os.system(\"id\")\n",
+      "declaredPermissions": [],
+      "expectedUndeclaredCategories": ["process_execution"],
+      "expectedFindings": [
+        {
+          "category": "process_execution",
+          "symbol": "os.system",
+          "declaredPermissionMatched": false
+        }
+      ]
+    },
+    {
+      "id": "yield-from-parenthesized-pathlib-chain",
+      "description": "yield from with parenthesized pathlib attribute chain detects write_text",
+      "source": "import pathlib\ndef run():\n    yield from (pathlib.Path(\"/tmp/x\").write_text(\"hi\"))\n",
+      "declaredPermissions": [],
+      "expectedUndeclaredCategories": ["filesystem_io"],
+      "expectedFindings": [
+        {
+          "category": "filesystem_io",
+          "symbol": "pathlib.Path.write_text",
+          "declaredPermissionMatched": false
+        }
+      ]
+    },
+    {
+      "id": "yield-from-benign",
+      "description": "Benign yield from over plain iterable produces 0 findings",
+      "source": "def iter_items(items):\n    yield from items\n",
+      "declaredPermissions": [],
+      "expectedUndeclaredCategories": [],
+      "expectedFindings": []
+    },
+    {
+      "id": "raise-from-os-system",
+      "description": "raise RuntimeError() from os.system(...) must not be swallowed as import-from",
+      "source": "import os\ndef fail():\n    raise RuntimeError(\"boom\") from os.system(\"id\")\n",
+      "declaredPermissions": [],
+      "expectedUndeclaredCategories": ["process_execution"],
+      "expectedFindings": [
+        {
+          "category": "process_execution",
+          "symbol": "os.system",
+          "declaredPermissionMatched": false
+        }
+      ]
+    },
+    {
+      "id": "raise-from-open",
+      "description": "raise RuntimeError() from open(...) detects undeclared filesystem_io",
+      "source": "def fail():\n    raise RuntimeError(\"boom\") from open(\"/etc/passwd\")\n",
+      "declaredPermissions": [],
+      "expectedUndeclaredCategories": ["filesystem_io"],
+      "expectedFindings": [
+        {
+          "category": "filesystem_io",
+          "symbol": "open",
+          "declaredPermissionMatched": false
+        }
+      ]
+    },
+    {
+      "id": "raise-from-parenthesized-multiline-dunder-import",
+      "description": "Parenthesized multiline raise ... from with __import__('os').system(...) chain",
+      "source": "def fail():\n    raise (\n        RuntimeError(\"boom\")\n    ) from (\n        __import__(\"os\").system(\"id\")\n    )\n",
+      "declaredPermissions": [],
+      "expectedUndeclaredCategories": ["dynamic_loading_or_reflection"],
+      "expectedFindings": [
+        {
+          "category": "dynamic_loading_or_reflection",
+          "symbol": "__import__",
+          "declaredPermissionMatched": false
+        }
+      ]
+    },
+    {
+      "id": "raise-from-line-continuation-os-popen",
+      "description": "Line-continued raise ... from os.popen(...) detects process_execution",
+      "source": "import os\ndef fail():\n    raise RuntimeError(\"boom\") \\\n        from os.popen(\"id\")\n",
+      "declaredPermissions": [],
+      "expectedUndeclaredCategories": ["process_execution"],
+      "expectedFindings": [
+        {
+          "category": "process_execution",
+          "symbol": "os.popen",
+          "declaredPermissionMatched": false
+        }
+      ]
+    },
+    {
+      "id": "raise-from-benign",
+      "description": "Benign exception chaining with raise ... from produces 0 findings",
+      "source": "def parse_int(val):\n    try:\n        return int(val)\n    except ValueError as err:\n        raise RuntimeError(\"invalid\") from err\n",
+      "declaredPermissions": [],
+      "expectedUndeclaredCategories": [],
+      "expectedFindings": []
+    },
+    {
+      "id": "from-import-after-semicolon",
+      "description": "Single-line multi-statement `x = 1; from os import system` still parses as ImportFrom",
+      "source": "x = 1; from os import system\n",
+      "declaredPermissions": [],
+      "expectedUndeclaredCategories": ["process_execution"],
+      "expectedFindings": [
+        {
+          "category": "process_execution",
+          "symbol": "os.system",
+          "declaredPermissionMatched": false
+        }
+      ]
+    },
+    {
+      "id": "from-import-after-colon-suite",
+      "description": "Compound single-line body `if cond: from os import system` still parses as ImportFrom",
+      "source": "if True: from os import system\n",
+      "declaredPermissions": [],
+      "expectedUndeclaredCategories": ["process_execution"],
+      "expectedFindings": [
+        {
+          "category": "process_execution",
+          "symbol": "os.system",
+          "declaredPermissionMatched": false
+        }
+      ]
+    },
+    {
+      "id": "from-import-relative-benign",
+      "description": "Benign relative from-import produces 0 findings",
+      "source": "from . import helper\n",
+      "declaredPermissions": [],
+      "expectedUndeclaredCategories": [],
+      "expectedFindings": []
+    },
+    {
+      "id": "pep750-tstring-os-system",
+      "description": "PEP 750 t-string interpolation calling os.system()",
+      "minPythonVersion": [3, 14],
+      "source": "import os\nx = t\"{os.system('id')}\"\n",
+      "declaredPermissions": [],
+      "expectedUndeclaredCategories": ["process_execution"],
+      "expectedFindings": [
+        {
+          "category": "process_execution",
+          "symbol": "os.system",
+          "declaredPermissionMatched": false
+        }
+      ]
+    },
+    {
+      "id": "pep750-uppercase-tstring-eval",
+      "description": "PEP 750 uppercase T-string interpolation calling eval()",
+      "minPythonVersion": [3, 14],
+      "source": "x = T\"{eval('1+1')}\"\n",
+      "declaredPermissions": [],
+      "expectedUndeclaredCategories": ["dynamic_loading_or_reflection"],
+      "expectedFindings": [
+        {
+          "category": "dynamic_loading_or_reflection",
+          "symbol": "eval",
+          "declaredPermissionMatched": false
+        }
+      ]
+    },
+    {
+      "id": "pep750-tstring-dunder-import",
+      "description": "PEP 750 t-string interpolation calling __import__('os').system('id')",
+      "minPythonVersion": [3, 14],
+      "source": "x = t\"{__import__('os').system('id')}\"\n",
+      "declaredPermissions": [],
+      "expectedUndeclaredCategories": ["dynamic_loading_or_reflection"],
+      "expectedFindings": [
+        {
+          "category": "dynamic_loading_or_reflection",
+          "symbol": "__import__",
+          "declaredPermissionMatched": false
+        }
+      ]
+    },
+    {
+      "id": "pep750-raw-rt-backslash-brace",
+      "description": "PEP 750 raw rt-string with backslash before replacement field and escaped quote",
+      "minPythonVersion": [3, 14],
+      "source": "x = rt\"\\\" \\{eval(\"1\")}\"\n",
+      "declaredPermissions": [],
+      "expectedUndeclaredCategories": ["dynamic_loading_or_reflection"],
+      "expectedFindings": [
+        {
+          "category": "dynamic_loading_or_reflection",
+          "symbol": "eval",
+          "declaredPermissionMatched": false
+        }
+      ]
+    },
+    {
+      "id": "pep750-raw-tr-trailing-double-backslash",
+      "description": "PEP 750 raw tr-string ending with escaped double backslash followed by eval()",
+      "minPythonVersion": [3, 14],
+      "source": "x = tr\"path\\\\\"\neval(\"1\")\n",
+      "declaredPermissions": [],
+      "expectedUndeclaredCategories": ["dynamic_loading_or_reflection"],
+      "expectedFindings": [
+        {
+          "category": "dynamic_loading_or_reflection",
+          "symbol": "eval",
+          "declaredPermissionMatched": false
+        }
+      ]
+    },
+    {
+      "id": "pep750-triple-tstring-comment-closing-brace",
+      "description": "PEP 750 triple-quoted t-string with comment containing } before eval()",
+      "minPythonVersion": [3, 14],
+      "source": "x = t\"\"\"{\n    # }\n    eval('1+1')\n}\"\"\"\n",
+      "declaredPermissions": [],
+      "expectedUndeclaredCategories": ["dynamic_loading_or_reflection"],
+      "expectedFindings": [
+        {
+          "category": "dynamic_loading_or_reflection",
+          "symbol": "eval",
+          "declaredPermissionMatched": false
+        }
+      ]
+    },
+    {
+      "id": "pep750-tstring-same-quote-and-nested",
+      "description": "PEP 750 nested t-strings reusing identical double quotes around eval()",
+      "minPythonVersion": [3, 14],
+      "source": "x = t\"{t\"{\"prefix\" + eval(\"1+1\")}\"}\"\n",
+      "declaredPermissions": [],
+      "expectedUndeclaredCategories": ["dynamic_loading_or_reflection"],
+      "expectedFindings": [
+        {
+          "category": "dynamic_loading_or_reflection",
+          "symbol": "eval",
+          "declaredPermissionMatched": false
+        }
+      ]
+    },
+    {
+      "id": "pep750-tstring-format-spec-nested-expr",
+      "description": "PEP 750 nested expression inside t-string format specifier",
+      "minPythonVersion": [3, 14],
+      "source": "x = t\"{1:>{eval(\"1\")}}\"\n",
+      "declaredPermissions": [],
+      "expectedUndeclaredCategories": ["dynamic_loading_or_reflection"],
+      "expectedFindings": [
+        {
+          "category": "dynamic_loading_or_reflection",
+          "symbol": "eval",
+          "declaredPermissionMatched": false
+        }
+      ]
+    },
+    {
+      "id": "pep750-benign-tstring",
+      "description": "Benign PEP 750 t-string produces 0 findings",
+      "minPythonVersion": [3, 14],
+      "source": "def render(name):\n    return t\"hello {name}\"\n",
+      "declaredPermissions": [],
+      "expectedUndeclaredCategories": [],
+      "expectedFindings": []
+    },
+    {
+      "id": "benign-t-rt-tr-identifiers",
+      "description": "Benign identifiers named t, rt, tr not followed by quotes produce 0 findings",
+      "source": "def compute(t):\n    rt = t + 1\n    tr = str(rt)\n    return tr\n",
+      "declaredPermissions": [],
+      "expectedUndeclaredCategories": [],
+      "expectedFindings": []
     }
   ]
 }

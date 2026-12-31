@@ -58,9 +58,18 @@ test("validateAuthorProfileInput validates nickname, website protocol, and email
     },
   );
 
-  assert.equal(validateAuthorProfileInput({ website: "javascript:alert(1)" }).ok, false);
-  assert.equal(validateAuthorProfileInput({ email: "not-an-email" }).ok, false);
-  assert.equal(validateAuthorProfileInput({ nickname: "a".repeat(61) }).ok, false);
+  const invalidWebsite = validateAuthorProfileInput({ website: "javascript:alert(1)" });
+  assert.equal(invalidWebsite.ok, false);
+  assert.equal(invalidWebsite.code, "invalid_website");
+
+  const invalidEmail = validateAuthorProfileInput({ email: "not-an-email" });
+  assert.equal(invalidEmail.ok, false);
+  assert.equal(invalidEmail.code, "invalid_email");
+
+  const invalidNickname = validateAuthorProfileInput({ nickname: "a".repeat(61) });
+  assert.equal(invalidNickname.ok, false);
+  assert.equal(invalidNickname.code, "invalid_nickname");
+
   assert.equal(validateAuthorProfileInput({ nickname: "", website: "", email: "" }).ok, true);
 });
 
@@ -111,6 +120,8 @@ test("GET and PUT /api/profile require auth and persist author profile fields", 
     { env },
   );
   assert.equal(badRes.status, 400);
+  const badJson = await badRes.json();
+  assert.equal(badJson.error?.code, "invalid_website");
 
   const putRes = await handleUpsertAuthorProfile(
     makeRequest(

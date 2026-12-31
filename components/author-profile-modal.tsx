@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { Globe, Loader2, Mail, User, X } from "lucide-react";
-import { type FormEvent, type RefObject, useEffect, useState } from "react";
+import { type FormEvent, type RefObject, useEffect, useRef, useState } from "react";
 import { useLanguage } from "@/components/language-provider";
 import {
   Dialog,
@@ -22,6 +22,17 @@ import {
 } from "@/lib/profile/constants.mjs";
 
 const PROFILE_API_PATH = "/api/profile";
+const NICKNAME_HINT_ID = "author-profile-nickname-hint";
+const FORM_ERROR_ID = "author-profile-form-error";
+
+type ProfileErrorField = "nickname" | "website" | "email";
+
+function resolveProfileErrorField(code: string | undefined): ProfileErrorField | null {
+  if (code === "invalid_nickname") return "nickname";
+  if (code === "invalid_website") return "website";
+  if (code === "invalid_email") return "email";
+  return null;
+}
 
 function resolveProfileErrorMessage(
   code: string | undefined,
@@ -63,13 +74,34 @@ export function AuthorProfileModal({
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [errorField, setErrorField] = useState<ProfileErrorField | null>(null);
   const [saved, setSaved] = useState(false);
+
+  const nicknameInputRef = useRef<HTMLInputElement | null>(null);
+  const websiteInputRef = useRef<HTMLInputElement | null>(null);
+  const emailInputRef = useRef<HTMLInputElement | null>(null);
+  const initialProfileRef = useRef<AuthorProfilePayload | null | undefined>(initialProfile);
+
+  useEffect(() => {
+    initialProfileRef.current = initialProfile;
+  }, [initialProfile]);
 
   useEffect(() => {
     if (!open) return;
     const controller = new AbortController();
 
     void (async () => {
+      setError(null);
+      setErrorField(null);
+      setSaved(false);
+      setLoading(true);
+      const snapshot = initialProfileRef.current;
+      if (snapshot) {
+        setNickname(snapshot.nickname);
+        setWebsite(snapshot.website);
+        setEmail(snapshot.email);
+      }
+
       try {
         const response = await fetch(withBasePath(PROFILE_API_PATH), {
           method: "GET",
@@ -86,10 +118,12 @@ export function AuthorProfileModal({
           setWebsite(payload.profile.website);
           setEmail(payload.profile.email);
           setError(null);
+          setErrorField(null);
         }
       } catch (err) {
         if (controller.signal.aborted) return;
         setError(err instanceof Error ? err.message : profileCopy.loadFailedError);
+        setErrorField(null);
       } finally {
         if (!controller.signal.aborted) {
           setLoading(false);
@@ -100,23 +134,21 @@ export function AuthorProfileModal({
     return () => controller.abort();
   }, [open, profileCopy.loadFailedError]);
 
-  const handleDialogOpenChange = (nextOpen: boolean) => {
-    if (nextOpen) {
-      setError(null);
-      setSaved(false);
-      setLoading(true);
-      if (initialProfile) {
-        setNickname(initialProfile.nickname);
-        setWebsite(initialProfile.website);
-        setEmail(initialProfile.email);
-      }
-    }
-    onOpenChange(nextOpen);
-  };
+  useEffect(() => {
+    if (!open || loading || saving || !errorField) return;
+    const targetInput =
+      errorField === "nickname"
+        ? nicknameInputRef.current
+        : errorField === "website"
+          ? websiteInputRef.current
+          : emailInputRef.current;
+    targetInput?.focus();
+  }, [open, loading, saving, errorField]);
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
     setError(null);
+    setErrorField(null);
     setSaved(false);
     setSaving(true);
     try {
@@ -132,6 +164,7 @@ export function AuthorProfileModal({
         error?: { code?: string; message?: string };
       };
       if (!response.ok || !payload.profile) {
+        setErrorField(resolveProfileErrorField(payload.error?.code));
         setError(
           resolveProfileErrorMessage(payload.error?.code, payload.error?.message, profileCopy),
         );
@@ -144,14 +177,20 @@ export function AuthorProfileModal({
       onSaved?.(payload.profile);
       router.refresh();
     } catch {
+      setErrorField(null);
       setError(profileCopy.saveFailedError);
     } finally {
       setSaving(false);
     }
   };
 
+  const nicknameDescribedBy =
+    errorField === "nickname" ? `${NICKNAME_HINT_ID} ${FORM_ERROR_ID}` : NICKNAME_HINT_ID;
+  const websiteDescribedBy = errorField === "website" ? FORM_ERROR_ID : undefined;
+  const emailDescribedBy = errorField === "email" ? FORM_ERROR_ID : undefined;
+
   return (
-    <Dialog open={open} onOpenChange={handleDialogOpenChange}>
+    <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         className="w-full max-w-md rounded-2xl border border-[var(--tb-border)] bg-white p-6 shadow-xl"
         finalFocus={finalFocus}
@@ -169,7 +208,7 @@ export function AuthorProfileModal({
             className="rounded-md p-1 text-[var(--tb-muted)] hover:bg-[var(--tb-soft)] hover:text-[var(--tb-ink)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--tb-violet)]"
             aria-label={profileCopy.closeLabel}
           >
-            <X size={16} />
+            <X size={16} aria-hidden="true" />
           </DialogClose>
         </div>
 
@@ -183,16 +222,25 @@ export function AuthorProfileModal({
               <span>{profileCopy.nicknameLabel}</span>
             </label>
             <input
+              ref={nicknameInputRef}
               id="author-profile-nickname"
               type="text"
+              autoComplete="nickname"
               maxLength={MAX_NICKNAME_LENGTH}
               value={nickname}
               disabled={loading || saving}
-              onChange={(e) => setNickname(e.target.value)}
+              aria-invalid={errorField === "nickname" ? "true" : undefined}
+              aria-describedby={nicknameDescribedBy}
+              onChange={(e) => {
+                setNickname(e.target.value);
+                if (errorField === "nickname") setErrorField(null);
+              }}
               placeholder={profileCopy.nicknamePlaceholder.replace("{login}", userLogin)}
               className="tb-focus-ring w-full rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] px-3.5 py-2 text-sm text-[var(--tb-ink)] placeholder:text-[var(--tb-muted)] disabled:opacity-60"
             />
-            <p className="mt-1 text-[11px] text-[var(--tb-muted)]">{profileCopy.nicknameHint}</p>
+            <p id={NICKNAME_HINT_ID} className="mt-1 text-[11px] text-[var(--tb-muted)]">
+              {profileCopy.nicknameHint}
+            </p>
           </div>
 
           <div>
@@ -204,12 +252,19 @@ export function AuthorProfileModal({
               <span>{profileCopy.websiteLabel}</span>
             </label>
             <input
+              ref={websiteInputRef}
               id="author-profile-website"
               type="url"
+              autoComplete="url"
               maxLength={MAX_WEBSITE_LENGTH}
               value={website}
               disabled={loading || saving}
-              onChange={(e) => setWebsite(e.target.value)}
+              aria-invalid={errorField === "website" ? "true" : undefined}
+              aria-describedby={websiteDescribedBy}
+              onChange={(e) => {
+                setWebsite(e.target.value);
+                if (errorField === "website") setErrorField(null);
+              }}
               placeholder={profileCopy.websitePlaceholder}
               className="tb-focus-ring w-full rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] px-3.5 py-2 text-sm text-[var(--tb-ink)] placeholder:text-[var(--tb-muted)] disabled:opacity-60"
             />
@@ -224,19 +279,26 @@ export function AuthorProfileModal({
               <span>{profileCopy.emailLabel}</span>
             </label>
             <input
+              ref={emailInputRef}
               id="author-profile-email"
               type="email"
+              autoComplete="email"
               maxLength={MAX_EMAIL_LENGTH}
               value={email}
               disabled={loading || saving}
-              onChange={(e) => setEmail(e.target.value)}
+              aria-invalid={errorField === "email" ? "true" : undefined}
+              aria-describedby={emailDescribedBy}
+              onChange={(e) => {
+                setEmail(e.target.value);
+                if (errorField === "email") setErrorField(null);
+              }}
               placeholder={profileCopy.emailPlaceholder}
               className="tb-focus-ring w-full rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] px-3.5 py-2 text-sm text-[var(--tb-ink)] placeholder:text-[var(--tb-muted)] disabled:opacity-60"
             />
           </div>
 
           {error && (
-            <StatusBanner tone="error" density="compact">
+            <StatusBanner id={FORM_ERROR_ID} tone="error" density="compact">
               <span>{error}</span>
             </StatusBanner>
           )}

@@ -463,3 +463,9 @@ export function transitionLikedSyncStatus(
 ): LikedSyncStatus;
 
 export function shouldAutoSyncLikedMetrics(input?: ShouldAutoSyncLikedMetricsInput): boolean;
+
+export function parsePublishedTimestampMs(publishedAt: string | null | undefined): number;
+
+export function sortPluginsByPublishedDesc<T extends { id: string; publishedAt?: string | null }>(
+  plugins: readonly T[],
+): T[];

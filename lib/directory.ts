@@ -35,12 +35,14 @@ import {
   normalizeTurboismApiParam,
   paginateDirectoryItems,
   parseDirectoryReturnContext,
+  parsePublishedTimestampMs,
   projectCatalogToDirectory,
   resolveLocalizedPlugin,
   sanitizeDirectoryQueryString,
   selectRecommendedRelease,
   selectRelatedPlugins,
   sortPlugins,
+  sortPluginsByPublishedDesc,
   type CatalogLocale,
   type CategoryCountEntry,
   type CubismMinorCountEntry,
@@ -125,12 +127,14 @@ export {
   normalizeTurboismApiParam,
   paginateDirectoryItems,
   parseDirectoryReturnContext,
+  parsePublishedTimestampMs,
   projectCatalogToDirectory,
   resolveLocalizedPlugin,
   sanitizeDirectoryQueryString,
   selectRecommendedRelease,
   selectRelatedPlugins,
   sortPlugins,
+  sortPluginsByPublishedDesc,
   type CatalogLocale,
   type CategoryCountEntry,
   type CubismMinorCountEntry,
@@ -696,25 +700,6 @@ export function computePublisherMetrics(
     ratingSum,
     weightedRatingAverage: ratingCount > 0 ? Math.round((ratingSum / ratingCount) * 10) / 10 : null,
   };
-}
-
-function parsePublishedTimestampMs(publishedAt: string | null | undefined): number {
-  if (typeof publishedAt !== "string") return 0;
-  const parsed = Date.parse(publishedAt);
-  return Number.isNaN(parsed) ? 0 : parsed;
-}
-
-function sortPluginsByPublishedDesc(plugins: readonly PluginEntry[]): PluginEntry[] {
-  if (plugins.length <= 1) return [...plugins];
-  const decorated = plugins.map((plugin) => ({
-    plugin,
-    publishedMs: parsePublishedTimestampMs(plugin.publishedAt),
-  }));
-  decorated.sort((a, b) => {
-    if (b.publishedMs !== a.publishedMs) return b.publishedMs - a.publishedMs;
-    return a.plugin.id.localeCompare(b.plugin.id);
-  });
-  return decorated.map((entry) => entry.plugin);
 }
 
 function buildPublisherProfileFromBucket(

@@ -10,6 +10,7 @@ import {
   BASE_PATH,
   BASE_URL,
   DEFAULT_ROBOTS,
+  DIRECTORY_RSS_ALTERNATES,
   SITE_DESCRIPTION,
   SITE_KEYWORDS,
   SITE_NAME,
@@ -28,7 +29,7 @@ export const metadata: Metadata = {
   description: SITE_DESCRIPTION,
   keywords: [...SITE_KEYWORDS],
   robots: DEFAULT_ROBOTS,
-  alternates: { canonical: BASE_PATH },
+  alternates: { canonical: BASE_PATH, types: DIRECTORY_RSS_ALTERNATES },
   openGraph: {
     type: 'website',
     siteName: SITE_NAME,

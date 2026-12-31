@@ -358,7 +358,7 @@ export function DirectoryBrowser({
     };
   }, []);
 
-  const handleTrackDownload = useCallback((pluginId: string) => {
+  const handleTrackDownload = useCallback((pluginId: string, version: string) => {
     setMetricsById((prev) => {
       const current = prev[pluginId] ?? { downloads: 0, likes: 0 };
       return {
@@ -366,7 +366,7 @@ export function DirectoryBrowser({
         [pluginId]: { ...current, downloads: current.downloads + 1 },
       };
     });
-    void trackPluginDownload(pluginId).then((updated) => {
+    void trackPluginDownload(pluginId, version).then((updated) => {
       if (!updated) return;
       setMetricsById((prev) => ({
         ...prev,
@@ -2568,7 +2568,7 @@ function PluginCard({
   selectedTagSet?: ReadonlySet<string>;
   onSelectCategory?: (category: string) => void;
   onToggleTag?: (tag: string) => void;
-  onDownload?: (pluginId: string) => void;
+  onDownload?: (pluginId: string, version: string) => void;
   onToggleLike?: (pluginId: string) => void;
   onLikeButtonRef?: (node: HTMLButtonElement | null) => void;
   onDismissLikeError?: (pluginId: string) => void;
@@ -2789,7 +2789,7 @@ function PluginCard({
             href={plugin.recommendedDownloadUrl}
             target="_blank"
             rel="noreferrer"
-            onClick={() => onDownload?.(plugin.id)}
+            onClick={() => onDownload?.(plugin.id, plugin.recommendedVersion)}
             className="inline-flex items-center gap-1 rounded-full bg-[var(--tb-violet)] text-white px-3 py-1.5 text-xs font-medium shadow-sm hover:bg-[var(--tb-deep)] transition-colors whitespace-nowrap shrink-0"
           >
             <Download size={13} aria-hidden="true" />

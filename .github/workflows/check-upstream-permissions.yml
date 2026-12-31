@@ -32,6 +32,12 @@ jobs:
     name: Compare canonical permissions with upstream Turboism SDK
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    outputs:
+      fallback_needed: ${{ steps.sync.outputs.fallback_needed }}
+      fallback_reason: ${{ steps.sync.outputs.fallback_reason }}
+      fallback_error_b64: ${{ steps.sync.outputs.fallback_error_b64 }}
+      branch_pushed: ${{ steps.sync.outputs.branch_pushed }}
+      summary_md_b64: ${{ steps.sync.outputs.summary_md_b64 }}
     steps:
       - name: Check out plugin directory
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.0.2
@@ -98,6 +104,7 @@ jobs:
       - name: Mint least-privilege GitHub App installation token
         id: app_token
         if: steps.verify.outputs.drift_detected == 'true' && steps.app_creds.outputs.configured == 'true'
+        continue-on-error: true
         uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ vars.PERMISSION_SYNC_APP_ID || secrets.PERMISSION_SYNC_APP_ID }}
@@ -108,6 +115,7 @@ jobs:
           permission-pull-requests: write
 
       - name: Sync snapshot and create or update draft PR
+        id: sync
         if: steps.verify.outputs.drift_detected == 'true'
         env:
           GH_TOKEN: ${{ steps.app_token.outputs.token }}
@@ -122,6 +130,27 @@ jobs:
           set -euo pipefail
           SUMMARY_JSON="$RUNNER_TEMP/permission-drift.json"
           SUMMARY_MD="$RUNNER_TEMP/permission-drift.md"
+
+          emit_fallback() {
+            local reason="$1"
+            local pushed="$2"
+            local err_text="$3"
+            local summary_b64=""
+            local error_b64=""
+            if [ -f "$SUMMARY_MD" ]; then
+              summary_b64="$(base64 < "$SUMMARY_MD" | tr -d '\n')"
+            fi
+            error_b64="$(printf '%s' "$err_text" | base64 | tr -d '\n')"
+            if [ -n "${GITHUB_OUTPUT:-}" ]; then
+              {
+                echo "fallback_needed=true"
+                echo "fallback_reason=${reason}"
+                echo "branch_pushed=${pushed}"
+                echo "summary_md_b64=${summary_b64}"
+                echo "fallback_error_b64=${error_b64}"
+              } >> "$GITHUB_OUTPUT"
+            fi
+          }
 
           # Update lib/permissions/permission-ids.txt and generate PR summary markdown.
           # Non-zero exit is expected while taxonomy.mjs and titles.mjs await human review.
@@ -156,16 +185,19 @@ jobs:
             else
               missing_desc="GitHub App installation token"
             fi
-            echo "::error::Aborting before git push --force to avoid leaving an orphaned '${SYNC_BRANCH}' branch: missing ${missing_desc}. Configure repository variable PERMISSION_SYNC_APP_ID and secret PERMISSION_SYNC_APP_PRIVATE_KEY for the dedicated GitHub App installed on ${GITHUB_REPOSITORY} with 'Contents: write' and 'Pull requests: write'."
+            ERR_MSG="Missing ${missing_desc}. Configure repository variable PERMISSION_SYNC_APP_ID and secret PERMISSION_SYNC_APP_PRIVATE_KEY for the dedicated GitHub App installed on ${GITHUB_REPOSITORY} with 'Contents: write' and 'Pull requests: write'."
+            echo "::warning::Aborting before git push --force to avoid leaving an orphaned '${SYNC_BRANCH}' branch: ${ERR_MSG} Falling back to deduplicated tracking issue."
             if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
               {
                 echo "### Draft PR Sync Aborted (Missing GitHub App Credentials)"
                 echo "- Aborted before pushing \`${SYNC_BRANCH}\` to prevent leaving an orphaned branch."
                 echo "- Missing: ${missing_desc}."
+                echo "- Fallback: Handing off to the \`report-drift-issue\` job to create or update the deduplicated tracking issue."
                 echo "- Remediation: Configure repository variable \`PERMISSION_SYNC_APP_ID\` and secret \`PERMISSION_SYNC_APP_PRIVATE_KEY\` for the dedicated GitHub App installed on \`${GITHUB_REPOSITORY}\` with **Contents: Read and write** and **Pull requests: Read and write**."
               } >> "$GITHUB_STEP_SUMMARY"
             fi
-            exit 1
+            emit_fallback "missing-app-credentials" "false" "$ERR_MSG"
+            exit 0
           fi
 
           # Pre-flight validation: verify token can access the repository Pull Requests API
@@ -174,11 +206,12 @@ jobs:
             -H "Accept: application/vnd.github+json" \
             -H "X-GitHub-Api-Version: 2022-11-28" \
             "repos/${GITHUB_REPOSITORY}/pulls?state=open&per_page=1" 2>&1 >/dev/null)"; then
-            echo "::error::Aborting before git push --force to avoid leaving an orphaned '${SYNC_BRANCH}' branch: GitHub App installation token cannot access Pull Requests API on ${GITHUB_REPOSITORY}. Grant 'Contents: write' and 'Pull requests: write' to the GitHub App installation."
+            echo "::warning::Aborting before git push --force to avoid leaving an orphaned '${SYNC_BRANCH}' branch: GitHub App installation token cannot access Pull Requests API on ${GITHUB_REPOSITORY}. Falling back to deduplicated tracking issue."
             if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
               {
                 echo "### Draft PR Sync Aborted (Pull Requests API Pre-flight Failed)"
                 echo "- Aborted before pushing \`${SYNC_BRANCH}\` to prevent leaving an orphaned branch."
+                echo "- Fallback: Handing off to the \`report-drift-issue\` job to create or update the deduplicated tracking issue."
                 echo "- Remediation: Verify the GitHub App installation on \`${GITHUB_REPOSITORY}\` has **Contents: Read and write** and **Pull requests: Read and write**."
                 echo ""
                 echo '```text'
@@ -186,7 +219,8 @@ jobs:
                 echo '```'
               } >> "$GITHUB_STEP_SUMMARY"
             fi
-            exit 1
+            emit_fallback "pr-api-preflight-failed" "false" "$PR_PREFLIGHT_OUT"
+            exit 0
           fi
 
           git checkout -B "$SYNC_BRANCH"
@@ -201,45 +235,170 @@ jobs:
             --force
 
           PR_TITLE="chore(permissions): sync upstream Turboism SDK permissions"
-          EXISTING_PR="$(gh pr list \
+          PR_ERROR=""
+          PR_OK=false
+
+          if EXISTING_PR="$(gh pr list \
             --repo "$GITHUB_REPOSITORY" \
             --head "$SYNC_BRANCH" \
             --base main \
             --state open \
             --json number \
-            --jq '.[0].number // ""')"
-
-          if [ -n "$EXISTING_PR" ]; then
-            if PR_OUT="$(gh pr edit "$EXISTING_PR" \
-              --repo "$GITHUB_REPOSITORY" \
-              --title "$PR_TITLE" \
-              --body-file "$SUMMARY_MD" 2>&1)"; then
-              echo "::notice::Updated existing draft permission sync PR #${EXISTING_PR}."
-              exit 0
+            --jq '.[0].number // ""' 2>&1)"; then
+            if [ -n "$EXISTING_PR" ]; then
+              if PR_OUT="$(gh pr edit "$EXISTING_PR" \
+                --repo "$GITHUB_REPOSITORY" \
+                --title "$PR_TITLE" \
+                --body-file "$SUMMARY_MD" 2>&1)"; then
+                echo "::notice::Updated existing draft permission sync PR #${EXISTING_PR}."
+                PR_OK=true
+              else
+                PR_ERROR="$PR_OUT"
+              fi
+            else
+              if PR_OUT="$(gh pr create \
+                --repo "$GITHUB_REPOSITORY" \
+                --draft \
+                --base main \
+                --head "$SYNC_BRANCH" \
+                --title "$PR_TITLE" \
+                --body-file "$SUMMARY_MD" 2>&1)"; then
+                echo "::notice::Created draft permission sync PR: ${PR_OUT}."
+                PR_OK=true
+              else
+                PR_ERROR="$PR_OUT"
+              fi
             fi
           else
-            if PR_OUT="$(gh pr create \
-              --repo "$GITHUB_REPOSITORY" \
-              --draft \
-              --base main \
-              --head "$SYNC_BRANCH" \
-              --title "$PR_TITLE" \
-              --body-file "$SUMMARY_MD" 2>&1)"; then
-              echo "::notice::Created draft permission sync PR: ${PR_OUT}."
-              exit 0
-            fi
+            PR_ERROR="$EXISTING_PR"
           fi
 
-          echo "::error::Failed to create or update draft PR for '${SYNC_BRANCH}'. Ensure the permission sync GitHub App has 'Pull requests: write' on ${GITHUB_REPOSITORY}: ${PR_OUT}"
+          if [ "$PR_OK" = "true" ]; then
+            if [ -n "${GITHUB_OUTPUT:-}" ]; then
+              echo "fallback_needed=false" >> "$GITHUB_OUTPUT"
+            fi
+            exit 0
+          fi
+
+          echo "::warning::Failed to create or update draft PR for '${SYNC_BRANCH}': ${PR_ERROR}. Falling back to deduplicated tracking issue."
           if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
             {
-              echo "### Draft PR Creation Failed"
+              echo "### Draft PR Creation Failed (Falling Back to Tracking Issue)"
               echo "- Sync branch: \`${SYNC_BRANCH}\`"
               echo "- Remediation: Verify the GitHub App installation on \`${GITHUB_REPOSITORY}\` has **Pull requests: Read and write**."
               echo ""
               echo '```text'
-              printf '%s\n' "$PR_OUT"
+              printf '%s\n' "$PR_ERROR"
               echo '```'
             } >> "$GITHUB_STEP_SUMMARY"
           fi
-          exit 1
+          emit_fallback "pr-create-failed" "true" "$PR_ERROR"
+          exit 0
+
+  report-drift-issue:
+    name: Update deduplicated permission drift tracking issue
+    needs: check-upstream-permissions
+    if: needs.check-upstream-permissions.outputs.fallback_needed == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Create or update deduplicated tracking issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_SERVER_URL: ${{ github.server_url }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+          SYNC_BRANCH: automation/sync-upstream-permissions
+          FALLBACK_REASON: ${{ needs.check-upstream-permissions.outputs.fallback_reason }}
+          BRANCH_PUSHED: ${{ needs.check-upstream-permissions.outputs.branch_pushed }}
+          SUMMARY_MD_B64: ${{ needs.check-upstream-permissions.outputs.summary_md_b64 }}
+          FALLBACK_ERROR_B64: ${{ needs.check-upstream-permissions.outputs.fallback_error_b64 }}
+        run: |
+          set -euo pipefail
+          SUMMARY_MD="$RUNNER_TEMP/permission-drift.md"
+          FALLBACK_ERR_FILE="$RUNNER_TEMP/permission-fallback-error.txt"
+          ISSUE_BODY_FILE="$RUNNER_TEMP/permission-drift-issue.md"
+
+          if [ -n "${SUMMARY_MD_B64:-}" ]; then
+            printf '%s' "$SUMMARY_MD_B64" | base64 -d > "$SUMMARY_MD"
+          else
+            printf '## Upstream SDK Permission Vocabulary Drift Detected\n' > "$SUMMARY_MD"
+          fi
+
+          if [ -n "${FALLBACK_ERROR_B64:-}" ]; then
+            printf '%s' "$FALLBACK_ERROR_B64" | base64 -d > "$FALLBACK_ERR_FILE"
+          else
+            : > "$FALLBACK_ERR_FILE"
+          fi
+
+          MANUAL_PR_URL="${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY}/compare/main...${SYNC_BRANCH}?expand=1"
+          RUN_URL="${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID:-}"
+
+          {
+            echo "<!-- permission-vocabulary-drift-tracker -->"
+            cat "$SUMMARY_MD"
+            echo ""
+            echo "---"
+            echo "### Automated Draft PR Fallback"
+            echo "- Fallback reason: \`${FALLBACK_REASON:-unknown}\`"
+            if [ "${BRANCH_PUSHED:-false}" = "true" ]; then
+              echo "- Sync branch pushed: \`${SYNC_BRANCH}\`"
+              echo "- Create draft PR manually: ${MANUAL_PR_URL}"
+            else
+              echo "- Sync branch: not pushed (aborted before \`git push --force\` to avoid leaving an orphaned \`${SYNC_BRANCH}\` branch)"
+              echo "- Manual sync command: \`node scripts/sync-permissions.mjs --write --upstream ../Turboism\`"
+            fi
+            if [ -n "${GITHUB_RUN_ID:-}" ]; then
+              echo "- Workflow run: ${RUN_URL}"
+            fi
+            echo ""
+            echo "<details>"
+            echo "<summary>Fallback diagnostic details</summary>"
+            echo ""
+            echo '```text'
+            cat "$FALLBACK_ERR_FILE"
+            echo ""
+            echo '```'
+            echo "</details>"
+            echo ""
+            echo "To re-enable automated draft PR creation, configure repository variable \`PERMISSION_SYNC_APP_ID\` and secret \`PERMISSION_SYNC_APP_PRIVATE_KEY\` for the dedicated least-privilege GitHub App installed on \`${GITHUB_REPOSITORY}\` with **Contents: Read and write** and **Pull requests: Read and write**."
+          } > "$ISSUE_BODY_FILE"
+
+          ISSUE_TITLE="chore(permissions): upstream Turboism SDK permission vocabulary drift"
+          EXISTING_ISSUE="$(gh issue list \
+            --repo "$GITHUB_REPOSITORY" \
+            --state open \
+            --search "\"${ISSUE_TITLE}\" in:title" \
+            --json number,title \
+            --jq "map(select(.title == \"${ISSUE_TITLE}\")) | .[0].number // \"\"")"
+
+          if [ -n "$EXISTING_ISSUE" ]; then
+            gh issue edit "$EXISTING_ISSUE" \
+              --repo "$GITHUB_REPOSITORY" \
+              --body-file "$ISSUE_BODY_FILE"
+            echo "::notice::Updated existing permission drift tracking issue #${EXISTING_ISSUE}."
+            ISSUE_REF="#${EXISTING_ISSUE}"
+          else
+            ISSUE_URL="$(gh issue create \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "$ISSUE_TITLE" \
+              --body-file "$ISSUE_BODY_FILE")"
+            echo "::notice::Created permission drift tracking issue: ${ISSUE_URL}"
+            ISSUE_REF="${ISSUE_URL}"
+          fi
+
+          if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+            {
+              echo "### Tracking Issue Fallback"
+              echo "- Tracking issue: ${ISSUE_REF}"
+              echo "- Fallback reason: \`${FALLBACK_REASON:-unknown}\`"
+              if [ "${BRANCH_PUSHED:-false}" = "true" ]; then
+                echo "- Manual PR link: [Create PR for \`${SYNC_BRANCH}\`](${MANUAL_PR_URL})"
+              else
+                echo "- Manual sync command: \`node scripts/sync-permissions.mjs --write --upstream ../Turboism\`"
+              fi
+              echo "- Remediation: Configure repository variable \`PERMISSION_SYNC_APP_ID\` and secret \`PERMISSION_SYNC_APP_PRIVATE_KEY\` for the dedicated GitHub App installed on \`${GITHUB_REPOSITORY}\` with **Contents: Read and write** and **Pull requests: Read and write**."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi

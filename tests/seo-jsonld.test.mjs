@@ -2,7 +2,14 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { buildDirectoryJsonLd, buildPluginJsonLd, serializeJsonLd } from "../lib/seo.ts";
+import {
+  DIRECTORY_RSS_ALTERNATES,
+  DIRECTORY_RSS_PATH,
+  buildDirectoryJsonLd,
+  buildPluginJsonLd,
+  buildPublisherRssAlternates,
+  serializeJsonLd,
+} from "../lib/seo.ts";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "..");
 
@@ -66,4 +73,47 @@ test("JSON-LD script injection sites use serializeJsonLd instead of raw JSON.str
 
   assert.match(detailPage, /serializeJsonLd\(\s*buildPluginJsonLd\(/);
   assert.doesNotMatch(detailPage, /JSON\.stringify\(\s*buildPluginJsonLd/);
+});
+
+test("RSS autodiscovery metadata constants and page alternates declarations stay wired across layout, plugin detail, and publisher pages", () => {
+  assert.equal(DIRECTORY_RSS_PATH, "/plugins/rss.xml");
+  assert.deepEqual(DIRECTORY_RSS_ALTERNATES, {
+    "application/rss+xml": [
+      {
+        url: "/plugins/rss.xml",
+        title: "Turboism Plugin Directory RSS Feed",
+      },
+    ],
+  });
+
+  const publisherAlternates = buildPublisherRssAlternates("alice", "Alice Studio");
+  assert.deepEqual(publisherAlternates, {
+    "application/rss+xml": [
+      {
+        url: "/plugins/rss.xml?publisher=alice",
+        title: "Alice Studio · Turboism Plugin Directory RSS Feed",
+      },
+      {
+        url: "/plugins/rss.xml",
+        title: "Turboism Plugin Directory RSS Feed",
+      },
+    ],
+  });
+
+  const layout = readRepoFile("app/layout.tsx");
+  const detailPage = readRepoFile("app/[...slug]/page.tsx");
+  const publisherPage = readRepoFile("app/publishers/[slug]/page.tsx");
+
+  assert.match(
+    layout,
+    /alternates:\s*\{\s*canonical:\s*BASE_PATH,\s*types:\s*DIRECTORY_RSS_ALTERNATES\s*\}/,
+  );
+  assert.match(
+    detailPage,
+    /alternates:\s*\{\s*canonical:\s*canonicalPath,\s*types:\s*DIRECTORY_RSS_ALTERNATES\s*\}/,
+  );
+  assert.match(
+    publisherPage,
+    /alternates:\s*\{\s*canonical:\s*canonicalPath,\s*types:\s*buildPublisherRssAlternates\(/,
+  );
 });

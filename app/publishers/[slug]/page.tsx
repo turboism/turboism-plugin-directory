@@ -12,6 +12,7 @@ import {
   SITE_NAME,
   SITE_ORIGIN,
   buildPublisherJsonLd,
+  buildPublisherRssAlternates,
   serializeJsonLd,
 } from "@/lib/seo";
 
@@ -75,7 +76,10 @@ export async function generateMetadata({
   return {
     title: pageTitle,
     description,
-    alternates: { canonical: canonicalPath },
+    alternates: {
+      canonical: canonicalPath,
+      types: buildPublisherRssAlternates(profile.slug, profile.displayName),
+    },
     openGraph: {
       type: "profile",
       siteName: SITE_NAME,

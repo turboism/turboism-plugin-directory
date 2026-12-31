@@ -331,6 +331,7 @@ export function filterPlugins<
     | "latestVersion"
     | "cubismVersions"
   > & {
+    manifestAuthor?: string;
     trust?: PluginTrust;
     runtime?: PluginRuntime;
     requiresCubism?: boolean;

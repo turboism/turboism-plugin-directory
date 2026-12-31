@@ -17,7 +17,7 @@ V2 publishes:
 1. a complete signed catalog used as the only remote installation authority; and
 2. a filtered, sorted, page-based discovery endpoint for the website and external consumers.
 
-A client MUST NOT install a JAR using only data returned by the dynamic discovery endpoint.
+A client MUST NOT install a Java `.jar` or Python `.zip` plugin artifact using only data returned by the dynamic discovery endpoint.
 
 ## 2. Scope
 
@@ -208,7 +208,7 @@ Before publication, every release must be backed by a strictly inspected Java `.
 - descriptor `turboismApi`, `environment.requiresCubism`, permissions, and dependencies agree with the release after documented default normalization;
 - release `category` equals descriptor category;
 - release `tags` equals the descriptor's immutable ordered tag list;
-- the artifact passes Turboism's strict plugin JAR or Python ZIP archive and capability audit policy.
+- the artifact passes Turboism's strict Java `.jar` or Python `.zip` archive and static capability audit policy (see [Submission Security Gate](submission-security-gate.md) for auto-merge eligibility, manual review triggers, and capability-to-permission mappings).
 
 Permissions normalize omitted descriptor scope to `application`; catalog reasons remain required. Dependencies normalize omitted type to `required` and ordering to `none`. For Python `.zip` manifests, omitted or `null` `environment` / `environment.requiresCubism` defaults to `true` (matching `Turboism`'s `PythonPluginManifestReader.normalize`), so Cubism-independent Python plugins must declare `"environment": { "requiresCubism": false }`.
 
@@ -325,7 +325,7 @@ Publication fails before deployment when:
 - category/tags or other bound descriptor metadata differ;
 - an official category is outside the reviewed registry;
 - an artifact is unavailable anonymously, redirects outside the approved host set, or downgrades HTTPS;
-- size, JAR hash, descriptor hash, identity, or strict JAR policy differs;
+- size, artifact hash (`.jar` or `.zip`), descriptor hash, identity, or strict Java `.jar` / Python `.zip` archive and capability audit policy differs;
 - a yanked release is selected as current;
 - signing fails or verification with the committed production public key fails;
 - generated search results differ from equivalent local filtering fixtures.
@@ -354,8 +354,8 @@ Automated checks must prove:
 8. deterministic sorts and pagination edges;
 9. ETag 304 has no body;
 10. exact catalog/signature bytes verify with a deterministic test Ed25519 key;
-11. tampered catalog/signature/hash/key/JAR/descriptor/category/tag fixtures fail closed;
-12. production identity encoding and anonymous JAR download are measured after key/catalog provisioning.
+11. tampered catalog/signature/hash/key/artifact (`.jar` or `.zip`)/descriptor/category/tag fixtures fail closed;
+12. production identity encoding and anonymous artifact (`.jar` or `.zip`) download are measured after key/catalog provisioning.
 
 The implementation is production-ready only while gates 1–11 and the repository lint, typecheck, and build gates pass. Activation requires gate 12 to run against the deployed canonical origin with the committed production allowlist. Run:
 
@@ -365,6 +365,6 @@ node scripts/catalog-v2/ingest-official-release.mjs verify-production \
   --keys lib/catalog-v2/trusted-keys.json
 ```
 
-This gate requires exact identity-encoded catalog/signature bytes, production-key verification, redirect-safe HTTPS downloads confined to the approved GitHub Release host set, and anonymous size/SHA-256 verification for every cataloged JAR. A legitimately empty verified catalog reports zero measured JARs; that is not non-empty JAR evidence and MUST NOT be represented as such.
+This gate requires exact identity-encoded catalog/signature bytes, production-key verification, redirect-safe HTTPS downloads confined to the approved GitHub Release host set, and anonymous size/SHA-256 verification for every cataloged Java `.jar` or Python `.zip` artifact. A legitimately empty verified catalog reports zero measured artifacts; that is not non-empty artifact evidence and MUST NOT be represented as such.
 
 Provider fixtures do not constitute production endpoint or artifact evidence. Production serves the live signed v2 catalog (`catalog/v2/catalog.json` and `catalog/v2/catalog.json.sig`); no catalog entry or anonymous artifact evidence may be fabricated.

@@ -2266,36 +2266,36 @@ export function DirectoryBrowser({
         ) : (
           <>
             <div
-              className={`tb-plugin-grid-3d grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 transition-opacity ${
-                serverPageLoading ? "opacity-60" : "opacity-100"
-              }`}
+              className={`transition-opacity ${serverPageLoading ? "opacity-60" : "opacity-100"}`}
             >
-              {paginated.items.map((plugin, index) => (
-                <PluginCard
-                  key={plugin.id}
-                  plugin={plugin}
-                  cardIndex={index}
-                  detailHref={buildPluginDetailHref(
-                    plugin.routePath ?? `/${plugin.slug}`,
-                    currentDirectoryQuery,
-                    returnBasePath,
-                  )}
-                  currentPublisherSlug={normalizedCurrentPublisherSlug}
-                  frameworkChannels={frameworkChannels}
-                  metric={metricsById[plugin.id] ?? { downloads: 0, likes: 0 }}
-                  liked={likedIds.has(plugin.id)}
-                  liking={togglingLikeId === plugin.id}
-                  likeError={Boolean(likeErrorById[plugin.id])}
-                  selectedCategory={selectedCategory}
-                  selectedTagSet={selectedTagSet}
-                  onSelectCategory={toggleCategory}
-                  onToggleTag={toggleTag}
-                  onDownload={handleTrackDownload}
-                  onToggleLike={handleToggleLike}
-                  onLikeButtonRef={(node) => setPluginLikeButtonRef(plugin.id, node)}
-                  onDismissLikeError={handleDismissLikeError}
-                />
-              ))}
+              <div className="tb-plugin-grid-3d grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                {paginated.items.map((plugin, index) => (
+                  <PluginCard
+                    key={plugin.id}
+                    plugin={plugin}
+                    cardIndex={index}
+                    detailHref={buildPluginDetailHref(
+                      plugin.routePath ?? `/${plugin.slug}`,
+                      currentDirectoryQuery,
+                      returnBasePath,
+                    )}
+                    currentPublisherSlug={normalizedCurrentPublisherSlug}
+                    frameworkChannels={frameworkChannels}
+                    metric={metricsById[plugin.id] ?? { downloads: 0, likes: 0 }}
+                    liked={likedIds.has(plugin.id)}
+                    liking={togglingLikeId === plugin.id}
+                    likeError={Boolean(likeErrorById[plugin.id])}
+                    selectedCategory={selectedCategory}
+                    selectedTagSet={selectedTagSet}
+                    onSelectCategory={toggleCategory}
+                    onToggleTag={toggleTag}
+                    onDownload={handleTrackDownload}
+                    onToggleLike={handleToggleLike}
+                    onLikeButtonRef={(node) => setPluginLikeButtonRef(plugin.id, node)}
+                    onDismissLikeError={handleDismissLikeError}
+                  />
+                ))}
+              </div>
             </div>
             <Pagination
               currentPage={paginated.page}

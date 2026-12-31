@@ -1169,9 +1169,23 @@ test("python-ast-rules.json stays consistent with python-ast-scan.mjs and capabi
     "start_server",
     "open_connection",
     "create_connection",
+    "create_server",
+    "create_datagram_endpoint",
+    "create_unix_connection",
+    "create_unix_server",
+    "start_unix_server",
+    "open_unix_connection",
+    "connect_accepted_socket",
   ]);
-  assert.deepEqual(pythonAstRules.rules.sysDynamicAttrs, ["modules"]);
-  assert.deepEqual(pythonAstRules.rules.operatorDynamicAttrs, ["attrgetter"]);
+  assert.deepEqual(pythonAstRules.rules.sysDynamicAttrs, [
+    "modules",
+    "_getframe",
+    "_current_frames",
+    "settrace",
+    "setprofile",
+    "addaudithook",
+  ]);
+  assert.deepEqual(pythonAstRules.rules.operatorDynamicAttrs, ["attrgetter", "methodcaller"]);
   assert.deepEqual(pythonAstRules.rules.allowedPep263Encodings, [
     "utf-8",
     "utf8",
@@ -1179,6 +1193,18 @@ test("python-ast-rules.json stays consistent with python-ast-scan.mjs and capabi
     "utf8-sig",
   ]);
   assert.ok(pythonAstRules.rules.sensitiveDunderAttrs.includes("__dict__"));
+  assert.ok(pythonAstRules.rules.sensitiveDunderAttrs.includes("__traceback__"));
+  assert.deepEqual(pythonAstRules.rules.sensitiveFrameAttrs, [
+    "tb_frame",
+    "gi_frame",
+    "cr_frame",
+    "ag_frame",
+    "f_builtins",
+    "f_globals",
+    "f_locals",
+    "f_back",
+    "f_code",
+  ]);
   assert.ok(pythonAstRules.rules.pathlibReadMethods.includes("open"));
   for (const mod of [
     "timeit",
@@ -2547,6 +2573,7 @@ test("python-ast-rules.json keeps stdlib public modules aligned with CPython C-e
     ["filesystemModules", "lzma", ["_lzma"]],
     ["filesystemModules", "dbm", ["_dbm", "_gdbm"]],
     ["filesystemModules", "sqlite3", ["_sqlite3"]],
+    ["filesystemModules", "xml.etree.ElementTree.parse", ["_elementtree.parse"]],
     ["dynamicModules", "pickle", ["_pickle"]],
     [
       "dynamicModules",
@@ -2554,6 +2581,7 @@ test("python-ast-rules.json keeps stdlib public modules aligned with CPython C-e
       ["_imp", "_frozen_importlib", "_frozen_importlib_external", "zipimport"],
     ],
     ["dynamicModules", "operator.attrgetter", ["_operator.attrgetter"]],
+    ["dynamicModules", "operator.methodcaller", ["_operator.methodcaller"]],
     ["sensitiveWildcardExtraModules", "operator", ["_operator"]],
     ["partialSensitiveModules", "operator", ["_operator"]],
   ];
@@ -2578,6 +2606,179 @@ test("python-ast-rules.json keeps stdlib public modules aligned with CPython C-e
     "def compute(x):",
     "    val = _operator.add(math.floor(x), 1)",
     '    return json.dumps({"ok": bool(re.match(r"^\\d+$", str(val)))})',
+  ].join("\n");
+  const benignAudit = scanPythonZip(makePythonZipWithSource(benignSource, []), []);
+  assert.deepEqual(benignAudit.findings, []);
+  assert.deepEqual(benignAudit.undeclaredCapabilities, []);
+  assert.equal(benignAudit.riskLevel, RISK_LEVELS.LOW);
+  const benignEligibility = evaluateAutoMergeEligibility({ bytecodeAudit: benignAudit });
+  assert.equal(benignEligibility.eligible, true);
+  assert.deepEqual(benignEligibility.manualReviewReasons, []);
+});
+
+test("Python AST scanner catches all 16 frame-attr, asyncio loop, methodcaller, and stdlib I/O bypasses without false positives", () => {
+  const bypassCases = [
+    {
+      name: "exception_traceback_tb_frame",
+      source: "def run(e):\n    return e.__traceback__.tb_frame\n",
+      expectedCategory: CAPABILITY_CATEGORIES.DYNAMIC_LOADING_OR_REFLECTION,
+      expectedPermissions: [PERMISSION_HOST_UNSAFE],
+    },
+    {
+      name: "generator_gi_frame_f_builtins",
+      source: "def run(gen):\n    return gen.gi_frame.f_builtins\n",
+      expectedCategory: CAPABILITY_CATEGORIES.DYNAMIC_LOADING_OR_REFLECTION,
+      expectedPermissions: [PERMISSION_HOST_UNSAFE],
+    },
+    {
+      name: "sys_getframe",
+      source: "import sys\ndef run():\n    return sys._getframe(0)\n",
+      expectedCategory: CAPABILITY_CATEGORIES.DYNAMIC_LOADING_OR_REFLECTION,
+      expectedPermissions: [PERMISSION_HOST_UNSAFE],
+    },
+    {
+      name: "inspect_currentframe",
+      source: "import inspect\ndef run():\n    return inspect.currentframe()\n",
+      expectedCategory: CAPABILITY_CATEGORIES.DYNAMIC_LOADING_OR_REFLECTION,
+      expectedPermissions: [PERMISSION_HOST_UNSAFE],
+    },
+    {
+      name: "gc_get_objects",
+      source: "import gc\ndef run():\n    return gc.get_objects()\n",
+      expectedCategory: CAPABILITY_CATEGORIES.DYNAMIC_LOADING_OR_REFLECTION,
+      expectedPermissions: [PERMISSION_HOST_UNSAFE],
+    },
+    {
+      name: "types_function_type",
+      source: "import types\ndef run(c, g):\n    return types.FunctionType(c, g)\n",
+      expectedCategory: CAPABILITY_CATEGORIES.DYNAMIC_LOADING_OR_REFLECTION,
+      expectedPermissions: [PERMISSION_HOST_UNSAFE],
+    },
+    {
+      name: "operator_methodcaller",
+      source: "import operator\ndef run(x):\n    return operator.methodcaller('pop')(x)\n",
+      expectedCategory: CAPABILITY_CATEGORIES.DYNAMIC_LOADING_OR_REFLECTION,
+      expectedPermissions: [PERMISSION_HOST_UNSAFE],
+    },
+    {
+      name: "asyncio_loop_subprocess_exec",
+      source:
+        "import asyncio\nasync def run():\n    loop = asyncio.get_running_loop()\n    return await loop.subprocess_exec(asyncio.SubprocessProtocol, 'echo')\n",
+      expectedCategory: CAPABILITY_CATEGORIES.PROCESS_EXECUTION,
+      expectedPermissions: [PERMISSION_PROCESS_RUN],
+    },
+    {
+      name: "asyncio_loop_subprocess_shell",
+      source:
+        "import asyncio\nasync def run():\n    loop = asyncio.get_running_loop()\n    return await loop.subprocess_shell(asyncio.SubprocessProtocol, 'echo hi')\n",
+      expectedCategory: CAPABILITY_CATEGORIES.PROCESS_EXECUTION,
+      expectedPermissions: [PERMISSION_PROCESS_RUN],
+    },
+    {
+      name: "asyncio_loop_create_server",
+      source:
+        "import asyncio\nasync def run():\n    loop = asyncio.get_running_loop()\n    return await loop.create_server(asyncio.Protocol, '127.0.0.1', 0)\n",
+      expectedCategory: CAPABILITY_CATEGORIES.NETWORK_IO,
+      expectedPermissions: [PERMISSION_NETWORK_FETCH],
+    },
+    {
+      name: "glob_glob",
+      source: "import glob\ndef run():\n    return glob.glob('*.py')\n",
+      expectedCategory: CAPABILITY_CATEGORIES.FILESYSTEM_IO,
+      expectedPermissions: [PERMISSION_FILE_READ, PERMISSION_FILE_WRITE],
+    },
+    {
+      name: "configparser_read",
+      source:
+        "import configparser\ndef run():\n    cp = configparser.ConfigParser()\n    return cp.read('app.ini')\n",
+      expectedCategory: CAPABILITY_CATEGORIES.FILESYSTEM_IO,
+      expectedPermissions: [PERMISSION_FILE_READ, PERMISSION_FILE_WRITE],
+    },
+    {
+      name: "logging_file_handler",
+      source: "import logging\ndef run():\n    return logging.FileHandler('out.log')\n",
+      expectedCategory: CAPABILITY_CATEGORIES.FILESYSTEM_IO,
+      expectedPermissions: [PERMISSION_FILE_READ, PERMISSION_FILE_WRITE],
+    },
+    {
+      name: "logging_handlers_http_handler",
+      source:
+        "import logging.handlers\ndef run():\n    return logging.handlers.HTTPHandler('example.com', '/log')\n",
+      expectedCategory: CAPABILITY_CATEGORIES.NETWORK_IO,
+      expectedPermissions: [PERMISSION_NETWORK_FETCH],
+    },
+    {
+      name: "elementtree_parse",
+      source: "import xml.etree.ElementTree as ET\ndef run():\n    return ET.parse('data.xml')\n",
+      expectedCategory: CAPABILITY_CATEGORIES.FILESYSTEM_IO,
+      expectedPermissions: [PERMISSION_FILE_READ, PERMISSION_FILE_WRITE],
+    },
+    {
+      name: "builtin_breakpoint",
+      source: "def run():\n    breakpoint()\n",
+      expectedCategory: CAPABILITY_CATEGORIES.DYNAMIC_LOADING_OR_REFLECTION,
+      expectedPermissions: [PERMISSION_HOST_UNSAFE],
+    },
+    {
+      name: "getattr_frame_attr",
+      source: "def run(gen):\n    return getattr(gen, 'gi_frame')\n",
+      expectedCategory: CAPABILITY_CATEGORIES.DYNAMIC_LOADING_OR_REFLECTION,
+      expectedPermissions: [PERMISSION_HOST_UNSAFE],
+    },
+  ];
+
+  for (const { name, source, expectedCategory, expectedPermissions } of bypassCases) {
+    const audit = scanPythonZip(makePythonZipWithSource(source, []), []);
+    assert.ok(audit.findings.length > 0, `${name}: expected non-empty findings`);
+    assert.ok(
+      audit.undeclaredCapabilities.includes(expectedCategory),
+      `${name}: expected ${expectedCategory} in undeclaredCapabilities, got ${JSON.stringify(audit.undeclaredCapabilities)}`,
+    );
+    const matching = audit.findings.filter((f) => f.category === expectedCategory);
+    assert.ok(
+      matching.length > 0,
+      `${name}: expected finding in category ${expectedCategory}, got ${JSON.stringify(audit.findings)}`,
+    );
+    assert.ok(
+      matching.every((f) => f.declaredPermissionMatched === false),
+      `${name}: expected undeclared findings when no permissions declared`,
+    );
+    const eligibility = evaluateAutoMergeEligibility({ bytecodeAudit: audit });
+    assert.equal(eligibility.eligible, false, `${name}: expected auto-merge to be blocked`);
+
+    // Declaring the exact required permissions must satisfy the finding.
+    const declaredAudit = scanPythonZip(
+      makePythonZipWithSource(source, expectedPermissions),
+      expectedPermissions,
+    );
+    assert.deepEqual(
+      declaredAudit.undeclaredCapabilities,
+      [],
+      `${name}: expected no undeclared capabilities with ${JSON.stringify(expectedPermissions)}`,
+    );
+    const declaredMatching = declaredAudit.findings.filter((f) => f.category === expectedCategory);
+    assert.ok(declaredMatching.length > 0);
+    assert.ok(
+      declaredMatching.every((f) => f.declaredPermissionMatched === true),
+      `${name}: expected findings matched with ${JSON.stringify(expectedPermissions)}`,
+    );
+  }
+
+  // Top-level logging and xml.etree.ElementTree must not be broadly added to I/O rule lists.
+  assert.equal(pythonAstRules.rules.filesystemModules.includes("logging"), false);
+  assert.equal(pythonAstRules.rules.networkModules.includes("logging"), false);
+  assert.equal(pythonAstRules.rules.filesystemModules.includes("xml.etree.ElementTree"), false);
+  assert.equal(pythonAstRules.rules.networkModules.includes("xml.etree.ElementTree"), false);
+
+  const benignSource = [
+    "import logging",
+    "import operator",
+    "import xml.etree.ElementTree as ET",
+    "logger = logging.getLogger(__name__)",
+    "def handle(payload):",
+    '    logger.info("handling payload")',
+    "    root = ET.fromstring(payload)",
+    "    return operator.add(len(list(root)), 1)",
   ].join("\n");
   const benignAudit = scanPythonZip(makePythonZipWithSource(benignSource, []), []);
   assert.deepEqual(benignAudit.findings, []);

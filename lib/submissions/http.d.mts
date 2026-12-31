@@ -45,7 +45,9 @@ export function handleAuthGoogleCallback(
 
 export function handleAuthSession(
   request: Request,
-  options?: Pick<SubmissionRouteOptions, "env">,
+  options?: Pick<SubmissionRouteOptions, "env"> & {
+    sqlImpl?: { query: (sql: string, params?: unknown[]) => Promise<unknown[]> };
+  },
 ): Promise<Response>;
 
 export function handleAuthLogout(

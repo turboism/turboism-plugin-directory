@@ -13,6 +13,7 @@ import type {
 import type { EditablePluginMetadata } from "@/lib/submissions/metadata-edit.d.mts";
 import type { PreflightIssue, SubmissionManifest } from "@/lib/submissions/preflight.d.mts";
 import type { PluginMediaManifest } from "@/lib/media/media-manifest.d.mts";
+import type { AuthorProfilePayload } from "@/lib/profile/constants.mjs";
 
 export const AUTH_CHANGED_EVENT = "turboism:auth-changed";
 export const AUTH_SESSION_SYNCED_EVENT = "turboism:auth-session-synced";
@@ -60,6 +61,7 @@ export interface SessionCapabilities {
 export interface AuthSessionState {
   authenticated: boolean;
   user: SessionUser | null;
+  profile?: AuthorProfilePayload | null;
   capabilities: SessionCapabilities;
 }
 

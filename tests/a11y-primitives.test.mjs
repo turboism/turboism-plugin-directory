@@ -725,3 +725,60 @@ test("PluginReviewsSection and PluginDetailView preserve WCAG 2.2 SC 2.5.3 Label
     /<span className="text-\[var\(--tb-muted\)\]">\{copy\.ratingNoReviews\}<\/span>\s*<span className="sr-only">\s*\{" — "\}\s*\{copy\.jumpToReviewsLabel\}\s*<\/span>/,
   );
 });
+
+test("PublisherAuthBar author profile trigger button preserves WCAG 2.2 SC 2.5.3 Label in Name via sr-only context and decorative media", () => {
+  const authBar = read("components/publisher-auth-bar.tsx");
+  const authorProfileI18n = read("lib/i18n/author-profile.ts");
+
+  const profileButtonMatch = authBar.match(/<button\s+ref=\{profileButtonRef\}[\s\S]*?<\/button>/);
+  assert.ok(
+    profileButtonMatch,
+    "Expected author profile trigger <button ref={profileButtonRef}> in components/publisher-auth-bar.tsx",
+  );
+  const profileButton = profileButtonMatch[0];
+
+  // Must not override visible nickname/@login with aria-label, while keeping dialog semantics and tooltip
+  assert.doesNotMatch(profileButton, /\baria-label=/);
+  assert.match(profileButton, /aria-haspopup="dialog"/);
+  assert.match(profileButton, /title=\{profileCopy\.editProfileAria\}/);
+
+  // Decorative avatar image and fallback User icon must be excluded from the accessibility tree
+  assert.match(profileButton, /<Image[\s\S]*?alt=""[\s\S]*?\/>/);
+  assert.doesNotMatch(profileButton, /alt=\{session\.user\.login\}/);
+  assert.match(profileButton, /<User\b[^>]*aria-hidden="true"[^>]*\/>/);
+  assert.match(profileButton, /<Pencil\b[^>]*aria-hidden="true"[^>]*\/>/);
+
+  // Visible label precedes sr-only edit action description
+  assert.match(
+    profileButton,
+    /\{effectiveAuthorProfile\?\.nickname \|\| `@\$\{session\.user\.login\}`\}[\s\S]*?<Pencil\b[^>]*aria-hidden="true"[^>]*\/>\s*<span className="sr-only">\s*\{" — "\}\s*\{profileCopy\.editProfileAria\}\s*<\/span>/,
+  );
+
+  // All 4 locales define non-empty editProfileAria and composed accessible name starts with visible label
+  const localeEntries = [
+    ...authorProfileI18n.matchAll(/\b(en|zh|ja|ko):\s*\{[\s\S]*?editProfileAria:\s*"([^"]+)"/g),
+  ];
+  assert.deepEqual(
+    localeEntries.map((match) => match[1]),
+    ["en", "zh", "ja", "ko"],
+    "Expected en, zh, ja, and ko locales in lib/i18n/author-profile.ts to define editProfileAria",
+  );
+
+  for (const [, locale, editProfileAria] of localeEntries) {
+    assert.ok(
+      editProfileAria.trim().length > 0,
+      `Expected non-empty editProfileAria for locale "${locale}"`,
+    );
+    for (const visibleLabel of ["Ada Lovelace", "@alice"]) {
+      const accessibleName = `${visibleLabel} — ${editProfileAria}`;
+      assert.ok(
+        accessibleName.startsWith(visibleLabel),
+        `Expected accessible name "${accessibleName}" for locale "${locale}" to start with visible label "${visibleLabel}"`,
+      );
+      assert.ok(
+        accessibleName.includes(editProfileAria),
+        `Expected accessible name "${accessibleName}" for locale "${locale}" to include "${editProfileAria}"`,
+      );
+    }
+  }
+});

@@ -1169,9 +1169,23 @@ test("python-ast-rules.json stays consistent with python-ast-scan.mjs and capabi
     "start_server",
     "open_connection",
     "create_connection",
+    "create_server",
+    "create_datagram_endpoint",
+    "create_unix_connection",
+    "create_unix_server",
+    "start_unix_server",
+    "open_unix_connection",
+    "connect_accepted_socket",
   ]);
-  assert.deepEqual(pythonAstRules.rules.sysDynamicAttrs, ["modules"]);
-  assert.deepEqual(pythonAstRules.rules.operatorDynamicAttrs, ["attrgetter"]);
+  assert.deepEqual(pythonAstRules.rules.sysDynamicAttrs, [
+    "modules",
+    "_getframe",
+    "_current_frames",
+    "settrace",
+    "setprofile",
+    "addaudithook",
+  ]);
+  assert.deepEqual(pythonAstRules.rules.operatorDynamicAttrs, ["attrgetter", "methodcaller"]);
   assert.deepEqual(pythonAstRules.rules.allowedPep263Encodings, [
     "utf-8",
     "utf8",
@@ -1179,6 +1193,18 @@ test("python-ast-rules.json stays consistent with python-ast-scan.mjs and capabi
     "utf8-sig",
   ]);
   assert.ok(pythonAstRules.rules.sensitiveDunderAttrs.includes("__dict__"));
+  assert.ok(pythonAstRules.rules.sensitiveDunderAttrs.includes("__traceback__"));
+  assert.deepEqual(pythonAstRules.rules.sensitiveFrameAttrs, [
+    "tb_frame",
+    "gi_frame",
+    "cr_frame",
+    "ag_frame",
+    "f_builtins",
+    "f_globals",
+    "f_locals",
+    "f_back",
+    "f_code",
+  ]);
   assert.ok(pythonAstRules.rules.pathlibReadMethods.includes("open"));
   for (const mod of [
     "timeit",
@@ -2586,4 +2612,143 @@ test("python-ast-rules.json keeps stdlib public modules aligned with CPython C-e
   const benignEligibility = evaluateAutoMergeEligibility({ bytecodeAudit: benignAudit });
   assert.equal(benignEligibility.eligible, true);
   assert.deepEqual(benignEligibility.manualReviewReasons, []);
+});
+
+test("sensitiveFrameAttrs, __traceback__, breakpoint, and expanded rules are detected while ordinary attribute chains stay clean", () => {
+  const frameAttrs = [
+    "tb_frame",
+    "gi_frame",
+    "cr_frame",
+    "ag_frame",
+    "f_builtins",
+    "f_globals",
+    "f_locals",
+    "f_back",
+    "f_code",
+  ];
+
+  for (const attr of frameAttrs) {
+    const directRes = scanPythonSource(`x = obj.${attr}\n`, "main.py", []);
+    assert.ok(
+      directRes.findings.some(
+        (f) =>
+          f.category === CAPABILITY_CATEGORIES.DYNAMIC_LOADING_OR_REFLECTION &&
+          f.symbol === `.${attr}`,
+      ),
+      `Expected direct access obj.${attr} to flag .${attr}`,
+    );
+
+    const reflectRes = scanPythonSource(`x = getattr(obj, "${attr}")\n`, "main.py", []);
+    assert.ok(
+      reflectRes.findings.some(
+        (f) =>
+          f.category === CAPABILITY_CATEGORIES.DYNAMIC_LOADING_OR_REFLECTION &&
+          f.symbol === "getattr",
+      ),
+      `Expected reflection access getattr(obj, "${attr}") to flag getattr`,
+    );
+  }
+
+  const expandedDynamic = scanPythonSource(
+    [
+      "import inspect",
+      "import gc",
+      "import types",
+      "import sys",
+      "import operator",
+      "breakpoint()",
+      "x = err.__traceback__",
+      "sys._getframe()",
+      'operator.methodcaller("run")',
+    ].join("\n"),
+    "main.py",
+    [],
+  );
+  for (const sym of [
+    "import inspect",
+    "import gc",
+    "import types",
+    "breakpoint",
+    ".__traceback__",
+    "sys._getframe",
+    "operator.methodcaller",
+  ]) {
+    assert.ok(
+      expandedDynamic.findings.some(
+        (f) =>
+          f.category === CAPABILITY_CATEGORIES.DYNAMIC_LOADING_OR_REFLECTION && f.symbol === sym,
+      ),
+      `Expected dynamic finding for ${sym}`,
+    );
+  }
+
+  const expandedIoAndNet = scanPythonSource(
+    [
+      "import glob",
+      "import configparser",
+      "import asyncio",
+      "from logging import FileHandler",
+      "from logging.handlers import RotatingFileHandler, HTTPHandler, SocketHandler",
+      "async def run():",
+      '    await asyncio.start_unix_server(None, "/tmp/s")',
+      '    await asyncio.subprocess_exec(None, "echo")',
+    ].join("\n"),
+    "main.py",
+    [],
+  );
+  assert.ok(
+    expandedIoAndNet.findings.some(
+      (f) => f.category === CAPABILITY_CATEGORIES.FILESYSTEM_IO && f.symbol === "import glob",
+    ),
+  );
+  assert.ok(
+    expandedIoAndNet.findings.some(
+      (f) =>
+        f.category === CAPABILITY_CATEGORIES.FILESYSTEM_IO && f.symbol === "import configparser",
+    ),
+  );
+  assert.ok(
+    expandedIoAndNet.findings.some(
+      (f) =>
+        f.category === CAPABILITY_CATEGORIES.FILESYSTEM_IO && f.symbol === "logging.FileHandler",
+    ),
+  );
+  assert.ok(
+    expandedIoAndNet.findings.some(
+      (f) =>
+        f.category === CAPABILITY_CATEGORIES.FILESYSTEM_IO &&
+        f.symbol === "logging.handlers.RotatingFileHandler",
+    ),
+  );
+  assert.ok(
+    expandedIoAndNet.findings.some(
+      (f) =>
+        f.category === CAPABILITY_CATEGORIES.NETWORK_IO &&
+        f.symbol === "logging.handlers.HTTPHandler",
+    ),
+  );
+  assert.ok(
+    expandedIoAndNet.findings.some(
+      (f) => f.category === CAPABILITY_CATEGORIES.NETWORK_IO && f.symbol === "*.start_unix_server",
+    ),
+  );
+  assert.ok(
+    expandedIoAndNet.findings.some(
+      (f) =>
+        f.category === CAPABILITY_CATEGORIES.PROCESS_EXECUTION && f.symbol === "*.subprocess_exec",
+    ),
+  );
+
+  // Ordinary non-sensitive attribute chains must not produce false positives after removing the "__" early return.
+  const benignChain = scanPythonSource(
+    [
+      "def inspect_model(obj):",
+      "    a = obj.value.name",
+      "    b = obj.config.frame_rate.default",
+      "    return f'{a}:{b}'",
+    ].join("\n"),
+    "main.py",
+    [],
+  );
+  assert.deepEqual(benignChain.findings, []);
 });

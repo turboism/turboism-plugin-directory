@@ -10,11 +10,13 @@ import {
   comparePythonAstRules,
   parsePythonAstRulesJson,
   renderPythonAstRulesDriftMarkdown,
+  verifyScannerRuleKeyConsumption,
 } from "../../scripts/sync-python-ast-rules.mjs";
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const SCRIPT_PATH = path.join(REPO_ROOT, "scripts/sync-python-ast-rules.mjs");
 const LOCAL_RULES_PATH = path.join(REPO_ROOT, "lib/submissions/python-ast-rules.json");
+const SCANNER_PATH = path.join(REPO_ROOT, "lib/submissions/python-ast-scan.mjs");
 
 test("comparePythonAstRules ignores formatting and array ordering while catching semantic drift", () => {
   const baseRules = parsePythonAstRulesJson(readFileSync(LOCAL_RULES_PATH, "utf8"));
@@ -155,4 +157,24 @@ test("downstream check-upstream-python-ast-rules.yml workflow is configured for 
   assert.match(workflow, /python-ast-rules-drift-tracker/);
   assert.match(workflow, /gh issue create/);
   assert.match(workflow, /gh issue edit/);
+});
+
+test("every rules.* key in python-ast-rules.json is consumed by lib/submissions/python-ast-scan.mjs", () => {
+  const localRules = parsePythonAstRulesJson(readFileSync(LOCAL_RULES_PATH, "utf8"));
+  const scannerSource = readFileSync(SCANNER_PATH, "utf8");
+
+  const result = verifyScannerRuleKeyConsumption(localRules, scannerSource);
+  assert.equal(
+    result.ok,
+    true,
+    `Unconsumed rules.* keys in python-ast-scan.mjs: ${result.unconsumedKeys.join(", ")}`,
+  );
+  assert.deepEqual(result.unconsumedKeys, []);
+
+  // Synthetic unconsumed key must be caught by the guardrail
+  const synthetic = structuredClone(localRules);
+  synthetic.rules.unconsumedSyntheticRuleSet = ["foo"];
+  const syntheticResult = verifyScannerRuleKeyConsumption(synthetic, scannerSource);
+  assert.equal(syntheticResult.ok, false);
+  assert.deepEqual(syntheticResult.unconsumedKeys, ["rules.unconsumedSyntheticRuleSet"]);
 });

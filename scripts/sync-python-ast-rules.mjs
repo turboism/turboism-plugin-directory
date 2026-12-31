@@ -24,6 +24,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 export const UPSTREAM_RELATIVE_PATH = "scripts/python_sdk_template/python-ast-rules.json";
 export const LOCAL_RELATIVE_PATH = "lib/submissions/python-ast-rules.json";
+export const SCANNER_RELATIVE_PATH = "lib/submissions/python-ast-scan.mjs";
 export const EXPECTED_FORMAT = "turboism.python.ast-rules";
 export const EXPECTED_SCHEMA_VERSION = 1;
 
@@ -265,6 +266,34 @@ export function renderPythonAstRulesDriftMarkdown(summary) {
   return lines.join("\n");
 }
 
+/**
+ * Verifies that every `rules.*` key declared in `python-ast-rules.json` is
+ * actively consumed by `lib/submissions/python-ast-scan.mjs`.
+ *
+ * @param {Record<string, unknown>} rulesDoc
+ * @param {string} scannerSource
+ */
+export function verifyScannerRuleKeyConsumption(rulesDoc, scannerSource) {
+  const rules = rulesDoc?.rules;
+  if (!isPlainObject(rules)) {
+    throw new Error("Invalid python-ast-rules.json: missing rules object");
+  }
+  const unconsumedKeys = [];
+  for (const [key, value] of Object.entries(rules)) {
+    const escapedKey = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const pattern = Array.isArray(value)
+      ? new RegExp(`requireRuleStringSet\\(\\s*["']${escapedKey}["']\\s*\\)`)
+      : new RegExp(`PYTHON_AST_RULE_SETS\\.${escapedKey}\\b`);
+    if (!pattern.test(scannerSource)) {
+      unconsumedKeys.push(`rules.${key}`);
+    }
+  }
+  return {
+    ok: unconsumedKeys.length === 0,
+    unconsumedKeys,
+  };
+}
+
 function writeTextEnsuringDir(filePath, content) {
   const resolved = path.resolve(filePath);
   mkdirSync(path.dirname(resolved), { recursive: true });
@@ -367,6 +396,17 @@ function main() {
   if (!upstreamRules) {
     if (opts.write) {
       throw new Error("--write requires --upstream <path> or --upstream-ref <git-ref>");
+    }
+    if (!opts.localPath) {
+      const scannerPath = path.join(repoRoot, SCANNER_RELATIVE_PATH);
+      const scannerSource = readFileSync(scannerPath, "utf8");
+      const consumption = verifyScannerRuleKeyConsumption(localBeforeRules, scannerSource);
+      if (!consumption.ok) {
+        console.error(
+          `Unconsumed python-ast-rules.json keys in ${SCANNER_RELATIVE_PATH}: ${consumption.unconsumedKeys.join(", ")}`,
+        );
+        process.exit(1);
+      }
     }
     const ruleCount = Object.keys(localBeforeRules.rules).length;
     console.log(

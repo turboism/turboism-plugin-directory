@@ -72,10 +72,33 @@
       "pathlib"
     ],
     "ioOpenAttrs": ["open", "FileIO", "open_code"],
-    "asyncioProcessAttrs": ["create_subprocess_shell", "create_subprocess_exec"],
-    "asyncioNetworkAttrs": ["start_server", "open_connection", "create_connection"],
-    "sysDynamicAttrs": ["modules"],
-    "operatorDynamicAttrs": ["attrgetter"],
+    "asyncioProcessAttrs": [
+      "create_subprocess_shell",
+      "create_subprocess_exec",
+      "subprocess_exec",
+      "subprocess_shell"
+    ],
+    "asyncioNetworkAttrs": [
+      "start_server",
+      "open_connection",
+      "create_connection",
+      "create_server",
+      "create_datagram_endpoint",
+      "create_unix_connection",
+      "create_unix_server",
+      "start_unix_server",
+      "open_unix_connection",
+      "connect_accepted_socket"
+    ],
+    "sysDynamicAttrs": [
+      "modules",
+      "_getframe",
+      "_current_frames",
+      "settrace",
+      "setprofile",
+      "addaudithook"
+    ],
+    "operatorDynamicAttrs": ["attrgetter", "methodcaller"],
     "tempfileWriteAttrs": [
       "TemporaryFile",
       "NamedTemporaryFile",
@@ -125,7 +148,15 @@
       "_dbm",
       "_gdbm",
       "sqlite3",
-      "_sqlite3"
+      "_sqlite3",
+      "glob",
+      "configparser",
+      "xml.etree.ElementTree.parse",
+      "_elementtree.parse",
+      "logging.FileHandler",
+      "logging.handlers.RotatingFileHandler",
+      "logging.handlers.TimedRotatingFileHandler",
+      "logging.handlers.WatchedFileHandler"
     ],
     "networkModules": [
       "socket",
@@ -154,7 +185,12 @@
       "webbrowser",
       "asyncio.start_server",
       "asyncio.open_connection",
-      "asyncio.create_connection"
+      "asyncio.create_connection",
+      "logging.handlers.HTTPHandler",
+      "logging.handlers.SocketHandler",
+      "logging.handlers.DatagramHandler",
+      "logging.handlers.SMTPHandler",
+      "logging.handlers.SysLogHandler"
     ],
     "nativeUnsafeModules": ["ctypes", "_ctypes", "cffi", "mmap", "fcntl", "winreg", "msvcrt"],
     "dynamicModules": [
@@ -173,7 +209,10 @@
       "builtins",
       "operator.attrgetter",
       "_operator.attrgetter",
+      "operator.methodcaller",
+      "_operator.methodcaller",
       "sys.modules",
+      "sys._getframe",
       "timeit",
       "cProfile",
       "profile",
@@ -183,9 +222,12 @@
       "bdb",
       "doctest",
       "trace",
-      "linecache"
+      "linecache",
+      "inspect",
+      "gc",
+      "types"
     ],
-    "dynamicBuiltins": ["eval", "exec", "compile", "__import__"],
+    "dynamicBuiltins": ["eval", "exec", "compile", "__import__", "breakpoint"],
     "reflectionBuiltins": ["getattr", "setattr", "delattr"],
     "namespaceReflectionBuiltins": ["vars", "globals", "locals"],
     "allowedPep263Encodings": ["utf-8", "utf8", "utf-8-sig", "utf8-sig"],
@@ -203,7 +245,19 @@
       "__code__",
       "__closure__",
       "__getattribute__",
-      "__dict__"
+      "__dict__",
+      "__traceback__"
+    ],
+    "sensitiveFrameAttrs": [
+      "tb_frame",
+      "gi_frame",
+      "cr_frame",
+      "ag_frame",
+      "f_builtins",
+      "f_globals",
+      "f_locals",
+      "f_back",
+      "f_code"
     ],
     "extraSensitiveBuiltins": [
       "open",

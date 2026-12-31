@@ -168,6 +168,19 @@ const Step2PreflightAndSubmit = (() => {
         submitWizardReducer: (s) => s,
       };
     }
+    if (id === "@/components/author-profile-provider") {
+      return {
+        useAuthorProfile: () => ({
+          authorProfile: null,
+          userLogin: "alice",
+          publicAuthorDisplay: "@alice",
+          publicAuthorCardName: "",
+          isProfileModalOpen: false,
+          setAuthorProfile: () => {},
+          openAuthorProfileModal: () => {},
+        }),
+      };
+    }
     return require(id);
   }).Step2PreflightAndSubmit;
 })();

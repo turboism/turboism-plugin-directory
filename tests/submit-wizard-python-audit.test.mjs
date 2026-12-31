@@ -200,6 +200,19 @@ function loadStep2PreflightAndSubmit(getActiveCopy, getActiveLocale, i18nModules
     if (id === "@/lib/zip/client-zip-builder.mjs") {
       return { buildClientZipBytes: () => new Uint8Array() };
     }
+    if (id === "@/components/author-profile-provider") {
+      return {
+        useAuthorProfile: () => ({
+          authorProfile: null,
+          userLogin: "alice",
+          publicAuthorDisplay: "@alice",
+          publicAuthorCardName: "",
+          isProfileModalOpen: false,
+          setAuthorProfile: () => {},
+          openAuthorProfileModal: () => {},
+        }),
+      };
+    }
     return require(id);
   };
 

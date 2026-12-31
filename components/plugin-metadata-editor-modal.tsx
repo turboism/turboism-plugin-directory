@@ -1,7 +1,8 @@
 "use client";
 
-import { Loader2, X } from "lucide-react";
+import { Loader2, Pencil, User, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useAuthorProfile } from "@/components/author-profile-provider";
 import { useLanguage } from "@/components/language-provider";
 import { getDashboardCopy, type MetadataEditorCopy } from "@/lib/i18n/publisher-dashboard";
 import { getSubmissionErrors } from "@/lib/i18n/submission-errors";
@@ -30,7 +31,6 @@ import {
 import { withBasePath } from "@/lib/base-path.mjs";
 import { OFFICIAL_CATEGORIES } from "@/lib/catalog-v2/categories.mjs";
 import {
-  MAX_AUTHOR_DISPLAY_CODE_POINTS,
   MAX_SUMMARY_CODE_POINTS,
   METADATA_SUMMARY_LOCALES,
   buildInitialMetadataFormValues,
@@ -43,7 +43,6 @@ import {
 } from "@/lib/submissions/metadata-form.mjs";
 
 type MetadataFieldKey =
-  | "author"
   | "category"
   | "tags"
   | "homepageUrl"
@@ -54,7 +53,6 @@ type MetadataFieldKey =
   | "summary.ko";
 
 const METADATA_FIELD_ORDER: readonly MetadataFieldKey[] = [
-  "author",
   "category",
   "tags",
   "homepageUrl",
@@ -93,7 +91,6 @@ export interface PluginMetadataEditorModalProps {
 
 function resolveFieldKeyFromPath(path: string | undefined): MetadataFieldKey | "form" {
   if (!path) return "form";
-  if (path === "author" || path === "authorOverride") return "author";
   if (path === "category") return "category";
   if (path === "tags" || /^tags\[\d+\]$/.test(path)) return "tags";
   if (path === "homepageUrl") return "homepageUrl";
@@ -179,6 +176,8 @@ export function PluginMetadataEditorModal({
   onSaved,
 }: PluginMetadataEditorModalProps) {
   const { copy, language } = useLanguage();
+  const { authorProfile, publicAuthorDisplay, isProfileModalOpen, openAuthorProfileModal } =
+    useAuthorProfile();
   const editorCopy = getDashboardCopy(language).metadataEditor;
   const dashboardCopy = getDashboardCopy(language);
   const submissionErrors = getSubmissionErrors(language);
@@ -210,6 +209,7 @@ export function PluginMetadataEditorModal({
     Partial<Record<MetadataFieldKey, HTMLInputElement | HTMLSelectElement | null>>
   >({});
   const errorBannerRef = useRef<HTMLDivElement | null>(null);
+  const editAuthorProfileButtonRef = useRef<HTMLButtonElement | null>(null);
   const keepEditingButtonRef = useRef<HTMLButtonElement | null>(null);
   const cancelButtonRef = useRef<HTMLButtonElement | null>(null);
   const prevShowDiscardConfirmRef = useRef(false);
@@ -394,7 +394,6 @@ export function PluginMetadataEditorModal({
         pluginId: plugin.pluginId,
       };
       if (isTextDirty) {
-        requestBody.author = values.author.trim();
         requestBody.category = values.category;
         requestBody.tags = parsedTags;
         requestBody.homepageUrl = values.homepageUrl.trim();
@@ -485,11 +484,15 @@ export function PluginMetadataEditorModal({
     ],
   );
 
+  const effectivePublicAuthor = publicAuthorDisplay || plugin?.author || "";
+  const isAccountLoginFallback =
+    !authorProfile?.nickname?.trim() && effectivePublicAuthor.startsWith("@");
+
   return (
     <Dialog
       open={plugin !== null}
       onOpenChange={(open) => {
-        if (!open) {
+        if (!open && !isProfileModalOpen) {
           requestClose();
         }
       }}
@@ -538,35 +541,39 @@ export function PluginMetadataEditorModal({
             </StatusBanner>
           )}
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <label className="block space-y-1.5">
-              <span className="text-xs font-medium text-[var(--tb-ink)]">
-                {editorCopy.authorLabel}
-                <RequiredMarker label={editorCopy.requiredIndicator} />
-              </span>
-              <input
-                ref={(el) => {
-                  fieldRefs.current.author = el;
-                }}
-                type="text"
-                required
-                aria-required="true"
-                aria-invalid={Boolean(fieldErrors.author)}
-                aria-describedby={fieldErrors.author ? "metadata-error-author" : undefined}
-                maxLength={MAX_AUTHOR_DISPLAY_CODE_POINTS}
-                value={values.author}
-                onChange={(event) => updateField("author", event.target.value, "author")}
-                placeholder={editorCopy.authorPlaceholder}
-                className={`${BASE_INPUT_CLASS} ${fieldErrors.author ? INVALID_INPUT_CLASS : VALID_INPUT_CLASS}`}
-              />
-              {fieldErrors.author && (
-                <p id="metadata-error-author" role="alert" className="text-xs text-rose-700">
-                  {fieldErrors.author}
+          <div className="rounded-xl border border-[var(--tb-border)] bg-[var(--tb-soft)]/60 px-3.5 py-3 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0">
+                <p className="text-xs font-medium text-[var(--tb-muted)]">
+                  {editorCopy.publicAuthorLabel}
                 </p>
-              )}
-            </label>
+                <p
+                  data-testid="metadata-public-author-name"
+                  className={`mt-0.5 flex items-center gap-1.5 text-sm font-semibold text-[var(--tb-ink)] break-words ${isAccountLoginFallback ? "font-mono" : ""}`}
+                >
+                  <User size={14} aria-hidden="true" className="shrink-0 text-[var(--tb-violet)]" />
+                  <span>{effectivePublicAuthor}</span>
+                </p>
+              </div>
+              <button
+                ref={editAuthorProfileButtonRef}
+                type="button"
+                aria-haspopup="dialog"
+                disabled={saving}
+                onClick={() => openAuthorProfileModal(editAuthorProfileButtonRef)}
+                className="tb-focus-ring inline-flex items-center gap-1.5 rounded-full border border-[var(--tb-border)] bg-white px-3 py-1.5 text-xs font-medium text-[var(--tb-ink)] hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                <Pencil size={12} aria-hidden="true" />
+                <span>{editorCopy.editAuthorProfileButton}</span>
+              </button>
+            </div>
+            <p className="text-[11px] leading-relaxed text-[var(--tb-muted)]">
+              {editorCopy.publicAuthorManagedHint}
+            </p>
+          </div>
 
-            <label className="block space-y-1.5">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <label className="block space-y-1.5 md:col-span-2">
               <span className="text-xs font-medium text-[var(--tb-ink)]">
                 {editorCopy.categoryLabel}
                 <RequiredMarker label={editorCopy.requiredIndicator} />

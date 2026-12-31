@@ -103,7 +103,6 @@ test("isMetadataFormDirty compares normalized snapshots matching metadata-edit.m
   assert.equal(
     isMetadataFormDirty(initial, {
       ...initial,
-      author: "  Studio   Aria  ",
       tagsInput: "Rigging,   symmetry, rigging, ",
       homepageUrl: "  https://example.com/mesh  ",
       summaries: {
@@ -118,7 +117,7 @@ test("isMetadataFormDirty compares normalized snapshots matching metadata-edit.m
   assert.equal(
     isMetadataFormDirty(initial, {
       ...initial,
-      author: "Studio Nova",
+      category: "development",
     }),
     true,
   );
@@ -138,9 +137,8 @@ test("isMetadataFormDirty compares normalized snapshots matching metadata-edit.m
   );
 });
 
-test("validateMetadataEditorForm catches whitespace-only required fields, invalid URLs, and invalid tags", () => {
+test("validateMetadataEditorForm catches whitespace-only required fields, invalid URLs, and invalid tags without requiring author", () => {
   const issues = validateMetadataEditorForm({
-    author: "   ",
     category: "unknown",
     tagsInput: "valid-tag, BAD_TAG!, x",
     homepageUrl: "http://example.com/insecure",
@@ -154,7 +152,7 @@ test("validateMetadataEditorForm catches whitespace-only required fields, invali
   });
 
   const byPath = new Map(issues.map((issue) => [issue.path, issue]));
-  assert.equal(byPath.get("author")?.code, "author_required");
+  assert.equal(byPath.get("author"), undefined);
   assert.equal(byPath.get("category")?.code, "invalid_category");
   assert.equal(byPath.get("tags[1]")?.code, "invalid_tag_format");
   assert.equal(byPath.get("tags[2]")?.code, "invalid_tag_format");
@@ -163,7 +161,6 @@ test("validateMetadataEditorForm catches whitespace-only required fields, invali
   assert.equal(byPath.get("summaryOverrides.en")?.code, "summary_en_required");
 
   const validIssues = validateMetadataEditorForm({
-    author: "Studio Aria",
     category: "workflow",
     tagsInput: "rigging, symmetry-helper",
     homepageUrl: "https://example.com/mesh",
@@ -217,7 +214,11 @@ test("PluginMetadataEditorModal extracts metadata editing with en-first summarie
   assert.match(statusBanner, /<div ref=\{ref\} role=\{role\}/);
   assert.match(modal, /ref=\{errorBannerRef\}/);
   assert.match(modal, /tabIndex=\{-1\}/);
-  assert.match(modal, /fieldRefs\.current\.author\s*=/);
+  assert.doesNotMatch(modal, /fieldRefs\.current\.author\s*=/);
+  assert.doesNotMatch(modal, /requestBody\.author\s*=/);
+  assert.match(modal, /data-testid="metadata-public-author-name"/);
+  assert.match(modal, /openAuthorProfileModal\(editAuthorProfileButtonRef\)/);
+  assert.match(modal, /fieldRefs\.current\.category\s*=/);
   assert.match(modal, /fieldRefs\.current\[summaryErrorKey\]\s*=/);
   assert.match(modal, /ref=\{keepEditingButtonRef\}/);
   assert.match(modal, /ref=\{cancelButtonRef\}/);

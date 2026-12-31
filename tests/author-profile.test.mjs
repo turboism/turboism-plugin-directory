@@ -268,3 +268,43 @@ test("aggregatePublisherProfiles applies custom nickname, website, email, and de
   assert.equal(bob.displayName, "BobGmailId");
   assert.equal(bob.plugins[0]?.author, "BobGmailId");
 });
+
+test("account-level author attribution is unified across submit wizard, metadata editor, auth bar, and all 4 locales", async () => {
+  const { readFileSync } = await import("node:fs");
+  const read = (relPath) => readFileSync(new URL(`../${relPath}`, import.meta.url), "utf8");
+
+  const submitWizardI18n = read("lib/i18n/submit-wizard.ts");
+  const publisherSharedI18n = read("lib/i18n/publisher-shared.ts");
+  const publisherDashboardI18n = read("lib/i18n/publisher-dashboard.ts");
+  const submitWizard = read("components/submit-wizard.tsx");
+  const metadataModal = read("components/plugin-metadata-editor-modal.tsx");
+  const authBar = read("components/publisher-auth-bar.tsx");
+  const layout = read("app/layout.tsx");
+
+  // Conflicting per-plugin public-card promises are removed across en/zh/ja/ko
+  assert.doesNotMatch(
+    submitWizardI18n,
+    /Shown publicly on directory cards while keeping ownership/,
+  );
+  assert.doesNotMatch(submitWizardI18n, /在插件市场与桌面端公开展示的创作者昵称/);
+  assert.doesNotMatch(submitWizardI18n, /ディレクトリ上で公開表示される名前です/);
+  assert.doesNotMatch(submitWizardI18n, /공개 목록에 표시되는 이름입니다/);
+
+  // Shared and dashboard i18n no longer define editable per-plugin author input labels
+  assert.doesNotMatch(publisherSharedI18n, /\bauthorOverrideLabel\b/);
+  assert.doesNotMatch(publisherSharedI18n, /\bauthorOverridePlaceholder\b/);
+  assert.doesNotMatch(publisherDashboardI18n, /\bauthorLabel\b/);
+  assert.doesNotMatch(publisherDashboardI18n, /\bauthorPlaceholder\b/);
+  assert.equal((publisherSharedI18n.match(/\bpublicAuthorLabel:\s*"/g) ?? []).length, 4);
+  assert.equal((publisherSharedI18n.match(/\beditAuthorProfileButton:\s*"/g) ?? []).length, 4);
+  assert.equal((publisherDashboardI18n.match(/\bpublicAuthorLabel:\s*"/g) ?? []).length, 4);
+  assert.equal((publisherDashboardI18n.match(/\bpublicAuthorManagedHint:\s*/g) ?? []).length, 5);
+  assert.equal((publisherDashboardI18n.match(/\beditAuthorProfileButton:\s*"/g) ?? []).length, 4);
+
+  // Forms remove per-plugin editable inputs and wire into shared AuthorProfileProvider
+  assert.doesNotMatch(submitWizard, /id="submit-author-override"/);
+  assert.match(submitWizard, /useAuthorProfile\(\)/);
+  assert.match(metadataModal, /useAuthorProfile\(\)/);
+  assert.match(authBar, /useAuthorProfile\(\)/);
+  assert.match(layout, /<AuthorProfileProvider>/);
+});

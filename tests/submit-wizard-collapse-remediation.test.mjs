@@ -96,6 +96,19 @@ function loadSubmitWizardExports() {
     }
     if (id === "next/navigation") return { useSearchParams: () => new URLSearchParams() };
     if (id === "lucide-react") return lucideProxy;
+    if (id === "@/components/author-profile-provider") {
+      return {
+        useAuthorProfile: () => ({
+          authorProfile: null,
+          userLogin: "alice",
+          publicAuthorDisplay: "@alice",
+          publicAuthorCardName: "",
+          isProfileModalOpen: false,
+          setAuthorProfile: () => {},
+          openAuthorProfileModal: () => {},
+        }),
+      };
+    }
     if (id === "@/components/plugin-directory-shared") {
       return { trustBadgeClassName: () => "trust-badge" };
     }
@@ -191,8 +204,6 @@ function makeBaseOverridesProps(overrides = {}) {
     onCategoryChange: () => {},
     tagsInput: "",
     onTagsInputChange: () => {},
-    authorOverride: "",
-    onAuthorChange: () => {},
     homepageUrl: "",
     onHomepageUrlChange: () => {},
     supportUrl: "",
@@ -309,7 +320,7 @@ test("countConfiguredOptionalOverrides accurately counts text fields, 4-locale s
       },
       changelogInput: "## 1.0.0\n- Initial release",
     }),
-    13,
+    12,
   );
 });
 

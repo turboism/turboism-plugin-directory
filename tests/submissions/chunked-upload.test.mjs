@@ -1076,7 +1076,10 @@ test("overrides draft persistence: saves/restores text-only metadata fields, cle
   saveSubmitOverridesDraft(sampleDraft, { storage });
   const raw = storage.getItem(SUBMIT_OVERRIDES_DRAFT_STORAGE_KEY);
   assert.ok(raw);
-  assert.deepEqual(loadSubmitOverridesDraft({ storage }), sampleDraft);
+  assert.deepEqual(loadSubmitOverridesDraft({ storage }), {
+    ...sampleDraft,
+    authorOverride: "",
+  });
 
   // Saving an all-empty draft removes the key
   saveSubmitOverridesDraft(EMPTY_SUBMIT_OVERRIDES_DRAFT, { storage });

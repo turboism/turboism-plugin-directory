@@ -114,6 +114,19 @@ function loadSubmitWizardComponents(mediaManagerSpy) {
       }
       if (id === "next/navigation") return { useSearchParams: () => new URLSearchParams() };
       if (id === "lucide-react") return lucideProxy;
+      if (id === "@/components/author-profile-provider") {
+        return {
+          useAuthorProfile: () => ({
+            authorProfile: null,
+            userLogin: "alice",
+            publicAuthorDisplay: "@alice",
+            publicAuthorCardName: "",
+            isProfileModalOpen: false,
+            setAuthorProfile: () => {},
+            openAuthorProfileModal: () => {},
+          }),
+        };
+      }
       if (id === "@/components/plugin-directory-shared") {
         return { trustBadgeClassName: () => "trust-badge" };
       }
@@ -269,9 +282,19 @@ test("SubmitOverridesDraft backward compatibility: migrates legacy 7-field v1 dr
   assert.ok(migrated);
   assert.equal(migrated.slugOverride, "legacy-plugin");
   assert.equal(migrated.categoryOverride, "workflow");
+  assert.equal(migrated.authorOverride, "");
   assert.equal(migrated.summaryOverrides.zh, "旧版简介");
   assert.deepEqual(migrated.mediaManifest, createEmptyMediaManifest());
   assert.equal(migrated.changelogInput, "");
+
+  // Legacy draft containing only authorOverride does not trigger draft restoration
+  assert.equal(
+    hasSubmitOverridesDraftContent({
+      ...createEmptySubmitOverridesDraft(),
+      authorOverride: "Legacy Only Author",
+    }),
+    false,
+  );
 
   // Corrupt mediaManifest (invalid mediaId, duplicate IDs, non-array screenshots) is safely discarded
   const duplicateId = "med_aaaaaaaaaaaaaaaaaaaaaaaa";
@@ -514,8 +537,6 @@ test("OptionalOverridesPanel: locks all inputs, select, textarea, clear-draft bu
       onCategoryChange: () => {},
       tagsInput: "live2d",
       onTagsInputChange: () => {},
-      authorOverride: "Alice",
-      onAuthorChange: () => {},
       homepageUrl: "https://example.com",
       onHomepageUrlChange: () => {},
       supportUrl: "https://example.com/issues",
@@ -533,9 +554,12 @@ test("OptionalOverridesPanel: locks all inputs, select, textarea, clear-draft bu
     }),
   );
 
-  // Every <input>, <select>, and <textarea> inside OptionalOverridesPanel must be disabled
+  // Every <input>, <select>, and <textarea> inside OptionalOverridesPanel must be disabled,
+  // and the removed #submit-author-override input must not be rendered.
+  assert.ok(!html.includes('id="submit-author-override"'));
+  assert.ok(html.includes('data-testid="submit-public-author-card"'));
   const inputTags = html.match(/<input\b[^>]*>/g) ?? [];
-  assert.ok(inputTags.length >= 9, `Expected >= 9 inputs, got ${inputTags.length}`);
+  assert.ok(inputTags.length >= 8, `Expected >= 8 inputs, got ${inputTags.length}`);
   for (const tag of inputTags) {
     assert.match(tag, /\bdisabled=""/, `Expected input to be disabled: ${tag}`);
   }

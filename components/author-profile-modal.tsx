@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { Globe, Loader2, Mail, User, X } from "lucide-react";
-import { type FormEvent, type RefObject, useEffect, useState } from "react";
+import { type FormEvent, type RefObject, useEffect, useRef, useState } from "react";
 import { useLanguage } from "@/components/language-provider";
 import {
   Dialog,
@@ -65,11 +65,25 @@ export function AuthorProfileModal({
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
 
+  const initialProfileRef = useRef(initialProfile);
+  useEffect(() => {
+    initialProfileRef.current = initialProfile;
+  }, [initialProfile]);
+
   useEffect(() => {
     if (!open) return;
     const controller = new AbortController();
 
     void (async () => {
+      setError(null);
+      setSaved(false);
+      setLoading(true);
+      const snapshot = initialProfileRef.current;
+      if (snapshot) {
+        setNickname(snapshot.nickname);
+        setWebsite(snapshot.website);
+        setEmail(snapshot.email);
+      }
       try {
         const response = await fetch(withBasePath(PROFILE_API_PATH), {
           method: "GET",
@@ -101,16 +115,6 @@ export function AuthorProfileModal({
   }, [open, profileCopy.loadFailedError]);
 
   const handleDialogOpenChange = (nextOpen: boolean) => {
-    if (nextOpen) {
-      setError(null);
-      setSaved(false);
-      setLoading(true);
-      if (initialProfile) {
-        setNickname(initialProfile.nickname);
-        setWebsite(initialProfile.website);
-        setEmail(initialProfile.email);
-      }
-    }
     onOpenChange(nextOpen);
   };
 
@@ -153,7 +157,9 @@ export function AuthorProfileModal({
   return (
     <Dialog open={open} onOpenChange={handleDialogOpenChange}>
       <DialogContent
-        className="w-full max-w-md rounded-2xl border border-[var(--tb-border)] bg-white p-6 shadow-xl"
+        overlayClassName="z-[110]"
+        viewportClassName="z-[110]"
+        className="z-[110] w-full max-w-md rounded-2xl border border-[var(--tb-border)] bg-white p-6 shadow-xl"
         finalFocus={finalFocus}
       >
         <div className="mb-4 flex items-start justify-between gap-3">

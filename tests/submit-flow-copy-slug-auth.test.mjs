@@ -94,6 +94,19 @@ function makeSubmitWizardExports(getActiveLocale) {
     }
     if (id === "next/navigation") return { useSearchParams: () => new URLSearchParams() };
     if (id === "lucide-react") return lucideProxy;
+    if (id === "@/components/author-profile-provider") {
+      return {
+        useAuthorProfile: () => ({
+          authorProfile: null,
+          userLogin: "alice",
+          publicAuthorDisplay: "@alice",
+          publicAuthorCardName: "",
+          isProfileModalOpen: false,
+          setAuthorProfile: () => {},
+          openAuthorProfileModal: () => {},
+        }),
+      };
+    }
     if (id === "@/components/plugin-directory-shared") {
       return { trustBadgeClassName: () => "trust-badge" };
     }
@@ -361,8 +374,6 @@ test("OptionalOverridesPanel renders slugOverride input and highlights slug_coll
       onCategoryChange: () => {},
       tagsInput: "",
       onTagsInputChange: () => {},
-      authorOverride: "",
-      onAuthorChange: () => {},
       homepageUrl: "",
       onHomepageUrlChange: () => {},
       supportUrl: "",
@@ -373,6 +384,8 @@ test("OptionalOverridesPanel renders slugOverride input and highlights slug_coll
   );
 
   assert.ok(normalHtml.includes('id="submit-slug-override"'));
+  assert.ok(!normalHtml.includes('id="submit-author-override"'));
+  assert.ok(normalHtml.includes('data-testid="submit-public-author-card"'));
   assert.ok(normalHtml.includes('value="my-plugin"'));
   assert.ok(normalHtml.includes(submitCopy.slugOverrideLabel));
   assert.ok(normalHtml.includes(submitCopy.slugOverrideHint));
@@ -392,8 +405,6 @@ test("OptionalOverridesPanel renders slugOverride input and highlights slug_coll
       onCategoryChange: () => {},
       tagsInput: "",
       onTagsInputChange: () => {},
-      authorOverride: "",
-      onAuthorChange: () => {},
       homepageUrl: "",
       onHomepageUrlChange: () => {},
       supportUrl: "",

@@ -356,7 +356,7 @@ export function submitWizardReducer(
           slugOverride: nextSlug,
           categoryOverride: action.draft.categoryOverride,
           tagsInput: action.draft.tagsInput,
-          authorOverride: action.draft.authorOverride,
+          authorOverride: "",
           homepageUrl: action.draft.homepageUrl,
           supportUrl: action.draft.supportUrl,
           summaryOverrides: { ...action.draft.summaryOverrides },

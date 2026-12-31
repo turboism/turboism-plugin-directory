@@ -7,10 +7,20 @@ function mergeClassName<State>(
   base: string,
   className?: string | ((state: State) => string | undefined),
 ): string | ((state: State) => string) {
+  const stripConflictingZ = (baseClasses: string, extraClasses?: string) => {
+    if (!extraClasses || !/(?:^|\s)!?z-(?:\[[^\]]+\]|\w+)/.test(extraClasses)) {
+      return baseClasses;
+    }
+    return baseClasses.replace(/(?:^|\s)z-\[100\](?=\s|$)/g, " ").trim();
+  };
+
   if (typeof className === "function") {
-    return (state: State) => [base, className(state)].filter(Boolean).join(" ");
+    return (state: State) => {
+      const resolved = className(state);
+      return [stripConflictingZ(base, resolved), resolved].filter(Boolean).join(" ");
+    };
   }
-  return [base, className].filter(Boolean).join(" ");
+  return [stripConflictingZ(base, className), className].filter(Boolean).join(" ");
 }
 
 function cn(...classes: Array<string | undefined | false | null>) {

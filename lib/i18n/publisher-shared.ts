@@ -3,8 +3,8 @@ import type { Language } from "@/components/language-provider";
 export type PublisherSharedCopy = {
   refreshButton: string;
   pluginIdLabel: string;
-  authorOverrideLabel: string;
-  authorOverridePlaceholder: string;
+  publicAuthorLabel: string;
+  editAuthorProfileButton: string;
   categorySelectLabel: string;
   tagsInputLabel: string;
   tagsInputPlaceholder: string;
@@ -20,8 +20,8 @@ const publisherSharedCopy: Record<Language, PublisherSharedCopy> = {
   ko: {
     refreshButton: "새로 고침",
     pluginIdLabel: "플러그인 ID",
-    authorOverrideLabel: "표시 닉네임 / 스튜디오명 (선택)",
-    authorOverridePlaceholder: "예: Studio Aria (비워 두면 plugin.json 작성자명 사용)",
+    publicAuthorLabel: "공개 작성자 표시 이름",
+    editAuthorProfileButton: "작성자 정보 편집",
     categorySelectLabel: "플러그인 분류",
     tagsInputLabel: "커스텀 태그 (선택, 쉼표 구분)",
     tagsInputPlaceholder: "예: rigging, symmetry, helper (최대 12개)",
@@ -45,8 +45,8 @@ const publisherSharedCopy: Record<Language, PublisherSharedCopy> = {
   en: {
     refreshButton: "Refresh",
     pluginIdLabel: "Plugin ID",
-    authorOverrideLabel: "Custom display nickname / studio name (optional)",
-    authorOverridePlaceholder: "e.g. Studio Aria (defaults to plugin.json author)",
+    publicAuthorLabel: "Public author attribution",
+    editAuthorProfileButton: "Edit author profile",
     categorySelectLabel: "Plugin category",
     tagsInputLabel: "Custom tags (optional, comma-separated)",
     tagsInputPlaceholder: "e.g. rigging, symmetry, helper (up to 12)",
@@ -70,8 +70,8 @@ const publisherSharedCopy: Record<Language, PublisherSharedCopy> = {
   zh: {
     refreshButton: "刷新状态",
     pluginIdLabel: "插件 ID",
-    authorOverrideLabel: "自定义展示昵称 / 社团工作室名（可选）",
-    authorOverridePlaceholder: "例如：星海建模工坊（留空则默认使用 plugin.json 作者名）",
+    publicAuthorLabel: "公开作者署名",
+    editAuthorProfileButton: "编辑作者信息",
     categorySelectLabel: "插件分类",
     tagsInputLabel: "自定义 Tags（可选，中英文逗号分隔）",
     tagsInputPlaceholder: "例如: rigging, symmetry, helper（最多 12 个小写标签）",
@@ -95,8 +95,8 @@ const publisherSharedCopy: Record<Language, PublisherSharedCopy> = {
   ja: {
     refreshButton: "更新",
     pluginIdLabel: "プラグイン ID",
-    authorOverrideLabel: "カスタム表示ニックネーム / サークル・スタジオ名（任意）",
-    authorOverridePlaceholder: "例: Studio Aria（空欄時は plugin.json の作成者名を使用）",
+    publicAuthorLabel: "公開される作成者名",
+    editAuthorProfileButton: "作者情報を編集",
     categorySelectLabel: "プラグイン分類",
     tagsInputLabel: "カスタムタグ（任意・カンマ区切り）",
     tagsInputPlaceholder: "例: rigging, symmetry, helper（最大 12 個）",

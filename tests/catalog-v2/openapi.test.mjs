@@ -488,8 +488,8 @@ test("canonical permission taxonomy matches lib/permissions/permission-ids.txt",
 
   assert.equal(
     filePermissionIds.length,
-    82,
-    "Expected 82 canonical SDK permissions in permission-ids.txt",
+    85,
+    "Expected 85 canonical SDK permissions in permission-ids.txt",
   );
   assert.equal(
     taxonomyIds.length,

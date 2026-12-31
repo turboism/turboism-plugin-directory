@@ -8,6 +8,7 @@
     "dev": "node scripts/dev-with-tunnel.mjs",
     "dev:local": "next dev",
     "build": "next build",
+    "postbuild": "node scripts/db/reset-inflated-downloads.mjs",
     "start": "next start",
     "test": "node --test \"tests/**/*.test.mjs\"",
     "test:brand": "node --test brand/brand.test.mjs brand/qq-explicit.test.mjs brand/retirement.test.mjs",

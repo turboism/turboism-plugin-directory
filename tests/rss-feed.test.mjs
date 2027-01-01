@@ -7,6 +7,15 @@ import {
   getLiveDirectoryListingPlugins,
   resetLiveOwnershipStateForTest,
 } from "../lib/directory.ts";
+import {
+  BASE_URL,
+  DIRECTORY_RSS_ALTERNATES,
+  DIRECTORY_RSS_PATH,
+  SITE_DESCRIPTION,
+  SITE_NAME,
+  SITE_ORIGIN,
+  buildPublisherRssAlternates,
+} from "../lib/seo.ts";
 import { deployPair, makeCatalog, makePlugin } from "./catalog-v2/fixtures.mjs";
 import {
   DEFAULT_RSS_MAX_ITEMS,
@@ -505,4 +514,53 @@ test("app/rss.xml/route.ts exports force-dynamic, GET, HEAD, and 503 degradation
   assert.match(routeSource, /export function HEAD\(/);
   assert.match(routeSource, /getLiveDirectoryListingPlugins/);
   assert.match(routeSource, /createDirectoryRssUnavailableResponse/);
+});
+
+test("anti-drift: RSS feed atom:link self and site metadata share lib/seo.ts single source of truth with HTML autodiscovery", () => {
+  resetDirectoryRssCacheForTest();
+  const rssSource = readFileSync(path.join(REPO_ROOT, "lib/rss.ts"), "utf8");
+
+  // lib/rss.ts must import shared site/feed constants from lib/seo.ts and never redefine them locally
+  assert.match(
+    rssSource,
+    /import\s*\{[^}]*\bBASE_URL\b[^}]*\bDIRECTORY_RSS_PATH\b[^}]*\bSITE_DESCRIPTION\b[^}]*\bSITE_NAME\b[^}]*\bSITE_ORIGIN\b[^}]*\}\s*from\s*"\.\/seo\.ts";/,
+  );
+  assert.doesNotMatch(
+    rssSource,
+    /\b(?:export\s+)?const\s+(?:SITE_ORIGIN|BASE_PATH|BASE_URL|SITE_NAME|SITE_DESCRIPTION|DIRECTORY_RSS_PATH)\b/,
+  );
+
+  const plugins = buildFixturePlugins();
+
+  // Directory-wide feed atom:link self must match HTML autodiscovery URL resolved against SITE_ORIGIN
+  const directoryAutodiscovery = DIRECTORY_RSS_ALTERNATES["application/rss+xml"];
+  assert.ok(Array.isArray(directoryAutodiscovery) && directoryAutodiscovery.length > 0);
+  const directoryFeedPath = directoryAutodiscovery[0].url;
+  assert.equal(directoryFeedPath, DIRECTORY_RSS_PATH);
+
+  const defaultXml = buildDirectoryRssXml(plugins);
+  const expectedDirectorySelfUrl = new URL(directoryFeedPath, SITE_ORIGIN).toString();
+  assert.ok(
+    defaultXml.includes(
+      `<atom:link href="${escapeXml(expectedDirectorySelfUrl)}" rel="self" type="application/rss+xml" />`,
+    ),
+  );
+  assert.ok(defaultXml.includes(`<title>${escapeXml(SITE_NAME)}</title>`));
+  assert.ok(defaultXml.includes(`<link>${escapeXml(BASE_URL)}</link>`));
+  assert.ok(defaultXml.includes(`<description>${escapeXml(SITE_DESCRIPTION)}</description>`));
+
+  // Publisher-scoped feed atom:link self must match publisher page HTML autodiscovery URL
+  const publisherAutodiscovery = buildPublisherRssAlternates("alice", "Alice Studio")[
+    "application/rss+xml"
+  ];
+  assert.ok(Array.isArray(publisherAutodiscovery) && publisherAutodiscovery.length > 0);
+  const publisherFeedPath = publisherAutodiscovery[0].url;
+  const expectedPublisherSelfUrl = new URL(publisherFeedPath, SITE_ORIGIN).toString();
+
+  const publisherXml = buildDirectoryRssXml(plugins, { publisher: "alice" });
+  assert.ok(
+    publisherXml.includes(
+      `<atom:link href="${escapeXml(expectedPublisherSelfUrl)}" rel="self" type="application/rss+xml" />`,
+    ),
+  );
 });

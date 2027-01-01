@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createSign, generateKeyPairSync } from "node:crypto";
 import { makeZip, makeCatalog, makePlugin, makeRelease } from "../catalog-v2/fixtures.mjs";
 import {
+  DEFAULT_JWKS_REFRESH_COOLDOWN_MS,
   GITHUB_OIDC_ISSUER,
   GITHUB_OIDC_JWKS_URL,
   OIDC_ERROR_CODES,
@@ -748,6 +749,210 @@ test("verifyGitHubOidcToken validates RS256 signature, claims, expiry, aud/iss, 
   });
   assert.equal(crossRepoRes.ok, false);
   assert.equal(crossRepoRes.code, OIDC_ERROR_CODES.UNTRUSTED_CONTEXT);
+});
+
+test("verifyGitHubOidcToken coalesces concurrent JWKS fetches, enforces refresh cooldown, and recovers on key rotation", async () => {
+  resetGitHubOidcCachesForTest();
+  const keyV1 = makeOidcRsaKeyPair("key-v1");
+  const keyV2 = makeOidcRsaKeyPair("key-v2");
+  const keyV2Rotated = makeOidcRsaKeyPair("key-v2");
+  const attackerKey = makeOidcRsaKeyPair("attacker-key");
+
+  let activeJwks = [keyV1.jwk];
+  let jwksFetchCount = 0;
+
+  const delayedJwksFetch = async (url) => {
+    assert.equal(String(url), GITHUB_OIDC_JWKS_URL);
+    jwksFetchCount += 1;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    return new Response(JSON.stringify({ keys: activeJwks }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  };
+
+  // 1. Cold cache: 10 concurrent valid requests coalesce into 1 JWKS fetch and all pass.
+  const coldTokens = Array.from({ length: 10 }, () =>
+    signOidcJwt(makeOidcPayload(), keyV1.privateKeyPem, { kid: keyV1.kid }),
+  );
+  const coldResults = await Promise.all(
+    coldTokens.map((token) =>
+      verifyGitHubOidcToken(token, {
+        expectedAudience: PUBLIC_ORIGIN,
+        fetchImpl: delayedJwksFetch,
+        nowMs: FIXED_NOW_MS,
+      }),
+    ),
+  );
+  assert.equal(jwksFetchCount, 1);
+  for (const res of coldResults) {
+    assert.equal(res.ok, true);
+  }
+
+  // 2. Warm cache within cooldown: 10 unknown kid requests trigger 0 additional JWKS fetches.
+  const withinCooldownNowMs = FIXED_NOW_MS + DEFAULT_JWKS_REFRESH_COOLDOWN_MS - 1;
+  for (let i = 0; i < 10; i += 1) {
+    const unknownKidToken = signOidcJwt(makeOidcPayload(), attackerKey.privateKeyPem, {
+      kid: `unknown-kid-${i}`,
+    });
+    const res = await verifyGitHubOidcToken(unknownKidToken, {
+      expectedAudience: PUBLIC_ORIGIN,
+      fetchImpl: delayedJwksFetch,
+      nowMs: withinCooldownNowMs,
+    });
+    assert.equal(res.ok, false);
+    assert.equal(res.status, 401);
+    assert.equal(res.code, OIDC_ERROR_CODES.UNKNOWN_KEY_ID);
+  }
+  assert.equal(jwksFetchCount, 1);
+
+  // 3. Warm cache within cooldown: 10 known kid forged signatures trigger 0 additional JWKS fetches.
+  for (let i = 0; i < 10; i += 1) {
+    const forgedSigToken = signOidcJwt(makeOidcPayload(), attackerKey.privateKeyPem, {
+      kid: keyV1.kid,
+    });
+    const res = await verifyGitHubOidcToken(forgedSigToken, {
+      expectedAudience: PUBLIC_ORIGIN,
+      fetchImpl: delayedJwksFetch,
+      nowMs: withinCooldownNowMs,
+    });
+    assert.equal(res.ok, false);
+    assert.equal(res.status, 401);
+    assert.equal(res.code, OIDC_ERROR_CODES.INVALID_SIGNATURE);
+  }
+  assert.equal(jwksFetchCount, 1);
+
+  // 4. After cooldown elapses: concurrent requests with rotated new kid coalesce into 1 refresh and pass.
+  activeJwks = [keyV1.jwk, keyV2.jwk];
+  const afterFirstCooldownMs = FIXED_NOW_MS + DEFAULT_JWKS_REFRESH_COOLDOWN_MS;
+  const rotatedNewKidTokens = Array.from({ length: 5 }, () =>
+    signOidcJwt(makeOidcPayload(), keyV2.privateKeyPem, { kid: keyV2.kid }),
+  );
+  const rotatedNewKidResults = await Promise.all(
+    rotatedNewKidTokens.map((token) =>
+      verifyGitHubOidcToken(token, {
+        expectedAudience: PUBLIC_ORIGIN,
+        fetchImpl: delayedJwksFetch,
+        nowMs: afterFirstCooldownMs,
+      }),
+    ),
+  );
+  assert.equal(jwksFetchCount, 2);
+  for (const res of rotatedNewKidResults) {
+    assert.equal(res.ok, true);
+  }
+
+  // 5. After another cooldown elapses: same-kid key material rotation triggers forceRefresh and passes.
+  activeJwks = [keyV1.jwk, keyV2Rotated.jwk];
+  const afterSecondCooldownMs = afterFirstCooldownMs + DEFAULT_JWKS_REFRESH_COOLDOWN_MS;
+  const sameKidRotatedToken = signOidcJwt(makeOidcPayload(), keyV2Rotated.privateKeyPem, {
+    kid: keyV2Rotated.kid,
+  });
+  const sameKidRotatedRes = await verifyGitHubOidcToken(sameKidRotatedToken, {
+    expectedAudience: PUBLIC_ORIGIN,
+    fetchImpl: delayedJwksFetch,
+    nowMs: afterSecondCooldownMs,
+  });
+  assert.equal(sameKidRotatedRes.ok, true);
+  assert.equal(jwksFetchCount, 3);
+});
+
+test("verifyGitHubOidcToken cleans up jwksInFlight on fetch failure and preserves unexpired cache", async () => {
+  resetGitHubOidcCachesForTest();
+  const keyV1 = makeOidcRsaKeyPair("key-v1");
+  const keyV2 = makeOidcRsaKeyPair("key-v2");
+
+  let shouldFail = true;
+  let activeJwks = [keyV1.jwk];
+  let jwksFetchCount = 0;
+
+  const flakyJwksFetch = async (url) => {
+    assert.equal(String(url), GITHUB_OIDC_JWKS_URL);
+    jwksFetchCount += 1;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    if (shouldFail) {
+      return new Response("upstream unavailable", { status: 503 });
+    }
+    return new Response(JSON.stringify({ keys: activeJwks }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  };
+
+  // Cold-cache concurrent failure coalesces to 1 fetch and cleans up jwksInFlight.
+  const failedTokens = Array.from({ length: 4 }, () =>
+    signOidcJwt(makeOidcPayload(), keyV1.privateKeyPem, { kid: keyV1.kid }),
+  );
+  const failedResults = await Promise.all(
+    failedTokens.map((token) =>
+      verifyGitHubOidcToken(token, {
+        expectedAudience: PUBLIC_ORIGIN,
+        fetchImpl: flakyJwksFetch,
+        nowMs: FIXED_NOW_MS,
+      }),
+    ),
+  );
+  assert.equal(jwksFetchCount, 1);
+  for (const res of failedResults) {
+    assert.equal(res.ok, false);
+    assert.equal(res.status, 503);
+    assert.equal(res.code, OIDC_ERROR_CODES.JWKS_FETCH_FAILED);
+  }
+
+  // Subsequent request after recovery retries cleanly and populates cache.
+  shouldFail = false;
+  const recoveredRes = await verifyGitHubOidcToken(
+    signOidcJwt(makeOidcPayload(), keyV1.privateKeyPem, { kid: keyV1.kid }),
+    {
+      expectedAudience: PUBLIC_ORIGIN,
+      fetchImpl: flakyJwksFetch,
+      nowMs: FIXED_NOW_MS,
+    },
+  );
+  assert.equal(recoveredRes.ok, true);
+  assert.equal(jwksFetchCount, 2);
+
+  // Failed refresh after cooldown expires does not clobber the unexpired key-v1 cache entry.
+  shouldFail = true;
+  const afterCooldownMs = FIXED_NOW_MS + DEFAULT_JWKS_REFRESH_COOLDOWN_MS;
+  const failedRefreshRes = await verifyGitHubOidcToken(
+    signOidcJwt(makeOidcPayload(), keyV2.privateKeyPem, { kid: keyV2.kid }),
+    {
+      expectedAudience: PUBLIC_ORIGIN,
+      fetchImpl: flakyJwksFetch,
+      nowMs: afterCooldownMs,
+    },
+  );
+  assert.equal(failedRefreshRes.ok, false);
+  assert.equal(failedRefreshRes.status, 503);
+  assert.equal(failedRefreshRes.code, OIDC_ERROR_CODES.JWKS_FETCH_FAILED);
+  assert.equal(jwksFetchCount, 3);
+
+  // Unexpired key-v1 still verifies from cache with 0 additional fetches.
+  const cachedStillValidRes = await verifyGitHubOidcToken(
+    signOidcJwt(makeOidcPayload(), keyV1.privateKeyPem, { kid: keyV1.kid }),
+    {
+      expectedAudience: PUBLIC_ORIGIN,
+      fetchImpl: flakyJwksFetch,
+      nowMs: afterCooldownMs,
+    },
+  );
+  assert.equal(cachedStillValidRes.ok, true);
+  assert.equal(jwksFetchCount, 3);
+
+  // Once upstream recovers, key-v2 triggers a fresh fetch and succeeds.
+  shouldFail = false;
+  activeJwks = [keyV1.jwk, keyV2.jwk];
+  const keyV2RecoveredRes = await verifyGitHubOidcToken(
+    signOidcJwt(makeOidcPayload(), keyV2.privateKeyPem, { kid: keyV2.kid }),
+    {
+      expectedAudience: PUBLIC_ORIGIN,
+      fetchImpl: flakyJwksFetch,
+      nowMs: afterCooldownMs,
+    },
+  );
+  assert.equal(keyV2RecoveredRes.ok, true);
+  assert.equal(jwksFetchCount, 4);
 });
 
 test("handleSubmissionsCiRelease rejects unclaimed repos, repoId mismatches, and unauthorized workflows before downloading JAR", async () => {

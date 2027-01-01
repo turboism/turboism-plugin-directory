@@ -109,7 +109,7 @@ test("AuthorProfileModal maps field-level validation errors to aria-invalid, ari
   );
   assert.match(
     authorProfileModal,
-    /<StatusBanner id=\{FORM_ERROR_ID\} tone="error" density="compact">/,
+    /<StatusBanner[\s\S]*?id=\{FORM_ERROR_ID\}[\s\S]*?tone="error"[\s\S]*?density="compact"/,
     "Error StatusBanner must expose id={FORM_ERROR_ID} for aria-describedby binding",
   );
   assert.match(
@@ -134,22 +134,12 @@ test("AuthorProfileModal maps field-level validation errors to aria-invalid, ari
   );
   assert.match(
     authorProfileModal,
-    /if \(errorField === "nickname"\) setErrorField\(null\)/,
-    "Editing nickname must clear its errorField state",
+    /state\.error\?\.kind === "save" \? resolveProfileErrorField\(state\.error\.code\) : null/,
+    "errorField must be derived from save error state so editing any field via UPDATE_FIELD clears aria-invalid",
   );
   assert.match(
     authorProfileModal,
-    /if \(errorField === "website"\) setErrorField\(null\)/,
-    "Editing website must clear its errorField state",
-  );
-  assert.match(
-    authorProfileModal,
-    /if \(errorField === "email"\) setErrorField\(null\)/,
-    "Editing email must clear its errorField state",
-  );
-  assert.match(
-    authorProfileModal,
-    /if \(!open \|\| loading \|\| saving \|\| !errorField\) return;[\s\S]*?targetInput\?\.focus\(\);/,
+    /if \(!open \|\| !isEditable \|\| !errorField\) return;[\s\S]*?targetInput\?\.focus\(\);/,
     "Field-level errors must focus the invalid input once loading and saving finish",
   );
 });
@@ -162,17 +152,12 @@ test("AuthorProfileModal resets transient feedback state synchronously on open t
   );
   assert.match(
     authorProfileModal,
-    /if \(open !== prevOpen\) \{\s*setPrevOpen\(open\);\s*if \(open\) \{\s*setError\(null\);\s*setErrorField\(null\);\s*setSaved\(false\);\s*setLoading\(true\);/,
-    "Opening AuthorProfileModal must clear error, errorField, and saved during render before paint",
+    /if \(open !== prevOpen\) \{\s*setPrevOpen\(open\);\s*if \(open\) \{\s*dispatch\(\{ type: "OPEN", initialProfile \}\);\s*\} else \{\s*dispatch\(\{ type: "CLOSE" \}\);\s*\}/,
+    "Opening AuthorProfileModal must synchronously dispatch OPEN during render before paint to clear error, errorField, and saved",
   );
   assert.match(
     authorProfileModal,
-    /<Dialog open=\{open\} onOpenChange=\{onOpenChange\}>/,
-    "Dialog must delegate directly to onOpenChange without relying on an onOpenChange(true) reset branch",
-  );
-  assert.doesNotMatch(
-    authorProfileModal,
-    /handleDialogOpenChange/,
-    "Bypassed handleDialogOpenChange reset wrapper should be removed",
+    /<Dialog open=\{open\} onOpenChange=\{handleDialogOpenChange\}>/,
+    "Dialog must route close requests through handleDialogOpenChange while render-phase OPEN handles controlled reopen reset",
   );
 });

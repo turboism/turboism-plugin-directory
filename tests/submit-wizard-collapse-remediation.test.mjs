@@ -376,7 +376,7 @@ test("OptionalOverridesPanel auto-expands for draftRestored, changelogPrefilledF
   );
   assert.match(
     homepageInvalidHtml,
-    /<input[^>]*id="submit-homepage-url"[^>]*aria-invalid="true"[^>]*border-rose-400/,
+    /<input[^>]*id="submit-homepage-url"[^>]*aria-invalid="true"[^>]*tb-form-control-error/,
   );
 });
 

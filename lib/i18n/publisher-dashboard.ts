@@ -64,6 +64,9 @@ export type OidcSetupCopy = {
   copyButton: string;
   copiedButton: string;
   copiedAnnouncement: string;
+  copyFailedButton: string;
+  copyFailedNotice: string;
+  previewOriginNotice: string;
   openRepoLink: string;
   openActionsLink: string;
   closeButton: string;
@@ -311,6 +314,11 @@ const dashboardCopy: Record<Language, DashboardCopy> = {
       copyButton: "복사",
       copiedButton: "복사됨",
       copiedAnnouncement: "클립보드에 복사되었습니다.",
+      copyFailedButton: "복사 실패",
+      copyFailedNotice:
+        "클립보드에 복사할 수 없습니다. 브라우저 권한을 확인하거나 코드 블록을 직접 선택해 복사해 주세요.",
+      previewOriginNotice:
+        "비프로덕션(프리뷰/로컬) 도메인에서 열었습니다. 401 oidc_audience_invalid 오류를 방지하기 위해 OIDC Audience와 발행 엔드포인트는 프로덕션 도메인({origin})으로 고정되어 있습니다.",
       openRepoLink: "GitHub 저장소 열기",
       openActionsLink: "Actions 탭 열기",
       closeButton: "닫기",
@@ -491,6 +499,11 @@ const dashboardCopy: Record<Language, DashboardCopy> = {
       copyButton: "Copy",
       copiedButton: "Copied",
       copiedAnnouncement: "Copied to clipboard.",
+      copyFailedButton: "Copy failed",
+      copyFailedNotice:
+        "Unable to copy to clipboard. Check browser permissions or select and copy the code block manually.",
+      previewOriginNotice:
+        "You are viewing a non-production (preview/local) origin. To avoid 401 oidc_audience_invalid errors, OIDC audience and release endpoint are pinned to the production origin ({origin}).",
       openRepoLink: "Open repository on GitHub",
       openActionsLink: "Open Actions tab",
       closeButton: "Close",
@@ -660,6 +673,10 @@ const dashboardCopy: Record<Language, DashboardCopy> = {
       copyButton: "复制代码",
       copiedButton: "已复制",
       copiedAnnouncement: "已复制到剪贴板。",
+      copyFailedButton: "复制失败",
+      copyFailedNotice: "无法自动复制到剪贴板，请检查浏览器权限或手动选中上方代码块进行复制。",
+      previewOriginNotice:
+        "当前处于非生产（预览或本地）域名。为避免 401 oidc_audience_invalid 错误，生成的 OIDC Audience 与发版接口已固定为生产域名（{origin}）。",
       openRepoLink: "前往 GitHub 仓库",
       openActionsLink: "查看 Actions",
       closeButton: "关闭",
@@ -837,6 +854,11 @@ const dashboardCopy: Record<Language, DashboardCopy> = {
       copyButton: "コピー",
       copiedButton: "コピーしました",
       copiedAnnouncement: "クリップボードにコピーしました。",
+      copyFailedButton: "コピー失敗",
+      copyFailedNotice:
+        "クリップボードにコピーできませんでした。ブラウザの権限を確認するか、コードブロックを手動で選択してコピーしてください。",
+      previewOriginNotice:
+        "非本番（プレビュー／ローカル）ドメインで開いています。401 oidc_audience_invalid を防ぐため、OIDC Audience とリリースエンドポイントは本番ドメイン（{origin}）に固定されています。",
       openRepoLink: "GitHub リポジトリを開く",
       openActionsLink: "Actions タブを開く",
       closeButton: "閉じる",

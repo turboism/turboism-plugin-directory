@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { parsePublishersManifest } from "../lib/submissions/ownership.mjs";
 import {
   DEFAULT_OIDC_WORKFLOW_PATH,
+  formatYamlScalar,
   generateGitHubActionsWorkflowYaml,
   generatePublishersManifestSnippet,
   validateOidcAssetFileName,
@@ -150,6 +151,40 @@ test("generateGitHubActionsWorkflowYaml includes OIDC permissions, audience, end
   assert.match(fullYaml, /dryRun: \$dryRun/);
 });
 
+test("formatYamlScalar and workflow generator quote YAML scalars containing ': ', trailing ':', leading ':'/'-', or reserved/numeric literals", () => {
+  assert.equal(formatYamlScalar("release"), "release");
+  assert.equal(formatYamlScalar("https://turboism.dev"), "https://turboism.dev");
+  assert.equal(formatYamlScalar("release: prod"), '"release: prod"');
+  assert.equal(formatYamlScalar("release:"), '"release:"');
+  assert.equal(formatYamlScalar(":release"), '":release"');
+  assert.equal(formatYamlScalar("-release"), '"-release"');
+  assert.equal(formatYamlScalar("true"), '"true"');
+  assert.equal(formatYamlScalar("null"), '"null"');
+  assert.equal(formatYamlScalar("123"), '"123"');
+
+  const colonYaml = generateGitHubActionsWorkflowYaml({
+    ownerRepo: "acme/mesh-helper",
+    origin: "https://turboism.dev",
+    endpointUrl: "https://turboism.dev/plugins/api/submissions/ci-release",
+    environment: "release: prod",
+    assetFileName: "plugin: v1.jar",
+    dryRun: false,
+  });
+  assert.match(colonYaml, /^\s+environment: "release: prod"$/m);
+  assert.match(colonYaml, /^\s+ASSET_FILE_NAME: "plugin: v1\.jar"$/m);
+
+  const trailingColonYaml = generateGitHubActionsWorkflowYaml({
+    ownerRepo: "acme/mesh-helper",
+    origin: "https://turboism.dev",
+    endpointUrl: "https://turboism.dev/plugins/api/submissions/ci-release",
+    environment: "release:",
+    assetFileName: "plugin:",
+    dryRun: false,
+  });
+  assert.match(trailingColonYaml, /^\s+environment: "release:"$/m);
+  assert.match(trailingColonYaml, /^\s+ASSET_FILE_NAME: "plugin:"$/m);
+});
+
 test("PublisherDashboard gates CI OIDC setup button on !isDirectHosted and restores focus via oidcTriggerRef", () => {
   const dashboard = read("components/publisher-dashboard.tsx");
   const modal = read("components/publisher-oidc-setup-modal.tsx");
@@ -162,6 +197,11 @@ test("PublisherDashboard gates CI OIDC setup button on !isDirectHosted and resto
   assert.match(modal, /from "@\/components\/ui\/dialog"/);
   assert.match(modal, /finalFocus=\{finalFocus\}/);
   assert.match(modal, /withBasePath\("\/api\/submissions\/ci-release"\)/);
+  assert.match(modal, /publicAppOrigin\?\.trim\(\) \|\| DEFAULT_OIDC_PUBLIC_ORIGIN/);
+  assert.match(modal, /oidcCopy\.previewOriginNotice/);
+  assert.match(modal, /setCopyStatus\(\{ target, state: "error" \}\)/);
+  assert.match(modal, /<StatusBanner tone="error" density="compact">/);
+  assert.match(modal, /oidcCopy\.copyFailedNotice/);
 });
 
 test("all four locales define OIDC setup copy in publisher-dashboard.ts and trustedWorkflows in submit-wizard.ts", () => {
@@ -179,6 +219,9 @@ test("all four locales define OIDC setup copy in publisher-dashboard.ts and trus
     "step2Title",
     "copyButton",
     "copiedButton",
+    "copyFailedButton",
+    "copyFailedNotice",
+    "previewOriginNotice",
     "workflow_invalid_format",
     "environment_whitespace",
   ]) {

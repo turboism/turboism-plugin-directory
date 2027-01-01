@@ -45,6 +45,8 @@ export function validateOidcSetupInputs(input: {
   | { ok: true; values: OidcValidatedValues; errors: OidcValidationErrors }
   | { ok: false; errors: OidcValidationErrors };
 
+export function formatYamlScalar(value: string): string;
+
 export function generatePublishersManifestSnippet(options: {
   workflowPath: string;
   environment?: string | null;

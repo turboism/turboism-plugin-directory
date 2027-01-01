@@ -36,11 +36,13 @@ import {
 export interface PublisherOidcSetupModalProps {
   plugin: AuthorCatalogedPlugin | null;
   userLogin?: string | null;
+  publicAppOrigin?: string;
   finalFocus?: React.RefObject<HTMLElement | null>;
   onClose: () => void;
 }
 
 type CopyTarget = "manifest" | "workflow";
+type CopyStatus = { target: CopyTarget; state: "copied" | "error" } | null;
 
 async function copyTextToClipboard(text: string): Promise<boolean> {
   if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
@@ -71,11 +73,13 @@ async function copyTextToClipboard(text: string): Promise<boolean> {
 function OidcSetupModalBody({
   plugin,
   userLogin,
+  publicAppOrigin,
   oidcCopy,
   closeModalLabel,
 }: {
   plugin: AuthorCatalogedPlugin;
   userLogin?: string | null;
+  publicAppOrigin?: string;
   oidcCopy: OidcSetupCopy;
   closeModalLabel: string;
 }) {
@@ -84,8 +88,13 @@ function OidcSetupModalBody({
   const [environment, setEnvironment] = useState("");
   const [assetFileName, setAssetFileName] = useState("");
   const [dryRun, setDryRun] = useState(false);
-  const [copiedTarget, setCopiedTarget] = useState<CopyTarget | null>(null);
+  const [copyStatus, setCopyStatus] = useState<CopyStatus>(null);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [browserOrigin] = useState<string | null>(() =>
+    typeof window !== "undefined" && window.location?.origin
+      ? window.location.origin.replace(/\/+$/, "")
+      : null,
+  );
 
   useEffect(() => {
     return () => {
@@ -101,9 +110,9 @@ function OidcSetupModalBody({
   );
 
   const origin =
-    typeof window !== "undefined" && window.location?.origin
-      ? window.location.origin
-      : DEFAULT_OIDC_PUBLIC_ORIGIN;
+    (publicAppOrigin?.trim() || DEFAULT_OIDC_PUBLIC_ORIGIN).replace(/\/+$/, "") ||
+    DEFAULT_OIDC_PUBLIC_ORIGIN;
+  const isNonProductionOrigin = Boolean(browserOrigin && browserOrigin !== origin);
   const endpointUrl = `${origin}${withBasePath("/api/submissions/ci-release")}`;
   const repoUrl = `https://github.com/${ownerRepo}`;
   const actionsUrl = `${repoUrl}/actions`;
@@ -140,14 +149,18 @@ function OidcSetupModalBody({
   }, [validation, ownerRepo, origin, endpointUrl, dryRun]);
 
   const handleCopy = useCallback(async (target: CopyTarget, content: string) => {
-    const ok = await copyTextToClipboard(content);
-    if (!ok) return;
-    setCopiedTarget(target);
     if (copyTimerRef.current) {
       clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = null;
     }
+    const ok = await copyTextToClipboard(content);
+    if (!ok) {
+      setCopyStatus({ target, state: "error" });
+      return;
+    }
+    setCopyStatus({ target, state: "copied" });
     copyTimerRef.current = setTimeout(() => {
-      setCopiedTarget(null);
+      setCopyStatus(null);
       copyTimerRef.current = null;
     }, 2000);
   }, []);
@@ -216,6 +229,15 @@ function OidcSetupModalBody({
             <p className="font-mono text-[var(--tb-violet)] break-all">{endpointUrl}</p>
           </div>
         </div>
+
+        {isNonProductionOrigin ? (
+          <StatusBanner tone="warning" density="compact">
+            <p className="flex items-start gap-2 leading-relaxed">
+              <AlertTriangle size={14} className="shrink-0 mt-0.5" aria-hidden="true" />
+              <span>{oidcCopy.previewOriginNotice.replace("{origin}", origin)}</span>
+            </p>
+          </StatusBanner>
+        ) : null}
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div className="sm:col-span-2 space-y-1.5">
@@ -359,8 +381,17 @@ function OidcSetupModalBody({
         </div>
 
         <span className="sr-only" aria-live="polite">
-          {copiedTarget ? oidcCopy.copiedAnnouncement : ""}
+          {copyStatus?.state === "copied" ? oidcCopy.copiedAnnouncement : ""}
         </span>
+
+        {copyStatus?.state === "error" ? (
+          <StatusBanner tone="error" density="compact">
+            <p className="flex items-start gap-2 leading-relaxed">
+              <AlertTriangle size={14} className="shrink-0 mt-0.5" aria-hidden="true" />
+              <span>{oidcCopy.copyFailedNotice}</span>
+            </p>
+          </StatusBanner>
+        ) : null}
 
         {!validation.ok ? (
           <StatusBanner tone="warning">{oidcCopy.validationBlockedNotice}</StatusBanner>
@@ -395,12 +426,21 @@ function OidcSetupModalBody({
                         void handleCopy("manifest", manifestSnippet);
                       }
                     }}
-                    className="tb-focus-ring inline-flex items-center gap-1.5 rounded-full bg-[var(--tb-violet)] px-3 py-1 text-[11px] font-semibold text-white hover:bg-[var(--tb-deep)] transition-colors cursor-pointer whitespace-nowrap"
+                    className={`tb-focus-ring inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-semibold text-white transition-colors cursor-pointer whitespace-nowrap ${
+                      copyStatus?.target === "manifest" && copyStatus.state === "error"
+                        ? "bg-rose-600 hover:bg-rose-700"
+                        : "bg-[var(--tb-violet)] hover:bg-[var(--tb-deep)]"
+                    }`}
                   >
-                    {copiedTarget === "manifest" ? (
+                    {copyStatus?.target === "manifest" && copyStatus.state === "copied" ? (
                       <>
                         <Check size={12} aria-hidden="true" />
                         {oidcCopy.copiedButton}
+                      </>
+                    ) : copyStatus?.target === "manifest" && copyStatus.state === "error" ? (
+                      <>
+                        <AlertTriangle size={12} aria-hidden="true" />
+                        {oidcCopy.copyFailedButton}
                       </>
                     ) : (
                       <>
@@ -448,12 +488,21 @@ function OidcSetupModalBody({
                         void handleCopy("workflow", workflowYaml);
                       }
                     }}
-                    className="tb-focus-ring inline-flex items-center gap-1.5 rounded-full bg-[var(--tb-violet)] px-3 py-1 text-[11px] font-semibold text-white hover:bg-[var(--tb-deep)] transition-colors cursor-pointer whitespace-nowrap"
+                    className={`tb-focus-ring inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-semibold text-white transition-colors cursor-pointer whitespace-nowrap ${
+                      copyStatus?.target === "workflow" && copyStatus.state === "error"
+                        ? "bg-rose-600 hover:bg-rose-700"
+                        : "bg-[var(--tb-violet)] hover:bg-[var(--tb-deep)]"
+                    }`}
                   >
-                    {copiedTarget === "workflow" ? (
+                    {copyStatus?.target === "workflow" && copyStatus.state === "copied" ? (
                       <>
                         <Check size={12} aria-hidden="true" />
                         {oidcCopy.copiedButton}
+                      </>
+                    ) : copyStatus?.target === "workflow" && copyStatus.state === "error" ? (
+                      <>
+                        <AlertTriangle size={12} aria-hidden="true" />
+                        {oidcCopy.copyFailedButton}
                       </>
                     ) : (
                       <>
@@ -492,6 +541,7 @@ function OidcSetupModalBody({
 export function PublisherOidcSetupModal({
   plugin,
   userLogin,
+  publicAppOrigin,
   finalFocus,
   onClose,
 }: PublisherOidcSetupModalProps) {
@@ -516,6 +566,7 @@ export function PublisherOidcSetupModal({
             key={plugin.pluginId}
             plugin={plugin}
             userLogin={userLogin}
+            publicAppOrigin={publicAppOrigin}
             oidcCopy={dashboardCopy.oidcSetup}
             closeModalLabel={copy.auth.closeModal}
           />

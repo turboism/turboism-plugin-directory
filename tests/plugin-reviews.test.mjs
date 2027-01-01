@@ -2754,3 +2754,387 @@ test("PluginReviewsSection and i18n implement unreplied filter toggle, URL sync,
     );
   }
 });
+
+test("omitting body preserves legacy review body in memory fallback and HTTP handler while explicit body overwrites or clears", async () => {
+  resetMemoryReviewsForTest();
+  resetReviewRateLimitForTest();
+
+  const pluginId = "com.acme.preserve-body-mem";
+  const env = { AUTH_SESSION_SECRET: TEST_SESSION_SECRET };
+  const lookupPlugin = async (id) =>
+    id === pluginId ? { id: pluginId, trust: "reviewed-third-party" } : null;
+  const userCookie = buildSessionCookie({
+    githubId: 777,
+    login: "legacy-author",
+    name: "Legacy Author",
+  });
+
+  // 1. New rating with omitted body inserts empty string ""
+  const newRatingOnly = await upsertPluginReview({
+    pluginId,
+    authorKey: "u:github:778",
+    authorGithubId: 778,
+    authorProvider: "github",
+    authorLogin: "new-rater",
+    rating: 4,
+    pluginVersion: "1.0.0",
+    cubismVersion: "5.3",
+  });
+  assert.equal(newRatingOnly.review.body, "");
+
+  // 2. Seed existing review with legacy written text via HTTP POST
+  const legacyText = "Works smoothly with Cubism 5.3 physics groups.";
+  const createdRes = await handleUpsertPluginReview(
+    makeRequest(`${TEST_PUBLIC_ORIGIN}/api/v2/reviews`, {
+      method: "POST",
+      cookie: userCookie,
+      body: {
+        pluginId,
+        rating: 4,
+        body: legacyText,
+        pluginVersion: "1.0.0",
+        cubismVersion: "5.3",
+      },
+    }),
+    { env, lookupPlugin },
+  );
+  assert.equal(createdRes.status, 200);
+  const createdJson = await createdRes.json();
+  assert.equal(createdJson.review.body, legacyText);
+  const initialUpdatedAt = createdJson.review.updatedAt;
+
+  // 3. Updating rating/versions via HTTP with body omitted preserves legacyText
+  const preservedRes = await handleUpsertPluginReview(
+    makeRequest(`${TEST_PUBLIC_ORIGIN}/api/v2/reviews`, {
+      method: "POST",
+      cookie: userCookie,
+      body: {
+        pluginId,
+        rating: 5,
+        pluginVersion: "1.1.0",
+        cubismVersion: "5.3.04",
+      },
+    }),
+    { env, lookupPlugin },
+  );
+  assert.equal(preservedRes.status, 200);
+  const preservedJson = await preservedRes.json();
+  assert.equal(preservedJson.review.body, legacyText);
+  assert.equal(preservedJson.review.rating, 5);
+  assert.equal(preservedJson.review.pluginVersion, "1.1.0");
+  assert.equal(preservedJson.review.cubismVersion, "5.3.04");
+  assert.notEqual(preservedJson.review.updatedAt, initialUpdatedAt);
+
+  // 4. Direct upsertPluginReview with body omitted also preserves legacyText
+  const directPreserved = await upsertPluginReview({
+    pluginId,
+    authorKey: "u:github:777",
+    authorGithubId: 777,
+    authorProvider: "github",
+    authorLogin: "legacy-author",
+    authorName: "Legacy Author",
+    rating: 3,
+    pluginVersion: "1.2.0",
+    cubismVersion: null,
+  });
+  assert.equal(directPreserved.review.body, legacyText);
+  assert.equal(directPreserved.review.rating, 3);
+  assert.equal(directPreserved.review.pluginVersion, "1.2.0");
+  assert.equal(directPreserved.review.cubismVersion, null);
+
+  // 5. Explicit non-empty body overwrites existing text
+  const overwrittenRes = await handleUpsertPluginReview(
+    makeRequest(`${TEST_PUBLIC_ORIGIN}/api/v2/reviews`, {
+      method: "POST",
+      cookie: userCookie,
+      body: {
+        pluginId,
+        rating: 5,
+        body: "Updated explicit review text.",
+        pluginVersion: "1.2.0",
+      },
+    }),
+    { env, lookupPlugin },
+  );
+  assert.equal(overwrittenRes.status, 200);
+  assert.equal((await overwrittenRes.json()).review.body, "Updated explicit review text.");
+
+  // 6. Explicit empty string "" clears existing text
+  const clearedRes = await handleUpsertPluginReview(
+    makeRequest(`${TEST_PUBLIC_ORIGIN}/api/v2/reviews`, {
+      method: "POST",
+      cookie: userCookie,
+      body: {
+        pluginId,
+        rating: 4,
+        body: "",
+        pluginVersion: "1.2.0",
+      },
+    }),
+    { env, lookupPlugin },
+  );
+  assert.equal(clearedRes.status, 200);
+  assert.equal((await clearedRes.json()).review.body, "");
+
+  // 7. Disallowed control characters and >2000 char body still return invalid_review_body
+  const badControlRes = await handleUpsertPluginReview(
+    makeRequest(`${TEST_PUBLIC_ORIGIN}/api/v2/reviews`, {
+      method: "POST",
+      cookie: userCookie,
+      body: {
+        pluginId,
+        rating: 4,
+        body: "bad\u0007control",
+        pluginVersion: "1.2.0",
+      },
+    }),
+    { env, lookupPlugin },
+  );
+  assert.equal(badControlRes.status, 400);
+  assert.equal((await badControlRes.json()).error.code, "invalid_review_body");
+
+  const tooLongRes = await handleUpsertPluginReview(
+    makeRequest(`${TEST_PUBLIC_ORIGIN}/api/v2/reviews`, {
+      method: "POST",
+      cookie: userCookie,
+      body: {
+        pluginId,
+        rating: 4,
+        body: "x".repeat(2001),
+        pluginVersion: "1.2.0",
+      },
+    }),
+    { env, lookupPlugin },
+  );
+  assert.equal(tooLongRes.status, 400);
+  assert.equal((await tooLongRes.json()).error.code, "invalid_review_body");
+
+  resetMemoryReviewsForTest();
+  resetReviewRateLimitForTest();
+});
+
+test("Neon Postgres SQL upsert CTE preserves existing review body when body is omitted and overwrites when explicit", async () => {
+  resetMemoryReviewsForTest();
+  resetReviewRateLimitForTest();
+
+  const pluginId = "com.acme.preserve-body-neon";
+  const env = {
+    AUTH_SESSION_SECRET: TEST_SESSION_SECRET,
+    DATABASE_URL: `postgres://user:pass@ep-preserve-body-${Date.now()}.neon.tech/neondb`,
+  };
+  const lookupPlugin = async (id) => (id === pluginId ? { id: pluginId, trust: "official" } : null);
+  const userCookie = buildSessionCookie({
+    githubId: 888,
+    login: "neon-user",
+    name: "Neon User",
+  });
+
+  const storedRows = new Map();
+  const capturedUpserts = [];
+  let tick = 0;
+
+  const mockSql = {
+    async query(sqlText, params = []) {
+      const normalized = sqlText.trim();
+      if (normalized.startsWith("WITH existing AS")) {
+        capturedUpserts.push({ sql: normalized, params: [...params] });
+        const key = `${params[1]}::${params[2]}`;
+        const existing = storedRows.get(key);
+        const insertBody = String(params[9]);
+        const hasExplicitBody = Boolean(params[12]);
+        tick += 1;
+        const ts = `2026-06-01T00:00:0${tick}.000Z`;
+        const nextRow = existing
+          ? {
+              ...existing,
+              rating: Number(params[8]),
+              body: hasExplicitBody ? insertBody : existing.body,
+              plugin_version: String(params[10]),
+              cubism_version: params[11] === null ? null : String(params[11]),
+              updated_at: ts,
+            }
+          : {
+              review_id: String(params[0]),
+              plugin_id: String(params[1]),
+              author_provider: String(params[4]),
+              author_login: String(params[5]),
+              author_name: String(params[6]),
+              author_avatar_url: String(params[7]),
+              rating: Number(params[8]),
+              body: insertBody,
+              plugin_version: String(params[10]),
+              cubism_version: params[11] === null ? null : String(params[11]),
+              created_at: ts,
+              updated_at: ts,
+            };
+        storedRows.set(key, nextRow);
+        return [
+          {
+            ...nextRow,
+            reply_author_github_id: null,
+            reply_author_login: null,
+            reply_author_name: null,
+            reply_author_avatar_url: null,
+            reply_body: null,
+            reply_created_at: null,
+            reply_updated_at: null,
+            downloads: 0,
+            likes: 0,
+            rating_count: storedRows.size,
+            rating_sum: nextRow.rating,
+          },
+        ];
+      }
+      if (normalized.includes("FILTER (WHERE rating = 1)")) {
+        const rows = [...storedRows.values()];
+        const ratingSum = rows.reduce((acc, r) => acc + r.rating, 0);
+        return [
+          {
+            rating_count: rows.length,
+            rating_sum: ratingSum,
+            star_1: rows.filter((r) => r.rating === 1).length,
+            star_2: rows.filter((r) => r.rating === 2).length,
+            star_3: rows.filter((r) => r.rating === 3).length,
+            star_4: rows.filter((r) => r.rating === 4).length,
+            star_5: rows.filter((r) => r.rating === 5).length,
+            plugin_versions: [...new Set(rows.map((r) => r.plugin_version))],
+            cubism_versions: rows.map((r) => r.cubism_version).filter(Boolean),
+          },
+        ];
+      }
+      return [];
+    },
+  };
+
+  // 1. Initial insert with legacy body
+  const first = await upsertPluginReview({
+    pluginId,
+    authorKey: "u:github:888",
+    authorGithubId: 888,
+    authorProvider: "github",
+    authorLogin: "neon-user",
+    authorName: "Neon User",
+    rating: 4,
+    body: "Detailed Neon review body.",
+    pluginVersion: "1.0.0",
+    cubismVersion: "5.3",
+    env,
+    sqlImpl: mockSql,
+  });
+  assert.equal(first.review.body, "Detailed Neon review body.");
+  assert.match(
+    capturedUpserts[0].sql,
+    /body = CASE WHEN \$13::boolean THEN EXCLUDED\.body ELSE plugin_reviews\.body END/,
+  );
+  assert.equal(capturedUpserts[0].params[9], "Detailed Neon review body.");
+  assert.equal(capturedUpserts[0].params[12], true);
+
+  // 2. HTTP update omitting body sends $10="" and $13=false, preserving existing body
+  const updatedRes = await handleUpsertPluginReview(
+    makeRequest(`${TEST_PUBLIC_ORIGIN}/api/v2/reviews`, {
+      method: "POST",
+      cookie: userCookie,
+      body: {
+        pluginId,
+        rating: 5,
+        pluginVersion: "2.0.0",
+        cubismVersion: "5.3.04",
+      },
+    }),
+    { env, lookupPlugin, sqlImpl: mockSql },
+  );
+  assert.equal(updatedRes.status, 200);
+  const updatedJson = await updatedRes.json();
+  assert.equal(updatedJson.review.body, "Detailed Neon review body.");
+  assert.equal(updatedJson.review.rating, 5);
+  assert.equal(updatedJson.review.pluginVersion, "2.0.0");
+  assert.equal(updatedJson.review.cubismVersion, "5.3.04");
+  assert.notEqual(updatedJson.review.updatedAt, first.review.updatedAt);
+  assert.equal(capturedUpserts[1].params[9], "");
+  assert.equal(capturedUpserts[1].params[12], false);
+
+  // 3. Explicit empty string "" sends $10="" and $13=true, clearing stored body
+  const clearedRes = await handleUpsertPluginReview(
+    makeRequest(`${TEST_PUBLIC_ORIGIN}/api/v2/reviews`, {
+      method: "POST",
+      cookie: userCookie,
+      body: {
+        pluginId,
+        rating: 5,
+        body: "",
+        pluginVersion: "2.0.0",
+      },
+    }),
+    { env, lookupPlugin, sqlImpl: mockSql },
+  );
+  assert.equal(clearedRes.status, 200);
+  assert.equal((await clearedRes.json()).review.body, "");
+  assert.equal(capturedUpserts[2].params[9], "");
+  assert.equal(capturedUpserts[2].params[12], true);
+
+  resetMemoryReviewsForTest();
+  resetReviewRateLimitForTest();
+});
+
+test("PluginReviewsSection omits body on submit, shows read-only legacy body notice, and differentiates delete dialog copy across 4 locales", () => {
+  const clientSource = readFileSync(path.join(REPO_ROOT, "lib/reviews/client.ts"), "utf8");
+  const sectionSource = readFileSync(
+    path.join(REPO_ROOT, "components/plugin-reviews-section.tsx"),
+    "utf8",
+  );
+  const i18nSource = readFileSync(path.join(REPO_ROOT, "lib/i18n/plugin-reviews.ts"), "utf8");
+
+  // Client contract allows optional body
+  assert.match(clientSource, /submitPluginReview\(input:\s*\{[\s\S]*?body\?:\s*string;/);
+
+  // Rating-only form submission omits hardcoded body: ""
+  const submitCallMatch = sectionSource.match(/submitPluginReview\(\{[\s\S]*?\}\)/);
+  assert.ok(submitCallMatch, "Expected submitPluginReview call in PluginReviewsSection");
+  assert.equal(
+    submitCallMatch[0].includes("body:"),
+    false,
+    "submitPluginReview call in rating-only form must omit body",
+  );
+
+  // Read-only preservation notice + collapsible preview, no editable body input
+  assert.match(sectionSource, /hasLegacyReviewBody\s*=\s*Boolean\(ownReview\?\.body\.trim\(\)\)/);
+  assert.match(sectionSource, /reviewsCopy\.legacyReviewBodyPreservedNotice/);
+  assert.match(sectionSource, /reviewsCopy\.legacyReviewBodySummaryLabel/);
+  assert.equal(sectionSource.includes("review-body-input"), false);
+
+  // Conditional delete confirmation copy based on hasLegacyReviewBody
+  assert.match(
+    sectionSource,
+    /hasLegacyReviewBody\s*\?\s*reviewsCopy\.deleteReviewWithBodyConfirmTitle\s*:\s*reviewsCopy\.deleteReviewConfirmTitle/,
+  );
+  assert.match(
+    sectionSource,
+    /hasLegacyReviewBody\s*\?\s*reviewsCopy\.deleteReviewWithBodyConfirmDescription\s*:\s*reviewsCopy\.deleteReviewConfirmDescription/,
+  );
+  assert.match(
+    sectionSource,
+    /hasLegacyReviewBody\s*\?\s*reviewsCopy\.deleteReviewWithBodyConfirmButton\s*:\s*reviewsCopy\.deleteReviewConfirmButton/,
+  );
+
+  // All 4 locales define the new keys and distinguish rating-only vs with-body delete descriptions
+  const dictMatch = i18nSource.match(
+    /const PLUGIN_REVIEWS_COPY: Record<Language, PluginReviewsCopy> = (\{[\s\S]*?\n\});/,
+  );
+  assert.ok(dictMatch);
+  const dictionaries = vm.runInNewContext(`(${dictMatch[1]})`);
+  for (const locale of ["en", "zh", "ja", "ko"]) {
+    const copy = dictionaries[locale];
+    assert.notEqual(
+      copy.deleteReviewConfirmDescription,
+      copy.deleteReviewWithBodyConfirmDescription,
+      `Expected distinct rating-only and legacy-body delete descriptions for ${locale}`,
+    );
+    assert.notEqual(
+      copy.deleteReviewConfirmTitle,
+      copy.deleteReviewWithBodyConfirmTitle,
+      `Expected distinct rating-only and legacy-body delete titles for ${locale}`,
+    );
+    assert.ok(copy.legacyReviewBodyPreservedNotice.trim().length > 0);
+    assert.ok(copy.legacyReviewBodySummaryLabel.trim().length > 0);
+  }
+});

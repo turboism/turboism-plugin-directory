@@ -941,7 +941,11 @@ test("DirectoryBrowser enforces single category entry, popover-only badge count,
   // Zero-count unselected categories and tags are disabled, while active items remain enabled
   assert.match(browserSource, /const disabled = count === 0 && !active;/);
   assert.match(browserSource, /disabled=\{disabled\}/);
-  assert.match(browserSource, /\{categoryBasePlugins\.length\}/);
+  assert.match(
+    browserSource,
+    /const allCategoriesCount = activeServerPage\s*\?\s*activeServerPage\.facets\.allCategoriesCount\s*:\s*categoryBasePlugins\.length;/,
+  );
+  assert.match(browserSource, /\{allCategoriesCount\}/);
 });
 
 test("loadPluginReadmes loads extracted generation 2 readmes from disk", () => {

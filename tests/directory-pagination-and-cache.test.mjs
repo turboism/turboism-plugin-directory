@@ -18,6 +18,7 @@ import {
   resetLiveOwnershipStateForTest,
   sortPlugins,
 } from "../lib/directory.ts";
+import { resolveDirectoryResultsViewState } from "../lib/directory-view.mjs";
 import { handleGetPluginMetrics, handleTogglePluginLike } from "../lib/metrics/http.mjs";
 import {
   loadPluginMetricsMap,
@@ -388,4 +389,239 @@ test("buildDirectoryPagePayload keeps page-1 RSC payload constant across 47, 500
     bytes1000 * 20 < fullBytes1000,
     `Expected >20x payload reduction at N=1000 (sliced=${bytes1000} B, full=${fullBytes1000} B)`,
   );
+});
+
+test("resolveDirectoryResultsViewState gates non-default direct links and decouples generic page loading from liked sync", () => {
+  // 1. Default homepage ISR view renders page-1 results immediately.
+  assert.equal(
+    resolveDirectoryResultsViewState({
+      isServerPaginated: true,
+      isDefaultServerView: true,
+      serverPageLoading: false,
+      serverPageError: false,
+      hasServerPageData: false,
+      itemCount: 12,
+      likedSyncPending: false,
+      likedSyncError: false,
+    }),
+    "results",
+  );
+
+  // 2. Non-default direct links (e.g. ?page=2, ?category=workflow, ?q=mesh, ?access=system)
+  // gate initial load before first client response arrives so initialPage cards never flash.
+  assert.equal(
+    resolveDirectoryResultsViewState({
+      isServerPaginated: true,
+      isDefaultServerView: false,
+      serverPageLoading: true,
+      serverPageError: false,
+      hasServerPageData: false,
+      itemCount: 12,
+      likedSyncPending: false,
+      likedSyncError: false,
+    }),
+    "initial-page-loading",
+  );
+
+  // 3. Direct link error immediately exits the loading placeholder into server-error.
+  assert.equal(
+    resolveDirectoryResultsViewState({
+      isServerPaginated: true,
+      isDefaultServerView: false,
+      serverPageLoading: false,
+      serverPageError: true,
+      hasServerPageData: false,
+      itemCount: 12,
+      likedSyncPending: false,
+      likedSyncError: false,
+    }),
+    "server-error",
+  );
+
+  // 4. Empty state switching non-liked search or filter uses empty-page-loading (not liked-sync-loading).
+  assert.equal(
+    resolveDirectoryResultsViewState({
+      isServerPaginated: true,
+      isDefaultServerView: false,
+      serverPageLoading: true,
+      serverPageError: false,
+      hasServerPageData: true,
+      itemCount: 0,
+      likedSyncPending: false,
+      likedSyncError: false,
+    }),
+    "empty-page-loading",
+  );
+
+  // 5. Direct link ?liked=1 with pending liked sync shows liked-sync-loading both before and after empty page arrives.
+  assert.equal(
+    resolveDirectoryResultsViewState({
+      isServerPaginated: true,
+      isDefaultServerView: false,
+      serverPageLoading: true,
+      serverPageError: false,
+      hasServerPageData: false,
+      itemCount: 12,
+      likedSyncPending: true,
+      likedSyncError: false,
+    }),
+    "liked-sync-loading",
+  );
+  assert.equal(
+    resolveDirectoryResultsViewState({
+      isServerPaginated: true,
+      isDefaultServerView: false,
+      serverPageLoading: false,
+      serverPageError: false,
+      hasServerPageData: true,
+      itemCount: 0,
+      likedSyncPending: true,
+      likedSyncError: false,
+    }),
+    "liked-sync-loading",
+  );
+
+  // 6. ?liked=1 with failed liked sync and 0 items shows liked-sync-error.
+  assert.equal(
+    resolveDirectoryResultsViewState({
+      isServerPaginated: true,
+      isDefaultServerView: false,
+      serverPageLoading: false,
+      serverPageError: false,
+      hasServerPageData: true,
+      itemCount: 0,
+      likedSyncPending: false,
+      likedSyncError: true,
+    }),
+    "liked-sync-error",
+  );
+
+  // 7. Subsequent pagination/filter changes with existing non-empty client data keep results (for opacity-60).
+  assert.equal(
+    resolveDirectoryResultsViewState({
+      isServerPaginated: true,
+      isDefaultServerView: false,
+      serverPageLoading: true,
+      serverPageError: false,
+      hasServerPageData: true,
+      itemCount: 12,
+      likedSyncPending: false,
+      likedSyncError: false,
+    }),
+    "results",
+  );
+
+  // 8. Non-server-paginated mode (PublisherProfileView) preserves liked sync loading, error, empty, and results.
+  assert.equal(
+    resolveDirectoryResultsViewState({
+      isServerPaginated: false,
+      isDefaultServerView: false,
+      serverPageLoading: false,
+      serverPageError: false,
+      hasServerPageData: false,
+      itemCount: 0,
+      likedSyncPending: true,
+      likedSyncError: false,
+    }),
+    "liked-sync-loading",
+  );
+  assert.equal(
+    resolveDirectoryResultsViewState({
+      isServerPaginated: false,
+      isDefaultServerView: false,
+      serverPageLoading: false,
+      serverPageError: false,
+      hasServerPageData: false,
+      itemCount: 0,
+      likedSyncPending: false,
+      likedSyncError: true,
+    }),
+    "liked-sync-error",
+  );
+  assert.equal(
+    resolveDirectoryResultsViewState({
+      isServerPaginated: false,
+      isDefaultServerView: false,
+      serverPageLoading: false,
+      serverPageError: false,
+      hasServerPageData: false,
+      itemCount: 0,
+      likedSyncPending: false,
+      likedSyncError: false,
+    }),
+    "empty",
+  );
+  assert.equal(
+    resolveDirectoryResultsViewState({
+      isServerPaginated: false,
+      isDefaultServerView: false,
+      serverPageLoading: false,
+      serverPageError: false,
+      hasServerPageData: false,
+      itemCount: 4,
+      likedSyncPending: false,
+      likedSyncError: false,
+    }),
+    "results",
+  );
+});
+
+test("DirectoryBrowser decouples EmptyDirectory pageLoading from likedSyncPending and gates non-default direct loads", () => {
+  const browserSource = readFileSync(
+    path.join(process.cwd(), "components", "directory-browser.tsx"),
+    "utf8",
+  );
+  const skeletonSource = readFileSync(
+    path.join(process.cwd(), "components", "route-loading-skeleton.tsx"),
+    "utf8",
+  );
+  const languageSource = readFileSync(
+    path.join(process.cwd(), "components", "language-provider.tsx"),
+    "utf8",
+  );
+
+  // Must not conflate serverPageLoading into likedSyncPending
+  assert.doesNotMatch(
+    browserSource,
+    /likedSyncPending=\{\s*likedSyncPending\s*\|\|\s*serverPageLoading\s*\}/,
+  );
+  // Must pass pageLoading and likedSyncPending independently to EmptyDirectory
+  assert.match(browserSource, /pageLoading=\{serverPageLoading\}/);
+  assert.match(browserSource, /likedSyncPending=\{likedSyncPending\}/);
+  // Must not restrict initial direct loading gate to likedOnly
+  assert.doesNotMatch(
+    browserSource,
+    /serverPageLoading\s*&&\s*serverPageState\.data\s*===\s*null\s*&&\s*likedOnly/,
+  );
+  // Must render DirectoryCardGridSkeleton with copy.directoryPageLoading for initial-page-loading
+  assert.match(browserSource, /resultsViewState === "initial-page-loading"/);
+  assert.match(
+    browserSource,
+    /<DirectoryCardGridSkeleton\s+label=\{copy\.directoryPageLoading\}\s*\/>/,
+  );
+  // EmptyDirectory must map likedSyncPending -> copy.likedSyncLoading and pageLoading -> copy.directoryPageLoading
+  assert.match(
+    browserSource,
+    /likedSyncPending \? copy\.likedSyncLoading : copy\.directoryPageLoading/,
+  );
+
+  // DirectoryCardGridSkeleton must expose accessible status and reduced-motion attributes
+  assert.match(skeletonSource, /export function DirectoryCardGridSkeleton\(/);
+  assert.match(skeletonSource, /role="status"/);
+  assert.match(skeletonSource, /aria-busy="true"/);
+
+  // All 4 languages must define distinct non-empty directoryPageLoading and likedSyncLoading copy
+  const likedLoadingMatches = [...languageSource.matchAll(/likedSyncLoading:\s*"([^"]+)"/g)].map(
+    (m) => m[1],
+  );
+  const pageLoadingMatches = [...languageSource.matchAll(/directoryPageLoading:\s*"([^"]+)"/g)].map(
+    (m) => m[1],
+  );
+  assert.equal(likedLoadingMatches.length, 4);
+  assert.equal(pageLoadingMatches.length, 4);
+  for (let i = 0; i < 4; i += 1) {
+    assert.ok(likedLoadingMatches[i].trim().length > 0);
+    assert.ok(pageLoadingMatches[i].trim().length > 0);
+    assert.notEqual(likedLoadingMatches[i], pageLoadingMatches[i]);
+  }
 });

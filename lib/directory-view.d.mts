@@ -489,3 +489,27 @@ export function parsePublishedTimestampMs(publishedAt: string | null | undefined
 export function sortPluginsByPublishedDesc<T extends { id: string; publishedAt?: string | null }>(
   plugins: readonly T[],
 ): T[];
+
+export type DirectoryResultsViewState =
+  | "server-error"
+  | "initial-page-loading"
+  | "liked-sync-loading"
+  | "empty-page-loading"
+  | "liked-sync-error"
+  | "empty"
+  | "results";
+
+export interface ResolveDirectoryResultsViewStateInput {
+  isServerPaginated?: boolean;
+  isDefaultServerView?: boolean;
+  serverPageLoading?: boolean;
+  serverPageError?: boolean;
+  hasServerPageData?: boolean;
+  itemCount?: number;
+  likedSyncPending?: boolean;
+  likedSyncError?: boolean;
+}
+
+export function resolveDirectoryResultsViewState(
+  input?: ResolveDirectoryResultsViewStateInput,
+): DirectoryResultsViewState;

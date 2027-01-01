@@ -1,9 +1,67 @@
 "use client";
 
+import { Loader2 } from "lucide-react";
 import { useLanguage } from "@/components/language-provider";
 import { getErrorBoundaryCopy } from "@/lib/i18n/error-boundary";
 
 const DIRECTORY_CARD_PLACEHOLDERS = [0, 1, 2, 3, 4, 5] as const;
+
+export function DirectoryCardGridSkeleton({
+  label,
+  gridClassName = "grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3",
+}: {
+  label?: string;
+  gridClassName?: string;
+}) {
+  const cards = (
+    <div aria-hidden="true" className={gridClassName}>
+      {DIRECTORY_CARD_PLACEHOLDERS.map((index) => (
+        <div
+          key={index}
+          className="flex flex-col justify-between rounded-2xl border border-[var(--tb-border)] bg-white p-6 shadow-xs"
+        >
+          <div className="space-y-4">
+            <div className="flex items-center justify-between gap-3">
+              <div className="h-6 w-40 animate-pulse rounded-md bg-[var(--tb-soft)] motion-reduce:animate-none" />
+              <div className="h-5 w-16 animate-pulse rounded-full bg-[var(--tb-soft)] motion-reduce:animate-none" />
+            </div>
+            <div className="space-y-2">
+              <div className="h-4 w-full animate-pulse rounded bg-[var(--tb-soft)] motion-reduce:animate-none" />
+              <div className="h-4 w-5/6 animate-pulse rounded bg-[var(--tb-soft)] motion-reduce:animate-none" />
+            </div>
+            <div className="flex flex-wrap gap-2 pt-1">
+              <div className="h-6 w-20 animate-pulse rounded-full bg-[var(--tb-soft)] motion-reduce:animate-none" />
+              <div className="h-6 w-16 animate-pulse rounded-full bg-[var(--tb-soft)] motion-reduce:animate-none" />
+              <div className="h-6 w-24 animate-pulse rounded-full bg-[var(--tb-soft)] motion-reduce:animate-none" />
+            </div>
+          </div>
+          <div className="mt-6 flex items-center justify-between border-t border-[var(--tb-border)] pt-4">
+            <div className="h-4 w-24 animate-pulse rounded bg-[var(--tb-soft)] motion-reduce:animate-none" />
+            <div className="h-9 w-28 animate-pulse rounded-lg bg-[var(--tb-soft)] motion-reduce:animate-none" />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+
+  if (!label) {
+    return cards;
+  }
+
+  return (
+    <div role="status" aria-busy="true" aria-live="polite" className="space-y-4">
+      <div className="inline-flex items-center gap-2 text-xs font-medium text-[var(--tb-muted)]">
+        <Loader2
+          size={14}
+          className="animate-spin text-[var(--tb-violet)] motion-reduce:animate-none"
+          aria-hidden="true"
+        />
+        <span>{label}</span>
+      </div>
+      {cards}
+    </div>
+  );
+}
 
 export function DirectoryLoadingSkeleton({
   variant = "directory",
@@ -40,34 +98,7 @@ export function DirectoryLoadingSkeleton({
         </div>
 
         {/* Plugin card grid */}
-        <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
-          {DIRECTORY_CARD_PLACEHOLDERS.map((index) => (
-            <div
-              key={index}
-              className="flex flex-col justify-between rounded-2xl border border-[var(--tb-border)] bg-white p-6 shadow-xs"
-            >
-              <div className="space-y-4">
-                <div className="flex items-center justify-between gap-3">
-                  <div className="h-6 w-40 animate-pulse rounded-md bg-[var(--tb-soft)] motion-reduce:animate-none" />
-                  <div className="h-5 w-16 animate-pulse rounded-full bg-[var(--tb-soft)] motion-reduce:animate-none" />
-                </div>
-                <div className="space-y-2">
-                  <div className="h-4 w-full animate-pulse rounded bg-[var(--tb-soft)] motion-reduce:animate-none" />
-                  <div className="h-4 w-5/6 animate-pulse rounded bg-[var(--tb-soft)] motion-reduce:animate-none" />
-                </div>
-                <div className="flex flex-wrap gap-2 pt-1">
-                  <div className="h-6 w-20 animate-pulse rounded-full bg-[var(--tb-soft)] motion-reduce:animate-none" />
-                  <div className="h-6 w-16 animate-pulse rounded-full bg-[var(--tb-soft)] motion-reduce:animate-none" />
-                  <div className="h-6 w-24 animate-pulse rounded-full bg-[var(--tb-soft)] motion-reduce:animate-none" />
-                </div>
-              </div>
-              <div className="mt-6 flex items-center justify-between border-t border-[var(--tb-border)] pt-4">
-                <div className="h-4 w-24 animate-pulse rounded bg-[var(--tb-soft)] motion-reduce:animate-none" />
-                <div className="h-9 w-28 animate-pulse rounded-lg bg-[var(--tb-soft)] motion-reduce:animate-none" />
-              </div>
-            </div>
-          ))}
-        </div>
+        <DirectoryCardGridSkeleton gridClassName="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3" />
       </div>
     </section>
   );

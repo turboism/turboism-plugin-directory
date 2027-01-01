@@ -7,17 +7,24 @@ import {
   DIRECTORY_PAGE_SIZE,
   applyLocalVisibilityOverride,
   buildDirectoryPagePayload,
+  collectAvailableCubismVersions,
+  collectCategoryCounts,
+  collectCubismMinorCounts,
+  collectFacetTagCounts,
   filterPlugins,
   getLiveDirectoryListingPlugins,
   getLiveDirectoryPage,
   handleGetDirectoryPage,
   invalidateLiveDirectorySnapshotCache,
   invalidateLiveOwnershipCache,
+  normalizeDirectoryPageQuery,
   paginateDirectoryItems,
   resetLiveDirectorySnapshotCacheForTest,
   resetLiveOwnershipStateForTest,
+  resolvePluginPublisherSlug,
   sortPlugins,
 } from "../lib/directory.ts";
+import { SYSTEM_PERMISSION_NAMESPACES } from "../lib/permissions/taxonomy.mjs";
 import { handleGetPluginMetrics, handleTogglePluginLike } from "../lib/metrics/http.mjs";
 import {
   loadPluginMetricsMap,
@@ -388,4 +395,380 @@ test("buildDirectoryPagePayload keeps page-1 RSC payload constant across 47, 500
     bytes1000 * 20 < fullBytes1000,
     `Expected >20x payload reduction at N=1000 (sliced=${bytes1000} B, full=${fullBytes1000} B)`,
   );
+});
+
+function buildReferenceDirectoryPagePayload(allPlugins, metricsMap, queryInput, options = {}) {
+  const query = normalizeDirectoryPageQuery(queryInput);
+  const pageSize = options.pageSize ?? DIRECTORY_PAGE_SIZE;
+
+  const categoryBasePlugins = filterPlugins(
+    allPlugins,
+    query.q,
+    query.tags,
+    null,
+    query.locale,
+    query.author,
+    query.license,
+    query.trust,
+    query.runtime,
+    {
+      cubismVersion: query.cubismVersion,
+      selectedCubism: query.cubism,
+      turboismApi: query.turboismApi,
+      likedOnly: query.likedOnly,
+      likedIds: options.likedIds ?? null,
+      permissionAccess: query.access,
+      permissionNamespaces: query.perms,
+    },
+  );
+  const filteredPlugins = query.category
+    ? categoryBasePlugins.filter((plugin) => plugin.category === query.category)
+    : categoryBasePlugins;
+  const permissionAccessBasePlugins = filterPlugins(
+    allPlugins,
+    query.q,
+    query.tags,
+    query.category,
+    query.locale,
+    query.author,
+    query.license,
+    query.trust,
+    query.runtime,
+    {
+      cubismVersion: query.cubismVersion,
+      selectedCubism: query.cubism,
+      turboismApi: query.turboismApi,
+      likedOnly: query.likedOnly,
+      likedIds: options.likedIds ?? null,
+    },
+  );
+
+  let editorOnly = 0;
+  let system = 0;
+  for (const plugin of permissionAccessBasePlugins) {
+    if (plugin.permissionSummary?.hasSystemAccess) system += 1;
+    else editorOnly += 1;
+  }
+
+  const permissionNamespaceBasePool =
+    query.perms.length > 0
+      ? filteredPlugins
+      : query.access === "editor-only"
+        ? []
+        : permissionAccessBasePlugins;
+  const permissionNamespaceCounts = SYSTEM_PERMISSION_NAMESPACES.map((namespace) => {
+    let count = 0;
+    for (const plugin of permissionNamespaceBasePool) {
+      if (plugin.permissionSummary?.systemNamespaces?.includes(namespace)) {
+        count += 1;
+      }
+    }
+    return { namespace, count };
+  });
+
+  const sortedPlugins = sortPlugins(filteredPlugins, query.sort, {
+    metricsById: metricsMap,
+    locale: query.locale,
+  });
+  const { items, ...pagination } = paginateDirectoryItems(sortedPlugins, query.page, pageSize);
+
+  let resolvedAuthorPublisherSlug = null;
+  if (query.author) {
+    const authorMatches = filterPlugins(allPlugins, "", null, null, query.locale, query.author);
+    const slugs = new Set();
+    for (const plugin of authorMatches) {
+      const slug =
+        plugin.publisherSlug ??
+        resolvePluginPublisherSlug(plugin, plugin.verifiedOwnerLogin ?? null);
+      if (slug) slugs.add(slug);
+    }
+    resolvedAuthorPublisherSlug = slugs.size === 1 ? ([...slugs][0] ?? null) : null;
+  }
+
+  return {
+    items,
+    pagination,
+    facets: {
+      allCategoriesCount: categoryBasePlugins.length,
+      categoryCounts: collectCategoryCounts(categoryBasePlugins),
+      tagCounts: collectFacetTagCounts(allPlugins, filteredPlugins, query.tags),
+      cubismMinorCounts: collectCubismMinorCounts(allPlugins),
+      availableCubismVersions: collectAvailableCubismVersions(allPlugins),
+      permissionAccessCounts: {
+        all: permissionAccessBasePlugins.length,
+        editorOnly,
+        system,
+      },
+      permissionNamespaceCounts,
+      resolvedAuthorPublisherSlug,
+      totalCatalogCount: allPlugins.length,
+    },
+  };
+}
+
+test("buildDirectoryPagePayload matches reference semantics across default, category, permission, author, liked, and edge-case queries", async () => {
+  const baseListings = await getLiveDirectoryListingPlugins({ env: {} });
+  assert.ok(baseListings.length >= 10);
+
+  // Inject synthetic edge-case entries with duplicate and unregistered systemNamespaces
+  // to verify per-plugin deduplication and unknown namespace filtering in single-pass aggregation.
+  const customListings = [
+    ...baseListings,
+    {
+      ...baseListings[0],
+      id: "dev.creator.plugin.edge-perm-dup",
+      slug: "edge-perm-dup",
+      category: "workflow",
+      author: "Edge Creator",
+      publisherSlug: "edge-creator",
+      permissionSummary: {
+        total: 3,
+        hasSystemAccess: true,
+        systemCount: 3,
+        systemNamespaces: ["file", "file", "unregistered-ns", "network"],
+      },
+      compatibility: [
+        {
+          turboismApi: "[0.67.0,1.0.0)",
+          requiresCubism: true,
+          cubismVersions: ["6.1.00"],
+        },
+      ],
+    },
+  ];
+
+  const staticFacets = {
+    cubismMinorCounts: collectCubismMinorCounts(customListings),
+    availableCubismVersions: collectAvailableCubismVersions(customListings),
+  };
+  const likedIds = new Set([
+    customListings[0].id,
+    customListings[1].id,
+    "dev.creator.plugin.edge-perm-dup",
+  ]);
+
+  const queryCases = [
+    { name: "default unfiltered", query: {} },
+    { name: "whitespace-only search", query: { q: "   " } },
+    { name: "category only", query: { category: "workflow" } },
+    { name: "access=editor-only", query: { access: "editor-only" } },
+    { name: "access=system", query: { access: "system" } },
+    { name: "perm single", query: { perm: ["file"] } },
+    { name: "access+perm combined", query: { access: "system", perm: ["file", "network"] } },
+    { name: "category+access combined", query: { category: "workflow", access: "system" } },
+    { name: "author only (official)", query: { author: "Turboism" } },
+    { name: "author only (custom)", query: { author: "Edge Creator" } },
+    { name: "author+category combined", query: { author: "Turboism", category: "workflow" } },
+    { name: "author+perm combined", query: { author: "Edge Creator", perm: ["file"] } },
+    { name: "likedOnly", query: { liked: "1" } },
+    {
+      name: "likedOnly+category+access",
+      query: { liked: "1", category: "workflow", access: "system" },
+    },
+  ];
+
+  for (const { name, query } of queryCases) {
+    const expected = buildReferenceDirectoryPagePayload(customListings, {}, query, { likedIds });
+    const actualWithCache = buildDirectoryPagePayload(customListings, {}, query, {
+      likedIds,
+      staticFacets,
+    });
+    const actualWithoutCache = buildDirectoryPagePayload(customListings, {}, query, { likedIds });
+
+    for (const [label, actual] of [
+      ["with staticFacets", actualWithCache],
+      ["without staticFacets fallback", actualWithoutCache],
+    ]) {
+      assert.deepEqual(
+        actual.items.map((p) => p.id),
+        expected.items.map((p) => p.id),
+        `${name} (${label}): items mismatch`,
+      );
+      assert.deepEqual(
+        actual.pagination,
+        expected.pagination,
+        `${name} (${label}): pagination mismatch`,
+      );
+      assert.deepEqual(actual.facets, expected.facets, `${name} (${label}): facets mismatch`);
+    }
+  }
+
+  // Verify the edge-case plugin counted "file" once (despite duplicate) and ignored "unregistered-ns".
+  const edgeOnlyPayload = buildDirectoryPagePayload(
+    customListings,
+    {},
+    { author: "Edge Creator" },
+    { staticFacets },
+  );
+  assert.deepEqual(edgeOnlyPayload.facets.permissionNamespaceCounts, [
+    { namespace: "file", count: 1 },
+    { namespace: "network", count: 1 },
+    { namespace: "process", count: 0 },
+    { namespace: "host", count: 0 },
+  ]);
+  assert.equal(edgeOnlyPayload.facets.resolvedAuthorPublisherSlug, "edge-creator");
+  assert.ok(edgeOnlyPayload.facets.availableCubismVersions.includes("6.1.00"));
+});
+
+test("getLiveDirectoryPage caches static Cubism facets, prevents mutation pollution, and recomputes on invalidation", async () => {
+  const dir = makeTempDir();
+  resetLiveOwnershipStateForTest();
+  resetLiveDirectorySnapshotCacheForTest();
+  resetMemoryMetricsForTest();
+  try {
+    const makeVersionedCatalog = (extraVersion) =>
+      makeCatalog({
+        catalogVersion: 20,
+        plugins: [
+          makePlugin({
+            id: "dev.turboism.plugin.alpha",
+            slug: "alpha",
+            name: "Alpha",
+            trust: "official",
+            author: "Turboism",
+            releases: [
+              makeRelease({
+                version: "1.0.0",
+                category: "workflow",
+                requiresCubism: true,
+                cubismVersions: ["5.3.00", "5.3.04"],
+              }),
+            ],
+          }),
+          makePlugin({
+            id: "dev.creator.plugin.beta",
+            slug: "beta",
+            name: "Beta",
+            trust: "reviewed-third-party",
+            author: "Beta Creator",
+            releases: [
+              makeRelease({
+                version: "1.0.0",
+                category: "modeling",
+                requiresCubism: true,
+                cubismVersions: [extraVersion],
+              }),
+            ],
+          }),
+        ],
+      });
+
+    deployPair(dir, {
+      catalog: makeVersionedCatalog("5.2.01"),
+      keyId: "turboism-official-v1",
+      purpose: "production",
+      generationId: "00000001",
+    });
+    const ownershipFile = path.join(dir, "ownership.json");
+    const betaClaim = {
+      slug: "beta",
+      ownerGithubId: 2001,
+      ownerLogin: "beta-creator",
+      repoId: 3001,
+      repository: "https://github.com/beta-creator/beta",
+      claimedAt: "2026-01-01T00:00:00Z",
+    };
+    writeFileSync(
+      ownershipFile,
+      JSON.stringify({
+        format: "turboism.plugin.ownership",
+        schemaVersion: 1,
+        claims: {
+          "dev.creator.plugin.beta": betaClaim,
+        },
+      }),
+    );
+    const storage = {
+      dir,
+      trustedKeysFile: path.join(dir, "trusted-keys.json"),
+      ownershipFile,
+      env: {},
+    };
+
+    const first = await getLiveDirectoryPage({}, storage);
+    assert.deepEqual(first.facets.availableCubismVersions, ["5.3.04", "5.3.00", "5.2.01"]);
+    assert.deepEqual(first.facets.cubismMinorCounts, [
+      { version: "5.3", count: 1 },
+      { version: "5.2", count: 1 },
+    ]);
+
+    // Mutate returned facet arrays and objects; cached projection must remain unpolluted.
+    first.facets.availableCubismVersions.push("9.9.99");
+    first.facets.cubismMinorCounts[0].count = 999;
+    first.facets.cubismMinorCounts.push({ version: "9.9", count: 42 });
+
+    const second = await getLiveDirectoryPage({}, storage);
+    assert.deepEqual(second.facets.availableCubismVersions, ["5.3.04", "5.3.00", "5.2.01"]);
+    assert.deepEqual(second.facets.cubismMinorCounts, [
+      { version: "5.3", count: 1 },
+      { version: "5.2", count: 1 },
+    ]);
+
+    // Local visibility override hides beta -> static Cubism facets must drop 5.2.01 / 5.2.
+    applyLocalVisibilityOverride("dev.creator.plugin.beta", true);
+    const afterHide = await getLiveDirectoryPage({}, storage);
+    assert.deepEqual(afterHide.facets.availableCubismVersions, ["5.3.04", "5.3.00"]);
+    assert.deepEqual(afterHide.facets.cubismMinorCounts, [{ version: "5.3", count: 1 }]);
+
+    // Resetting ownership state restores beta and recomputes facets.
+    resetLiveOwnershipStateForTest();
+    const afterReset = await getLiveDirectoryPage({}, storage);
+    assert.deepEqual(afterReset.facets.availableCubismVersions, ["5.3.04", "5.3.00", "5.2.01"]);
+
+    // Updating ownership.json to hide beta + invalidateLiveOwnershipCache recomputes facets.
+    writeFileSync(
+      ownershipFile,
+      JSON.stringify({
+        format: "turboism.plugin.ownership",
+        schemaVersion: 1,
+        claims: {
+          "dev.creator.plugin.beta": {
+            slug: "beta",
+            ownerGithubId: 2001,
+            ownerLogin: "beta-creator",
+            repoId: 3001,
+            repository: "https://github.com/beta-creator/beta",
+            claimedAt: "2026-01-01T00:00:00Z",
+            hidden: true,
+          },
+        },
+      }),
+    );
+    invalidateLiveOwnershipCache();
+    const afterOwnershipHide = await getLiveDirectoryPage({}, storage);
+    assert.deepEqual(afterOwnershipHide.facets.availableCubismVersions, ["5.3.04", "5.3.00"]);
+
+    // Restore ownership.json and deploy a new snapshot generation with 5.4.00 + invalidateLiveDirectorySnapshotCache.
+    writeFileSync(
+      ownershipFile,
+      JSON.stringify({
+        format: "turboism.plugin.ownership",
+        schemaVersion: 1,
+        claims: {},
+      }),
+    );
+    invalidateLiveOwnershipCache();
+    deployPair(dir, {
+      catalog: makeVersionedCatalog("5.4.00"),
+      keyId: "turboism-official-v1",
+      purpose: "production",
+      generationId: "00000002",
+    });
+    invalidateLiveDirectorySnapshotCache();
+    const afterSnapshotUpdate = await getLiveDirectoryPage({}, storage);
+    assert.deepEqual(afterSnapshotUpdate.facets.availableCubismVersions, [
+      "5.4.00",
+      "5.3.04",
+      "5.3.00",
+    ]);
+    assert.deepEqual(afterSnapshotUpdate.facets.cubismMinorCounts, [
+      { version: "5.4", count: 1 },
+      { version: "5.3", count: 1 },
+    ]);
+  } finally {
+    resetLiveOwnershipStateForTest();
+    resetLiveDirectorySnapshotCacheForTest();
+    resetMemoryMetricsForTest();
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

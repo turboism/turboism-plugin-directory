@@ -199,6 +199,11 @@ interface CachedSnapshotEntry {
   snapshot: DirectorySnapshot;
 }
 
+export interface StaticDirectoryFacets {
+  cubismMinorCounts: readonly CubismMinorCountEntry[];
+  availableCubismVersions: readonly string[];
+}
+
 interface CachedListingProjectionEntry {
   snapshot: DirectorySnapshot;
   claims: Record<string, OwnershipClaim>;
@@ -209,6 +214,7 @@ interface CachedListingProjectionEntry {
   authorProfilesFingerprint: string | null;
   visibilityEpoch: number;
   listings: DirectoryListingEntry[];
+  staticFacets: StaticDirectoryFacets;
 }
 
 interface CachedLiveOwnershipEntry {
@@ -761,10 +767,14 @@ function setListingProjectionCacheEntry(
   liveListingCache.set(cacheKey, entry);
 }
 
-/** Projects public listing cards using live ownership visibility state, media, and author profiles. */
-export async function getLiveDirectoryListingPlugins(
+interface LiveDirectoryListingProjection {
+  listings: DirectoryListingEntry[];
+  staticFacets: StaticDirectoryFacets;
+}
+
+async function getLiveDirectoryListingProjection(
   storage?: DirectoryStorageOptions,
-): Promise<DirectoryListingEntry[]> {
+): Promise<LiveDirectoryListingProjection> {
   const { dir, trustedKeysFile, ownershipFile } = resolveStoragePaths(storage);
   const env = storage?.env ?? process.env;
   const connectionKey = isNeonStoreConfigured(env) ? resolveNeonConnectionString(env) : "";
@@ -792,12 +802,20 @@ export async function getLiveDirectoryListingPlugins(
       visibilityEpoch,
     )
   ) {
-    return cached.listings;
+    return {
+      listings: cached.listings,
+      staticFacets: cached.staticFacets,
+    };
   }
 
   const listings = snapshot.plugins
     .filter((plugin) => claims[plugin.id]?.hidden !== true)
     .map((plugin) => mapDirectoryListingEntry(plugin, claims, mediaMap, authorProfilesMap));
+
+  const staticFacets: StaticDirectoryFacets = {
+    cubismMinorCounts: collectCubismMinorCounts(listings),
+    availableCubismVersions: collectAvailableCubismVersions(listings),
+  };
 
   if (localVisibilityOverrideEpoch === visibilityEpoch) {
     setListingProjectionCacheEntry(cacheKey, {
@@ -810,14 +828,26 @@ export async function getLiveDirectoryListingPlugins(
       authorProfilesFingerprint: null,
       visibilityEpoch,
       listings,
+      staticFacets,
     });
   }
 
+  return { listings, staticFacets };
+}
+
+/** Projects public listing cards using live ownership visibility state, media, and author profiles. */
+export async function getLiveDirectoryListingPlugins(
+  storage?: DirectoryStorageOptions,
+): Promise<DirectoryListingEntry[]> {
+  const { listings } = await getLiveDirectoryListingProjection(storage);
   return listings;
 }
 
 const RE_DIRECTORY_HOST_VERSION = /^[0-9]+\.[0-9]+\.[0-9]+$/;
 const RE_DIRECTORY_CUBISM_MINOR = /^[0-9]+\.[0-9]+$/;
+const SYSTEM_PERMISSION_NAMESPACE_INDEX = new Map<SystemPermissionNamespace, number>(
+  SYSTEM_PERMISSION_NAMESPACES.map((namespace, index) => [namespace, index]),
+);
 
 export interface PermissionAccessFacetCounts {
   all: number;
@@ -963,54 +993,81 @@ export function buildDirectoryPagePayload(
   allPlugins: readonly DirectoryListingEntry[],
   metricsMap: Readonly<Record<string, Readonly<PluginMetricCounts>>> = {},
   queryInput: DirectoryPageQueryInput = {},
-  options: { likedIds?: ReadonlySet<string> | readonly string[] | null; pageSize?: number } = {},
+  options: {
+    likedIds?: ReadonlySet<string> | readonly string[] | null;
+    pageSize?: number;
+    staticFacets?: StaticDirectoryFacets | null;
+  } = {},
 ): DirectoryPagePayload {
   const query = normalizeDirectoryPageQuery(queryInput);
   const pageSize = options.pageSize ?? DIRECTORY_PAGE_SIZE;
 
-  const categoryBasePlugins = filterPlugins(
-    allPlugins,
-    query.q,
-    query.tags,
-    null,
-    query.locale,
-    query.author,
-    query.license,
-    query.trust,
-    query.runtime,
-    {
-      cubismVersion: query.cubismVersion,
-      selectedCubism: query.cubism,
-      turboismApi: query.turboismApi,
-      likedOnly: query.likedOnly,
-      likedIds: options.likedIds ?? null,
-      permissionAccess: query.access,
-      permissionNamespaces: query.perms,
-    },
-  );
+  const hasSearchQuery = query.q.normalize("NFKC").trim().length > 0;
+  const hasPermissionFilter = query.access !== null || query.perms.length > 0;
+  const hasNonCategoryNonPermissionFilter =
+    hasSearchQuery ||
+    query.tags.length > 0 ||
+    query.author !== null ||
+    query.license !== null ||
+    query.trust !== null ||
+    query.runtime !== null ||
+    query.cubismVersion !== null ||
+    query.cubism !== null ||
+    query.turboismApi !== null ||
+    query.likedOnly;
+
+  const categoryBasePlugins =
+    !hasNonCategoryNonPermissionFilter && !hasPermissionFilter
+      ? allPlugins
+      : filterPlugins(
+          allPlugins,
+          query.q,
+          query.tags,
+          null,
+          query.locale,
+          query.author,
+          query.license,
+          query.trust,
+          query.runtime,
+          {
+            cubismVersion: query.cubismVersion,
+            selectedCubism: query.cubism,
+            turboismApi: query.turboismApi,
+            likedOnly: query.likedOnly,
+            likedIds: options.likedIds ?? null,
+            permissionAccess: query.access,
+            permissionNamespaces: query.perms,
+          },
+        );
 
   const filteredPlugins = query.category
     ? categoryBasePlugins.filter((plugin) => plugin.category === query.category)
     : categoryBasePlugins;
 
-  const permissionAccessBasePlugins = filterPlugins(
-    allPlugins,
-    query.q,
-    query.tags,
-    query.category,
-    query.locale,
-    query.author,
-    query.license,
-    query.trust,
-    query.runtime,
-    {
-      cubismVersion: query.cubismVersion,
-      selectedCubism: query.cubism,
-      turboismApi: query.turboismApi,
-      likedOnly: query.likedOnly,
-      likedIds: options.likedIds ?? null,
-    },
-  );
+  const permissionAccessBasePlugins = !hasPermissionFilter
+    ? filteredPlugins
+    : !hasNonCategoryNonPermissionFilter
+      ? query.category
+        ? allPlugins.filter((plugin) => plugin.category === query.category)
+        : allPlugins
+      : filterPlugins(
+          allPlugins,
+          query.q,
+          query.tags,
+          query.category,
+          query.locale,
+          query.author,
+          query.license,
+          query.trust,
+          query.runtime,
+          {
+            cubismVersion: query.cubismVersion,
+            selectedCubism: query.cubism,
+            turboismApi: query.turboismApi,
+            likedOnly: query.likedOnly,
+            likedIds: options.likedIds ?? null,
+          },
+        );
 
   let editorOnlyCount = 0;
   let systemAccessCount = 0;
@@ -1033,16 +1090,27 @@ export function buildDirectoryPagePayload(
       : query.access === "editor-only"
         ? []
         : permissionAccessBasePlugins;
-  const permissionNamespaceCounts: PermissionNamespaceFacetCountEntry[] =
-    SYSTEM_PERMISSION_NAMESPACES.map((namespace) => {
-      let count = 0;
-      for (const plugin of permissionNamespaceBasePool) {
-        if (plugin.permissionSummary?.systemNamespaces?.includes(namespace)) {
-          count += 1;
+  const namespaceCounts = new Array<number>(SYSTEM_PERMISSION_NAMESPACES.length).fill(0);
+  if (permissionNamespaceBasePool.length > 0) {
+    const seenPerPlugin = new Array<number>(SYSTEM_PERMISSION_NAMESPACES.length).fill(-1);
+    for (let pluginIndex = 0; pluginIndex < permissionNamespaceBasePool.length; pluginIndex += 1) {
+      const pluginNamespaces =
+        permissionNamespaceBasePool[pluginIndex]?.permissionSummary?.systemNamespaces;
+      if (!pluginNamespaces || pluginNamespaces.length === 0) continue;
+      for (let i = 0; i < pluginNamespaces.length; i += 1) {
+        const nsIndex = SYSTEM_PERMISSION_NAMESPACE_INDEX.get(pluginNamespaces[i]);
+        if (nsIndex !== undefined && seenPerPlugin[nsIndex] !== pluginIndex) {
+          seenPerPlugin[nsIndex] = pluginIndex;
+          namespaceCounts[nsIndex] += 1;
         }
       }
-      return { namespace, count };
-    });
+    }
+  }
+  const permissionNamespaceCounts: PermissionNamespaceFacetCountEntry[] =
+    SYSTEM_PERMISSION_NAMESPACES.map((namespace, index) => ({
+      namespace,
+      count: namespaceCounts[index],
+    }));
 
   const sortedPlugins = sortPlugins(filteredPlugins, query.sort, {
     metricsById: metricsMap,
@@ -1060,7 +1128,21 @@ export function buildDirectoryPagePayload(
 
   let resolvedAuthorPublisherSlug: string | null = null;
   if (query.author) {
-    const authorMatches = filterPlugins(allPlugins, "", null, null, query.locale, query.author);
+    const isAuthorOnlyFilter =
+      !hasSearchQuery &&
+      query.category === null &&
+      query.tags.length === 0 &&
+      query.license === null &&
+      query.trust === null &&
+      query.runtime === null &&
+      !hasPermissionFilter &&
+      query.cubismVersion === null &&
+      query.cubism === null &&
+      query.turboismApi === null &&
+      !query.likedOnly;
+    const authorMatches = isAuthorOnlyFilter
+      ? filteredPlugins
+      : filterPlugins(allPlugins, "", null, null, query.locale, query.author);
     const slugs = new Set<string>();
     for (const plugin of authorMatches) {
       const slug =
@@ -1071,6 +1153,13 @@ export function buildDirectoryPagePayload(
     resolvedAuthorPublisherSlug = slugs.size === 1 ? ([...slugs][0] ?? null) : null;
   }
 
+  const cubismMinorCounts = options.staticFacets
+    ? options.staticFacets.cubismMinorCounts.map((entry) => ({ ...entry }))
+    : collectCubismMinorCounts(allPlugins);
+  const availableCubismVersions = options.staticFacets
+    ? [...options.staticFacets.availableCubismVersions]
+    : collectAvailableCubismVersions(allPlugins);
+
   return {
     items,
     metrics,
@@ -1079,8 +1168,8 @@ export function buildDirectoryPagePayload(
       allCategoriesCount: categoryBasePlugins.length,
       categoryCounts: collectCategoryCounts(categoryBasePlugins),
       tagCounts: collectFacetTagCounts(allPlugins, filteredPlugins, query.tags),
-      cubismMinorCounts: collectCubismMinorCounts(allPlugins),
-      availableCubismVersions: collectAvailableCubismVersions(allPlugins),
+      cubismMinorCounts,
+      availableCubismVersions,
       permissionAccessCounts,
       permissionNamespaceCounts,
       resolvedAuthorPublisherSlug,
@@ -1101,14 +1190,15 @@ export async function getLiveDirectoryPage(
 ): Promise<DirectoryPagePayload> {
   const env = storage?.env ?? process.env;
   const sqlImpl = storage?.sqlImpl;
-  const [allPlugins, metricsMap] = await Promise.all([
-    getLiveDirectoryListingPlugins(storage),
+  const [{ listings: allPlugins, staticFacets }, metricsMap] = await Promise.all([
+    getLiveDirectoryListingProjection(storage),
     loadPluginMetricsMap({ env, sqlImpl, readonly: true }).catch(
       (): Readonly<Record<string, Readonly<PluginMetricCounts>>> => ({}),
     ),
   ]);
   return buildDirectoryPagePayload(allPlugins, metricsMap, queryInput, {
     likedIds: storage?.likedIds ?? null,
+    staticFacets,
   });
 }
 

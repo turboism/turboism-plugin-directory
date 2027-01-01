@@ -112,7 +112,6 @@ export function PublisherAuthBar() {
               ref={profileButtonRef}
               type="button"
               aria-haspopup="dialog"
-              aria-label={profileCopy.editProfileAria}
               title={profileCopy.editProfileAria}
               onClick={() => openAuthorProfileModal(profileButtonRef.current)}
               className="tb-focus-ring inline-flex min-h-[42px] items-center gap-2 rounded-[5px] border border-[var(--tb-border)] bg-white px-3 text-xs font-medium text-[var(--tb-ink)] transition-colors hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)] cursor-pointer"
@@ -120,19 +119,23 @@ export function PublisherAuthBar() {
               {isSafeAvatarUrl(session.user.avatarUrl) ? (
                 <Image
                   src={session.user.avatarUrl}
-                  alt={session.user.login}
+                  alt=""
                   width={20}
                   height={20}
                   unoptimized
                   className="h-5 w-5 rounded-full border border-[var(--tb-border)] object-cover"
                 />
               ) : (
-                <User size={14} className="text-[var(--tb-violet)]" />
+                <User size={14} aria-hidden="true" className="text-[var(--tb-violet)]" />
               )}
               <span className={effectiveAuthorProfile?.nickname ? "" : "font-mono"}>
                 {effectiveAuthorProfile?.nickname || `@${session.user.login}`}
               </span>
               <Pencil size={12} aria-hidden="true" className="text-[var(--tb-muted)]" />
+              <span className="sr-only">
+                {" — "}
+                {profileCopy.editProfileAria}
+              </span>
             </button>
 
             <Link

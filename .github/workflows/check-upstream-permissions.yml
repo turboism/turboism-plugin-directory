@@ -114,7 +114,11 @@ jobs:
           APP_CONFIGURED: ${{ steps.app_creds.outputs.configured }}
           MISSING_ID: ${{ steps.app_creds.outputs.missing_id }}
           MISSING_KEY: ${{ steps.app_creds.outputs.missing_key }}
+          DRIFT_ISSUE_FALLBACK: ${{ vars.PERMISSION_SYNC_DRIFT_ISSUE_FALLBACK }}
+          DRIFT_ISSUE_TOKEN: ${{ secrets.PERMISSION_SYNC_DRIFT_ISSUE_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_SERVER_URL: ${{ github.server_url }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
           SYNC_BRANCH: automation/sync-upstream-permissions
           UPSTREAM_REF: ${{ github.event.client_payload.upstream_ref || inputs.upstream_ref || 'main' }}
           UPSTREAM_SHA: ${{ github.event.client_payload.upstream_sha || '' }}
@@ -122,6 +126,65 @@ jobs:
           set -euo pipefail
           SUMMARY_JSON="$RUNNER_TEMP/permission-drift.json"
           SUMMARY_MD="$RUNNER_TEMP/permission-drift.md"
+          RUN_URL="${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID:-}"
+
+          maybe_report_drift_issue() {
+            local failure_reason="$1"
+            local fallback_flag="${DRIFT_ISSUE_FALLBACK:-}"
+            fallback_flag="${fallback_flag,,}"
+            if [ "$fallback_flag" != "true" ] || [ -z "${DRIFT_ISSUE_TOKEN:-}" ]; then
+              return 0
+            fi
+
+            local issue_title="chore(permissions): upstream Turboism SDK permission drift"
+            local issue_body_file="$RUNNER_TEMP/permission-drift-issue.md"
+            {
+              echo "<!-- upstream-permission-drift-tracker -->"
+              cat "$SUMMARY_MD"
+              echo ""
+              echo "---"
+              echo "### Automated Draft PR Fallback"
+              echo "- Upstream ref: \`${UPSTREAM_REF}\`${UPSTREAM_SHA:+ (\`${UPSTREAM_SHA}\`)}"
+              if [ -n "${GITHUB_RUN_ID:-}" ]; then
+                echo "- Workflow run: ${RUN_URL}"
+              fi
+              echo "- Reason: ${failure_reason}"
+              echo "- Remediation: Configure repository variable \`PERMISSION_SYNC_APP_ID\` and secret \`PERMISSION_SYNC_APP_PRIVATE_KEY\` for the dedicated GitHub App installed on \`${GITHUB_REPOSITORY}\` with **Contents: Read and write** and **Pull requests: Read and write**."
+            } > "$issue_body_file"
+
+            local existing_issue=""
+            local list_err_file="$RUNNER_TEMP/permission-drift-issue-list.err"
+            if existing_issue="$(GH_TOKEN="$DRIFT_ISSUE_TOKEN" gh issue list \
+              --repo "$GITHUB_REPOSITORY" \
+              --state open \
+              --search "\"${issue_title}\" in:title" \
+              --json number,title \
+              --jq "map(select(.title == \"${issue_title}\")) | .[0].number // \"\"" 2>"$list_err_file")"; then
+              if [[ "$existing_issue" =~ ^[0-9]+$ ]]; then
+                if GH_TOKEN="$DRIFT_ISSUE_TOKEN" gh issue edit "$existing_issue" \
+                  --repo "$GITHUB_REPOSITORY" \
+                  --body-file "$issue_body_file" >/dev/null 2>&1; then
+                  echo "::notice::Updated existing permission drift tracking issue #${existing_issue}."
+                else
+                  echo "::warning::Failed to update permission drift tracking issue #${existing_issue}."
+                fi
+              else
+                local issue_url=""
+                if issue_url="$(GH_TOKEN="$DRIFT_ISSUE_TOKEN" gh issue create \
+                  --repo "$GITHUB_REPOSITORY" \
+                  --title "$issue_title" \
+                  --body-file "$issue_body_file" 2>&1)"; then
+                  echo "::notice::Created permission drift tracking issue: ${issue_url}"
+                else
+                  echo "::warning::Failed to create permission drift tracking issue: ${issue_url}"
+                fi
+              fi
+            else
+              local list_err=""
+              list_err="$(cat "$list_err_file" 2>/dev/null || true)"
+              echo "::warning::Unable to query existing permission drift tracking issues: ${list_err}"
+            fi
+          }
 
           # Update lib/permissions/permission-ids.txt and generate PR summary markdown.
           # Non-zero exit is expected while taxonomy.mjs and titles.mjs await human review.
@@ -161,10 +224,15 @@ jobs:
               {
                 echo "### Draft PR Sync Aborted (Missing GitHub App Credentials)"
                 echo "- Aborted before pushing \`${SYNC_BRANCH}\` to prevent leaving an orphaned branch."
+                echo "- Upstream ref: \`${UPSTREAM_REF}\`${UPSTREAM_SHA:+ (\`${UPSTREAM_SHA}\`)}"
+                if [ -n "${GITHUB_RUN_ID:-}" ]; then
+                  echo "- Workflow run: ${RUN_URL}"
+                fi
                 echo "- Missing: ${missing_desc}."
                 echo "- Remediation: Configure repository variable \`PERMISSION_SYNC_APP_ID\` and secret \`PERMISSION_SYNC_APP_PRIVATE_KEY\` for the dedicated GitHub App installed on \`${GITHUB_REPOSITORY}\` with **Contents: Read and write** and **Pull requests: Read and write**."
               } >> "$GITHUB_STEP_SUMMARY"
             fi
+            maybe_report_drift_issue "Missing ${missing_desc}."
             exit 1
           fi
 
@@ -179,6 +247,10 @@ jobs:
               {
                 echo "### Draft PR Sync Aborted (Pull Requests API Pre-flight Failed)"
                 echo "- Aborted before pushing \`${SYNC_BRANCH}\` to prevent leaving an orphaned branch."
+                echo "- Upstream ref: \`${UPSTREAM_REF}\`${UPSTREAM_SHA:+ (\`${UPSTREAM_SHA}\`)}"
+                if [ -n "${GITHUB_RUN_ID:-}" ]; then
+                  echo "- Workflow run: ${RUN_URL}"
+                fi
                 echo "- Remediation: Verify the GitHub App installation on \`${GITHUB_REPOSITORY}\` has **Contents: Read and write** and **Pull requests: Read and write**."
                 echo ""
                 echo '```text'
@@ -186,6 +258,7 @@ jobs:
                 echo '```'
               } >> "$GITHUB_STEP_SUMMARY"
             fi
+            maybe_report_drift_issue "GitHub App installation token failed Pull Requests API pre-flight."
             exit 1
           fi
 

@@ -949,7 +949,6 @@ export function hasSubmitOverridesDraftContent(
     (typeof draft.slugOverride === "string" && draft.slugOverride.trim().length > 0) ||
     (typeof draft.categoryOverride === "string" && draft.categoryOverride.trim().length > 0) ||
     (typeof draft.tagsInput === "string" && draft.tagsInput.trim().length > 0) ||
-    (typeof draft.authorOverride === "string" && draft.authorOverride.trim().length > 0) ||
     (typeof draft.homepageUrl === "string" && draft.homepageUrl.trim().length > 0) ||
     (typeof draft.supportUrl === "string" && draft.supportUrl.trim().length > 0) ||
     (typeof summaries?.en === "string" && summaries.en.trim().length > 0) ||
@@ -990,7 +989,7 @@ export function loadSubmitOverridesDraft(options?: {
       slugOverride: asTrimmedDraftString(parsed.slugOverride, 64),
       categoryOverride: asTrimmedDraftString(parsed.categoryOverride, 64),
       tagsInput: asTrimmedDraftString(parsed.tagsInput, 512),
-      authorOverride: asTrimmedDraftString(parsed.authorOverride, 120),
+      authorOverride: "",
       homepageUrl: asTrimmedDraftString(parsed.homepageUrl, 512),
       supportUrl: asTrimmedDraftString(parsed.supportUrl, 512),
       summaryOverrides: {
@@ -1030,7 +1029,7 @@ export function saveSubmitOverridesDraft(
       slugOverride: asTrimmedDraftString(draft.slugOverride, 64),
       categoryOverride: asTrimmedDraftString(draft.categoryOverride, 64),
       tagsInput: asTrimmedDraftString(draft.tagsInput, 512),
-      authorOverride: asTrimmedDraftString(draft.authorOverride, 120),
+      authorOverride: "",
       homepageUrl: asTrimmedDraftString(draft.homepageUrl, 512),
       supportUrl: asTrimmedDraftString(draft.supportUrl, 512),
       summaryOverrides: {

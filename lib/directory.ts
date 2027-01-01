@@ -11,6 +11,12 @@ import {
   loadBundledOwnershipClaims,
 } from "./catalog-v2/storage-files.mjs";
 import {
+  SYSTEM_PERMISSION_NAMESPACES,
+  buildCompactPermissionSummary,
+  type DirectoryPermissionSummary,
+  type SystemPermissionNamespace,
+} from "./permissions/taxonomy.mjs";
+import {
   CATALOG_LOCALES,
   DIRECTORY_PAGE_SIZE,
   DIRECTORY_SORT_OPTIONS,
@@ -32,6 +38,8 @@ import {
   normalizeCatalogLocale,
   normalizeDirectoryPage,
   normalizeDirectorySort,
+  normalizePermissionAccessParam,
+  normalizePermissionNamespaceParams,
   normalizeTurboismApiParam,
   paginateDirectoryItems,
   parseDirectoryReturnContext,
@@ -51,6 +59,7 @@ import {
   type FilterPluginsOptions,
   type LocalizedPluginText,
   type PaginationItem,
+  type PermissionAccessFilter,
   type PluginChannel,
   type PluginDependencyEntry,
   type PluginEntry,
@@ -509,8 +518,19 @@ export type DirectoryListingEntry = Pick<
   verifiedOwnerLogin?: string;
   authorAliases?: string[];
   compatibility?: PluginHostCompatibility[];
+  permissionSummary?: DirectoryPermissionSummary;
   cover?: PluginMediaItem | null;
 };
+
+function resolveRecommendedReleasePermissions(
+  plugin: Pick<PluginEntry, "releases" | "permissions">,
+): readonly PluginPermissionEntry[] {
+  const activeReleases = Array.isArray(plugin.releases)
+    ? plugin.releases.filter((release) => release.status === "active")
+    : [];
+  const recommended = selectRecommendedRelease(activeReleases);
+  return recommended?.permissions ?? plugin.permissions ?? [];
+}
 
 function collectListingCompatibility(plugin: PluginEntry): PluginHostCompatibility[] {
   const seen = new Set<string>();
@@ -552,12 +572,6 @@ function mapDirectoryListingEntry(
 ): DirectoryListingEntry {
   const ownerLogin = claims[plugin.id]?.ownerLogin?.trim() || null;
   const publisherSlug = resolvePluginPublisherSlug(plugin, ownerLogin);
-  const resolvedAuthor = resolveCardAuthor(plugin, ownerLogin, authorProfilesMap);
-  const manifestAuthor = typeof plugin.author === "string" ? plugin.author.trim() : "";
-  const authorAliases =
-    manifestAuthor && manifestAuthor.toLowerCase() !== resolvedAuthor.trim().toLowerCase()
-      ? [manifestAuthor]
-      : undefined;
   const media = mediaMap?.[plugin.id] ?? plugin.media;
   const cover = media?.cover ?? media?.screenshots?.[0] ?? null;
   return {
@@ -583,6 +597,7 @@ function mapDirectoryListingEntry(
     requiresCubism: plugin.requiresCubism,
     cubismVersions: plugin.cubismVersions,
     compatibility: collectListingCompatibility(plugin),
+    permissionSummary: buildCompactPermissionSummary(resolveRecommendedReleasePermissions(plugin)),
     recommendedVersion: plugin.recommendedVersion,
     recommendedChannel: plugin.recommendedChannel,
     recommendedDownloadUrl: plugin.recommendedDownloadUrl,
@@ -797,12 +812,25 @@ export async function getLiveDirectoryListingPlugins(
 const RE_DIRECTORY_HOST_VERSION = /^[0-9]+\.[0-9]+\.[0-9]+$/;
 const RE_DIRECTORY_CUBISM_MINOR = /^[0-9]+\.[0-9]+$/;
 
+export interface PermissionAccessFacetCounts {
+  all: number;
+  editorOnly: number;
+  system: number;
+}
+
+export interface PermissionNamespaceFacetCountEntry {
+  namespace: SystemPermissionNamespace;
+  count: number;
+}
+
 export interface DirectoryPageFacets {
   allCategoriesCount: number;
   categoryCounts: CategoryCountEntry[];
   tagCounts: TagCountEntry[];
   cubismMinorCounts: CubismMinorCountEntry[];
   availableCubismVersions: string[];
+  permissionAccessCounts: PermissionAccessFacetCounts;
+  permissionNamespaceCounts: PermissionNamespaceFacetCountEntry[];
   resolvedAuthorPublisherSlug: string | null;
   totalCatalogCount: number;
 }
@@ -822,6 +850,8 @@ export interface DirectoryPageQueryInput {
   license?: string | null;
   trust?: string | null;
   runtime?: string | null;
+  access?: string | null;
+  perm?: string | readonly string[] | null;
   cubism?: string | null;
   cubismVersion?: string | null;
   turboismApi?: string | null;
@@ -839,6 +869,8 @@ export interface NormalizedDirectoryPageQuery {
   license: string | null;
   trust: PluginTrust | null;
   runtime: PluginRuntime | null;
+  access: PermissionAccessFilter | null;
+  perms: SystemPermissionNamespace[];
   cubism: string | null;
   cubismVersion: string | null;
   turboismApi: string | null;
@@ -883,6 +915,8 @@ export function normalizeDirectoryPageQuery(
   const rawRuntime = normalizeOptionalString(input.runtime);
   const runtime: PluginRuntime | null =
     rawRuntime === "java" || rawRuntime === "python" ? rawRuntime : null;
+  const access = normalizePermissionAccessParam(input.access ?? null);
+  const perms = normalizePermissionNamespaceParams(input.perm ?? null);
   const rawCubism = normalizeOptionalString(input.cubism);
   const cubism = rawCubism && RE_DIRECTORY_CUBISM_MINOR.test(rawCubism) ? rawCubism : null;
   const rawCubismVersion = normalizeOptionalString(input.cubismVersion);
@@ -902,6 +936,8 @@ export function normalizeDirectoryPageQuery(
     license,
     trust,
     runtime,
+    access,
+    perms,
     cubism,
     cubismVersion,
     turboismApi,
@@ -941,12 +977,65 @@ export function buildDirectoryPagePayload(
       turboismApi: query.turboismApi,
       likedOnly: query.likedOnly,
       likedIds: options.likedIds ?? null,
+      permissionAccess: query.access,
+      permissionNamespaces: query.perms,
     },
   );
 
   const filteredPlugins = query.category
     ? categoryBasePlugins.filter((plugin) => plugin.category === query.category)
     : categoryBasePlugins;
+
+  const permissionAccessBasePlugins = filterPlugins(
+    allPlugins,
+    query.q,
+    query.tags,
+    query.category,
+    query.locale,
+    query.author,
+    query.license,
+    query.trust,
+    query.runtime,
+    {
+      cubismVersion: query.cubismVersion,
+      selectedCubism: query.cubism,
+      turboismApi: query.turboismApi,
+      likedOnly: query.likedOnly,
+      likedIds: options.likedIds ?? null,
+    },
+  );
+
+  let editorOnlyCount = 0;
+  let systemAccessCount = 0;
+  for (const plugin of permissionAccessBasePlugins) {
+    if (plugin.permissionSummary?.hasSystemAccess) {
+      systemAccessCount += 1;
+    } else {
+      editorOnlyCount += 1;
+    }
+  }
+  const permissionAccessCounts: PermissionAccessFacetCounts = {
+    all: permissionAccessBasePlugins.length,
+    editorOnly: editorOnlyCount,
+    system: systemAccessCount,
+  };
+
+  const permissionNamespaceBasePool =
+    query.perms.length > 0
+      ? filteredPlugins
+      : query.access === "editor-only"
+        ? []
+        : permissionAccessBasePlugins;
+  const permissionNamespaceCounts: PermissionNamespaceFacetCountEntry[] =
+    SYSTEM_PERMISSION_NAMESPACES.map((namespace) => {
+      let count = 0;
+      for (const plugin of permissionNamespaceBasePool) {
+        if (plugin.permissionSummary?.systemNamespaces?.includes(namespace)) {
+          count += 1;
+        }
+      }
+      return { namespace, count };
+    });
 
   const sortedPlugins = sortPlugins(filteredPlugins, query.sort, {
     metricsById: metricsMap,
@@ -985,6 +1074,8 @@ export function buildDirectoryPagePayload(
       tagCounts: collectFacetTagCounts(allPlugins, filteredPlugins, query.tags),
       cubismMinorCounts: collectCubismMinorCounts(allPlugins),
       availableCubismVersions: collectAvailableCubismVersions(allPlugins),
+      permissionAccessCounts,
+      permissionNamespaceCounts,
       resolvedAuthorPublisherSlug,
       totalCatalogCount: allPlugins.length,
     },
@@ -1030,6 +1121,8 @@ export async function handleGetDirectoryPage(
     license: searchParams.get("license"),
     trust: searchParams.get("trust"),
     runtime: searchParams.get("runtime"),
+    access: searchParams.get("access"),
+    perm: searchParams.getAll("perm"),
     cubism: searchParams.get("cubism"),
     cubismVersion: searchParams.get("cubismVersion"),
     turboismApi: searchParams.get("turboismApi"),
@@ -1065,6 +1158,7 @@ export async function handleGetDirectoryPage(
 }
 
 export { OFFICIAL_PUBLISHER_SLUG, buildPublisherProfilePath, resolvePluginPublisherSlug };
+export type { DirectoryPermissionSummary, SystemPermissionNamespace };
 
 const OFFICIAL_PUBLISHER_DISPLAY_NAME = "Turboism";
 const OFFICIAL_PUBLISHER_GITHUB_URL = "https://github.com/turboism";

@@ -938,7 +938,7 @@ export function PluginReviewsSection({
                     id="review-plugin-version"
                     value={formPluginVersion}
                     onChange={(e) => setFormPluginVersion(e.target.value)}
-                    className="tb-focus-ring w-full appearance-none rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] px-3.5 py-2 pr-9 font-mono text-xs text-[var(--tb-ink)]"
+                    className="tb-focus-ring tb-form-control w-full appearance-none rounded-xl border bg-[var(--tb-paper)] px-3.5 py-2 pr-9 font-mono text-xs text-[var(--tb-ink)] transition-colors"
                   >
                     {pluginVersionOptions.map((ver) => (
                       <option key={ver} value={ver}>
@@ -966,7 +966,7 @@ export function PluginReviewsSection({
                     id="review-cubism-version"
                     value={formCubismVersion}
                     onChange={(e) => setFormCubismVersion(e.target.value)}
-                    className="tb-focus-ring w-full appearance-none rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] px-3.5 py-2 pr-9 font-mono text-xs text-[var(--tb-ink)]"
+                    className="tb-focus-ring tb-form-control w-full appearance-none rounded-xl border bg-[var(--tb-paper)] px-3.5 py-2 pr-9 font-mono text-xs text-[var(--tb-ink)] transition-colors"
                   >
                     <option value="">{reviewsCopy.cubismVersionOptionalNone}</option>
                     {cubismVersionOptions.map((cv) => (
@@ -1116,7 +1116,7 @@ export function PluginReviewsSection({
               setSort(e.target.value as ReviewSortOption);
               setPage(1);
             }}
-            className="tb-focus-ring appearance-none rounded-full border border-[var(--tb-border)] bg-white pl-3.5 pr-8 py-1.5 text-xs font-medium text-[var(--tb-ink)] cursor-pointer"
+            className="tb-focus-ring tb-form-control appearance-none rounded-full border bg-white pl-3.5 pr-8 py-1.5 text-xs font-medium text-[var(--tb-ink)] transition-colors cursor-pointer"
           >
             <option value="newest">{reviewsCopy.sortNewest}</option>
             <option value="rating-desc">{reviewsCopy.sortHighest}</option>
@@ -1142,7 +1142,7 @@ export function PluginReviewsSection({
               setRatingFilter(e.target.value ? Number(e.target.value) : null);
               setPage(1);
             }}
-            className="tb-focus-ring appearance-none rounded-full border border-[var(--tb-border)] bg-white pl-3.5 pr-8 py-1.5 text-xs font-medium text-[var(--tb-ink)] cursor-pointer"
+            className="tb-focus-ring tb-form-control appearance-none rounded-full border bg-white pl-3.5 pr-8 py-1.5 text-xs font-medium text-[var(--tb-ink)] transition-colors cursor-pointer"
           >
             <option value="">{reviewsCopy.allRatings}</option>
             {STAR_LEVELS.map((star) => (
@@ -1171,7 +1171,7 @@ export function PluginReviewsSection({
               setPluginVersionFilter(e.target.value);
               setPage(1);
             }}
-            className="tb-focus-ring appearance-none rounded-full border border-[var(--tb-border)] bg-white pl-3.5 pr-8 py-1.5 font-mono text-xs font-medium text-[var(--tb-ink)] cursor-pointer"
+            className="tb-focus-ring tb-form-control appearance-none rounded-full border bg-white pl-3.5 pr-8 py-1.5 font-mono text-xs font-medium text-[var(--tb-ink)] transition-colors cursor-pointer"
           >
             <option value="">{reviewsCopy.allPluginVersions}</option>
             {pluginVersionOptions.map((ver) => (
@@ -1201,7 +1201,7 @@ export function PluginReviewsSection({
                 setCubismVersionFilter(e.target.value);
                 setPage(1);
               }}
-              className="tb-focus-ring appearance-none rounded-full border border-[var(--tb-border)] bg-white pl-3.5 pr-8 py-1.5 font-mono text-xs font-medium text-[var(--tb-ink)] cursor-pointer"
+              className="tb-focus-ring tb-form-control appearance-none rounded-full border bg-white pl-3.5 pr-8 py-1.5 font-mono text-xs font-medium text-[var(--tb-ink)] transition-colors cursor-pointer"
             >
               <option value="">{reviewsCopy.allCubismVersions}</option>
               {cubismVersionOptions.map((cv) => (
@@ -1498,7 +1498,7 @@ export function PluginReviewsSection({
                         value={replyDraft}
                         onChange={(e) => setReplyDraft(e.target.value)}
                         placeholder={reviewsCopy.replyPlaceholder}
-                        className="tb-focus-ring w-full rounded-xl border border-[var(--tb-border)] bg-white px-3 py-2 text-sm text-[var(--tb-ink)] placeholder:text-[var(--tb-muted)]"
+                        className="tb-focus-ring tb-form-control w-full rounded-xl border bg-white px-3 py-2 text-sm text-[var(--tb-ink)] placeholder:text-[var(--tb-muted)] transition-colors"
                       />
                       <div className="flex flex-wrap items-center gap-2">
                         <button

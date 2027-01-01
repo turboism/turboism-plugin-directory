@@ -6,6 +6,7 @@ import {
   formatBytecodeAuditMarkdown,
   scanClassBytes,
   scanJarBytecode,
+  scanJarBytecodeAsync,
 } from "../../lib/submissions/bytecode-scan.mjs";
 import { evaluateAutoMergeEligibility } from "../../lib/submissions/github-client.mjs";
 import {
@@ -1264,4 +1265,387 @@ test("bytecode scanner detects URL.getContent, HttpServer, JNDI, ImageIO URL/Fil
   assert.deepEqual(benignReport.findings, []);
   assert.deepEqual(benignReport.undeclaredCapabilities, []);
   assert.equal(evaluateAutoMergeEligibility({ bytecodeAudit: benignReport }).eligible, true);
+});
+
+test("bytecode scanner detects FileHandler, FileImageInput/OutputStream, FileSystems, InetAddress, JEditorPane, XML/XSLT, and JShell across sync and async scans without false positives on benign calls", async () => {
+  // 1. File-write APIs: FileHandler, FileImageOutputStream, StreamResult(File/String)
+  const fileWriteCases = [
+    {
+      label: "FileHandler(String)",
+      ref: {
+        owner: "java/util/logging/FileHandler",
+        name: "<init>",
+        descriptor: "(Ljava/lang/String;)V",
+      },
+    },
+    {
+      label: "FileImageOutputStream(File)",
+      ref: {
+        owner: "javax/imageio/stream/FileImageOutputStream",
+        name: "<init>",
+        descriptor: "(Ljava/io/File;)V",
+      },
+    },
+    {
+      label: "StreamResult(File)",
+      ref: {
+        owner: "javax/xml/transform/stream/StreamResult",
+        name: "<init>",
+        descriptor: "(Ljava/io/File;)V",
+      },
+    },
+    {
+      label: "StreamResult(String)",
+      ref: {
+        owner: "javax/xml/transform/stream/StreamResult",
+        name: "<init>",
+        descriptor: "(Ljava/lang/String;)V",
+      },
+    },
+    {
+      label: "StreamResult.setSystemId(File)",
+      ref: {
+        owner: "javax/xml/transform/stream/StreamResult",
+        name: "setSystemId",
+        descriptor: "(Ljava/io/File;)V",
+      },
+    },
+  ];
+  for (const tc of fileWriteCases) {
+    const cls = buildSyntheticClassBytes({ methodRefs: [tc.ref] });
+    const jar = makeZip([{ name: "com/acme/meshhelper/FileWriteApiPlugin.class", data: cls }]);
+    const syncUndeclared = scanJarBytecode(jar, []);
+    const asyncUndeclared = await scanJarBytecodeAsync(jar, []);
+    assert.deepEqual(asyncUndeclared, syncUndeclared, tc.label);
+    assert.deepEqual(syncUndeclared.undeclaredCapabilities, ["filesystem_io"], tc.label);
+    assert.notEqual(syncUndeclared.riskLevel, "low", tc.label);
+    assert.equal(syncUndeclared.findings.length, 1, tc.label);
+    assert.equal(
+      evaluateAutoMergeEligibility({ bytecodeAudit: syncUndeclared }).eligible,
+      false,
+      tc.label,
+    );
+
+    // file.read must NOT satisfy file-write APIs
+    const readOnly = scanJarBytecode(jar, [{ id: "turboism.file.read" }]);
+    assert.deepEqual(readOnly.undeclaredCapabilities, ["filesystem_io"], tc.label);
+    assert.equal(readOnly.findings[0].declaredPermissionMatched, false, tc.label);
+
+    const declared = scanJarBytecode(jar, [{ id: "turboism.file.write" }]);
+    const asyncDeclared = await scanJarBytecodeAsync(jar, [{ id: "turboism.file.write" }]);
+    assert.deepEqual(asyncDeclared, declared, tc.label);
+    assert.deepEqual(declared.undeclaredCapabilities, [], tc.label);
+    assert.equal(declared.findings[0].declaredPermissionMatched, true, tc.label);
+  }
+
+  // 2. File-read APIs: FileImageInputStream, DocumentBuilder.parse(File), SAXParser.parse(File, ...), StreamSource(File/String), FileSystems.getFileSystem
+  const fileReadCases = [
+    {
+      label: "FileImageInputStream(File)",
+      ref: {
+        owner: "javax/imageio/stream/FileImageInputStream",
+        name: "<init>",
+        descriptor: "(Ljava/io/File;)V",
+      },
+    },
+    {
+      label: "DocumentBuilder.parse(File)",
+      ref: {
+        owner: "javax/xml/parsers/DocumentBuilder",
+        name: "parse",
+        descriptor: "(Ljava/io/File;)Lorg/w3c/dom/Document;",
+      },
+    },
+    {
+      label: "SAXParser.parse(File, DefaultHandler)",
+      ref: {
+        owner: "javax/xml/parsers/SAXParser",
+        name: "parse",
+        descriptor: "(Ljava/io/File;Lorg/xml/sax/helpers/DefaultHandler;)V",
+      },
+    },
+    {
+      label: "StreamSource(File)",
+      ref: {
+        owner: "javax/xml/transform/stream/StreamSource",
+        name: "<init>",
+        descriptor: "(Ljava/io/File;)V",
+      },
+    },
+    {
+      label: "StreamSource(String)",
+      ref: {
+        owner: "javax/xml/transform/stream/StreamSource",
+        name: "<init>",
+        descriptor: "(Ljava/lang/String;)V",
+      },
+    },
+    {
+      label: "FileSystems.getFileSystem(URI)",
+      ref: {
+        owner: "java/nio/file/FileSystems",
+        name: "getFileSystem",
+        descriptor: "(Ljava/net/URI;)Ljava/nio/file/FileSystem;",
+      },
+    },
+  ];
+  for (const tc of fileReadCases) {
+    const cls = buildSyntheticClassBytes({ methodRefs: [tc.ref] });
+    const jar = makeZip([{ name: "com/acme/meshhelper/FileReadApiPlugin.class", data: cls }]);
+    const syncUndeclared = scanJarBytecode(jar, []);
+    const asyncUndeclared = await scanJarBytecodeAsync(jar, []);
+    assert.deepEqual(asyncUndeclared, syncUndeclared, tc.label);
+    assert.deepEqual(syncUndeclared.undeclaredCapabilities, ["filesystem_io"], tc.label);
+    assert.notEqual(syncUndeclared.riskLevel, "low", tc.label);
+    assert.equal(
+      evaluateAutoMergeEligibility({ bytecodeAudit: syncUndeclared }).eligible,
+      false,
+      tc.label,
+    );
+
+    // file.write alone must NOT satisfy read-only APIs
+    const writeOnly = scanJarBytecode(jar, [{ id: "turboism.file.write" }]);
+    assert.deepEqual(writeOnly.undeclaredCapabilities, ["filesystem_io"], tc.label);
+    assert.equal(writeOnly.findings[0].declaredPermissionMatched, false, tc.label);
+
+    const declared = scanJarBytecode(jar, [{ id: "turboism.file.read" }]);
+    const asyncDeclared = await scanJarBytecodeAsync(jar, [{ id: "turboism.file.read" }]);
+    assert.deepEqual(asyncDeclared, declared, tc.label);
+    assert.deepEqual(declared.undeclaredCapabilities, [], tc.label);
+    assert.equal(declared.findings[0].declaredPermissionMatched, true, tc.label);
+  }
+
+  // 3. FileSystems.newFileSystem accepts either file.read or file.write and blocks zero-permission JARs
+  const newFsCls = buildSyntheticClassBytes({
+    methodRefs: [
+      {
+        owner: "java/nio/file/FileSystems",
+        name: "newFileSystem",
+        descriptor: "(Ljava/net/URI;Ljava/util/Map;)Ljava/nio/file/FileSystem;",
+      },
+    ],
+  });
+  const newFsJar = makeZip([{ name: "com/acme/meshhelper/NewFsPlugin.class", data: newFsCls }]);
+  const newFsUndeclared = scanJarBytecode(newFsJar, []);
+  assert.deepEqual(await scanJarBytecodeAsync(newFsJar, []), newFsUndeclared);
+  assert.deepEqual(newFsUndeclared.undeclaredCapabilities, ["filesystem_io"]);
+  assert.notEqual(newFsUndeclared.riskLevel, "low");
+  assert.equal(evaluateAutoMergeEligibility({ bytecodeAudit: newFsUndeclared }).eligible, false);
+  assert.deepEqual(
+    scanJarBytecode(newFsJar, [{ id: "turboism.file.read" }]).undeclaredCapabilities,
+    [],
+  );
+  assert.deepEqual(
+    scanJarBytecode(newFsJar, [{ id: "turboism.file.write" }]).undeclaredCapabilities,
+    [],
+  );
+
+  // 4. Network APIs: InetAddress, JEditorPane URL ctor/setPage, DocumentBuilder/SAXParser String & InputSource
+  const networkCases = [
+    {
+      label: "InetAddress.getByName",
+      ref: {
+        owner: "java/net/InetAddress",
+        name: "getByName",
+        descriptor: "(Ljava/lang/String;)Ljava/net/InetAddress;",
+      },
+    },
+    {
+      label: "JEditorPane(String)",
+      ref: {
+        owner: "javax/swing/JEditorPane",
+        name: "<init>",
+        descriptor: "(Ljava/lang/String;)V",
+      },
+    },
+    {
+      label: "JEditorPane(URL)",
+      ref: {
+        owner: "javax/swing/JEditorPane",
+        name: "<init>",
+        descriptor: "(Ljava/net/URL;)V",
+      },
+    },
+    {
+      label: "JEditorPane.setPage(String)",
+      ref: {
+        owner: "javax/swing/JEditorPane",
+        name: "setPage",
+        descriptor: "(Ljava/lang/String;)V",
+      },
+    },
+    {
+      label: "JEditorPane.setPage(URL)",
+      ref: {
+        owner: "javax/swing/JEditorPane",
+        name: "setPage",
+        descriptor: "(Ljava/net/URL;)V",
+      },
+    },
+    {
+      label: "DocumentBuilder.parse(String)",
+      ref: {
+        owner: "javax/xml/parsers/DocumentBuilder",
+        name: "parse",
+        descriptor: "(Ljava/lang/String;)Lorg/w3c/dom/Document;",
+      },
+    },
+    {
+      label: "DocumentBuilder.parse(InputSource)",
+      ref: {
+        owner: "javax/xml/parsers/DocumentBuilder",
+        name: "parse",
+        descriptor: "(Lorg/xml/sax/InputSource;)Lorg/w3c/dom/Document;",
+      },
+    },
+    {
+      label: "SAXParser.parse(String, DefaultHandler)",
+      ref: {
+        owner: "javax/xml/parsers/SAXParser",
+        name: "parse",
+        descriptor: "(Ljava/lang/String;Lorg/xml/sax/helpers/DefaultHandler;)V",
+      },
+    },
+    {
+      label: "SAXParser.parse(InputSource, DefaultHandler)",
+      ref: {
+        owner: "javax/xml/parsers/SAXParser",
+        name: "parse",
+        descriptor: "(Lorg/xml/sax/InputSource;Lorg/xml/sax/helpers/DefaultHandler;)V",
+      },
+    },
+  ];
+  for (const tc of networkCases) {
+    const cls = buildSyntheticClassBytes({ methodRefs: [tc.ref] });
+    const jar = makeZip([{ name: "com/acme/meshhelper/NetApiPlugin.class", data: cls }]);
+    const syncUndeclared = scanJarBytecode(jar, []);
+    const asyncUndeclared = await scanJarBytecodeAsync(jar, []);
+    assert.deepEqual(asyncUndeclared, syncUndeclared, tc.label);
+    assert.deepEqual(syncUndeclared.undeclaredCapabilities, ["network_io"], tc.label);
+    assert.notEqual(syncUndeclared.riskLevel, "low", tc.label);
+    assert.equal(
+      evaluateAutoMergeEligibility({ bytecodeAudit: syncUndeclared }).eligible,
+      false,
+      tc.label,
+    );
+
+    const declared = scanJarBytecode(jar, [{ id: "turboism.network.fetch" }]);
+    const asyncDeclared = await scanJarBytecodeAsync(jar, [{ id: "turboism.network.fetch" }]);
+    assert.deepEqual(asyncDeclared, declared, tc.label);
+    assert.deepEqual(declared.undeclaredCapabilities, [], tc.label);
+    assert.equal(declared.riskLevel, "medium", tc.label);
+    assert.equal(declared.findings[0].declaredPermissionMatched, true, tc.label);
+  }
+
+  // 5. Dynamic evaluation / XSLT: Transformer, TransformerFactory, jdk/jshell/*
+  const dynamicCases = [
+    {
+      label: "Transformer.transform",
+      ref: {
+        owner: "javax/xml/transform/Transformer",
+        name: "transform",
+        descriptor: "(Ljavax/xml/transform/Source;Ljavax/xml/transform/Result;)V",
+      },
+    },
+    {
+      label: "TransformerFactory.newInstance",
+      ref: {
+        owner: "javax/xml/transform/TransformerFactory",
+        name: "newInstance",
+        descriptor: "()Ljavax/xml/transform/TransformerFactory;",
+      },
+    },
+    {
+      label: "JShell.create",
+      ref: {
+        owner: "jdk/jshell/JShell",
+        name: "create",
+        descriptor: "()Ljdk/jshell/JShell;",
+      },
+    },
+    {
+      label: "JShell.eval",
+      ref: {
+        owner: "jdk/jshell/JShell",
+        name: "eval",
+        descriptor: "(Ljava/lang/String;)Ljava/util/List;",
+      },
+    },
+  ];
+  for (const tc of dynamicCases) {
+    const cls = buildSyntheticClassBytes({ methodRefs: [tc.ref] });
+    const jar = makeZip([{ name: "com/acme/meshhelper/DynamicApiPlugin.class", data: cls }]);
+    const syncUndeclared = scanJarBytecode(jar, []);
+    const asyncUndeclared = await scanJarBytecodeAsync(jar, []);
+    assert.deepEqual(asyncUndeclared, syncUndeclared, tc.label);
+    assert.equal(syncUndeclared.riskLevel, "high", tc.label);
+    assert.deepEqual(
+      syncUndeclared.undeclaredCapabilities,
+      ["dynamic_loading_or_reflection"],
+      tc.label,
+    );
+    assert.equal(
+      evaluateAutoMergeEligibility({ bytecodeAudit: syncUndeclared }).eligible,
+      false,
+      tc.label,
+    );
+
+    const declared = scanJarBytecode(jar, [{ id: "turboism.host.unsafe" }]);
+    const asyncDeclared = await scanJarBytecodeAsync(jar, [{ id: "turboism.host.unsafe" }]);
+    assert.deepEqual(asyncDeclared, declared, tc.label);
+    assert.equal(declared.riskLevel, "medium", tc.label);
+    assert.deepEqual(declared.undeclaredCapabilities, [], tc.label);
+    assert.equal(declared.findings[0].declaredPermissionMatched, true, tc.label);
+  }
+
+  // 6. Benign usages must NOT false-positive
+  const benignClass = buildSyntheticClassBytes({
+    methodRefs: [
+      {
+        owner: "java/nio/file/FileSystems",
+        name: "getDefault",
+        descriptor: "()Ljava/nio/file/FileSystem;",
+      },
+      { owner: "javax/swing/JEditorPane", name: "<init>", descriptor: "()V" },
+      {
+        owner: "javax/swing/JEditorPane",
+        name: "<init>",
+        descriptor: "(Ljava/lang/String;Ljava/lang/String;)V",
+      },
+      {
+        owner: "javax/swing/JEditorPane",
+        name: "setText",
+        descriptor: "(Ljava/lang/String;)V",
+      },
+      {
+        owner: "javax/xml/parsers/DocumentBuilder",
+        name: "parse",
+        descriptor: "(Ljava/io/InputStream;)Lorg/w3c/dom/Document;",
+      },
+      {
+        owner: "javax/xml/parsers/SAXParser",
+        name: "parse",
+        descriptor: "(Ljava/io/InputStream;Lorg/xml/sax/helpers/DefaultHandler;)V",
+      },
+      {
+        owner: "javax/xml/transform/stream/StreamSource",
+        name: "<init>",
+        descriptor: "(Ljava/io/InputStream;)V",
+      },
+      {
+        owner: "javax/xml/transform/stream/StreamResult",
+        name: "<init>",
+        descriptor: "(Ljava/io/OutputStream;)V",
+      },
+    ],
+  });
+  const benignNewJar = makeZip([
+    { name: "com/acme/meshhelper/BenignLocalApiPlugin.class", data: benignClass },
+  ]);
+  const benignNewReport = scanJarBytecode(benignNewJar, []);
+  assert.deepEqual(await scanJarBytecodeAsync(benignNewJar, []), benignNewReport);
+  assert.equal(benignNewReport.riskLevel, "low");
+  assert.deepEqual(benignNewReport.findings, []);
+  assert.deepEqual(benignNewReport.undeclaredCapabilities, []);
+  assert.equal(evaluateAutoMergeEligibility({ bytecodeAudit: benignNewReport }).eligible, true);
 });

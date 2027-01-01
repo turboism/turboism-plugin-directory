@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { PERMISSION_TITLES } from "../lib/permissions/titles.mjs";
 
 const read = (relPath) => readFileSync(new URL(`../${relPath}`, import.meta.url), "utf8");
 
@@ -521,8 +522,8 @@ test("directory-browser.tsx exposes Turboism API inline validation, dynamic sort
   );
   assert.match(browser, /id="directory-turboism-api-hint"\s+role="status"/);
 
-  // Sort trigger renders dynamic sort field, direction indicator, aria-label, and truncate
-  assert.match(browser, /aria-label=\{sortTriggerAriaLabel\}/);
+  // Sort trigger renders dynamic sort field, direction indicator, sr-only context (no overriding aria-label), and truncate
+  assert.doesNotMatch(browser, /\bsortTriggerAriaLabel\b/);
   assert.match(browser, /<SortDirectionIcon\b[^>]*aria-hidden="true"/);
   assert.match(browser, /className="truncate[^"]*">\s*\{selectedSortFieldLabel\}/);
   assert.match(browser, /\{selectedSortDirectionLabel\}/);
@@ -799,6 +800,199 @@ test("PublisherAuthBar author profile trigger button preserves WCAG 2.2 SC 2.5.3
         computedAccessibleName,
         expectedAccessibleName,
         `Expected author profile button accessible name for locale "${locale}" to match "${expectedAccessibleName}"`,
+      );
+    }
+  }
+});
+
+function extractLanguageProviderLocaleBlocks(source) {
+  const locales = ["ko", "en", "zh", "ja"];
+  const starts = locales.map((locale) => {
+    const match = source.match(new RegExp(`^  ${locale}: \\{`, "m"));
+    assert.ok(match && typeof match.index === "number", `Expected locale "${locale}" block`);
+    return { locale, index: match.index };
+  });
+  const blocks = {};
+  for (let i = 0; i < starts.length; i += 1) {
+    const current = starts[i];
+    const nextIndex = i + 1 < starts.length ? starts[i + 1].index : source.length;
+    blocks[current.locale] = source.slice(current.index, nextIndex);
+  }
+  return blocks;
+}
+
+function extractLocaleStringValue(localeBlock, key, locale) {
+  const match = localeBlock.match(new RegExp(`\\b${key}:\\s*"([^"]+)"`));
+  assert.ok(match, `Expected string key "${key}" in locale "${locale}"`);
+  return match[1];
+}
+
+test("PermissionCardSummaryBadge preserves WCAG 2.2 SC 2.5.3 Label in Name across all 4 locales without overriding aria-label", () => {
+  const permissionList = read("components/permission-list.tsx");
+  const provider = read("components/language-provider.tsx");
+
+  const badgeFnMatch = permissionList.match(
+    /export function PermissionCardSummaryBadge\([\s\S]*?\n\}\n/,
+  );
+  assert.ok(badgeFnMatch, "Expected PermissionCardSummaryBadge in components/permission-list.tsx");
+  const badgeFn = badgeFnMatch[0];
+
+  // Neither branch may override visible text with aria-label on <Link>
+  assert.doesNotMatch(badgeFn, /\baria-label=/);
+
+  // Decorative icons remain hidden from the accessibility tree
+  assert.match(badgeFn, /<ShieldCheck\b[^>]*aria-hidden="true"[^>]*\/>/);
+  assert.match(badgeFn, /<ShieldAlert\b[^>]*aria-hidden="true"[^>]*\/>/);
+
+  // No-system-access branch keeps visible label first and appends sr-only link context
+  const noSystemLinkMatch = badgeFn.match(/if \(!summary\.hasSystemAccess\) \{[\s\S]*?<\/Link>/);
+  assert.ok(noSystemLinkMatch, "Expected no-system-access <Link> branch");
+  assert.match(
+    noSystemLinkMatch[0],
+    /<span className="truncate">\{copy\.permissionNoSystemAccess\}<\/span>\s*<span className="sr-only">\s*\{" — "\}\s*\{linkActionContext\}\s*<\/span>/,
+  );
+
+  // System-access branch inserts explicit whitespace between adjacent spans and appends sr-only overflow + link context
+  const systemLinkMatch = badgeFn.match(
+    /const overflowTitles =[\s\S]*?return \(\s*<Link[\s\S]*?<\/Link>/,
+  );
+  assert.ok(systemLinkMatch, "Expected system-access <Link> branch");
+  const systemLink = systemLinkMatch[0];
+  assert.match(
+    systemLink,
+    /visibleIds\.map\(\(id\) => \(\s*<Fragment key=\{id\}>\s*\{" "\}\s*<span/,
+  );
+  assert.match(
+    systemLink,
+    /\{overflowCount > 0 && \(\s*<>\s*\{" "\}\s*<span[\s\S]*?\+\{overflowCount\}/,
+  );
+  assert.match(
+    systemLink,
+    /<span className="sr-only">\s*\{overflowTitles \? ` \(\$\{overflowTitles\}\)` : ""\}\s*\{" — "\}\s*\{linkActionContext\}\s*<\/span>/,
+  );
+
+  const localeBlocks = extractLanguageProviderLocaleBlocks(provider);
+  const pluginName = "Sample Plugin";
+
+  for (const locale of ["ko", "en", "zh", "ja"]) {
+    const block = localeBlocks[locale];
+    const noSystemAccess = extractLocaleStringValue(block, "permissionNoSystemAccess", locale);
+    const systemSummaryTemplate = extractLocaleStringValue(
+      block,
+      "permissionSystemAccessSummary",
+      locale,
+    );
+    const cardLinkAriaTemplate = extractLocaleStringValue(block, "permissionCardLinkAria", locale);
+
+    assert.ok(
+      cardLinkAriaTemplate.includes("{name}"),
+      `Expected permissionCardLinkAria in locale "${locale}" to contain "{name}"`,
+    );
+    assert.ok(
+      !cardLinkAriaTemplate.includes("{summary}"),
+      `Expected permissionCardLinkAria in locale "${locale}" not to repeat "{summary}"`,
+    );
+
+    const linkActionContext = cardLinkAriaTemplate.replace("{name}", pluginName);
+
+    // 1. No system access branch
+    const noSystemAccessibleName = `${noSystemAccess} — ${linkActionContext}`;
+    assert.ok(
+      noSystemAccessibleName.startsWith(noSystemAccess),
+      `Expected no-system accessible name in "${locale}" to start with visible label "${noSystemAccess}"`,
+    );
+    assert.ok(noSystemAccessibleName.includes(pluginName));
+
+    // 2. Single system permission (no overflow)
+    const singleIds = ["turboism.file.read"];
+    const singleCountLabel = systemSummaryTemplate.replace("{count}", String(singleIds.length));
+    const singleTitle = PERMISSION_TITLES[locale][singleIds[0]];
+    const singleVisibleText = `${singleCountLabel} ${singleTitle}`;
+    const singleAccessibleName = `${singleVisibleText} — ${linkActionContext}`;
+    assert.ok(
+      singleAccessibleName.startsWith(singleVisibleText),
+      `Expected single-permission accessible name in "${locale}" to start with "${singleVisibleText}"`,
+    );
+    assert.ok(singleAccessibleName.includes(pluginName));
+
+    // 3. Multiple system permissions with overflow (maxVisiblePills = 2)
+    const multiIds = ["turboism.file.read", "turboism.file.write", "turboism.network.fetch"];
+    const multiCountLabel = systemSummaryTemplate.replace("{count}", String(multiIds.length));
+    const visibleTitles = multiIds.slice(0, 2).map((id) => PERMISSION_TITLES[locale][id]);
+    const overflowTitle = PERMISSION_TITLES[locale][multiIds[2]];
+    const multiVisibleText = `${multiCountLabel} ${visibleTitles.join(" ")} +1`;
+    const multiAccessibleName = `${multiVisibleText} (${overflowTitle}) — ${linkActionContext}`;
+    assert.ok(
+      multiAccessibleName.startsWith(multiVisibleText),
+      `Expected overflow accessible name in "${locale}" to start with "${multiVisibleText}"`,
+    );
+    assert.ok(
+      multiAccessibleName.includes(overflowTitle),
+      `Expected overflow accessible name in "${locale}" to include hidden permission title "${overflowTitle}"`,
+    );
+    assert.ok(multiAccessibleName.includes(pluginName));
+  }
+});
+
+test("DirectoryBrowser sort Popover.Trigger preserves WCAG 2.2 SC 2.5.3 Label in Name on desktop and mobile across all 4 locales", () => {
+  const browser = read("components/directory-browser.tsx");
+  const provider = read("components/language-provider.tsx");
+
+  assert.doesNotMatch(browser, /\bsortTriggerAriaLabel\b/);
+
+  const sortTriggerMatch = browser.match(
+    /<Popover\.Root open=\{sortOpen\} onOpenChange=\{setSortOpen\}[\s\S]*?<Popover\.Trigger[\s\S]*?<\/Popover\.Trigger>/,
+  );
+  assert.ok(sortTriggerMatch, "Expected sort Popover.Trigger in components/directory-browser.tsx");
+  const sortTrigger = sortTriggerMatch[0];
+
+  // Trigger must not override visible sort field/direction with aria-label
+  assert.doesNotMatch(sortTrigger, /\baria-label=/);
+  assert.match(sortTrigger, /<SortDirectionIcon\b[^>]*aria-hidden="true"[^>]*\/>/);
+
+  // Explicit whitespace separates field and desktop direction spans; mobile fallback uses sr-only sm:hidden
+  assert.match(
+    sortTrigger,
+    /<span className="truncate[^"]*">\s*\{selectedSortFieldLabel\}\s*<\/span>\{" "\}\s*<span className="hidden sm:inline[^"]*">\s*· \{selectedSortDirectionLabel\}\s*<\/span>\s*<span className="sr-only sm:hidden">\s*\{" · "\}\s*\{selectedSortDirectionLabel\}\s*<\/span>\s*<span className="sr-only">\s*\{" — "\}\s*\{copy\.sortByLabel\}\s*<\/span>/,
+  );
+
+  const localeBlocks = extractLanguageProviderLocaleBlocks(provider);
+
+  for (const locale of ["ko", "en", "zh", "ja"]) {
+    const block = localeBlocks[locale];
+    const sortByLabel = extractLocaleStringValue(block, "sortByLabel", locale);
+    const sortFieldPublished = extractLocaleStringValue(block, "sortFieldPublished", locale);
+    const sortDescending = extractLocaleStringValue(block, "sortDescending", locale);
+    const sortAscending = extractLocaleStringValue(block, "sortAscending", locale);
+
+    for (const directionLabel of [sortDescending, sortAscending]) {
+      // Desktop (>= sm): `sm:hidden` span is display:none; visible text includes field + direction
+      const desktopVisible = `${sortFieldPublished} · ${directionLabel}`;
+      const desktopAccessibleName = `${desktopVisible} — ${sortByLabel}`;
+      assert.ok(
+        desktopAccessibleName.startsWith(desktopVisible),
+        `Expected desktop sort trigger accessible name in "${locale}" to start with "${desktopVisible}"`,
+      );
+      assert.equal(
+        desktopAccessibleName.split(directionLabel).length - 1,
+        1,
+        `Expected desktop sort trigger in "${locale}" not to duplicate direction "${directionLabel}"`,
+      );
+
+      // Mobile (< sm): `hidden sm:inline` span is display:none; `sr-only sm:hidden` preserves direction
+      const mobileVisible = sortFieldPublished;
+      const mobileAccessibleName = `${sortFieldPublished} · ${directionLabel} — ${sortByLabel}`;
+      assert.ok(
+        mobileAccessibleName.startsWith(mobileVisible),
+        `Expected mobile sort trigger accessible name in "${locale}" to start with "${mobileVisible}"`,
+      );
+      assert.ok(
+        mobileAccessibleName.includes(directionLabel),
+        `Expected mobile sort trigger accessible name in "${locale}" to include direction "${directionLabel}"`,
+      );
+      assert.ok(
+        mobileAccessibleName.includes(sortByLabel),
+        `Expected mobile sort trigger accessible name in "${locale}" to include sort context "${sortByLabel}"`,
       );
     }
   }

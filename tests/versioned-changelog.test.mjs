@@ -26,6 +26,7 @@ import {
   CHANGELOG_LOCALE_FILES as DOC_CHANGELOG_LOCALE_FILES,
   buildVersionedDocCacheKey,
   docLocaleOf,
+  formatChangelogLiveStatus,
   loadVersionedDoc,
 } from "../lib/versioned-doc-loader.mjs";
 import { normalizeUploadedArchive } from "../lib/submissions/archive-normalizer.mjs";
@@ -689,6 +690,7 @@ test("useVersionedChangelog, PluginDetailView, SubmitWizard, and i18n satisfy UI
   const requiredLangKeys = [
     "changelogTitle",
     "changelogLoading",
+    "changelogLoaded",
     "changelogUnavailable",
     "changelogLoadFailed",
     "viewReleaseNotes",
@@ -972,4 +974,67 @@ test("OptionalOverridesPanel renders changelog locale selector with all supporte
   assert.match(html, /<option value="en">英文<\/option>/);
   assert.match(html, /<option value="ja">日文<\/option>/);
   assert.match(html, /<option value="ko">韩文<\/option>/);
+});
+
+test("formatChangelogLiveStatus covers idle, loading, ready, empty/not_found, and error across en/zh/ja/ko", () => {
+  const langSource = read("components/language-provider.tsx");
+  const extractLocaleValue = (locale, key) => {
+    const localePattern = new RegExp(`${locale}: \\{[\\s\\S]*?\\b${key}:\\s*"([^"]+)"`);
+    const match = langSource.match(localePattern);
+    assert.ok(match, `Expected ${locale}.${key} in components/language-provider.tsx`);
+    return match[1];
+  };
+
+  for (const locale of ["ko", "en", "zh", "ja"]) {
+    const copy = {
+      changelogTitle: extractLocaleValue(locale, "changelogTitle"),
+      changelogLoading: extractLocaleValue(locale, "changelogLoading"),
+      changelogLoaded: extractLocaleValue(locale, "changelogLoaded"),
+      changelogUnavailable: extractLocaleValue(locale, "changelogUnavailable"),
+      changelogLoadFailed: extractLocaleValue(locale, "changelogLoadFailed"),
+    };
+    assert.match(copy.changelogLoaded, /\{version\}/);
+
+    // 1. Idle stays silent (no initial-load announcement)
+    assert.equal(
+      formatChangelogLiveStatus({ status: "idle", hasContent: false, version: "1.0.0" }, copy),
+      "",
+    );
+
+    // 2. Loading announces changelogLoading
+    assert.equal(
+      formatChangelogLiveStatus({ status: "loading", hasContent: false, version: "1.0.0" }, copy),
+      copy.changelogLoading,
+    );
+
+    // 3. Ready with content announces versioned loaded status; different versions produce distinct text
+    const readyV1 = formatChangelogLiveStatus(
+      { status: "ready", hasContent: true, version: "1.0.0" },
+      copy,
+    );
+    const readyV2 = formatChangelogLiveStatus(
+      { status: "ready", hasContent: true, version: "1.2.0" },
+      copy,
+    );
+    assert.equal(readyV1, copy.changelogLoaded.replace("{version}", "1.0.0"));
+    assert.equal(readyV2, copy.changelogLoaded.replace("{version}", "1.2.0"));
+    assert.notEqual(readyV1, readyV2);
+    assert.doesNotMatch(readyV1, /\{[a-zA-Z]+\}/);
+
+    // 4. Ready with empty content or not_found announces changelogUnavailable
+    assert.equal(
+      formatChangelogLiveStatus({ status: "ready", hasContent: false, version: "1.0.0" }, copy),
+      copy.changelogUnavailable,
+    );
+    assert.equal(
+      formatChangelogLiveStatus({ status: "not_found", hasContent: false, version: "1.0.0" }, copy),
+      copy.changelogUnavailable,
+    );
+
+    // 5. Error announces changelogLoadFailed
+    assert.equal(
+      formatChangelogLiveStatus({ status: "error", hasContent: false, version: "1.0.0" }, copy),
+      copy.changelogLoadFailed,
+    );
+  }
 });

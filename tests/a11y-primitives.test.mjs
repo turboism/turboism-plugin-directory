@@ -726,6 +726,33 @@ test("PluginReviewsSection and PluginDetailView preserve WCAG 2.2 SC 2.5.3 Label
   );
 });
 
+test("PluginReviewsSection and PluginDetailView release diff changelog persistently mount LiveRegion for WCAG 2.2 SC 4.1.3", () => {
+  const reviewsSection = read("components/plugin-reviews-section.tsx");
+  const detailView = read("components/plugin-detail-view.tsx");
+
+  // 1. PluginReviewsSection imports LiveRegion and formatReviewsLiveStatus and mounts LiveRegion persistently
+  assert.match(reviewsSection, /from "@\/components\/ui\/live-region"/);
+  assert.match(reviewsSection, /formatReviewsLiveStatus/);
+  assert.match(reviewsSection, /<LiveRegion message=\{reviewsLiveStatusMessage\} \/>/);
+
+  // 2. Loading placeholder in PluginReviewsSection keeps aria-busy="true" without duplicate role="status"
+  const reviewListLoadingMatch = reviewsSection.match(
+    /\{loading \? \(\s*<div[\s\S]*?reviewsCopy\.loadingReviews[\s\S]*?<\/div>/,
+  );
+  assert.ok(reviewListLoadingMatch, "Expected review list loading placeholder block");
+  assert.match(reviewListLoadingMatch[0], /aria-busy="true"/);
+  assert.doesNotMatch(reviewListLoadingMatch[0], /role="status"/);
+
+  // 3. Release diff changelog cell persistently mounts LiveRegion driven by formatChangelogLiveStatus
+  assert.match(detailView, /formatChangelogLiveStatus/);
+  const diffSectionMatch = detailView.match(/id="plugin-release-diff"[\s\S]*?<\/table>/);
+  assert.ok(diffSectionMatch, "Expected #plugin-release-diff table markup");
+  assert.match(
+    diffSectionMatch[0],
+    /<LiveRegion\s+message=\{changelogLiveStatusMessage\}\s+debounceMs=\{0\}\s*\/>/,
+  );
+});
+
 test("PublisherAuthBar author profile trigger button preserves WCAG 2.2 SC 2.5.3 Label in Name via sr-only context and decorative media", () => {
   const authBar = read("components/publisher-auth-bar.tsx");
   const authorProfileI18n = read("lib/i18n/author-profile.ts");

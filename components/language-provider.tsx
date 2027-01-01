@@ -205,6 +205,7 @@ export type Copy = {
   readmeLoading: string;
   changelogTitle: string;
   changelogLoading: string;
+  changelogLoaded: string;
   changelogUnavailable: string;
   changelogLoadFailed: string;
   viewReleaseNotes: string;
@@ -449,6 +450,7 @@ const copy: Record<Language, Copy> = {
     readmeLoading: "이 버전의 문서를 불러오는 중...",
     changelogTitle: "릴리스 노트 / 변경 로그",
     changelogLoading: "변경 로그를 불러오는 중...",
+    changelogLoaded: "v{version} 변경 로그를 불러왔습니다.",
     changelogUnavailable: "이 버전의 인라인 변경 로그가 없습니다.",
     changelogLoadFailed: "변경 로그를 불러오지 못했습니다.",
     viewReleaseNotes: "Release 페이지",
@@ -746,6 +748,7 @@ const copy: Record<Language, Copy> = {
     readmeLoading: "Loading documentation for this version...",
     changelogTitle: "Release Notes & Changelog",
     changelogLoading: "Loading release notes...",
+    changelogLoaded: "Release notes for v{version} loaded.",
     changelogUnavailable: "No inline release notes for this version.",
     changelogLoadFailed: "Failed to load release notes.",
     viewReleaseNotes: "Release Notes",
@@ -1040,6 +1043,7 @@ const copy: Record<Language, Copy> = {
     readmeLoading: "正在加载此版本的文档...",
     changelogTitle: "版本更新日志",
     changelogLoading: "正在加载更新日志...",
+    changelogLoaded: "v{version} 更新日志已加载。",
     changelogUnavailable: "此版本暂无内联更新日志",
     changelogLoadFailed: "更新日志加载失败",
     viewReleaseNotes: "查看 Release",
@@ -1326,6 +1330,7 @@ const copy: Record<Language, Copy> = {
     readmeLoading: "このバージョンのドキュメントを読み込み中...",
     changelogTitle: "変更履歴・リリースノート",
     changelogLoading: "変更履歴を読み込み中...",
+    changelogLoaded: "v{version} の変更履歴を読み込みました。",
     changelogUnavailable: "このバージョンのインライン変更履歴はありません。",
     changelogLoadFailed: "変更履歴の読み込みに失敗しました。",
     viewReleaseNotes: "リリースページ",

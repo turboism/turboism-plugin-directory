@@ -236,7 +236,7 @@ export function AuthorProfileModal({
                 dispatch({ type: "UPDATE_FIELD", field: "nickname", value: e.target.value })
               }
               placeholder={profileCopy.nicknamePlaceholder.replace("{login}", userLogin)}
-              className="tb-focus-ring w-full rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] px-3.5 py-2 text-sm text-[var(--tb-ink)] placeholder:text-[var(--tb-muted)] disabled:opacity-60"
+              className="tb-focus-ring tb-form-control w-full rounded-xl border bg-[var(--tb-paper)] px-3.5 py-2 text-sm text-[var(--tb-ink)] placeholder:text-[var(--tb-muted)] transition-colors disabled:opacity-60"
             />
             <p className="mt-1 text-[11px] text-[var(--tb-muted)]">{profileCopy.nicknameHint}</p>
           </div>
@@ -259,7 +259,7 @@ export function AuthorProfileModal({
                 dispatch({ type: "UPDATE_FIELD", field: "website", value: e.target.value })
               }
               placeholder={profileCopy.websitePlaceholder}
-              className="tb-focus-ring w-full rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] px-3.5 py-2 text-sm text-[var(--tb-ink)] placeholder:text-[var(--tb-muted)] disabled:opacity-60"
+              className="tb-focus-ring tb-form-control w-full rounded-xl border bg-[var(--tb-paper)] px-3.5 py-2 text-sm text-[var(--tb-ink)] placeholder:text-[var(--tb-muted)] transition-colors disabled:opacity-60"
             />
           </div>
 
@@ -281,7 +281,7 @@ export function AuthorProfileModal({
                 dispatch({ type: "UPDATE_FIELD", field: "email", value: e.target.value })
               }
               placeholder={profileCopy.emailPlaceholder}
-              className="tb-focus-ring w-full rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] px-3.5 py-2 text-sm text-[var(--tb-ink)] placeholder:text-[var(--tb-muted)] disabled:opacity-60"
+              className="tb-focus-ring tb-form-control w-full rounded-xl border bg-[var(--tb-paper)] px-3.5 py-2 text-sm text-[var(--tb-ink)] placeholder:text-[var(--tb-muted)] transition-colors disabled:opacity-60"
             />
           </div>
 

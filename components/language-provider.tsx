@@ -2,7 +2,10 @@
 import { persistLanguagePreference, readLanguagePreference } from "@/brand/language-preference.mjs";
 import { normalizeCatalogLocale, type CatalogLocale } from "@/lib/directory-view.mjs";
 import { createContext, useContext, useEffect, useState } from "react";
-import { PERMISSION_TITLES } from "../lib/permissions/titles.mjs";
+import {
+  PERMISSION_NAMESPACE_SHORT_LABELS,
+  PERMISSION_TITLES,
+} from "../lib/permissions/titles.mjs";
 
 export type Language = "en" | "zh" | "ja" | "ko";
 
@@ -167,6 +170,13 @@ export type Copy = {
   permissionRiskTierDescriptions: Record<"system" | "model_data" | "editor_ui", string>;
   permissionSystemAccessSummary: string;
   permissionNoSystemAccess: string;
+  permissionFilterLabel: string;
+  permissionAccessAll: string;
+  permissionAccessEditorOnly: string;
+  permissionAccessSystem: string;
+  permissionNamespaceFilterLabel: string;
+  permissionNamespaceShortLabels: Record<"file" | "network" | "process" | "host", string>;
+  permissionCardLinkAria: string;
   permissionAuthorNoteLabel: string;
   permissionJumpToSection: string;
   permissionTitles: Record<string, string>;
@@ -390,6 +400,13 @@ const copy: Record<Language, Copy> = {
     },
     permissionSystemAccessSummary: "시스템 접근 {count}건",
     permissionNoSystemAccess: "시스템 접근 없음",
+    permissionFilterLabel: "권한 수준",
+    permissionAccessAll: "전체",
+    permissionAccessEditorOnly: "에디터 전용",
+    permissionAccessSystem: "시스템 권한",
+    permissionNamespaceFilterLabel: "시스템 권한 유형",
+    permissionNamespaceShortLabels: PERMISSION_NAMESPACE_SHORT_LABELS.ko,
+    permissionCardLinkAria: "{name}의 선언된 권한 보기: {summary}",
     permissionAuthorNoteLabel: "작성자 설명",
     permissionJumpToSection: "선언된 권한 확인하기",
     permissionTitles: PERMISSION_TITLES.ko,
@@ -680,6 +697,13 @@ const copy: Record<Language, Copy> = {
     },
     permissionSystemAccessSummary: "System access: {count}",
     permissionNoSystemAccess: "No system access",
+    permissionFilterLabel: "Permissions",
+    permissionAccessAll: "All",
+    permissionAccessEditorOnly: "Editor only",
+    permissionAccessSystem: "System access",
+    permissionNamespaceFilterLabel: "System capabilities",
+    permissionNamespaceShortLabels: PERMISSION_NAMESPACE_SHORT_LABELS.en,
+    permissionCardLinkAria: "View declared permissions for {name}: {summary}",
     permissionAuthorNoteLabel: "Author note",
     permissionJumpToSection: "Review declared permissions",
     permissionTitles: PERMISSION_TITLES.en,
@@ -967,6 +991,13 @@ const copy: Record<Language, Copy> = {
     },
     permissionSystemAccessSummary: "系统访问 {count} 项",
     permissionNoSystemAccess: "无系统访问权限",
+    permissionFilterLabel: "权限级别",
+    permissionAccessAll: "全部",
+    permissionAccessEditorOnly: "仅编辑器内运行",
+    permissionAccessSystem: "包含系统权限",
+    permissionNamespaceFilterLabel: "系统权限类别",
+    permissionNamespaceShortLabels: PERMISSION_NAMESPACE_SHORT_LABELS.zh,
+    permissionCardLinkAria: "查看 {name} 的声明权限：{summary}",
     permissionAuthorNoteLabel: "作者说明",
     permissionJumpToSection: "查看声明权限",
     permissionTitles: PERMISSION_TITLES.zh,
@@ -1246,6 +1277,13 @@ const copy: Record<Language, Copy> = {
     },
     permissionSystemAccessSummary: "システムアクセス {count} 件",
     permissionNoSystemAccess: "システムアクセスなし",
+    permissionFilterLabel: "権限レベル",
+    permissionAccessAll: "すべて",
+    permissionAccessEditorOnly: "エディタ内のみ",
+    permissionAccessSystem: "システム権限あり",
+    permissionNamespaceFilterLabel: "システム権限カテゴリ",
+    permissionNamespaceShortLabels: PERMISSION_NAMESPACE_SHORT_LABELS.ja,
+    permissionCardLinkAria: "{name} の宣言された権限を見る: {summary}",
     permissionAuthorNoteLabel: "作者による説明",
     permissionJumpToSection: "宣言された権限を確認",
     permissionTitles: PERMISSION_TITLES.ja,

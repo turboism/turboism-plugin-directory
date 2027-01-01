@@ -77,8 +77,8 @@ test("all canonical SDK permission IDs and live catalog IDs are classified in ta
   const snapshotPath = path.join(REPO_ROOT, "lib/permissions/permission-ids.txt");
   const snapshotIds = parsePermissionIdsText(readFileSync(snapshotPath, "utf8"), snapshotPath);
   assert.ok(
-    snapshotIds.length >= 82,
-    `expected at least 82 canonical SDK permission IDs, got ${snapshotIds.length}`,
+    snapshotIds.length >= 85,
+    `expected at least 85 canonical SDK permission IDs, got ${snapshotIds.length}`,
   );
   assert.equal(
     CANONICAL_PERMISSION_IDS.length,
@@ -364,9 +364,16 @@ const NEW_PLUGIN_PERMISSIONS = Object.freeze([
   "turboism.plugin.dev.reload",
 ]);
 
+const NEW_UI_WORKSPACE_PERMISSIONS = Object.freeze([
+  "turboism.ui.workspace.modify",
+  "turboism.ui.workspace.observe",
+  "turboism.ui.workspace.intercept",
+]);
+
 const NEW_SYNCED_PERMISSIONS = Object.freeze([
   ...NEW_CUBISM_PERMISSIONS,
   ...NEW_PLUGIN_PERMISSIONS,
+  ...NEW_UI_WORKSPACE_PERMISSIONS,
 ]);
 
 test("newly synced Cubism intercept and export permissions are known, classified as model_data/cubism, and localized", () => {
@@ -420,6 +427,29 @@ test("newly synced Cubism intercept and export permissions are known, classified
     known: true,
     namespaceKey: "plugin",
   });
+
+  // Explicit assertions for the 3 turboism.ui.workspace.* permissions
+  for (const id of NEW_UI_WORKSPACE_PERMISSIONS) {
+    assert.equal(isKnownPermissionId(id), true, `expected ${id} to be known`);
+    assert.ok(
+      Object.prototype.hasOwnProperty.call(PERMISSION_TAXONOMY, id),
+      `expected ${id} to be explicitly registered in PERMISSION_TAXONOMY`,
+    );
+    assert.deepEqual(classifyPermission(id), {
+      id,
+      riskTier: PERMISSION_RISK_TIERS.EDITOR_UI,
+      isSystem: false,
+      known: true,
+      namespaceKey: "ui",
+    });
+    for (const locale of REQUIRED_LOCALES) {
+      const title = localeTitlesByLocale[locale].get(id);
+      assert.ok(
+        typeof title === "string" && title.length > 0,
+        `expected localized title in "${locale}" for ${id}`,
+      );
+    }
+  }
 });
 
 test("Python plugin.json validation accepts new Cubism permissions in v2 shorthand and v3-5 object formats while rejecting unknown IDs", () => {
@@ -1120,6 +1150,103 @@ process.exit(2);
     assert.ok(createCalls[0].includes("--draft"), "expected draft PR creation");
     assert.equal(editCalls.length, 1, "expected 1 gh pr edit on second run");
     assert.equal(editCalls[0][2], "101");
+  } finally {
+    rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+test("notify-docs-contract-sync.yml is event-driven, fails explicitly on missing creds, and dispatches directory-permissions-updated", () => {
+  const workflowPath = path.join(REPO_ROOT, ".github/workflows/notify-docs-contract-sync.yml");
+  const workflow = readFileSync(workflowPath, "utf8");
+  assert.match(workflow, /lib\/permissions\/permission-ids\.txt/);
+  assert.match(workflow, /workflow_dispatch:/);
+  assert.doesNotMatch(workflow, /^\s*schedule:/m);
+  assert.match(workflow, /^permissions:\n  contents: read\n\n/m);
+  assert.match(workflow, /uses:\s*actions\/create-github-app-token@[0-9a-f]{40}\b/);
+  assert.match(workflow, /repositories:\s*turboism-docs/);
+  assert.match(workflow, /permission-contents:\s*write/);
+  assert.match(workflow, /event_type="directory-permissions-updated"/);
+
+  const stepMarker = "- name: Send repository_dispatch event to turboism-docs";
+  const stepStart = workflow.indexOf(stepMarker);
+  assert.notEqual(stepStart, -1, "could not find dispatch step in notify-docs-contract-sync.yml");
+  const runMarker = "        run: |\n";
+  const runStart = workflow.indexOf(runMarker, stepStart);
+  assert.notEqual(runStart, -1, "could not find run block in dispatch step");
+  const rawScript = workflow
+    .slice(runStart + runMarker.length)
+    .split("\n")
+    .map((line) => (line.startsWith("          ") ? line.slice(10) : line))
+    .join("\n");
+
+  const tempDir = mkdtempSync(path.join(os.tmpdir(), "turboism-docs-dispatch-"));
+  try {
+    const fakeBinDir = path.join(tempDir, "bin");
+    const callsLog = path.join(tempDir, "gh-calls.log");
+    const summaryFile = path.join(tempDir, "step-summary.md");
+    spawnSync("mkdir", ["-p", fakeBinDir]);
+
+    const mockGhPath = path.join(fakeBinDir, "gh");
+    writeFileSync(
+      mockGhPath,
+      `#!/usr/bin/env node
+import { appendFileSync } from "node:fs";
+appendFileSync(process.env.MOCK_GH_CALLS, JSON.stringify(process.argv.slice(2)) + "\\n");
+process.exit(0);
+`,
+      { mode: 0o755 },
+    );
+
+    const baseEnv = {
+      ...process.env,
+      PATH: `${fakeBinDir}:${process.env.PATH}`,
+      GITHUB_STEP_SUMMARY: summaryFile,
+      SOURCE_REF: "main",
+      SOURCE_SHA: "deadbeef",
+      SOURCE_REPO: "turboism/turboism-plugin-directory",
+      TARGET_REPO: "turboism/turboism-docs",
+      MOCK_GH_CALLS: callsLog,
+    };
+
+    // Case 1: Missing credentials -> fails explicitly with non-zero exit
+    const missingRun = spawnSync("bash", ["-c", rawScript], {
+      cwd: tempDir,
+      env: {
+        ...baseEnv,
+        GH_TOKEN: "",
+        APP_CONFIGURED: "false",
+        MISSING_ID: "true",
+        MISSING_KEY: "true",
+      },
+      encoding: "utf8",
+    });
+    assert.notEqual(missingRun.status, 0, "expected non-zero exit when credentials are missing");
+    assert.match(missingRun.stdout, /::error::/);
+    assert.match(missingRun.stdout, /PERMISSION_SYNC_APP_ID/);
+    assert.match(missingRun.stdout, /PERMISSION_SYNC_APP_PRIVATE_KEY/);
+    assert.match(readFileSync(summaryFile, "utf8"), /Dispatch Failed \(Missing Credentials\)/);
+
+    // Case 2: Valid credentials -> dispatches directory-permissions-updated to turboism/turboism-docs
+    writeFileSync(summaryFile, "", "utf8");
+    const okRun = spawnSync("bash", ["-c", rawScript], {
+      cwd: tempDir,
+      env: {
+        ...baseEnv,
+        GH_TOKEN: "fake-app-token",
+        APP_CONFIGURED: "true",
+        MISSING_ID: "false",
+        MISSING_KEY: "false",
+      },
+      encoding: "utf8",
+    });
+    assert.equal(okRun.status, 0, `Dispatch failed:\n${okRun.stdout}\n${okRun.stderr}`);
+    const calls = readFileSync(callsLog, "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+    assert.equal(calls.length, 1);
+    assert.ok(calls[0].includes("repos/turboism/turboism-docs/dispatches"));
+    assert.ok(calls[0].includes("event_type=directory-permissions-updated"));
   } finally {
     rmSync(tempDir, { recursive: true, force: true });
   }

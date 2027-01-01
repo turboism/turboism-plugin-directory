@@ -123,6 +123,8 @@ jobs:
           MISSING_ID: ${{ steps.app_creds.outputs.missing_id }}
           MISSING_KEY: ${{ steps.app_creds.outputs.missing_key }}
           GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_SERVER_URL: ${{ github.server_url }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
           SYNC_BRANCH: automation/sync-upstream-permissions
           UPSTREAM_REF: ${{ github.event.client_payload.upstream_ref || inputs.upstream_ref || 'main' }}
           UPSTREAM_SHA: ${{ github.event.client_payload.upstream_sha || '' }}
@@ -130,6 +132,7 @@ jobs:
           set -euo pipefail
           SUMMARY_JSON="$RUNNER_TEMP/permission-drift.json"
           SUMMARY_MD="$RUNNER_TEMP/permission-drift.md"
+          RUN_URL="${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID:-}"
 
           emit_fallback() {
             local reason="$1"
@@ -191,6 +194,10 @@ jobs:
               {
                 echo "### Draft PR Sync Aborted (Missing GitHub App Credentials)"
                 echo "- Aborted before pushing \`${SYNC_BRANCH}\` to prevent leaving an orphaned branch."
+                echo "- Upstream ref: \`${UPSTREAM_REF}\`${UPSTREAM_SHA:+ (\`${UPSTREAM_SHA}\`)}"
+                if [ -n "${GITHUB_RUN_ID:-}" ]; then
+                  echo "- Workflow run: ${RUN_URL}"
+                fi
                 echo "- Missing: ${missing_desc}."
                 echo "- Fallback: Handing off to the \`report-drift-issue\` job to create or update the deduplicated tracking issue."
                 echo "- Remediation: Configure repository variable \`PERMISSION_SYNC_APP_ID\` and secret \`PERMISSION_SYNC_APP_PRIVATE_KEY\` for the dedicated GitHub App installed on \`${GITHUB_REPOSITORY}\` with **Contents: Read and write** and **Pull requests: Read and write**."
@@ -211,6 +218,10 @@ jobs:
               {
                 echo "### Draft PR Sync Aborted (Pull Requests API Pre-flight Failed)"
                 echo "- Aborted before pushing \`${SYNC_BRANCH}\` to prevent leaving an orphaned branch."
+                echo "- Upstream ref: \`${UPSTREAM_REF}\`${UPSTREAM_SHA:+ (\`${UPSTREAM_SHA}\`)}"
+                if [ -n "${GITHUB_RUN_ID:-}" ]; then
+                  echo "- Workflow run: ${RUN_URL}"
+                fi
                 echo "- Fallback: Handing off to the \`report-drift-issue\` job to create or update the deduplicated tracking issue."
                 echo "- Remediation: Verify the GitHub App installation on \`${GITHUB_REPOSITORY}\` has **Contents: Read and write** and **Pull requests: Read and write**."
                 echo ""

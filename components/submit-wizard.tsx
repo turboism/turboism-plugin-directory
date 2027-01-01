@@ -1809,7 +1809,7 @@ export function SubmitWizard() {
                             void loadReleasesForRepo(val);
                           }}
                           disabled={reposLoading}
-                          className="tb-focus-ring w-full rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] px-3.5 py-2.5 text-sm text-[var(--tb-ink)] focus:border-[var(--tb-violet)]"
+                          className="tb-focus-ring tb-form-control w-full rounded-xl border bg-[var(--tb-paper)] px-3.5 py-2.5 text-sm text-[var(--tb-ink)] transition-colors"
                         >
                           <option value="">
                             {reposLoading
@@ -1843,7 +1843,7 @@ export function SubmitWizard() {
                               dispatch({ type: "SET_REPO_INPUT", repoInput: event.target.value })
                             }
                             placeholder={submitCopy.manualRepoPlaceholder}
-                            className="tb-focus-ring flex-1 min-w-0 rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] px-3.5 py-2.5 text-sm font-mono text-[var(--tb-ink)] focus:border-[var(--tb-violet)]"
+                            className="tb-focus-ring tb-form-control flex-1 min-w-0 rounded-xl border bg-[var(--tb-paper)] px-3.5 py-2.5 text-sm font-mono text-[var(--tb-ink)] transition-colors"
                           />
                           <button
                             type="button"
@@ -1932,7 +1932,7 @@ export function SubmitWizard() {
                                 }
                                 value={selectedTag}
                                 onChange={(event) => handleReleaseChange(event.target.value)}
-                                className="tb-focus-ring w-full rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] px-3.5 py-2.5 text-sm font-mono text-[var(--tb-ink)] focus:border-[var(--tb-violet)]"
+                                className="tb-focus-ring tb-form-control w-full rounded-xl border bg-[var(--tb-paper)] px-3.5 py-2.5 text-sm font-mono text-[var(--tb-ink)] transition-colors"
                               >
                                 {releasesData.releases.map((rel) => (
                                   <option key={rel.id} value={rel.tagName}>
@@ -1959,7 +1959,7 @@ export function SubmitWizard() {
                                     assetName: event.target.value,
                                   })
                                 }
-                                className="tb-focus-ring w-full rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] px-3.5 py-2.5 text-sm font-mono text-[var(--tb-ink)] focus:border-[var(--tb-violet)]"
+                                className="tb-focus-ring tb-form-control w-full rounded-xl border bg-[var(--tb-paper)] px-3.5 py-2.5 text-sm font-mono text-[var(--tb-ink)] transition-colors"
                               >
                                 {(selectedRelease?.assets ?? []).map((asset) => (
                                   <option key={asset.id} value={asset.name}>
@@ -2551,8 +2551,8 @@ export function OptionalOverridesPanel({
 
   const inputStateClassName = (invalid: boolean) =>
     invalid
-      ? "border-rose-400 bg-rose-50/40 ring-2 ring-rose-200 focus:border-rose-500"
-      : "border-[var(--tb-border)] bg-white focus:border-[var(--tb-violet)]";
+      ? "tb-form-control tb-form-control-error bg-rose-50/40 ring-2 ring-rose-200 transition-colors"
+      : "tb-form-control bg-white transition-colors";
 
   return (
     <div
@@ -2842,7 +2842,7 @@ export function OptionalOverridesPanel({
                     onChange={(event) =>
                       onChangelogLocaleChange(event.target.value as PublisherSummaryLocale)
                     }
-                    className="tb-focus-ring rounded-lg border border-[var(--tb-border)] bg-white px-2 py-0.5 text-[11px] font-medium text-[var(--tb-ink)] focus:border-[var(--tb-violet)] disabled:opacity-50"
+                    className="tb-focus-ring tb-form-control rounded-lg border bg-white px-2 py-0.5 text-[11px] font-medium text-[var(--tb-ink)] transition-colors disabled:opacity-50"
                   >
                     {PUBLISHER_SUMMARY_LOCALES.map((loc) => (
                       <option key={loc} value={loc}>
@@ -4368,7 +4368,7 @@ export function Step2PreflightAndSubmit({
                             placeholder={submitCopy.slugOverridePlaceholder}
                             aria-invalid="true"
                             aria-describedby="submit-pr-error step2-slug-recovery-hint"
-                            className="tb-focus-ring w-full rounded-xl border border-rose-300 bg-white px-3.5 py-2 text-sm font-mono text-[var(--tb-ink)] focus:border-[var(--tb-violet)]"
+                            className="tb-focus-ring tb-form-control w-full rounded-xl border bg-white px-3.5 py-2 text-sm font-mono text-[var(--tb-ink)] transition-colors"
                           />
                           <p
                             id="step2-slug-recovery-hint"

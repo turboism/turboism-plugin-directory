@@ -241,12 +241,13 @@ test("check-upstream-python-ast-rules.yml validates token and PR API before push
       fakeBinDir,
       runnerTemp,
       path.join(workRepo, "lib/submissions"),
-      path.join(workRepo, "scripts"),
+      path.join(workRepo, "scripts/lib"),
       path.join(workRepo, "upstream-turboism/scripts/python_sdk_template"),
     ]);
 
     for (const rel of [
       "lib/submissions/python-ast-rules.json",
+      "scripts/lib/upstream-sync-cli.mjs",
       "scripts/sync-python-ast-rules.mjs",
     ]) {
       writeFileSync(path.join(workRepo, rel), readFileSync(path.join(REPO_ROOT, rel), "utf8"));
@@ -407,11 +408,13 @@ process.exit(2);
       },
       encoding: "utf8",
     });
-    assert.equal(
+    assert.notEqual(
       issueRun1.status,
       0,
-      `fallback issue run 1 failed:\n${issueRun1.stdout}\n${issueRun1.stderr}`,
+      `expected non-zero exit after tracking issue creation for missing-app-credentials:\n${issueRun1.stdout}\n${issueRun1.stderr}`,
     );
+    assert.match(issueRun1.stdout, /::error::/);
+    assert.match(issueRun1.stdout, /missing-app-credentials/);
     const stateAfterIssue1 = JSON.parse(readFileSync(stateFile, "utf8"));
     assert.equal(stateAfterIssue1.issueNumber, 303);
     assert.match(stateAfterIssue1.issueBodies[0], /<!-- python-ast-rules-drift-tracker -->/);
@@ -458,7 +461,13 @@ process.exit(2);
       },
       encoding: "utf8",
     });
-    assert.equal(issueRun2.status, 0);
+    assert.notEqual(
+      issueRun2.status,
+      0,
+      `expected non-zero exit after tracking issue update for pr-api-preflight-failed:\n${issueRun2.stdout}\n${issueRun2.stderr}`,
+    );
+    assert.match(issueRun2.stdout, /::error::/);
+    assert.match(issueRun2.stdout, /pr-api-preflight-failed/);
     const stateAfterIssue2 = JSON.parse(readFileSync(stateFile, "utf8"));
     assert.equal(stateAfterIssue2.issueBodies.length, 2);
     assert.match(stateAfterIssue2.issueBodies[1], /HTTP 403/);

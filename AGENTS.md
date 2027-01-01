@@ -20,20 +20,22 @@ Run these checks locally before pushing so agent runs match `.github/workflows/c
   ```bash
   python3 scripts/check-workflows.py
   ```
-- Formatting, lint, typecheck, brand tests, unit tests, directory validation, permission & Python AST checks, and full release check (`release:check` runs all 8 tasks concurrently: `test`, `test:brand`, `validate:directory`, `check:permissions`, `check:ast-parity`, `lint`, `typecheck`, and `format:check`):
+- Formatting, lint, typecheck, brand tests, unit tests, directory validation, permission & Python AST & publish-contract checks, and full release check (`release:check` runs all 9 tasks concurrently: `test`, `test:brand`, `validate:directory`, `check:permissions`, `check:ast-parity`, `check:publish-contract`, `lint`, `typecheck`, and `format:check`):
   ```bash
   npm run format:check
   npm run lint
   npm run typecheck
   npm run release:check
   ```
-- Permission vocabulary and Python AST rule/parity scripts (default offline CI mode checks local alignment/corpus; pass `-- --upstream /path/to/Turboism` for cross-repo comparison or dual-end Python CLI parity, and use `sync:*` to write updates from upstream):
+- Permission vocabulary, Python AST rule/parity, and publish-contract scripts (default offline CI mode checks local alignment/schema/corpus; pass `-- --upstream /path/to/Turboism` for cross-repo comparison or dual-end Python CLI parity, and use `sync:*` to write updates from upstream):
   ```bash
-  npm run check:permissions   # offline alignment of permission-ids.txt, taxonomy.mjs, and titles.mjs
-  npm run sync:permissions    # sync permission vocabulary from upstream Turboism (-- --upstream <path>)
-  npm run check:ast-rules     # validate python-ast-rules.json schema (or compare against upstream)
-  npm run sync:ast-rules      # sync python-ast-rules.json from upstream Turboism (-- --upstream <path>)
-  npm run check:ast-parity    # verify JS Python AST scanner against parity corpus (or dual-end with -- --upstream <path>)
+  npm run check:permissions       # offline alignment of permission-ids.txt, taxonomy.mjs, and titles.mjs
+  npm run sync:permissions        # sync permission vocabulary from upstream Turboism (-- --upstream <path>)
+  npm run check:ast-rules         # validate python-ast-rules.json schema (or compare against upstream)
+  npm run sync:ast-rules          # sync python-ast-rules.json from upstream Turboism (-- --upstream <path>)
+  npm run check:ast-parity        # verify JS Python AST scanner against parity corpus (or dual-end with -- --upstream <path>)
+  npm run check:publish-contract  # validate publish-contract.json schema (or compare against upstream)
+  npm run sync:publish-contract   # sync publish-contract.json from upstream Turboism (-- --upstream <path>)
   ```
 - Submission security gate and dual-runtime audit policy reference: [`docs/submission-security-gate.md`](docs/submission-security-gate.md).
 - Auto-format files with Prettier:

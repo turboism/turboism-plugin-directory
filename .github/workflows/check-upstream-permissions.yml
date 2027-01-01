@@ -413,3 +413,8 @@ jobs:
               echo "- Remediation: Configure repository variable \`PERMISSION_SYNC_APP_ID\` and secret \`PERMISSION_SYNC_APP_PRIVATE_KEY\` for the dedicated GitHub App installed on \`${GITHUB_REPOSITORY}\` with **Contents: Read and write** and **Pull requests: Read and write**."
             } >> "$GITHUB_STEP_SUMMARY"
           fi
+
+          if [ "${FALLBACK_REASON:-}" = "missing-app-credentials" ] || [ "${FALLBACK_REASON:-}" = "pr-api-preflight-failed" ]; then
+            echo "::error::Automated draft PR sync failed due to ${FALLBACK_REASON}. Tracking issue ${ISSUE_REF} has been updated; configure PERMISSION_SYNC_APP_ID and PERMISSION_SYNC_APP_PRIVATE_KEY with Contents: write and Pull requests: write."
+            exit 1
+          fi

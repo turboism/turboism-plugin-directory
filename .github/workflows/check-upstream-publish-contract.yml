@@ -1,0 +1,422 @@
+# Event-driven upstream publish-contract.json sync workflow.
+#
+# Triggered by repository_dispatch (`upstream-publish-contract-updated`) from
+# turboism/Turboism or via manual workflow_dispatch / workflow_call. Never uses
+# scheduled polling.
+
+name: Check Upstream Publish Contract
+
+on:
+  repository_dispatch:
+    types: [upstream-publish-contract-updated]
+  workflow_dispatch:
+    inputs:
+      upstream_ref:
+        description: "Git ref in turboism/Turboism to compare against"
+        required: false
+        default: "main"
+        type: string
+  workflow_call:
+    inputs:
+      upstream_ref:
+        description: "Git ref in turboism/Turboism to compare against"
+        required: false
+        default: "main"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-upstream-publish-contract-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  check-upstream-publish-contract:
+    name: Compare publish contract with upstream Turboism
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      fallback_needed: ${{ steps.sync.outputs.fallback_needed }}
+      fallback_reason: ${{ steps.sync.outputs.fallback_reason }}
+      fallback_error_b64: ${{ steps.sync.outputs.fallback_error_b64 }}
+      branch_pushed: ${{ steps.sync.outputs.branch_pushed }}
+      summary_md_b64: ${{ steps.sync.outputs.summary_md_b64 }}
+    steps:
+      - name: Check out plugin directory
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Check out upstream Turboism publish contract
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.0.2
+        with:
+          repository: turboism/Turboism
+          ref: ${{ github.event.client_payload.upstream_ref || inputs.upstream_ref || 'main' }}
+          path: upstream-turboism
+          fetch-depth: 1
+          sparse-checkout: scripts/python_sdk_template/publish-contract.json
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Set up Node 22
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.1.0
+        with:
+          node-version: "22"
+
+      - name: Verify publish contract alignment with upstream Turboism
+        id: verify
+        env:
+          UPSTREAM_REF: ${{ github.event.client_payload.upstream_ref || inputs.upstream_ref || 'main' }}
+          UPSTREAM_SHA: ${{ github.event.client_payload.upstream_sha || '' }}
+        run: |
+          set -euo pipefail
+          SUMMARY_JSON="$RUNNER_TEMP/publish-contract-drift.json"
+          SUMMARY_MD="$RUNNER_TEMP/publish-contract-drift.md"
+          if node scripts/sync-publish-contract.mjs --upstream upstream-turboism --summary-json "$SUMMARY_JSON" --summary-md "$SUMMARY_MD"; then
+            echo "drift_detected=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "drift_detected=true" >> "$GITHUB_OUTPUT"
+            echo "::warning::Publish contract drifted from turboism/Turboism (${UPSTREAM_REF}). Preparing draft sync PR."
+          fi
+
+      - name: Check GitHub App credentials
+        id: app_creds
+        if: steps.verify.outputs.drift_detected == 'true'
+        env:
+          APP_ID: ${{ vars.PERMISSION_SYNC_APP_ID || secrets.PERMISSION_SYNC_APP_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.PERMISSION_SYNC_APP_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          trimmed_id="$(printf '%s' "${APP_ID:-}" | tr -d '[:space:]')"
+          missing_id=false
+          missing_key=false
+          if [ -z "$trimmed_id" ]; then
+            missing_id=true
+          fi
+          if [ -z "${APP_PRIVATE_KEY:-}" ]; then
+            missing_key=true
+          fi
+          if [ "$missing_id" = "false" ] && [ "$missing_key" = "false" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+          fi
+          echo "missing_id=${missing_id}" >> "$GITHUB_OUTPUT"
+          echo "missing_key=${missing_key}" >> "$GITHUB_OUTPUT"
+
+      - name: Mint least-privilege GitHub App installation token
+        id: app_token
+        if: steps.verify.outputs.drift_detected == 'true' && steps.app_creds.outputs.configured == 'true'
+        continue-on-error: true
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.PERMISSION_SYNC_APP_ID || secrets.PERMISSION_SYNC_APP_ID }}
+          private-key: ${{ secrets.PERMISSION_SYNC_APP_PRIVATE_KEY }}
+          owner: turboism
+          repositories: turboism-plugin-directory
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Sync snapshot and create or update draft PR
+        id: sync
+        if: steps.verify.outputs.drift_detected == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app_token.outputs.token }}
+          APP_CONFIGURED: ${{ steps.app_creds.outputs.configured }}
+          MISSING_ID: ${{ steps.app_creds.outputs.missing_id }}
+          MISSING_KEY: ${{ steps.app_creds.outputs.missing_key }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_SERVER_URL: ${{ github.server_url }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+          SYNC_BRANCH: automation/sync-upstream-publish-contract
+          UPSTREAM_REF: ${{ github.event.client_payload.upstream_ref || inputs.upstream_ref || 'main' }}
+          UPSTREAM_SHA: ${{ github.event.client_payload.upstream_sha || '' }}
+        run: |
+          set -euo pipefail
+          SUMMARY_JSON="$RUNNER_TEMP/publish-contract-drift.json"
+          SUMMARY_MD="$RUNNER_TEMP/publish-contract-drift.md"
+          RUN_URL="${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID:-}"
+
+          emit_fallback() {
+            local reason="$1"
+            local pushed="$2"
+            local err_text="$3"
+            local summary_b64=""
+            local error_b64=""
+            if [ -f "$SUMMARY_MD" ]; then
+              summary_b64="$(base64 < "$SUMMARY_MD" | tr -d '\n')"
+            fi
+            error_b64="$(printf '%s' "$err_text" | base64 | tr -d '\n')"
+            if [ -n "${GITHUB_OUTPUT:-}" ]; then
+              {
+                echo "fallback_needed=true"
+                echo "fallback_reason=${reason}"
+                echo "branch_pushed=${pushed}"
+                echo "summary_md_b64=${summary_b64}"
+                echo "fallback_error_b64=${error_b64}"
+              } >> "$GITHUB_OUTPUT"
+            fi
+          }
+
+          node scripts/sync-publish-contract.mjs \
+            --write \
+            --upstream upstream-turboism \
+            --summary-json "$SUMMARY_JSON" \
+            --summary-md "$SUMMARY_MD"
+
+          if [ -n "${GITHUB_STEP_SUMMARY:-}" ] && [ -f "$SUMMARY_MD" ]; then
+            cat "$SUMMARY_MD" >> "$GITHUB_STEP_SUMMARY"
+            printf '\n' >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+          if [ -z "$(git status --porcelain lib/submissions/publish-contract.json)" ]; then
+            echo "::error::Publish contract drift detected without local file changes."
+            exit 1
+          fi
+
+          # Pre-flight validation: verify GitHub App installation token is present before pushing
+          # so missing credentials never leave an orphaned automation/sync-upstream-publish-contract branch.
+          if [ "${APP_CONFIGURED:-false}" != "true" ] || [ -z "${GH_TOKEN:-}" ]; then
+            missing_parts=()
+            if [ "${MISSING_ID:-false}" = "true" ]; then
+              missing_parts+=("variable PERMISSION_SYNC_APP_ID")
+            fi
+            if [ "${MISSING_KEY:-false}" = "true" ]; then
+              missing_parts+=("secret PERMISSION_SYNC_APP_PRIVATE_KEY")
+            fi
+            if [ "${#missing_parts[@]}" -gt 0 ]; then
+              missing_desc="$(IFS=", "; echo "${missing_parts[*]}")"
+            else
+              missing_desc="GitHub App installation token"
+            fi
+            ERR_MSG="Missing ${missing_desc}. Configure organization variable PERMISSION_SYNC_APP_ID and secret PERMISSION_SYNC_APP_PRIVATE_KEY for the dedicated GitHub App installed on ${GITHUB_REPOSITORY} with 'Contents: write' and 'Pull requests: write'."
+            echo "::warning::Aborting before git push --force to avoid leaving an orphaned '${SYNC_BRANCH}' branch: ${ERR_MSG} Falling back to deduplicated tracking issue."
+            if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+              {
+                echo "### Draft PR Sync Aborted (Missing GitHub App Credentials)"
+                echo "- Aborted before pushing \`${SYNC_BRANCH}\` to prevent leaving an orphaned branch."
+                echo "- Upstream ref: \`${UPSTREAM_REF}\`${UPSTREAM_SHA:+ (\`${UPSTREAM_SHA}\`)}"
+                if [ -n "${GITHUB_RUN_ID:-}" ]; then
+                  echo "- Workflow run: ${RUN_URL}"
+                fi
+                echo "- Missing: ${missing_desc}."
+                echo "- Fallback: Handing off to the \`report-drift-issue\` job to create or update the deduplicated tracking issue."
+                echo "- Remediation: Configure organization variable \`PERMISSION_SYNC_APP_ID\` and secret \`PERMISSION_SYNC_APP_PRIVATE_KEY\` for the dedicated GitHub App installed on \`${GITHUB_REPOSITORY}\` with **Contents: Read and write** and **Pull requests: Read and write**."
+              } >> "$GITHUB_STEP_SUMMARY"
+            fi
+            emit_fallback "missing-app-credentials" "false" "$ERR_MSG"
+            exit 0
+          fi
+
+          # Pre-flight validation: verify token can access the repository Pull Requests API
+          # before force-pushing the sync branch.
+          if ! PR_PREFLIGHT_OUT="$(gh api \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "repos/${GITHUB_REPOSITORY}/pulls?state=open&per_page=1" 2>&1 >/dev/null)"; then
+            echo "::warning::Aborting before git push --force to avoid leaving an orphaned '${SYNC_BRANCH}' branch: GitHub App installation token cannot access Pull Requests API on ${GITHUB_REPOSITORY}. Falling back to deduplicated tracking issue."
+            if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+              {
+                echo "### Draft PR Sync Aborted (Pull Requests API Pre-flight Failed)"
+                echo "- Aborted before pushing \`${SYNC_BRANCH}\` to prevent leaving an orphaned branch."
+                echo "- Upstream ref: \`${UPSTREAM_REF}\`${UPSTREAM_SHA:+ (\`${UPSTREAM_SHA}\`)}"
+                if [ -n "${GITHUB_RUN_ID:-}" ]; then
+                  echo "- Workflow run: ${RUN_URL}"
+                fi
+                echo "- Fallback: Handing off to the \`report-drift-issue\` job to create or update the deduplicated tracking issue."
+                echo "- Remediation: Verify the GitHub App installation on \`${GITHUB_REPOSITORY}\` has **Contents: Read and write** and **Pull requests: Read and write**."
+                echo ""
+                echo '```text'
+                printf '%s\n' "$PR_PREFLIGHT_OUT"
+                echo '```'
+              } >> "$GITHUB_STEP_SUMMARY"
+            fi
+            emit_fallback "pr-api-preflight-failed" "false" "$PR_PREFLIGHT_OUT"
+            exit 0
+          fi
+
+          git checkout -B "$SYNC_BRANCH"
+          git add lib/submissions/publish-contract.json
+          git -c user.name='github-actions[bot]' \
+              -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit -m "chore(publish-contract): sync upstream Turboism publish-contract.json"
+
+          GIT_TERMINAL_PROMPT=0 git push \
+            "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" \
+            "HEAD:refs/heads/${SYNC_BRANCH}" \
+            --force
+
+          PR_TITLE="chore(publish-contract): sync upstream Turboism publish-contract.json"
+          PR_ERROR=""
+          PR_OK=false
+
+          if EXISTING_PR="$(gh pr list \
+            --repo "$GITHUB_REPOSITORY" \
+            --head "$SYNC_BRANCH" \
+            --base main \
+            --state open \
+            --json number \
+            --jq '.[0].number // ""' 2>&1)"; then
+            if [ -n "$EXISTING_PR" ]; then
+              if PR_OUT="$(gh pr edit "$EXISTING_PR" \
+                --repo "$GITHUB_REPOSITORY" \
+                --title "$PR_TITLE" \
+                --body-file "$SUMMARY_MD" 2>&1)"; then
+                echo "::notice::Updated existing draft publish contract sync PR #${EXISTING_PR}."
+                PR_OK=true
+              else
+                PR_ERROR="$PR_OUT"
+              fi
+            else
+              if PR_OUT="$(gh pr create \
+                --repo "$GITHUB_REPOSITORY" \
+                --draft \
+                --base main \
+                --head "$SYNC_BRANCH" \
+                --title "$PR_TITLE" \
+                --body-file "$SUMMARY_MD" 2>&1)"; then
+                echo "::notice::Created draft publish contract sync PR: ${PR_OUT}."
+                PR_OK=true
+              else
+                PR_ERROR="$PR_OUT"
+              fi
+            fi
+          else
+            PR_ERROR="$EXISTING_PR"
+          fi
+
+          if [ "$PR_OK" = "true" ]; then
+            if [ -n "${GITHUB_OUTPUT:-}" ]; then
+              echo "fallback_needed=false" >> "$GITHUB_OUTPUT"
+            fi
+            exit 0
+          fi
+
+          echo "::warning::Failed to create or update draft PR for '${SYNC_BRANCH}': ${PR_ERROR}. Falling back to deduplicated tracking issue."
+          if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+            {
+              echo "### Draft PR Creation Failed (Falling Back to Tracking Issue)"
+              echo "- Sync branch: \`${SYNC_BRANCH}\`"
+              echo "- Remediation: Verify the GitHub App installation on \`${GITHUB_REPOSITORY}\` has **Pull requests: Read and write**."
+              echo ""
+              echo '```text'
+              printf '%s\n' "$PR_ERROR"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          emit_fallback "pr-create-failed" "true" "$PR_ERROR"
+          exit 0
+
+  report-drift-issue:
+    name: Update deduplicated publish contract drift tracking issue
+    needs: check-upstream-publish-contract
+    if: needs.check-upstream-publish-contract.outputs.fallback_needed == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Create or update deduplicated tracking issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_SERVER_URL: ${{ github.server_url }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+          SYNC_BRANCH: automation/sync-upstream-publish-contract
+          FALLBACK_REASON: ${{ needs.check-upstream-publish-contract.outputs.fallback_reason }}
+          BRANCH_PUSHED: ${{ needs.check-upstream-publish-contract.outputs.branch_pushed }}
+          SUMMARY_MD_B64: ${{ needs.check-upstream-publish-contract.outputs.summary_md_b64 }}
+          FALLBACK_ERROR_B64: ${{ needs.check-upstream-publish-contract.outputs.fallback_error_b64 }}
+        run: |
+          set -euo pipefail
+          SUMMARY_MD="$RUNNER_TEMP/publish-contract-drift.md"
+          FALLBACK_ERR_FILE="$RUNNER_TEMP/publish-contract-fallback-error.txt"
+          ISSUE_BODY_FILE="$RUNNER_TEMP/publish-contract-drift-issue.md"
+
+          if [ -n "${SUMMARY_MD_B64:-}" ]; then
+            printf '%s' "$SUMMARY_MD_B64" | base64 -d > "$SUMMARY_MD"
+          else
+            printf '## Upstream Publish Contract Drift Detected\n' > "$SUMMARY_MD"
+          fi
+
+          if [ -n "${FALLBACK_ERROR_B64:-}" ]; then
+            printf '%s' "$FALLBACK_ERROR_B64" | base64 -d > "$FALLBACK_ERR_FILE"
+          else
+            : > "$FALLBACK_ERR_FILE"
+          fi
+
+          MANUAL_PR_URL="${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY}/compare/main...${SYNC_BRANCH}?expand=1"
+          RUN_URL="${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID:-}"
+
+          {
+            echo "<!-- publish-contract-drift-tracker -->"
+            cat "$SUMMARY_MD"
+            echo ""
+            echo "---"
+            echo "### Automated Draft PR Fallback"
+            echo "- Fallback reason: \`${FALLBACK_REASON:-unknown}\`"
+            if [ "${BRANCH_PUSHED:-false}" = "true" ]; then
+              echo "- Sync branch pushed: \`${SYNC_BRANCH}\`"
+              echo "- Create draft PR manually: ${MANUAL_PR_URL}"
+            else
+              echo "- Sync branch: not pushed (aborted before \`git push --force\` to avoid leaving an orphaned \`${SYNC_BRANCH}\` branch)"
+              echo "- Manual sync command: \`node scripts/sync-publish-contract.mjs --write --upstream ../Turboism\`"
+            fi
+            if [ -n "${GITHUB_RUN_ID:-}" ]; then
+              echo "- Workflow run: ${RUN_URL}"
+            fi
+            echo ""
+            echo "<details>"
+            echo "<summary>Fallback diagnostic details</summary>"
+            echo ""
+            echo '```text'
+            cat "$FALLBACK_ERR_FILE"
+            echo ""
+            echo '```'
+            echo "</details>"
+            echo ""
+            echo "To re-enable automated draft PR creation, configure organization variable \`PERMISSION_SYNC_APP_ID\` and secret \`PERMISSION_SYNC_APP_PRIVATE_KEY\` for the dedicated least-privilege GitHub App installed on \`${GITHUB_REPOSITORY}\` with **Contents: Read and write** and **Pull requests: Read and write**."
+          } > "$ISSUE_BODY_FILE"
+
+          ISSUE_TITLE="chore(publish-contract): upstream Turboism publish-contract.json drift"
+          EXISTING_ISSUE="$(gh issue list \
+            --repo "$GITHUB_REPOSITORY" \
+            --state open \
+            --search "\"${ISSUE_TITLE}\" in:title" \
+            --json number,title \
+            --jq "map(select(.title == \"${ISSUE_TITLE}\")) | .[0].number // \"\"")"
+
+          if [ -n "$EXISTING_ISSUE" ]; then
+            gh issue edit "$EXISTING_ISSUE" \
+              --repo "$GITHUB_REPOSITORY" \
+              --body-file "$ISSUE_BODY_FILE"
+            echo "::notice::Updated existing publish contract drift tracking issue #${EXISTING_ISSUE}."
+            ISSUE_REF="#${EXISTING_ISSUE}"
+          else
+            ISSUE_URL="$(gh issue create \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "$ISSUE_TITLE" \
+              --body-file "$ISSUE_BODY_FILE")"
+            echo "::notice::Created publish contract drift tracking issue: ${ISSUE_URL}"
+            ISSUE_REF="${ISSUE_URL}"
+          fi
+
+          if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+            {
+              echo "### Tracking Issue Fallback"
+              echo "- Tracking issue: ${ISSUE_REF}"
+              echo "- Fallback reason: \`${FALLBACK_REASON:-unknown}\`"
+              if [ "${BRANCH_PUSHED:-false}" = "true" ]; then
+                echo "- Manual PR link: [Create PR for \`${SYNC_BRANCH}\`](${MANUAL_PR_URL})"
+              else
+                echo "- Manual sync command: \`node scripts/sync-publish-contract.mjs --write --upstream ../Turboism\`"
+              fi
+              echo "- Remediation: Configure organization variable \`PERMISSION_SYNC_APP_ID\` and secret \`PERMISSION_SYNC_APP_PRIVATE_KEY\` for the dedicated GitHub App installed on \`${GITHUB_REPOSITORY}\` with **Contents: Read and write** and **Pull requests: Read and write**."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+          if [ "${FALLBACK_REASON:-}" = "missing-app-credentials" ] || [ "${FALLBACK_REASON:-}" = "pr-api-preflight-failed" ]; then
+            echo "::error::Automated draft PR sync failed due to ${FALLBACK_REASON}. Tracking issue ${ISSUE_REF} has been updated; configure PERMISSION_SYNC_APP_ID and PERMISSION_SYNC_APP_PRIVATE_KEY with Contents: write and Pull requests: write."
+            exit 1
+          fi

@@ -7,3 +7,5 @@ export declare const PERMISSION_TITLES: Readonly<
 export declare const PERMISSION_NAMESPACE_SHORT_LABELS: Readonly<
   Record<PermissionTitleLocale, Readonly<Record<"file" | "network" | "process" | "host", string>>>
 >;
+
+export declare const PERMISSION_SWITCH_HINTS: Readonly<Record<PermissionTitleLocale, string>>;

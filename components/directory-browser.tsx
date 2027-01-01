@@ -945,11 +945,7 @@ export function DirectoryBrowser({
       return SYSTEM_PERMISSION_NAMESPACES.map((namespace) => ({ namespace, count: 0 }));
     }
     const basePool =
-      selectedPermNamespaces.length > 0
-        ? filteredPlugins
-        : selectedAccess === "editor-only"
-          ? []
-          : permissionAccessBasePlugins;
+      selectedPermNamespaces.length > 0 ? filteredPlugins : permissionAccessBasePlugins;
     return SYSTEM_PERMISSION_NAMESPACES.map((namespace) => {
       const count = basePool.reduce(
         (acc, plugin) =>
@@ -962,7 +958,6 @@ export function DirectoryBrowser({
     isServerPaginated,
     filteredPlugins,
     permissionAccessBasePlugins,
-    selectedAccess,
     selectedPermNamespaces.length,
   ]);
 
@@ -2084,6 +2079,11 @@ export function DirectoryBrowser({
                     <div
                       role="group"
                       aria-label={copy.permissionNamespaceFilterLabel}
+                      aria-describedby={
+                        selectedAccess === "editor-only"
+                          ? "directory-permission-namespace-switch-hint"
+                          : undefined
+                      }
                       className="grid grid-cols-2 gap-2"
                     >
                       {permissionNamespaceCounts.map(({ namespace, count }) => {
@@ -2118,6 +2118,14 @@ export function DirectoryBrowser({
                         );
                       })}
                     </div>
+                    {selectedAccess === "editor-only" && (
+                      <p
+                        id="directory-permission-namespace-switch-hint"
+                        className="mt-2 text-[11px] leading-snug text-[var(--tb-muted)]"
+                      >
+                        {copy.permissionSwitchHint}
+                      </p>
+                    )}
                   </div>
 
                   <div className="mb-5 grid grid-cols-1 gap-4">

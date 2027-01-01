@@ -4,6 +4,7 @@ import { normalizeCatalogLocale, type CatalogLocale } from "@/lib/directory-view
 import { createContext, useContext, useEffect, useState } from "react";
 import {
   PERMISSION_NAMESPACE_SHORT_LABELS,
+  PERMISSION_SWITCH_HINTS,
   PERMISSION_TITLES,
 } from "../lib/permissions/titles.mjs";
 
@@ -176,6 +177,7 @@ export type Copy = {
   permissionAccessSystem: string;
   permissionNamespaceFilterLabel: string;
   permissionNamespaceShortLabels: Record<"file" | "network" | "process" | "host", string>;
+  permissionSwitchHint: string;
   permissionCardLinkAria: string;
   permissionAuthorNoteLabel: string;
   permissionJumpToSection: string;
@@ -406,6 +408,7 @@ const copy: Record<Language, Copy> = {
     permissionAccessSystem: "시스템 권한",
     permissionNamespaceFilterLabel: "시스템 권한 유형",
     permissionNamespaceShortLabels: PERMISSION_NAMESPACE_SHORT_LABELS.ko,
+    permissionSwitchHint: PERMISSION_SWITCH_HINTS.ko,
     permissionCardLinkAria: "{name}의 선언된 권한 보기: {summary}",
     permissionAuthorNoteLabel: "작성자 설명",
     permissionJumpToSection: "선언된 권한 확인하기",
@@ -703,6 +706,7 @@ const copy: Record<Language, Copy> = {
     permissionAccessSystem: "System access",
     permissionNamespaceFilterLabel: "System capabilities",
     permissionNamespaceShortLabels: PERMISSION_NAMESPACE_SHORT_LABELS.en,
+    permissionSwitchHint: PERMISSION_SWITCH_HINTS.en,
     permissionCardLinkAria: "View declared permissions for {name}: {summary}",
     permissionAuthorNoteLabel: "Author note",
     permissionJumpToSection: "Review declared permissions",
@@ -997,6 +1001,7 @@ const copy: Record<Language, Copy> = {
     permissionAccessSystem: "包含系统权限",
     permissionNamespaceFilterLabel: "系统权限类别",
     permissionNamespaceShortLabels: PERMISSION_NAMESPACE_SHORT_LABELS.zh,
+    permissionSwitchHint: PERMISSION_SWITCH_HINTS.zh,
     permissionCardLinkAria: "查看 {name} 的声明权限：{summary}",
     permissionAuthorNoteLabel: "作者说明",
     permissionJumpToSection: "查看声明权限",
@@ -1283,6 +1288,7 @@ const copy: Record<Language, Copy> = {
     permissionAccessSystem: "システム権限あり",
     permissionNamespaceFilterLabel: "システム権限カテゴリ",
     permissionNamespaceShortLabels: PERMISSION_NAMESPACE_SHORT_LABELS.ja,
+    permissionSwitchHint: PERMISSION_SWITCH_HINTS.ja,
     permissionCardLinkAria: "{name} の宣言された権限を見る: {summary}",
     permissionAuthorNoteLabel: "作者による説明",
     permissionJumpToSection: "宣言された権限を確認",

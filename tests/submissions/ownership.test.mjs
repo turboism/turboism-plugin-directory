@@ -156,6 +156,14 @@ test("validatePluginNamespaceAndOwnership blocks reserved namespaces, retired id
     assert.equal(res.ok, false, `expected rejection for ${forbiddenId}`);
   }
 
+  for (const feedSlug of ["rss.xml", "feed.xml", "atom.xml"]) {
+    assert.equal(
+      RESERVED_ROUTE_SLUGS.includes(feedSlug),
+      true,
+      `expected ${feedSlug} to be reserved in RESERVED_ROUTE_SLUGS`,
+    );
+  }
+
   for (const reservedSlug of RESERVED_ROUTE_SLUGS) {
     const reservedSlugResult = validatePluginNamespaceAndOwnership({
       pluginId: "com.example.route-collision",

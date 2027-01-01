@@ -20,6 +20,7 @@ import { deriveGitRefFromReleaseUrl, renderLocalizedMarkdownMap } from "@/lib/re
 import { resolvePluginPublicRoutePath } from "@/lib/submissions/slug-namespace.mjs";
 import {
   BASE_PATH,
+  DIRECTORY_RSS_ALTERNATES,
   SHORT_SITE_NAME,
   SITE_NAME,
   SITE_ORIGIN,
@@ -76,7 +77,7 @@ export async function generateMetadata({
   return {
     title: detail.plugin.name,
     description: detail.plugin.summary,
-    alternates: { canonical: canonicalPath },
+    alternates: { canonical: canonicalPath, types: DIRECTORY_RSS_ALTERNATES },
     openGraph: {
       type: "website",
       siteName: SITE_NAME,

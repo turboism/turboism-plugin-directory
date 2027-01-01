@@ -158,6 +158,162 @@ async function verifyFooterTargets(page, label) {
     }
   }
 }
+function rgbContrastRatio(fgRgb, bgRgb) {
+  const parse = (rgb) => {
+    const match = rgb.match(/rgba?\(\s*(\d+),\s*(\d+),\s*(\d+)/);
+    if (!match) throw new Error(`Unparseable RGB color: ${rgb}`);
+    return match.slice(1, 4).map(Number);
+  };
+  const luminance = (rgb) => {
+    const [r, g, b] = parse(rgb).map((channel) => {
+      const value = channel / 255;
+      return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const l1 = luminance(fgRgb);
+  const l2 = luminance(bgRgb);
+  return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+}
+async function verifyHeaderContrast(page, label, isMobile) {
+  const header = page.locator("header.tb-header");
+  const navScope = isMobile ? ".tb-menu-panel .tb-nav" : ".tb-header-row > .tb-nav";
+  const localeScope = isMobile
+    ? ".tb-menu-panel .tb-locale"
+    : ".tb-header-row > .tb-language .tb-locale";
+  if (isMobile && (await header.locator(".tb-menu").getAttribute("open")) === null)
+    await header.locator("summary").click();
+  const styles = await header.evaluate(
+    (node, { navScope, localeScope }) => {
+      const bg = getComputedStyle(node).backgroundColor;
+      const activeNav = node.querySelector(`${navScope} a[aria-current="page"]`);
+      const inactiveNav = node.querySelector(`${navScope} a:not([aria-current="page"])`);
+      const activeLocale = node.querySelector(`${localeScope} button[aria-pressed="true"]`);
+      const inactiveLocale = node.querySelector(`${localeScope} button[aria-pressed="false"]`);
+      const readStyle = (el) => {
+        if (!el) return null;
+        const s = getComputedStyle(el);
+        return {
+          color: s.color,
+          fontWeight: Number(s.fontWeight),
+          borderBottomStyle: s.borderBottomStyle,
+          borderBottomWidth: parseFloat(s.borderBottomWidth),
+          borderBottomColor: s.borderBottomColor,
+        };
+      };
+      return {
+        bg,
+        activeNav: readStyle(activeNav),
+        inactiveNav: readStyle(inactiveNav),
+        activeLocale: readStyle(activeLocale),
+        inactiveLocale: readStyle(inactiveLocale),
+      };
+    },
+    { navScope, localeScope },
+  );
+  for (const [name, active, inactive] of [
+    ["nav", styles.activeNav, styles.inactiveNav],
+    ["locale", styles.activeLocale, styles.inactiveLocale],
+  ]) {
+    assert.ok(active, `${label}: expected active ${name} element`);
+    assert.ok(inactive, `${label}: expected inactive ${name} element`);
+    assert.equal(
+      active.color,
+      "rgb(88, 72, 181)",
+      `${label}: active ${name} color must be --tb-deep`,
+    );
+    assert.equal(active.fontWeight, 600, `${label}: active ${name} font-weight must be 600`);
+    assert.equal(inactive.fontWeight, 400, `${label}: inactive ${name} font-weight must be 400`);
+    assert.equal(
+      active.borderBottomStyle,
+      "solid",
+      `${label}: active ${name} must have solid border-bottom`,
+    );
+    assert.ok(
+      active.borderBottomWidth >= 2,
+      `${label}: active ${name} border-bottom width must be >= 2px`,
+    );
+    assert.equal(
+      active.borderBottomColor,
+      "rgb(106, 90, 205)",
+      `${label}: active ${name} border-bottom color must be --tb-violet`,
+    );
+    assert.ok(
+      rgbContrastRatio(active.borderBottomColor, styles.bg) >= 5.1,
+      `${label}: active ${name} indicator contrast must be >= 5.1:1`,
+    );
+    assert.ok(
+      rgbContrastRatio(active.color, styles.bg) >= 6.7,
+      `${label}: active ${name} text contrast must be >= 6.7:1`,
+    );
+  }
+  await page.emulateMedia({ forcedColors: "active" });
+  const forcedBorders = await header.evaluate(
+    (node, { navScope, localeScope }) => {
+      const activeNav = node.querySelector(`${navScope} a[aria-current="page"]`);
+      const activeLocale = node.querySelector(`${localeScope} button[aria-pressed="true"]`);
+      const readBorder = (el) => {
+        const s = getComputedStyle(el);
+        return { style: s.borderBottomStyle, width: parseFloat(s.borderBottomWidth) };
+      };
+      return { nav: readBorder(activeNav), locale: readBorder(activeLocale) };
+    },
+    { navScope, localeScope },
+  );
+  await page.emulateMedia({ forcedColors: "none" });
+  assert.equal(
+    forcedBorders.nav.style,
+    "solid",
+    `${label}: forced-colors nav border must remain solid`,
+  );
+  assert.ok(
+    forcedBorders.nav.width >= 2,
+    `${label}: forced-colors nav border width must remain >= 2px`,
+  );
+  assert.equal(
+    forcedBorders.locale.style,
+    "solid",
+    `${label}: forced-colors locale border must remain solid`,
+  );
+  assert.ok(
+    forcedBorders.locale.width >= 2,
+    `${label}: forced-colors locale border width must remain >= 2px`,
+  );
+  if (isMobile && (await header.locator(".tb-menu").getAttribute("open")) !== null)
+    await header.locator("summary").click();
+  if (!isMobile) {
+    const trigger = header.locator("[data-qq-trigger]");
+    if ((await trigger.count()) === 1) {
+      await page.waitForFunction(
+        () => document.querySelector("[data-qq-trigger]")?.disabled === false,
+      );
+      await trigger.click();
+      const copyBtn = header.locator(".tb-qq-copy");
+      await copyBtn.waitFor({ state: "visible" });
+      await copyBtn.hover();
+      const hoverStyle = await copyBtn.evaluate((el) => {
+        const s = getComputedStyle(el);
+        return { color: s.color, backgroundColor: s.backgroundColor };
+      });
+      assert.equal(
+        hoverStyle.color,
+        "rgb(48, 41, 75)",
+        `${label}: .tb-qq-copy:hover text color must be --tb-ink`,
+      );
+      assert.equal(
+        hoverStyle.backgroundColor,
+        "rgb(238, 232, 170)",
+        `${label}: .tb-qq-copy:hover background must be --tb-yellow`,
+      );
+      assert.ok(
+        rgbContrastRatio(hoverStyle.color, hoverStyle.backgroundColor) >= 10.8,
+        `${label}: .tb-qq-copy:hover contrast must be >= 10.8:1`,
+      );
+      await page.keyboard.press("Escape");
+      await header.locator(".tb-qq-panel").waitFor({ state: "hidden" });
+    }
+  }
+}
 try {
   for (const width of [1440, 375]) {
     const page = await browser.newPage({
@@ -226,6 +382,7 @@ try {
       assert.equal(css.logo, "rgb(106, 90, 205)");
       assert.match(css.font, /geist/i);
       assert.equal(css.overflow, false, `${site}/${locale}/${width} horizontal overflow`);
+      await verifyHeaderContrast(page, `${site}/${locale}/${width}`, width < 1200);
       await verifyFooterTargets(page, `${site}/${locale}/${width}`);
       await page.evaluate(() => {
         document.activeElement?.blur();

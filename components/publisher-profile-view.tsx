@@ -19,70 +19,17 @@ import {
   type FrameworkChannelHeads,
   trustBadgeClassName,
 } from "@/components/plugin-directory-shared";
-import type { PublisherAggregateMetrics, PublisherProfile } from "@/lib/directory";
+import type { PublisherProfile } from "@/lib/directory";
 import { getPublisherProfileCopy } from "@/lib/i18n/publisher-profile";
 import {
   type PluginMetricCounts,
   formatMetricCount,
   formatRatingAverage,
 } from "@/lib/metrics/client";
-
-function computeLiveMetrics(
-  pluginIds: readonly string[],
-  metricsById: Readonly<Record<string, PluginMetricCounts>>,
-  fallback: PublisherAggregateMetrics,
-): PublisherAggregateMetrics {
-  let hasAny = false;
-  let totalDownloads = 0;
-  let totalLikes = 0;
-  let ratingCount = 0;
-  let ratingSum = 0;
-
-  for (const id of pluginIds) {
-    const metric = metricsById[id];
-    if (!metric) continue;
-    hasAny = true;
-    if (Number.isFinite(metric.downloads) && metric.downloads > 0) {
-      totalDownloads += Math.floor(metric.downloads);
-    }
-    if (Number.isFinite(metric.likes) && metric.likes > 0) {
-      totalLikes += Math.floor(metric.likes);
-    }
-    const count =
-      typeof metric.ratingCount === "number" &&
-      Number.isFinite(metric.ratingCount) &&
-      metric.ratingCount > 0
-        ? Math.floor(metric.ratingCount)
-        : 0;
-    if (count > 0) {
-      ratingCount += count;
-      if (
-        typeof metric.ratingSum === "number" &&
-        Number.isFinite(metric.ratingSum) &&
-        metric.ratingSum > 0
-      ) {
-        ratingSum += metric.ratingSum;
-      } else if (
-        typeof metric.ratingAverage === "number" &&
-        Number.isFinite(metric.ratingAverage) &&
-        metric.ratingAverage > 0
-      ) {
-        ratingSum += metric.ratingAverage * count;
-      }
-    }
-  }
-
-  if (!hasAny) return fallback;
-
-  return {
-    pluginCount: pluginIds.length,
-    totalDownloads,
-    totalLikes,
-    ratingCount,
-    ratingSum,
-    weightedRatingAverage: ratingCount > 0 ? Math.round((ratingSum / ratingCount) * 10) / 10 : null,
-  };
-}
+import {
+  computePublisherMetrics,
+  type PublisherAggregateMetrics,
+} from "@/lib/publisher-metrics.mjs";
 
 export function PublisherProfileView({
   profile,
@@ -98,16 +45,15 @@ export function PublisherProfileView({
   const [liveMetricsById, setLiveMetricsById] =
     useState<Record<string, PluginMetricCounts>>(initialMetrics);
 
-  const pluginIds = useMemo(() => profile.plugins.map((plugin) => plugin.id), [profile.plugins]);
-
   const handleMetricsChange = useCallback((nextMetrics: Record<string, PluginMetricCounts>) => {
     setLiveMetricsById(nextMetrics);
   }, []);
 
-  const aggregateMetrics = useMemo(
-    () => computeLiveMetrics(pluginIds, liveMetricsById, profile.metrics),
-    [pluginIds, liveMetricsById, profile.metrics],
-  );
+  const aggregateMetrics = useMemo<PublisherAggregateMetrics>(() => {
+    const hasLiveMetrics = profile.plugins.some((plugin) => Boolean(liveMetricsById[plugin.id]));
+    if (!hasLiveMetrics) return profile.metrics;
+    return computePublisherMetrics(profile.plugins, liveMetricsById);
+  }, [profile.plugins, liveMetricsById, profile.metrics]);
 
   const isOfficial = profile.kind === "official";
   const githubHandle = isOfficial ? "turboism" : (profile.verifiedOwnerLogin ?? profile.slug);

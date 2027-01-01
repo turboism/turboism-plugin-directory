@@ -553,7 +553,6 @@ export function PluginReviewsSection({
         const result = await submitPluginReview({
           pluginId: plugin.id,
           rating: formRating,
-          body: "",
           pluginVersion:
             formPluginVersion || plugin.recommendedVersion || plugin.latestVersion || "1.0.0",
           cubismVersion: formCubismVersion || null,
@@ -698,6 +697,7 @@ export function PluginReviewsSection({
   const returnPath = `${pathname.startsWith("/") ? pathname : `/${pathname}`}#plugin-reviews`;
   const isAuthenticated = Boolean(session?.authenticated && session.user);
   const devMockEnabled = Boolean(session?.capabilities?.devMockEnabled);
+  const hasLegacyReviewBody = Boolean(ownReview?.body.trim());
   const formattedAverage =
     summary.ratingCount > 0 && summary.ratingAverage !== null
       ? formatRatingAverage(summary.ratingAverage)
@@ -948,6 +948,30 @@ export function PluginReviewsSection({
                 </div>
               </div>
             </div>
+
+            {hasLegacyReviewBody && ownReview && (
+              <div
+                data-testid="legacy-review-body-notice"
+                className="rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] px-4 py-3 space-y-2"
+              >
+                <p className="text-xs leading-relaxed text-[var(--tb-ink)]">
+                  {reviewsCopy.legacyReviewBodyPreservedNotice}
+                </p>
+                <details className="group">
+                  <summary className="tb-focus-ring inline-flex cursor-pointer list-none items-center gap-1.5 rounded-md text-xs font-semibold text-[var(--tb-violet)] hover:underline">
+                    <ChevronDown
+                      size={13}
+                      aria-hidden="true"
+                      className="transition-transform group-open:rotate-180"
+                    />
+                    <span>{reviewsCopy.legacyReviewBodySummaryLabel}</span>
+                  </summary>
+                  <p className="mt-2 rounded-lg border border-[var(--tb-border)] bg-white px-3 py-2 text-xs leading-relaxed text-[var(--tb-ink)] whitespace-pre-wrap break-words">
+                    {ownReview.body}
+                  </p>
+                </details>
+              </div>
+            )}
 
             {formErrorMessage && (
               <StatusBanner id="review-form-error" tone="error" density="compact">
@@ -1513,10 +1537,14 @@ export function PluginReviewsSection({
           <div className="flex items-start justify-between gap-4 mb-4">
             <DialogHeader>
               <DialogTitle className="text-base font-bold text-[var(--tb-ink)]">
-                {reviewsCopy.deleteReviewConfirmTitle}
+                {hasLegacyReviewBody
+                  ? reviewsCopy.deleteReviewWithBodyConfirmTitle
+                  : reviewsCopy.deleteReviewConfirmTitle}
               </DialogTitle>
               <DialogDescription className="text-sm text-[var(--tb-muted)] leading-relaxed">
-                {reviewsCopy.deleteReviewConfirmDescription}
+                {hasLegacyReviewBody
+                  ? reviewsCopy.deleteReviewWithBodyConfirmDescription
+                  : reviewsCopy.deleteReviewConfirmDescription}
               </DialogDescription>
             </DialogHeader>
             <DialogClose
@@ -1574,7 +1602,11 @@ export function PluginReviewsSection({
                 <Trash2 size={13} aria-hidden="true" />
               )}
               <span>
-                {deleting ? reviewsCopy.deletingReview : reviewsCopy.deleteReviewConfirmButton}
+                {deleting
+                  ? reviewsCopy.deletingReview
+                  : hasLegacyReviewBody
+                    ? reviewsCopy.deleteReviewWithBodyConfirmButton
+                    : reviewsCopy.deleteReviewConfirmButton}
               </span>
             </button>
           </DialogFooter>

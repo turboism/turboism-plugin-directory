@@ -116,6 +116,71 @@ test("brand footer links meet WCAG 2.2 minimum target size and alignment", () =>
   );
 });
 
+function brandContrastRatio(fgHex, bgHex) {
+  const luminance = (hex) => {
+    const clean = hex.replace(/^#/, "");
+    const channels = [0, 2, 4].map((offset) => {
+      const value = Number.parseInt(clean.slice(offset, offset + 2), 16) / 255;
+      return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+  };
+  const l1 = luminance(fgHex);
+  const l2 = luminance(bgHex);
+  return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+}
+
+test("active nav and locale indicators meet WCAG 2.2 contrast and non-color differentiation", () => {
+  const css = read("brand.css");
+  const navActiveRule = css.match(/(?:^|\})\.tb-nav a\[aria-current=page\]\{([^}]+)\}/)?.[1] ?? "";
+  assert.ok(navActiveRule, "expected .tb-nav a[aria-current=page] rule");
+  assert.ok(
+    navActiveRule.includes("color:var(--tb-deep)"),
+    "active nav link must use --tb-deep text color",
+  );
+  assert.ok(
+    navActiveRule.includes("font-weight:600"),
+    "active nav link must use font-weight:600 for non-color differentiation",
+  );
+  assert.ok(
+    navActiveRule.includes("border-bottom:2px solid var(--tb-violet)"),
+    "active nav link must use a 2px solid --tb-violet bottom border",
+  );
+  assert.ok(
+    !navActiveRule.includes("--tb-yellow"),
+    "active nav link indicator must not use low-contrast --tb-yellow",
+  );
+
+  const localeActiveRule =
+    css.match(/(?:^|\})\.tb-locale button\[aria-pressed=true\]\{([^}]+)\}/)?.[1] ?? "";
+  assert.ok(localeActiveRule, "expected .tb-locale button[aria-pressed=true] rule");
+  assert.ok(
+    localeActiveRule.includes("color:var(--tb-deep)"),
+    "active locale button must use --tb-deep text color",
+  );
+  assert.ok(
+    localeActiveRule.includes("font-weight:600"),
+    "active locale button must use font-weight:600 for non-color differentiation",
+  );
+  assert.ok(
+    localeActiveRule.includes("border-bottom:2px solid var(--tb-violet)"),
+    "active locale button must use a 2px solid --tb-violet bottom border",
+  );
+  assert.ok(
+    !localeActiveRule.includes("--tb-yellow"),
+    "active locale button indicator must not use low-contrast --tb-yellow",
+  );
+
+  assert.ok(
+    brandContrastRatio("#6A5ACD", "#FCFBF7") >= 5.1,
+    "--tb-violet indicator on --tb-paper must exceed WCAG 2.2 SC 1.4.11 (3:1)",
+  );
+  assert.ok(
+    brandContrastRatio("#5848B5", "#FCFBF7") >= 6.7,
+    "--tb-deep active text on --tb-paper must exceed WCAG 2.2 SC 1.4.3 (4.5:1)",
+  );
+});
+
 function createMenuFixture({ hasTools = false } = {}) {
   const emitter = () => {
     const map = new Map();

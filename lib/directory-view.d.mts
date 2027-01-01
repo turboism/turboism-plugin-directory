@@ -331,9 +331,9 @@ export function filterPlugins<
     | "latestVersion"
     | "cubismVersions"
   > & {
-    manifestAuthor?: string;
     trust?: PluginTrust;
     runtime?: PluginRuntime;
+    authorAliases?: readonly string[];
     requiresCubism?: boolean;
     turboismApi?: string;
     releases?: readonly Pick<

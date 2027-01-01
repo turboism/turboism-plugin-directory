@@ -56,6 +56,7 @@ import {
   DIRECTORY_REPORT_URL,
   type LikedSyncEvent,
   type LikedSyncStatus,
+  type PermissionAccessFilter,
   buildPluginDetailHref,
   collectAvailableCubismVersions,
   collectCategoryCounts,
@@ -65,6 +66,8 @@ import {
   formatFrameworkRequirement,
   normalizeDirectoryPage,
   normalizeDirectorySort,
+  normalizePermissionAccessParam,
+  normalizePermissionNamespaceParams,
   normalizeTurboismApiParam,
   paginateDirectoryItems,
   resolveLocalizedPlugin,
@@ -72,6 +75,11 @@ import {
   sortPlugins,
   transitionLikedSyncStatus,
 } from "@/lib/directory-view.mjs";
+import {
+  SYSTEM_PERMISSION_NAMESPACES,
+  type SystemPermissionNamespace,
+} from "@/lib/permissions/taxonomy.mjs";
+import { PermissionCardSummaryBadge } from "@/components/permission-list";
 import { useLanguage } from "@/components/language-provider";
 import {
   type FrameworkChannelHeads,
@@ -116,6 +124,8 @@ type ActiveFilterChipKind =
   | "liked"
   | "trust"
   | "runtime"
+  | "access"
+  | "permission"
   | "cubism"
   | "turboismApi"
   | "author"
@@ -394,6 +404,11 @@ export function DirectoryBrowser({
   const tagParams = useMemo(() => normalizeTagParams(searchParams.getAll("tag")), [searchParams]);
   const trustParam = normalizeTrustParam(searchParams.get("trust"));
   const runtimeParam = normalizeRuntimeParam(searchParams.get("runtime"));
+  const accessParam = normalizePermissionAccessParam(searchParams.get("access"));
+  const permParams = useMemo(
+    () => normalizePermissionNamespaceParams(searchParams.getAll("perm")),
+    [searchParams],
+  );
   const cubismParam = normalizeCubismMinorParam(searchParams.get("cubism"));
   const cubismVersionParam = normalizeCubismVersionParam(searchParams.get("cubismVersion"));
   const turboismApiParam = normalizeTurboismApiParam(searchParams.get("turboismApi"));
@@ -559,6 +574,12 @@ export function DirectoryBrowser({
   const selectedLicense = licenseParam;
   const selectedTrust = trustParam;
   const selectedRuntime = runtimeParam;
+  const selectedAccess = accessParam;
+  const selectedPermNamespaces = permParams;
+  const selectedPermNamespaceSet = useMemo(
+    () => new Set<SystemPermissionNamespace>(selectedPermNamespaces),
+    [selectedPermNamespaces],
+  );
   const selectedCubism = cubismParam;
   const selectedCubismVersion = cubismVersionParam;
   const selectedTurboismApi = turboismApiParam;
@@ -607,6 +628,8 @@ export function DirectoryBrowser({
     !selectedLicense &&
     !selectedTrust &&
     !selectedRuntime &&
+    !selectedAccess &&
+    selectedPermNamespaces.length === 0 &&
     !selectedCubism &&
     !selectedCubismVersion &&
     !selectedTurboismApi &&
@@ -624,6 +647,8 @@ export function DirectoryBrowser({
             license: selectedLicense,
             trust: selectedTrust,
             runtime: selectedRuntime,
+            access: selectedAccess,
+            perms: selectedPermNamespaces,
             cubism: selectedCubism,
             cubismVersion: selectedCubismVersion,
             turboismApi: selectedTurboismApi,
@@ -643,6 +668,8 @@ export function DirectoryBrowser({
       selectedLicense,
       selectedTrust,
       selectedRuntime,
+      selectedAccess,
+      selectedPermNamespaces,
       selectedCubism,
       selectedCubismVersion,
       selectedTurboismApi,
@@ -677,6 +704,8 @@ export function DirectoryBrowser({
         license: selectedLicense,
         trust: selectedTrust,
         runtime: selectedRuntime,
+        access: selectedAccess,
+        perms: selectedPermNamespaces,
         cubism: selectedCubism,
         cubismVersion: selectedCubismVersion,
         turboismApi: selectedTurboismApi,
@@ -729,6 +758,8 @@ export function DirectoryBrowser({
     selectedLicense,
     selectedTrust,
     selectedRuntime,
+    selectedAccess,
+    selectedPermNamespaces,
     selectedCubism,
     selectedCubismVersion,
     selectedTurboismApi,
@@ -810,6 +841,8 @@ export function DirectoryBrowser({
               turboismApi: selectedTurboismApi,
               likedOnly,
               likedIds,
+              permissionAccess: selectedAccess,
+              permissionNamespaces: selectedPermNamespaces,
             },
           ),
     [
@@ -822,6 +855,8 @@ export function DirectoryBrowser({
       selectedLicense,
       selectedTrust,
       selectedRuntime,
+      selectedAccess,
+      selectedPermNamespaces,
       selectedCubism,
       selectedCubismVersion,
       selectedTurboismApi,
@@ -839,6 +874,101 @@ export function DirectoryBrowser({
           : categoryBasePlugins,
     [isServerPaginated, categoryBasePlugins, selectedCategory],
   );
+
+  const permissionAccessBasePlugins = useMemo(
+    () =>
+      isServerPaginated
+        ? []
+        : filterPlugins(
+            plugins,
+            deferredQuery,
+            selectedTags,
+            selectedCategory,
+            catalogLocale,
+            selectedAuthor,
+            selectedLicense,
+            selectedTrust,
+            selectedRuntime,
+            {
+              cubismVersion: selectedCubismVersion,
+              selectedCubism,
+              turboismApi: selectedTurboismApi,
+              likedOnly,
+              likedIds,
+            },
+          ),
+    [
+      isServerPaginated,
+      plugins,
+      deferredQuery,
+      selectedTags,
+      selectedCategory,
+      catalogLocale,
+      selectedAuthor,
+      selectedLicense,
+      selectedTrust,
+      selectedRuntime,
+      selectedCubism,
+      selectedCubismVersion,
+      selectedTurboismApi,
+      likedOnly,
+      likedIds,
+    ],
+  );
+
+  const localPermissionAccessCounts = useMemo(() => {
+    if (isServerPaginated) {
+      return { all: 0, editorOnly: 0, system: 0 };
+    }
+    let editorOnly = 0;
+    let system = 0;
+    for (const plugin of permissionAccessBasePlugins) {
+      if (plugin.permissionSummary?.hasSystemAccess) {
+        system += 1;
+      } else {
+        editorOnly += 1;
+      }
+    }
+    return {
+      all: permissionAccessBasePlugins.length,
+      editorOnly,
+      system,
+    };
+  }, [isServerPaginated, permissionAccessBasePlugins]);
+
+  const permissionAccessCounts = activeServerPage
+    ? activeServerPage.facets.permissionAccessCounts
+    : localPermissionAccessCounts;
+
+  const localPermissionNamespaceCounts = useMemo(() => {
+    if (isServerPaginated) {
+      return SYSTEM_PERMISSION_NAMESPACES.map((namespace) => ({ namespace, count: 0 }));
+    }
+    const basePool =
+      selectedPermNamespaces.length > 0
+        ? filteredPlugins
+        : selectedAccess === "editor-only"
+          ? []
+          : permissionAccessBasePlugins;
+    return SYSTEM_PERMISSION_NAMESPACES.map((namespace) => {
+      const count = basePool.reduce(
+        (acc, plugin) =>
+          acc + (plugin.permissionSummary?.systemNamespaces?.includes(namespace) ? 1 : 0),
+        0,
+      );
+      return { namespace, count };
+    });
+  }, [
+    isServerPaginated,
+    filteredPlugins,
+    permissionAccessBasePlugins,
+    selectedAccess,
+    selectedPermNamespaces.length,
+  ]);
+
+  const permissionNamespaceCounts = activeServerPage
+    ? activeServerPage.facets.permissionNamespaceCounts
+    : localPermissionNamespaceCounts;
 
   const localCategoryCounts = useMemo(
     () => (isServerPaginated ? [] : collectCategoryCounts(categoryBasePlugins)),
@@ -904,6 +1034,28 @@ export function DirectoryBrowser({
     updateParam("tag", nextTags.length > 0 ? nextTags : null);
   };
 
+  const selectAccess = (nextAccess: PermissionAccessFilter | null) => {
+    updateParams({
+      access: nextAccess,
+      ...(nextAccess === "editor-only" ? { perm: null } : {}),
+    });
+  };
+
+  const togglePermNamespace = (namespace: SystemPermissionNamespace) => {
+    const nextPerms = selectedPermNamespaceSet.has(namespace)
+      ? selectedPermNamespaces.filter((item) => item !== namespace)
+      : [...selectedPermNamespaces, namespace];
+    updateParams({
+      perm: nextPerms.length > 0 ? nextPerms : null,
+      ...(selectedAccess === "editor-only" && nextPerms.length > 0 ? { access: null } : {}),
+    });
+  };
+
+  const removePermNamespace = (namespace: string) => {
+    const nextPerms = selectedPermNamespaces.filter((item) => item !== namespace);
+    updateParam("perm", nextPerms.length > 0 ? nextPerms : null);
+  };
+
   const handleTurboismApiInputChange = (rawValue: string) => {
     setTurboismApiInput(rawValue);
     const trimmed = rawValue.trim();
@@ -933,6 +1085,8 @@ export function DirectoryBrowser({
         selectedLicense,
         selectedTrust,
         selectedRuntime,
+        selectedAccess,
+        selectedPermNamespaces,
         selectedCubism,
         selectedCubismVersion,
         selectedTurboismApi,
@@ -947,6 +1101,8 @@ export function DirectoryBrowser({
       selectedLicense,
       selectedTrust,
       selectedRuntime,
+      selectedAccess,
+      selectedPermNamespaces,
       selectedCubism,
       selectedCubismVersion,
       selectedTurboismApi,
@@ -1120,12 +1276,15 @@ export function DirectoryBrowser({
       likedOnly ? "liked" : null,
       hideSourceFilter ? null : selectedTrust,
       selectedRuntime,
+      selectedAccess,
       selectedCubism,
       selectedCubismVersion,
       selectedTurboismApi,
       selectedAuthor,
       selectedLicense,
-    ].filter(Boolean).length + selectedTags.length;
+    ].filter(Boolean).length +
+    selectedTags.length +
+    selectedPermNamespaces.length;
 
   const activeFilterChips: ActiveFilterChipItem[] = [
     ...(trimmedQuery
@@ -1168,6 +1327,29 @@ export function DirectoryBrowser({
           },
         ]
       : []),
+    ...(selectedAccess
+      ? [
+          {
+            key: "access",
+            kind: "access" as const,
+            label: `${copy.permissionFilterLabel}: ${selectedAccess === "editor-only" ? copy.permissionAccessEditorOnly : copy.permissionAccessSystem}`,
+            removeLabel: copy.removeFilterLabel.replace("{filter}", copy.permissionFilterLabel),
+          },
+        ]
+      : []),
+    ...selectedPermNamespaces.map((namespace) => {
+      const nsLabel = copy.permissionNamespaceShortLabels[namespace] ?? namespace;
+      return {
+        key: `permission:${namespace}`,
+        kind: "permission" as const,
+        value: namespace,
+        label: `${copy.permissionNamespaceFilterLabel}: ${nsLabel}`,
+        removeLabel: copy.removeFilterLabel.replace(
+          "{filter}",
+          `${copy.permissionNamespaceFilterLabel}: ${nsLabel}`,
+        ),
+      };
+    }),
     ...(selectedCubism || selectedCubismVersion
       ? [
           {
@@ -1370,6 +1552,12 @@ export function DirectoryBrowser({
       case "runtime":
         updateParam("runtime", null);
         break;
+      case "access":
+        updateParam("access", null);
+        break;
+      case "permission":
+        if (item.value) removePermNamespace(item.value);
+        break;
       case "cubism":
         updateParams({ cubism: null, cubismVersion: null });
         break;
@@ -1400,6 +1588,8 @@ export function DirectoryBrowser({
     selectedTags.length > 0 ||
     selectedTrust ||
     selectedRuntime ||
+    selectedAccess ||
+    selectedPermNamespaces.length > 0 ||
     selectedCubism ||
     selectedCubismVersion ||
     selectedTurboismApi,
@@ -1818,6 +2008,112 @@ export function DirectoryBrowser({
                             }`}
                           >
                             {option.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="mb-5">
+                    <div className="font-mono text-[11px] font-bold uppercase tracking-wider text-[var(--tb-muted)] mb-2.5">
+                      {copy.permissionFilterLabel}
+                    </div>
+                    <div
+                      role="group"
+                      aria-label={copy.permissionFilterLabel}
+                      className="grid grid-cols-3 gap-1 p-1 rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] mb-3"
+                    >
+                      {(
+                        [
+                          {
+                            value: null,
+                            label: copy.permissionAccessAll,
+                            count: permissionAccessCounts.all,
+                          },
+                          {
+                            value: "editor-only",
+                            label: copy.permissionAccessEditorOnly,
+                            count: permissionAccessCounts.editorOnly,
+                          },
+                          {
+                            value: "system",
+                            label: copy.permissionAccessSystem,
+                            count: permissionAccessCounts.system,
+                          },
+                        ] as const
+                      ).map((option) => {
+                        const active = selectedAccess === option.value;
+                        return (
+                          <button
+                            key={option.value ?? "all"}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => selectAccess(option.value)}
+                            className={`tb-focus-ring flex flex-col items-center justify-center gap-0.5 py-1.5 px-1.5 rounded-lg text-xs font-medium text-center transition-colors cursor-pointer ${
+                              active
+                                ? option.value === "editor-only"
+                                  ? "bg-emerald-50 text-emerald-900 font-semibold shadow-xs"
+                                  : option.value === "system"
+                                    ? "bg-amber-100 text-amber-950 font-semibold shadow-xs"
+                                    : "bg-[var(--tb-soft)] text-[var(--tb-violet)] font-semibold shadow-xs"
+                                : "text-[var(--tb-muted)] hover:text-[var(--tb-ink)]"
+                            }`}
+                          >
+                            <span className="leading-tight">{option.label}</span>
+                            <span
+                              className={`font-mono text-[10px] ${
+                                active
+                                  ? option.value === "editor-only"
+                                    ? "text-emerald-800"
+                                    : option.value === "system"
+                                      ? "text-amber-900"
+                                      : "text-[var(--tb-muted-on-soft)]"
+                                  : "text-[var(--tb-muted)]"
+                              }`}
+                            >
+                              {option.count}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="font-mono text-[11px] font-bold uppercase tracking-wider text-[var(--tb-muted)] mb-2">
+                      {copy.permissionNamespaceFilterLabel}
+                    </div>
+                    <div
+                      role="group"
+                      aria-label={copy.permissionNamespaceFilterLabel}
+                      className="grid grid-cols-2 gap-2"
+                    >
+                      {permissionNamespaceCounts.map(({ namespace, count }) => {
+                        const active = selectedPermNamespaceSet.has(namespace);
+                        const disabled = count === 0 && !active;
+                        return (
+                          <button
+                            key={namespace}
+                            type="button"
+                            aria-pressed={active}
+                            disabled={disabled}
+                            onClick={() => togglePermNamespace(namespace)}
+                            className={`tb-focus-ring flex items-center justify-between gap-2 px-3 py-1.5 rounded-full text-xs border transition-colors ${
+                              active
+                                ? "bg-amber-100 border-amber-400 text-amber-950 font-semibold cursor-pointer"
+                                : disabled
+                                  ? "bg-[var(--tb-paper)] border-[var(--tb-border)]/70 text-[var(--tb-muted)] opacity-50 cursor-not-allowed"
+                                  : "bg-white border-[var(--tb-border)] text-[var(--tb-ink)] hover:border-amber-400/80 hover:text-amber-950 cursor-pointer"
+                            }`}
+                          >
+                            <span className="truncate">
+                              {copy.permissionNamespaceShortLabels[namespace] ?? namespace}
+                            </span>
+                            <span
+                              className={`font-mono text-[11px] shrink-0 ${
+                                active ? "text-amber-900" : "text-[var(--tb-muted)]"
+                              }`}
+                            >
+                              {count}
+                            </span>
                           </button>
                         );
                       })}
@@ -2722,11 +3018,22 @@ function PluginCard({
           );
         })()}
 
-      <p className="text-[var(--tb-muted)] text-sm leading-relaxed mb-6 flex-1 line-clamp-3">
+      <p className="text-[var(--tb-muted)] text-sm leading-relaxed mb-3 flex-1 line-clamp-3">
         {localized.summary}
       </p>
 
-      <div className="flex flex-wrap gap-1.5 mb-6">
+      {plugin.permissionSummary && plugin.permissionSummary.total > 0 && (
+        <div className="mb-3">
+          <PermissionCardSummaryBadge
+            summary={plugin.permissionSummary}
+            copy={copy}
+            href={`${detailHref}#plugin-declared-permissions`}
+            pluginName={localized.name}
+          />
+        </div>
+      )}
+
+      <div className="flex flex-wrap gap-1.5 mb-5">
         {plugin.tags.slice(0, 3).map((tag) => {
           const active = selectedTagSet?.has(tag) ?? false;
           return (

@@ -840,6 +840,26 @@ export function PluginDetailView({
     permissionsToggleRef.current?.focus({ preventScroll: true });
   }
 
+  useEffect(() => {
+    const syncPermissionsHash = () => {
+      if (
+        window.location.hash === "#plugin-declared-permissions" ||
+        window.location.hash === "#plugin-permissions-section"
+      ) {
+        setPermissionsOpenOverride(true);
+        const section = document.getElementById("plugin-permissions-section");
+        if (section) {
+          section.scrollIntoView({ block: "start" });
+        }
+      }
+    };
+    syncPermissionsHash();
+    window.addEventListener("hashchange", syncPermissionsHash);
+    return () => {
+      window.removeEventListener("hashchange", syncPermissionsHash);
+    };
+  }, []);
+
   const {
     status: readmeStatus,
     readmesHtml: activeReadmesHtml,

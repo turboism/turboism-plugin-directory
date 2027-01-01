@@ -195,12 +195,12 @@ test("directory-browser.tsx, plugin-detail-view.tsx, and plugin-directory-shared
   assert.match(browser, /role="group"\s+aria-labelledby="active-filters-label"/);
   assert.match(browser, /id="active-filters-label"/);
 
-  // All 10 filter chip remove buttons use localized copy.removeFilterLabel instead of hardcoded English
+  // All 12 filter chip remove buttons use localized copy.removeFilterLabel instead of hardcoded English
   assert.doesNotMatch(browser, /aria-label=\{`Remove /);
   assert.doesNotMatch(browser, /aria-label="Remove (category|tag) filter"/);
   const removeFilterMatches =
     browser.match(/copy\.removeFilterLabel\.replace\(\s*"\{filter\}"/g) ?? [];
-  assert.equal(removeFilterMatches.length, 10, "Expected 10 localized filter chip remove labels");
+  assert.equal(removeFilterMatches.length, 12, "Expected 12 localized filter chip remove labels");
 
   // Download counters omit aria-label on generic spans and use sr-only localized copy
   assert.doesNotMatch(combinedViews, /aria-label=\{`Downloads:/);

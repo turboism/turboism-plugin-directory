@@ -671,3 +671,115 @@ test("evaluateAutoMergeEligibility blocks Java JARs with undeclared URL.getConte
     false,
   );
 });
+
+test("evaluateAutoMergeEligibility blocks zero-permission Python plugins using synced upstream rules and frame reflection attributes", () => {
+  const blockedPythonCases = [
+    {
+      name: "frame reflection without dunder (tb.tb_frame / frame.f_builtins)",
+      sourceCode: "def on_enable(tb, frame):\n    return (tb.tb_frame, frame.f_builtins)\n",
+      expectedCategory: "dynamic_loading_or_reflection",
+    },
+    {
+      name: "traceback frame chain (err.__traceback__.tb_frame.f_builtins)",
+      sourceCode: "def on_enable(err):\n    return err.__traceback__.tb_frame.f_builtins\n",
+      expectedCategory: "dynamic_loading_or_reflection",
+    },
+    {
+      name: "dynamic reflection modules and builtins (gc/inspect/types/sys._getframe/operator.methodcaller/breakpoint)",
+      sourceCode: [
+        "import gc, inspect, types, sys, operator",
+        "def on_enable(x):",
+        "    gc.get_objects()",
+        "    inspect.currentframe()",
+        "    sys._getframe()",
+        '    operator.methodcaller("strip")(x)',
+        "    breakpoint()",
+        "    return types.FunctionType",
+      ].join("\n"),
+      expectedCategory: "dynamic_loading_or_reflection",
+    },
+    {
+      name: "filesystem modules and handlers (glob/configparser/ET.parse/logging.FileHandler)",
+      sourceCode: [
+        "import glob, configparser, logging",
+        "import xml.etree.ElementTree as ET",
+        "def on_enable():",
+        '    glob.glob("*")',
+        "    configparser.ConfigParser()",
+        '    ET.parse("a.xml")',
+        '    logging.FileHandler("out.log")',
+      ].join("\n"),
+      expectedCategory: "filesystem_io",
+    },
+    {
+      name: "network logging handler (logging.handlers.HTTPHandler)",
+      sourceCode: [
+        "import logging.handlers",
+        "def on_enable():",
+        '    return logging.handlers.HTTPHandler("example.com", "/log")',
+      ].join("\n"),
+      expectedCategory: "network_io",
+    },
+    {
+      name: "asyncio loop subprocess_exec",
+      sourceCode: [
+        "import asyncio",
+        "async def on_enable():",
+        "    loop = asyncio.get_running_loop()",
+        '    return await loop.subprocess_exec(object, "id")',
+      ].join("\n"),
+      expectedCategory: "process_execution",
+    },
+    {
+      name: "asyncio loop create_server",
+      sourceCode: [
+        "import asyncio",
+        "async def on_enable():",
+        "    loop = asyncio.get_running_loop()",
+        '    return await loop.create_server(object, "127.0.0.1", 8080)',
+      ].join("\n"),
+      expectedCategory: "network_io",
+    },
+  ];
+
+  for (const tc of blockedPythonCases) {
+    const manifest = makePythonManifest({
+      sourceCode: tc.sourceCode,
+      permissions: [],
+    });
+    assert.ok(manifest.bytecodeAudit.findings.length > 0, `${tc.name} should produce AST findings`);
+    assert.ok(
+      manifest.bytecodeAudit.undeclaredCapabilities.includes(tc.expectedCategory),
+      `${tc.name} should flag ${tc.expectedCategory}, got ${JSON.stringify(manifest.bytecodeAudit.undeclaredCapabilities)}`,
+    );
+    const eligibility = evaluateAutoMergeEligibility(manifest);
+    assert.equal(eligibility.eligible, false, `${tc.name} should block auto-merge`);
+    assert.ok(
+      eligibility.manualReviewReasons.some((r) => r.code === "undeclared_capabilities"),
+      `${tc.name} should include undeclared_capabilities reason`,
+    );
+    const prPayload = buildSubmissionPrPayload(manifest);
+    assert.equal(prPayload.autoMergeEligible, false, tc.name);
+    assert.equal(prPayload.labels.includes(LABEL_NEEDS_SECURITY_REVIEW), true, tc.name);
+  }
+
+  // Benign logging.getLogger must remain auto-merge eligible.
+  const benignLoggingManifest = makePythonManifest({
+    sourceCode: [
+      "import logging",
+      'logger = logging.getLogger("safe-plugin")',
+      "def on_enable(ctx):",
+      '    logger.info("enabled")',
+      "    return 1",
+    ].join("\n"),
+    permissions: [],
+  });
+  assert.deepEqual(benignLoggingManifest.bytecodeAudit.findings, []);
+  assert.deepEqual(benignLoggingManifest.bytecodeAudit.undeclaredCapabilities, []);
+  assert.equal(benignLoggingManifest.bytecodeAudit.riskLevel, "low");
+  assert.equal(evaluateAutoMergeEligibility(benignLoggingManifest).eligible, true);
+  assert.equal(
+    buildSubmissionPrPayload(benignLoggingManifest).labels.includes(LABEL_NEEDS_SECURITY_REVIEW),
+    false,
+  );
+});

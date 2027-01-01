@@ -1165,13 +1165,37 @@ test("python-ast-rules.json stays consistent with python-ast-scan.mjs and capabi
     "_operator",
     "pathlib",
   ]);
+  assert.match(
+    scannerSource,
+    /const SENSITIVE_FRAME_ATTRS = requireRuleStringSet\("sensitiveFrameAttrs"\);/,
+  );
+  assert.deepEqual(pythonAstRules.rules.asyncioProcessAttrs, [
+    "create_subprocess_shell",
+    "create_subprocess_exec",
+    "subprocess_exec",
+    "subprocess_shell",
+  ]);
   assert.deepEqual(pythonAstRules.rules.asyncioNetworkAttrs, [
     "start_server",
     "open_connection",
     "create_connection",
+    "create_server",
+    "create_datagram_endpoint",
+    "create_unix_connection",
+    "create_unix_server",
+    "start_unix_server",
+    "open_unix_connection",
+    "connect_accepted_socket",
   ]);
-  assert.deepEqual(pythonAstRules.rules.sysDynamicAttrs, ["modules"]);
-  assert.deepEqual(pythonAstRules.rules.operatorDynamicAttrs, ["attrgetter"]);
+  assert.deepEqual(pythonAstRules.rules.sysDynamicAttrs, [
+    "modules",
+    "_getframe",
+    "_current_frames",
+    "settrace",
+    "setprofile",
+    "addaudithook",
+  ]);
+  assert.deepEqual(pythonAstRules.rules.operatorDynamicAttrs, ["attrgetter", "methodcaller"]);
   assert.deepEqual(pythonAstRules.rules.allowedPep263Encodings, [
     "utf-8",
     "utf8",
@@ -1179,6 +1203,19 @@ test("python-ast-rules.json stays consistent with python-ast-scan.mjs and capabi
     "utf8-sig",
   ]);
   assert.ok(pythonAstRules.rules.sensitiveDunderAttrs.includes("__dict__"));
+  assert.ok(pythonAstRules.rules.sensitiveDunderAttrs.includes("__traceback__"));
+  assert.deepEqual(pythonAstRules.rules.sensitiveFrameAttrs, [
+    "tb_frame",
+    "gi_frame",
+    "cr_frame",
+    "ag_frame",
+    "f_builtins",
+    "f_globals",
+    "f_locals",
+    "f_back",
+    "f_code",
+  ]);
+  assert.ok(pythonAstRules.rules.dynamicBuiltins.includes("breakpoint"));
   assert.ok(pythonAstRules.rules.pathlibReadMethods.includes("open"));
   for (const mod of [
     "timeit",
@@ -2586,4 +2623,264 @@ test("python-ast-rules.json keeps stdlib public modules aligned with CPython C-e
   const benignEligibility = evaluateAutoMergeEligibility({ bytecodeAudit: benignAudit });
   assert.equal(benignEligibility.eligible, true);
   assert.deepEqual(benignEligibility.manualReviewReasons, []);
+});
+
+test("Python AST scanner detects synced upstream rules and sensitiveFrameAttrs across direct, aliased, and attribute forms", () => {
+  const driftCases = [
+    // 1. Dynamic reflection modules & builtins
+    {
+      name: "gc.get_objects direct import",
+      source: "import gc\ndef run():\n    return gc.get_objects()\n",
+      category: CAPABILITY_CATEGORIES.DYNAMIC_LOADING_OR_REFLECTION,
+    },
+    {
+      name: "gc aliased import",
+      source: "import gc as g\ndef run():\n    return g.get_objects()\n",
+      category: CAPABILITY_CATEGORIES.DYNAMIC_LOADING_OR_REFLECTION,
+    },
+    {
+      name: "inspect.currentframe direct and from-import",
+      source: "from inspect import currentframe\ndef run():\n    return currentframe()\n",
+      category: CAPABILITY_CATEGORIES.DYNAMIC_LOADING_OR_REFLECTION,
+    },
+    {
+      name: "types.FunctionType direct import",
+      source: "import types\ndef run(c, g):\n    return types.FunctionType(c, g)\n",
+      category: CAPABILITY_CATEGORIES.DYNAMIC_LOADING_OR_REFLECTION,
+    },
+    {
+      name: "sys._getframe direct and aliased",
+      source: "import sys as s\ndef run():\n    return s._getframe()\n",
+      category: CAPABILITY_CATEGORIES.DYNAMIC_LOADING_OR_REFLECTION,
+    },
+    {
+      name: "sys.settrace / _current_frames / setprofile / addaudithook",
+      source: "import sys\ndef run(fn):\n    sys.settrace(fn)\n    sys._current_frames()\n",
+      category: CAPABILITY_CATEGORIES.DYNAMIC_LOADING_OR_REFLECTION,
+    },
+    {
+      name: "operator.methodcaller direct and aliased",
+      source: 'import operator as op\ndef run(x):\n    return op.methodcaller("read")(x)\n',
+      category: CAPABILITY_CATEGORIES.DYNAMIC_LOADING_OR_REFLECTION,
+    },
+    {
+      name: "_operator.methodcaller from-import",
+      source:
+        'from _operator import methodcaller\ndef run(x):\n    return methodcaller("read")(x)\n',
+      category: CAPABILITY_CATEGORIES.DYNAMIC_LOADING_OR_REFLECTION,
+    },
+    {
+      name: "breakpoint builtin",
+      source: "def run():\n    breakpoint()\n",
+      category: CAPABILITY_CATEGORIES.DYNAMIC_LOADING_OR_REFLECTION,
+    },
+    // 2. Traceback & frame reflection attributes (including non-dunder sensitiveFrameAttrs)
+    {
+      name: "err.__traceback__.tb_frame.f_builtins chain",
+      source: "def run(err):\n    return err.__traceback__.tb_frame.f_builtins\n",
+      category: CAPABILITY_CATEGORIES.DYNAMIC_LOADING_OR_REFLECTION,
+    },
+    {
+      name: "direct tb.tb_frame without dunder",
+      source: "def run(tb):\n    return tb.tb_frame\n",
+      category: CAPABILITY_CATEGORIES.DYNAMIC_LOADING_OR_REFLECTION,
+    },
+    {
+      name: "generator gi_frame / coroutine cr_frame / async gen ag_frame",
+      source: "def run(g, c, a):\n    return (g.gi_frame, c.cr_frame, a.ag_frame)\n",
+      category: CAPABILITY_CATEGORIES.DYNAMIC_LOADING_OR_REFLECTION,
+    },
+    {
+      name: "frame f_builtins / f_globals / f_locals / f_back / f_code",
+      source:
+        "def run(f):\n    return (f.f_builtins, f.f_globals, f.f_locals, f.f_back, f.f_code)\n",
+      category: CAPABILITY_CATEGORIES.DYNAMIC_LOADING_OR_REFLECTION,
+    },
+    {
+      name: "getattr frame attribute bypass",
+      source:
+        'def run(tb, frame):\n    return getattr(tb, "tb_frame"), getattr(frame, "f_builtins")\n',
+      category: CAPABILITY_CATEGORIES.DYNAMIC_LOADING_OR_REFLECTION,
+    },
+    // 3. Filesystem modules & exact logging / xml handlers
+    {
+      name: "glob.glob direct import",
+      source: 'import glob\ndef run():\n    return glob.glob("/etc/*")\n',
+      category: CAPABILITY_CATEGORIES.FILESYSTEM_IO,
+    },
+    {
+      name: "configparser.ConfigParser direct import",
+      source: "import configparser\ndef run():\n    return configparser.ConfigParser()\n",
+      category: CAPABILITY_CATEGORIES.FILESYSTEM_IO,
+    },
+    {
+      name: "xml.etree.ElementTree.parse aliased import",
+      source: 'import xml.etree.ElementTree as ET\ndef run():\n    return ET.parse("a.xml")\n',
+      category: CAPABILITY_CATEGORIES.FILESYSTEM_IO,
+    },
+    {
+      name: "xml.etree.ElementTree.parse from-import",
+      source: 'from xml.etree.ElementTree import parse\ndef run():\n    return parse("a.xml")\n',
+      category: CAPABILITY_CATEGORIES.FILESYSTEM_IO,
+    },
+    {
+      name: "_elementtree.parse direct import",
+      source: 'import _elementtree\ndef run():\n    return _elementtree.parse("a.xml")\n',
+      category: CAPABILITY_CATEGORIES.FILESYSTEM_IO,
+    },
+    {
+      name: "logging.FileHandler direct and aliased",
+      source: 'import logging as log\ndef run():\n    return log.FileHandler("/tmp/out.log")\n',
+      category: CAPABILITY_CATEGORIES.FILESYSTEM_IO,
+    },
+    {
+      name: "logging.handlers.RotatingFileHandler from-import",
+      source:
+        'from logging.handlers import RotatingFileHandler\ndef run():\n    return RotatingFileHandler("/tmp/out.log")\n',
+      category: CAPABILITY_CATEGORIES.FILESYSTEM_IO,
+    },
+    // 4. Network logging handlers
+    {
+      name: "logging.handlers.HTTPHandler direct",
+      source:
+        'import logging.handlers\ndef run():\n    return logging.handlers.HTTPHandler("example.com", "/log")\n',
+      category: CAPABILITY_CATEGORIES.NETWORK_IO,
+    },
+    {
+      name: "logging.handlers.HTTPHandler aliased",
+      source:
+        'import logging.handlers as lh\ndef run():\n    return lh.HTTPHandler("example.com", "/log")\n',
+      category: CAPABILITY_CATEGORIES.NETWORK_IO,
+    },
+    {
+      name: "logging.handlers.SocketHandler from-import",
+      source:
+        'from logging.handlers import SocketHandler\ndef run():\n    return SocketHandler("example.com", 9020)\n',
+      category: CAPABILITY_CATEGORIES.NETWORK_IO,
+    },
+    // 5. Asyncio loop process methods
+    {
+      name: "asyncio.subprocess_exec on loop",
+      source:
+        'import asyncio\nasync def run():\n    loop = asyncio.get_running_loop()\n    return await loop.subprocess_exec(object, "id")\n',
+      category: CAPABILITY_CATEGORIES.PROCESS_EXECUTION,
+    },
+    {
+      name: "asyncio.subprocess_shell direct attribute call",
+      source:
+        'import asyncio\nasync def run():\n    return await asyncio.subprocess_shell(object, "id")\n',
+      category: CAPABILITY_CATEGORIES.PROCESS_EXECUTION,
+    },
+    // 6. Asyncio loop network methods
+    {
+      name: "asyncio.create_server on loop",
+      source:
+        'import asyncio\nasync def run():\n    loop = asyncio.get_running_loop()\n    return await loop.create_server(object, "0.0.0.0", 8080)\n',
+      category: CAPABILITY_CATEGORIES.NETWORK_IO,
+    },
+    {
+      name: "asyncio.create_datagram_endpoint on loop",
+      source:
+        'import asyncio\nasync def run():\n    loop = asyncio.get_running_loop()\n    return await loop.create_datagram_endpoint(object, local_addr=("0.0.0.0", 9999))\n',
+      category: CAPABILITY_CATEGORIES.NETWORK_IO,
+    },
+  ];
+
+  for (const tc of driftCases) {
+    const audit = scanPythonZip(makePythonZipWithSource(tc.source, []), []);
+    assert.ok(audit.findings.length > 0, `${tc.name}: expected findings`);
+    assert.ok(
+      audit.undeclaredCapabilities.includes(tc.category),
+      `${tc.name}: expected undeclared capability ${tc.category}, got ${JSON.stringify(audit.undeclaredCapabilities)}`,
+    );
+    const gate = evaluateAutoMergeEligibility({ bytecodeAudit: audit });
+    assert.equal(gate.eligible, false, `${tc.name}: expected auto-merge to be blocked`);
+    assert.ok(
+      gate.manualReviewReasons.some((r) => r.code === "undeclared_capabilities"),
+      `${tc.name}: expected undeclared_capabilities manual review reason`,
+    );
+  }
+
+  // Combined zero-permission ZIP containing all drifted capabilities from the regression repro.
+  const combinedDriftSource = [
+    "import asyncio",
+    "import configparser",
+    "import gc",
+    "import glob",
+    "import inspect",
+    "import logging",
+    "import logging.handlers",
+    "import operator",
+    "import sys",
+    "import types",
+    "import xml.etree.ElementTree as ET",
+    "",
+    "async def run(err):",
+    "    gc.get_objects()",
+    "    inspect.currentframe()",
+    "    types.FunctionType",
+    '    glob.glob("*")',
+    "    configparser.ConfigParser()",
+    '    logging.FileHandler("out.log")',
+    '    logging.handlers.HTTPHandler("example.com", "/log")',
+    '    ET.parse("data.xml")',
+    "    sys._getframe()",
+    '    operator.methodcaller("strip")',
+    "    breakpoint()",
+    '    await asyncio.subprocess_exec(object, "id")',
+    '    await asyncio.create_server(object, "127.0.0.1", 8000)',
+    "    return err.__traceback__.tb_frame.f_builtins",
+  ].join("\n");
+
+  const combinedAudit = scanPythonZip(makePythonZipWithSource(combinedDriftSource, []), []);
+  assert.ok(combinedAudit.findings.length > 0);
+  assert.ok(combinedAudit.undeclaredCapabilities.length > 0);
+  assert.deepEqual(combinedAudit.undeclaredCapabilities, [
+    CAPABILITY_CATEGORIES.DYNAMIC_LOADING_OR_REFLECTION,
+    CAPABILITY_CATEGORIES.FILESYSTEM_IO,
+    CAPABILITY_CATEGORIES.NETWORK_IO,
+    CAPABILITY_CATEGORIES.PROCESS_EXECUTION,
+  ]);
+  const combinedGate = evaluateAutoMergeEligibility({ bytecodeAudit: combinedAudit });
+  assert.equal(combinedGate.eligible, false);
+
+  // Declaring all corresponding permissions clears undeclaredCapabilities.
+  const declaredAudit = scanPythonZip(makePythonZipWithSource(combinedDriftSource, []), [
+    PERMISSION_HOST_UNSAFE,
+    PERMISSION_FILE_READ,
+    PERMISSION_FILE_WRITE,
+    PERMISSION_NETWORK_FETCH,
+    PERMISSION_PROCESS_RUN,
+  ]);
+  assert.ok(declaredAudit.findings.length > 0);
+  assert.deepEqual(declaredAudit.undeclaredCapabilities, []);
+
+  // Benign edge cases must not produce false positives.
+  const benignEdgeCases = [
+    [
+      "import logging",
+      'logger = logging.getLogger("demo")',
+      "def on_enable():",
+      '    logger.info("ready")',
+    ].join("\n"),
+    [
+      "import xml.etree.ElementTree as ET",
+      "def parse_in_memory(raw):",
+      "    return ET.fromstring(raw)",
+    ].join("\n"),
+    [
+      "tb_frame = 1",
+      "cr_frame = 2",
+      "f_builtins = {}",
+      "def compute(x):",
+      "    return tb_frame + cr_frame + len(f_builtins) + x",
+    ].join("\n"),
+  ];
+  for (const source of benignEdgeCases) {
+    const audit = scanPythonZip(makePythonZipWithSource(source, []), []);
+    assert.deepEqual(audit.findings, [], `Unexpected findings for benign source:\n${source}`);
+    assert.deepEqual(audit.undeclaredCapabilities, []);
+    assert.equal(audit.riskLevel, RISK_LEVELS.LOW);
+    assert.equal(evaluateAutoMergeEligibility({ bytecodeAudit: audit }).eligible, true);
+  }
 });

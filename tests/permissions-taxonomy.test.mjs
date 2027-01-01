@@ -888,6 +888,12 @@ if (args[0] === "pr" && args[1] === "edit") {
   process.exit(0);
 }
 if (args[0] === "issue" && args[1] === "list") {
+  if (process.env.MOCK_ISSUE_LIST_STDERR) {
+    process.stderr.write(process.env.MOCK_ISSUE_LIST_STDERR + "\\n");
+  }
+  if (process.env.MOCK_ISSUE_LIST_FAIL === "true") {
+    process.exit(1);
+  }
   process.stdout.write(state.issueNumber ? String(state.issueNumber) : "");
   process.exit(0);
 }
@@ -982,6 +988,71 @@ process.exit(2);
     assert.equal(stateAfterFallback.issueNumber, 202);
     assert.match(stateAfterFallback.issueBodies[0], /turboism\.cubism\.preflight-test\.intercept/);
     assert.match(stateAfterFallback.issueBodies[0], /52761722929/);
+
+    // Reset working tree before next case
+    run("git", ["checkout", "--", "lib/permissions/permission-ids.txt"], { cwd: workRepo });
+    writeFileSync(summaryFile, "", "utf8");
+    writeFileSync(callsLog, "", "utf8");
+
+    // Case 1c: gh issue list emits stderr on failure -> warns with stderr text without calling gh issue edit
+    const listFailRun = spawnSync("bash", ["-c", rawScript], {
+      cwd: workRepo,
+      env: {
+        ...baseEnv,
+        GH_TOKEN: "",
+        APP_CONFIGURED: "false",
+        MISSING_ID: "true",
+        MISSING_KEY: "true",
+        DRIFT_ISSUE_FALLBACK: "true",
+        DRIFT_ISSUE_TOKEN: "fake-issue-token",
+        MOCK_ISSUE_LIST_STDERR: "gh: HTTP 503 Service Unavailable",
+        MOCK_ISSUE_LIST_FAIL: "true",
+      },
+      encoding: "utf8",
+    });
+    assert.notEqual(listFailRun.status, 0, "expected non-zero exit when credentials are missing");
+    assert.match(
+      listFailRun.stdout,
+      /::warning::Unable to query existing permission drift tracking issues: gh: HTTP 503 Service Unavailable/,
+    );
+    const listFailCalls = readFileSync(callsLog, "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+    assert.equal(
+      listFailCalls.filter((c) => c[0] === "issue" && (c[1] === "edit" || c[1] === "create"))
+        .length,
+      0,
+      "must not pass gh issue list stderr into gh issue edit/create",
+    );
+
+    // Case 1d: gh issue list emits warning on stderr while succeeding -> still edits numeric issue #202 cleanly
+    run("git", ["checkout", "--", "lib/permissions/permission-ids.txt"], { cwd: workRepo });
+    writeFileSync(summaryFile, "", "utf8");
+    writeFileSync(callsLog, "", "utf8");
+    const listStderrWarnRun = spawnSync("bash", ["-c", rawScript], {
+      cwd: workRepo,
+      env: {
+        ...baseEnv,
+        GH_TOKEN: "",
+        APP_CONFIGURED: "false",
+        MISSING_ID: "true",
+        MISSING_KEY: "true",
+        DRIFT_ISSUE_FALLBACK: "true",
+        DRIFT_ISSUE_TOKEN: "fake-issue-token",
+        MOCK_ISSUE_LIST_STDERR: "warning: transient notice",
+        MOCK_ISSUE_LIST_FAIL: "false",
+      },
+      encoding: "utf8",
+    });
+    assert.notEqual(listStderrWarnRun.status, 0);
+    const listWarnCalls = readFileSync(callsLog, "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+    const issueEditCalls = listWarnCalls.filter((c) => c[0] === "issue" && c[1] === "edit");
+    assert.equal(issueEditCalls.length, 1, "expected gh issue edit for existing issue #202");
+    assert.equal(issueEditCalls[0][2], "202", "stderr must not pollute captured issue number");
 
     // Reset working tree before next case
     run("git", ["checkout", "--", "lib/permissions/permission-ids.txt"], { cwd: workRepo });

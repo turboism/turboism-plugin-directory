@@ -153,13 +153,14 @@ jobs:
             } > "$issue_body_file"
 
             local existing_issue=""
+            local list_err_file="$RUNNER_TEMP/permission-drift-issue-list.err"
             if existing_issue="$(GH_TOKEN="$DRIFT_ISSUE_TOKEN" gh issue list \
               --repo "$GITHUB_REPOSITORY" \
               --state open \
               --search "\"${issue_title}\" in:title" \
               --json number,title \
-              --jq "map(select(.title == \"${issue_title}\")) | .[0].number // \"\"" 2>&1)"; then
-              if [ -n "$existing_issue" ]; then
+              --jq "map(select(.title == \"${issue_title}\")) | .[0].number // \"\"" 2>"$list_err_file")"; then
+              if [[ "$existing_issue" =~ ^[0-9]+$ ]]; then
                 if GH_TOKEN="$DRIFT_ISSUE_TOKEN" gh issue edit "$existing_issue" \
                   --repo "$GITHUB_REPOSITORY" \
                   --body-file "$issue_body_file" >/dev/null 2>&1; then
@@ -179,7 +180,9 @@ jobs:
                 fi
               fi
             else
-              echo "::warning::Unable to query existing permission drift tracking issues: ${existing_issue}"
+              local list_err=""
+              list_err="$(cat "$list_err_file" 2>/dev/null || true)"
+              echo "::warning::Unable to query existing permission drift tracking issues: ${list_err}"
             fi
           }
 

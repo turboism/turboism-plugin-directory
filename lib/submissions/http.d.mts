@@ -73,9 +73,19 @@ export function handleSubmissionsPreflight(
   options?: SubmissionRouteOptions,
 ): Promise<Response>;
 
+export interface CiReleaseRouteOptions extends SubmissionRouteOptions {
+  nowMs?: number;
+  jwksUrl?: string;
+}
+
 export function handleSubmissionsSubmit(
   request: Request,
   options?: SubmissionRouteOptions,
+): Promise<Response>;
+
+export function handleSubmissionsCiRelease(
+  request: Request,
+  options?: CiReleaseRouteOptions,
 ): Promise<Response>;
 
 export function handleSubmissionsMine(

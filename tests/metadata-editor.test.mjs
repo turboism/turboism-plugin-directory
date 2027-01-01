@@ -103,7 +103,6 @@ test("isMetadataFormDirty compares normalized snapshots matching metadata-edit.m
   assert.equal(
     isMetadataFormDirty(initial, {
       ...initial,
-      author: "  Studio   Aria  ",
       tagsInput: "Rigging,   symmetry, rigging, ",
       homepageUrl: "  https://example.com/mesh  ",
       summaries: {
@@ -118,7 +117,7 @@ test("isMetadataFormDirty compares normalized snapshots matching metadata-edit.m
   assert.equal(
     isMetadataFormDirty(initial, {
       ...initial,
-      author: "Studio Nova",
+      category: "animation",
     }),
     true,
   );
@@ -138,9 +137,8 @@ test("isMetadataFormDirty compares normalized snapshots matching metadata-edit.m
   );
 });
 
-test("validateMetadataEditorForm catches whitespace-only required fields, invalid URLs, and invalid tags", () => {
+test("validateMetadataEditorForm catches whitespace-only required fields, invalid URLs, and invalid tags without requiring per-plugin author", () => {
   const issues = validateMetadataEditorForm({
-    author: "   ",
     category: "unknown",
     tagsInput: "valid-tag, BAD_TAG!, x",
     homepageUrl: "http://example.com/insecure",
@@ -154,7 +152,7 @@ test("validateMetadataEditorForm catches whitespace-only required fields, invali
   });
 
   const byPath = new Map(issues.map((issue) => [issue.path, issue]));
-  assert.equal(byPath.get("author")?.code, "author_required");
+  assert.equal(byPath.has("author"), false);
   assert.equal(byPath.get("category")?.code, "invalid_category");
   assert.equal(byPath.get("tags[1]")?.code, "invalid_tag_format");
   assert.equal(byPath.get("tags[2]")?.code, "invalid_tag_format");
@@ -163,7 +161,6 @@ test("validateMetadataEditorForm catches whitespace-only required fields, invali
   assert.equal(byPath.get("summaryOverrides.en")?.code, "summary_en_required");
 
   const validIssues = validateMetadataEditorForm({
-    author: "Studio Aria",
     category: "workflow",
     tagsInput: "rigging, symmetry-helper",
     homepageUrl: "https://example.com/mesh",
@@ -217,8 +214,12 @@ test("PluginMetadataEditorModal extracts metadata editing with en-first summarie
   assert.match(statusBanner, /<div ref=\{ref\} role=\{role\}/);
   assert.match(modal, /ref=\{errorBannerRef\}/);
   assert.match(modal, /tabIndex=\{-1\}/);
-  assert.match(modal, /fieldRefs\.current\.author\s*=/);
+  assert.match(modal, /fieldRefs\.current\.category\s*=/);
   assert.match(modal, /fieldRefs\.current\[summaryErrorKey\]\s*=/);
+  assert.match(modal, /data-testid="metadata-editor-public-author"/);
+  assert.match(modal, /editorCopy\.editAuthorProfileButton/);
+  assert.match(modal, /openAuthorProfile\(editAuthorButtonRef\.current/);
+  assert.doesNotMatch(modal, /requestBody\.author\s*=/);
   assert.match(modal, /ref=\{keepEditingButtonRef\}/);
   assert.match(modal, /ref=\{cancelButtonRef\}/);
   assert.match(modal, /keepEditingButtonRef\.current\?\.focus\(\)/);
@@ -236,4 +237,27 @@ test("PluginMetadataEditorModal extracts metadata editing with en-first summarie
   assert.doesNotMatch(submissionErrorsCopy, /not_plugin_owner:\s*"[^"]*공개 상태[^"]*"/);
   assert.doesNotMatch(submissionErrorsCopy, /not_plugin_owner:\s*"[^"]*可见性[^"]*"/);
   assert.doesNotMatch(submissionErrorsCopy, /not_plugin_owner:\s*"[^"]*公開設定[^"]*"/);
+});
+
+test("Account-level author profile copy and shared provider are unified across submit wizard, dashboard, and auth bar", () => {
+  const submitI18n = read("lib/i18n/submit-wizard.ts");
+  const sharedI18n = read("lib/i18n/publisher-shared.ts");
+  const dashboardI18n = read("lib/i18n/publisher-dashboard.ts");
+  const layout = read("app/layout.tsx");
+  const authBar = read("components/publisher-auth-bar.tsx");
+  const dashboard = read("components/publisher-dashboard.tsx");
+  const submitWizard = read("components/submit-wizard.tsx");
+
+  // Conflicting per-plugin card display promises are removed across all 4 locales.
+  assert.doesNotMatch(submitI18n, /Shown publicly on directory cards while keeping ownership/i);
+  assert.doesNotMatch(submitI18n, /在插件市场与桌面端公开展示的创作者昵称/);
+  assert.doesNotMatch(sharedI18n, /authorOverrideLabel/);
+  assert.doesNotMatch(dashboardI18n, /authorLabel:/);
+  assert.doesNotMatch(submitWizard, /id="submit-author-override"/);
+
+  // Shared AuthorProfileProvider connects layout, auth bar, dashboard, and submit wizard.
+  assert.match(layout, /<AuthorProfileProvider>/);
+  assert.match(authBar, /useAuthorProfile\(\)/);
+  assert.match(dashboard, /useAuthorProfile\(\)/);
+  assert.match(submitWizard, /useAuthorProfile\(\)/);
 });

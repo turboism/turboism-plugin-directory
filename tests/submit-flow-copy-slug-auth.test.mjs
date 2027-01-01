@@ -119,6 +119,17 @@ function makeSubmitWizardExports(getActiveLocale) {
       return { emptyPluginMediaManifest: () => ({ cover: null, screenshots: [] }) };
     }
     if (id === "@/components/publisher-sign-in-gate") return { PublisherSignInGate: () => null };
+    if (id === "@/components/author-profile-provider") {
+      return {
+        useAuthorProfile: () => ({
+          authorProfile: null,
+          userLogin: "alice",
+          isProfileModalOpen: false,
+          setAuthorProfile: () => {},
+          openAuthorProfileModal: () => {},
+        }),
+      };
+    }
     if (id === "@/components/use-publisher-auth-session") {
       return { usePublisherAuthSession: () => ({ session: null, loading: false, error: null }) };
     }
@@ -361,8 +372,8 @@ test("OptionalOverridesPanel renders slugOverride input and highlights slug_coll
       onCategoryChange: () => {},
       tagsInput: "",
       onTagsInputChange: () => {},
-      authorOverride: "",
-      onAuthorChange: () => {},
+      userLogin: "alice",
+      onOpenAuthorProfile: () => {},
       homepageUrl: "",
       onHomepageUrlChange: () => {},
       supportUrl: "",
@@ -373,6 +384,10 @@ test("OptionalOverridesPanel renders slugOverride input and highlights slug_coll
   );
 
   assert.ok(normalHtml.includes('id="submit-slug-override"'));
+  assert.ok(!normalHtml.includes('id="submit-author-override"'));
+  assert.ok(normalHtml.includes('data-testid="submit-public-author-preview"'));
+  assert.ok(normalHtml.includes("@alice"));
+  assert.ok(normalHtml.includes(sharedCopy.editAuthorProfileButton));
   assert.ok(normalHtml.includes('value="my-plugin"'));
   assert.ok(normalHtml.includes(submitCopy.slugOverrideLabel));
   assert.ok(normalHtml.includes(submitCopy.slugOverrideHint));
@@ -392,8 +407,8 @@ test("OptionalOverridesPanel renders slugOverride input and highlights slug_coll
       onCategoryChange: () => {},
       tagsInput: "",
       onTagsInputChange: () => {},
-      authorOverride: "",
-      onAuthorChange: () => {},
+      userLogin: "alice",
+      onOpenAuthorProfile: () => {},
       homepageUrl: "",
       onHomepageUrlChange: () => {},
       supportUrl: "",

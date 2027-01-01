@@ -2,18 +2,26 @@
 
 import { useRouter } from "next/navigation";
 import { Globe, Loader2, Mail, User, X } from "lucide-react";
-import { type FormEvent, type RefObject, useEffect, useState } from "react";
+import { type FormEvent, type RefObject, useEffect, useReducer, useRef, useState } from "react";
 import { useLanguage } from "@/components/language-provider";
 import {
   Dialog,
   DialogClose,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogTitle,
 } from "@/components/ui/dialog";
 import { StatusBanner } from "@/components/ui/status-banner";
 import { withBasePath } from "@/lib/base-path.mjs";
 import { getAuthorProfileCopy } from "@/lib/i18n/author-profile";
+import {
+  authorProfileModalReducer,
+  createInitialAuthorProfileModalState,
+  evaluateAuthorProfileCloseRequest,
+  isAuthorProfileDirty,
+  resolveProfileErrorMessage,
+} from "@/lib/profile/author-profile-modal-state";
 import {
   type AuthorProfilePayload,
   MAX_EMAIL_LENGTH,
@@ -22,17 +30,6 @@ import {
 } from "@/lib/profile/constants.mjs";
 
 const PROFILE_API_PATH = "/api/profile";
-
-function resolveProfileErrorMessage(
-  code: string | undefined,
-  fallbackMessage: string | undefined,
-  copy: ReturnType<typeof getAuthorProfileCopy>,
-): string {
-  if (code === "invalid_nickname") return copy.invalidNicknameError;
-  if (code === "invalid_website") return copy.invalidWebsiteError;
-  if (code === "invalid_email") return copy.invalidEmailError;
-  return fallbackMessage || copy.saveFailedError;
-}
 
 /**
  * Modal editor allowing signed-in authors to configure their public nickname,
@@ -57,13 +54,33 @@ export function AuthorProfileModal({
   const profileCopy = getAuthorProfileCopy(language);
   const router = useRouter();
 
-  const [nickname, setNickname] = useState(initialProfile?.nickname ?? "");
-  const [website, setWebsite] = useState(initialProfile?.website ?? "");
-  const [email, setEmail] = useState(initialProfile?.email ?? "");
-  const [loading, setLoading] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [saved, setSaved] = useState(false);
+  const [state, dispatch] = useReducer(authorProfileModalReducer, undefined, () =>
+    createInitialAuthorProfileModalState(open, initialProfile),
+  );
+  const [prevOpen, setPrevOpen] = useState(open);
+
+  const cancelButtonRef = useRef<HTMLButtonElement | null>(null);
+  const keepEditingButtonRef = useRef<HTMLButtonElement | null>(null);
+  const prevShowDiscardConfirmRef = useRef(false);
+  const restoreCancelFocusRef = useRef(false);
+
+  if (open !== prevOpen) {
+    setPrevOpen(open);
+    if (open) {
+      dispatch({ type: "OPEN", initialProfile });
+    } else {
+      dispatch({ type: "CLOSE" });
+    }
+  }
+
+  const isLoading = state.status === "loading";
+  const isLoadError = state.status === "load_error";
+  const isSaving = state.status === "saving";
+  const isEditable = state.status === "ready";
+  const isDirty = isAuthorProfileDirty(state.fields, state.baselineProfile);
+  const errorMessage = state.error
+    ? resolveProfileErrorMessage(state.error.code, profileCopy, state.error.kind)
+    : null;
 
   useEffect(() => {
     if (!open) return;
@@ -77,57 +94,87 @@ export function AuthorProfileModal({
           cache: "no-store",
           signal: controller.signal,
         });
-        if (!response.ok) {
-          throw new Error(profileCopy.loadFailedError);
-        }
-        const payload = (await response.json()) as { ok?: boolean; profile?: AuthorProfilePayload };
-        if (!controller.signal.aborted && payload.profile) {
-          setNickname(payload.profile.nickname);
-          setWebsite(payload.profile.website);
-          setEmail(payload.profile.email);
-          setError(null);
-        }
-      } catch (err) {
+        const payload = (await response.json().catch(() => ({}))) as {
+          ok?: boolean;
+          profile?: AuthorProfilePayload;
+          error?: { code?: string; message?: string };
+        };
         if (controller.signal.aborted) return;
-        setError(err instanceof Error ? err.message : profileCopy.loadFailedError);
-      } finally {
-        if (!controller.signal.aborted) {
-          setLoading(false);
+        if (!response.ok || !payload.profile) {
+          dispatch({ type: "LOAD_ERROR", code: payload.error?.code });
+          return;
         }
+        dispatch({ type: "LOAD_SUCCESS", profile: payload.profile });
+      } catch {
+        if (controller.signal.aborted) return;
+        dispatch({ type: "LOAD_ERROR" });
       }
     })();
 
     return () => controller.abort();
-  }, [open, profileCopy.loadFailedError]);
+  }, [open, state.retryCount]);
+
+  useEffect(() => {
+    const wasShowing = prevShowDiscardConfirmRef.current;
+    prevShowDiscardConfirmRef.current = state.showDiscardConfirm;
+
+    if (!open) {
+      restoreCancelFocusRef.current = false;
+      return;
+    }
+
+    if (!wasShowing && state.showDiscardConfirm) {
+      restoreCancelFocusRef.current = false;
+      keepEditingButtonRef.current?.focus();
+    } else if (wasShowing && !state.showDiscardConfirm && restoreCancelFocusRef.current) {
+      restoreCancelFocusRef.current = false;
+      cancelButtonRef.current?.focus();
+    }
+  }, [open, state.showDiscardConfirm]);
+
+  const closeAndReset = () => {
+    restoreCancelFocusRef.current = false;
+    dispatch({ type: "CLOSE" });
+    onOpenChange(false);
+  };
+
+  const requestClose = () => {
+    const decision = evaluateAuthorProfileCloseRequest(state);
+    if (decision === "ignore") return;
+    if (decision === "confirm_discard") {
+      dispatch({ type: "SHOW_DISCARD_CONFIRM" });
+      return;
+    }
+    closeAndReset();
+  };
 
   const handleDialogOpenChange = (nextOpen: boolean) => {
-    if (nextOpen) {
-      setError(null);
-      setSaved(false);
-      setLoading(true);
-      if (initialProfile) {
-        setNickname(initialProfile.nickname);
-        setWebsite(initialProfile.website);
-        setEmail(initialProfile.email);
-      }
-    } else {
-      setError(null);
-      setSaved(false);
+    if (!nextOpen) {
+      requestClose();
+      return;
     }
-    onOpenChange(nextOpen);
+    onOpenChange(true);
+  };
+
+  const handleRetryLoad = () => {
+    dispatch({ type: "RETRY_LOAD" });
   };
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
-    setError(null);
-    setSaved(false);
-    setSaving(true);
+    if (!isEditable) return;
+
+    dispatch({ type: "SAVE_START" });
     try {
       const response = await fetch(withBasePath(PROFILE_API_PATH), {
         method: "PUT",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ nickname, website, email }),
+        body: JSON.stringify({
+          nickname: state.fields.nickname,
+          website: state.fields.website,
+          email: state.fields.email,
+        }),
       });
       const payload = (await response.json().catch(() => ({}))) as {
         ok?: boolean;
@@ -135,21 +182,14 @@ export function AuthorProfileModal({
         error?: { code?: string; message?: string };
       };
       if (!response.ok || !payload.profile) {
-        setError(
-          resolveProfileErrorMessage(payload.error?.code, payload.error?.message, profileCopy),
-        );
+        dispatch({ type: "SAVE_ERROR", code: payload.error?.code });
         return;
       }
-      setNickname(payload.profile.nickname);
-      setWebsite(payload.profile.website);
-      setEmail(payload.profile.email);
-      setSaved(true);
+      dispatch({ type: "SAVE_SUCCESS", profile: payload.profile });
       onSaved?.(payload.profile);
       router.refresh();
     } catch {
-      setError(profileCopy.saveFailedError);
-    } finally {
-      setSaving(false);
+      dispatch({ type: "SAVE_ERROR" });
     }
   };
 
@@ -169,7 +209,8 @@ export function AuthorProfileModal({
             </DialogDescription>
           </div>
           <DialogClose
-            className="rounded-md p-1 text-[var(--tb-muted)] hover:bg-[var(--tb-soft)] hover:text-[var(--tb-ink)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--tb-violet)]"
+            disabled={isSaving}
+            className="rounded-md p-1 text-[var(--tb-muted)] hover:bg-[var(--tb-soft)] hover:text-[var(--tb-ink)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--tb-violet)] disabled:opacity-50"
             aria-label={profileCopy.closeLabel}
           >
             <X size={16} />
@@ -189,9 +230,11 @@ export function AuthorProfileModal({
               id="author-profile-nickname"
               type="text"
               maxLength={MAX_NICKNAME_LENGTH}
-              value={nickname}
-              disabled={loading || saving}
-              onChange={(e) => setNickname(e.target.value)}
+              value={state.fields.nickname}
+              disabled={!isEditable}
+              onChange={(e) =>
+                dispatch({ type: "UPDATE_FIELD", field: "nickname", value: e.target.value })
+              }
               placeholder={profileCopy.nicknamePlaceholder.replace("{login}", userLogin)}
               className="tb-focus-ring tb-form-control w-full rounded-xl border bg-[var(--tb-paper)] px-3.5 py-2 text-sm text-[var(--tb-ink)] placeholder:text-[var(--tb-muted)] transition-colors disabled:opacity-60"
             />
@@ -210,9 +253,11 @@ export function AuthorProfileModal({
               id="author-profile-website"
               type="url"
               maxLength={MAX_WEBSITE_LENGTH}
-              value={website}
-              disabled={loading || saving}
-              onChange={(e) => setWebsite(e.target.value)}
+              value={state.fields.website}
+              disabled={!isEditable}
+              onChange={(e) =>
+                dispatch({ type: "UPDATE_FIELD", field: "website", value: e.target.value })
+              }
               placeholder={profileCopy.websitePlaceholder}
               className="tb-focus-ring tb-form-control w-full rounded-xl border bg-[var(--tb-paper)] px-3.5 py-2 text-sm text-[var(--tb-ink)] placeholder:text-[var(--tb-muted)] transition-colors disabled:opacity-60"
             />
@@ -230,45 +275,98 @@ export function AuthorProfileModal({
               id="author-profile-email"
               type="email"
               maxLength={MAX_EMAIL_LENGTH}
-              value={email}
-              disabled={loading || saving}
-              onChange={(e) => setEmail(e.target.value)}
+              value={state.fields.email}
+              disabled={!isEditable}
+              onChange={(e) =>
+                dispatch({ type: "UPDATE_FIELD", field: "email", value: e.target.value })
+              }
               placeholder={profileCopy.emailPlaceholder}
               className="tb-focus-ring tb-form-control w-full rounded-xl border bg-[var(--tb-paper)] px-3.5 py-2 text-sm text-[var(--tb-ink)] placeholder:text-[var(--tb-muted)] transition-colors disabled:opacity-60"
             />
           </div>
 
-          {error && (
-            <StatusBanner tone="error" density="compact">
-              <span>{error}</span>
+          {errorMessage && (
+            <StatusBanner
+              tone="error"
+              density="compact"
+              actions={
+                isLoadError ? (
+                  <button
+                    type="button"
+                    onClick={handleRetryLoad}
+                    className="tb-focus-ring rounded-full border border-rose-300 bg-white px-3 py-1 text-xs font-medium text-rose-900 hover:bg-rose-100 transition-colors cursor-pointer"
+                  >
+                    {profileCopy.retryAction}
+                  </button>
+                ) : undefined
+              }
+            >
+              <span>{errorMessage}</span>
             </StatusBanner>
           )}
-          {saved && (
+          {state.saved && (
             <StatusBanner tone="success" density="compact">
               <span>{profileCopy.savedNotice}</span>
             </StatusBanner>
           )}
 
-          <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
-            <button
-              type="button"
-              onClick={() => onOpenChange(false)}
-              disabled={saving}
-              className="tb-focus-ring rounded-full border border-[var(--tb-border)] bg-white px-4 py-2 text-xs font-medium text-[var(--tb-ink)] hover:border-[var(--tb-violet)] transition-colors cursor-pointer disabled:opacity-60"
-            >
-              {profileCopy.cancelAction}
-            </button>
-            <button
-              type="submit"
-              disabled={loading || saving}
-              className="tb-focus-ring inline-flex items-center gap-1.5 rounded-full bg-[var(--tb-violet)] px-5 py-2 text-xs font-semibold text-white hover:bg-[var(--tb-deep)] transition-colors cursor-pointer disabled:opacity-60"
-            >
-              {(loading || saving) && (
-                <Loader2 size={13} className="animate-spin" aria-hidden="true" />
-              )}
-              <span>{saving ? profileCopy.savingAction : profileCopy.saveAction}</span>
-            </button>
-          </div>
+          <DialogFooter className="pt-1">
+            {state.showDiscardConfirm ? (
+              <div
+                role="region"
+                aria-live="polite"
+                className="flex w-full flex-col gap-2.5 rounded-xl border border-[var(--tb-violet)]/30 bg-[var(--tb-soft)] px-4 py-3"
+              >
+                <p className="text-xs font-medium text-[var(--tb-ink)]">
+                  {profileCopy.discardConfirmPrompt}
+                </p>
+                <div className="flex shrink-0 items-center justify-end gap-2">
+                  <button
+                    ref={keepEditingButtonRef}
+                    type="button"
+                    onClick={() => {
+                      restoreCancelFocusRef.current = true;
+                      dispatch({ type: "DISMISS_DISCARD_CONFIRM" });
+                    }}
+                    className="tb-focus-ring inline-flex items-center justify-center rounded-full border border-[var(--tb-border)] bg-white px-3.5 py-1.5 text-xs font-medium text-[var(--tb-ink)] hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)] transition-colors cursor-pointer"
+                  >
+                    {profileCopy.discardConfirmKeepEditingButton}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={closeAndReset}
+                    className="tb-focus-ring inline-flex items-center justify-center rounded-full bg-[var(--tb-violet)] px-4 py-1.5 text-xs font-medium text-white hover:bg-[var(--tb-deep)] transition-colors cursor-pointer"
+                  >
+                    {profileCopy.discardConfirmDiscardButton}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                <button
+                  ref={cancelButtonRef}
+                  type="button"
+                  onClick={requestClose}
+                  disabled={isSaving}
+                  className="tb-focus-ring rounded-full border border-[var(--tb-border)] bg-white px-4 py-2 text-xs font-medium text-[var(--tb-ink)] hover:border-[var(--tb-violet)] transition-colors cursor-pointer disabled:opacity-60"
+                >
+                  {profileCopy.cancelAction}
+                </button>
+                <button
+                  type="submit"
+                  disabled={!isEditable}
+                  aria-busy={isLoading || isSaving || undefined}
+                  data-dirty={isDirty ? "true" : "false"}
+                  className="tb-focus-ring inline-flex items-center gap-1.5 rounded-full bg-[var(--tb-violet)] px-5 py-2 text-xs font-semibold text-white hover:bg-[var(--tb-deep)] transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+                >
+                  {(isLoading || isSaving) && (
+                    <Loader2 size={13} className="animate-spin" aria-hidden="true" />
+                  )}
+                  <span>{isSaving ? profileCopy.savingAction : profileCopy.saveAction}</span>
+                </button>
+              </div>
+            )}
+          </DialogFooter>
         </form>
       </DialogContent>
     </Dialog>

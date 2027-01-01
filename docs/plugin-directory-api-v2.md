@@ -17,7 +17,7 @@ V2 publishes:
 1. a complete signed catalog used as the only remote installation authority; and
 2. a filtered, sorted, page-based discovery endpoint for the website and external consumers.
 
-A client MUST NOT install a JAR using only data returned by the dynamic discovery endpoint.
+A client MUST NOT install a Java `.jar` or Python `.zip` plugin artifact using only data returned by the dynamic discovery endpoint.
 
 ## 2. Scope
 
@@ -90,7 +90,7 @@ All `POST`, `PUT`, and `DELETE` write operations on `/api/v2/reviews` and `/api/
 
 `GET /api/submissions/mine` serves the authenticated publisher dashboard and requires a valid OAuth session (unauthenticated requests return HTTP `401` `unauthorized`). Its `summary` object distinguishes unreplied review counts for visible versus hidden plugins via `totalUnrepliedReviewCount` and `hiddenUnrepliedReviewCount`, and exposes `metricsAvailable` and `reviewStatsAvailable` booleans indicating whether aggregated telemetry or review statistics are degraded and unavailable. Each entry in `catalogedPlugins` includes `downloads`, `likes`, `ratingCount`, `ratingAverage`, `unrepliedReviewCount`, and `latestReviewAt`. This endpoint is for authenticated publisher dashboard display only and never substitutes for signed catalog verification.
 
-`GET`, `PUT`, and `POST /api/profile` allow an authenticated user to read (`GET`) or upsert (`PUT`/`POST`) their editable author profile (`nickname`, `website`, and `email`). All methods require a valid OAuth session cookie (unauthenticated requests return HTTP `401` `auth_required`) and return `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`. `PUT` and `POST` accept a JSON object body of at most `4,096` bytes (oversized payloads return HTTP `413`; empty, non-object, or malformed JSON bodies return HTTP `400` `invalid_request`) and validate each field after trimming: `nickname` MUST be at most `60` characters (`MAX_NICKNAME_LENGTH = 60`) without control characters (`400` `invalid_nickname`), `website` when non-empty MUST be at most `200` characters (`MAX_WEBSITE_LENGTH = 200`) without control characters and use `http://` or `https://` (`400` `invalid_website`), and `email` when non-empty MUST be at most `120` characters (`MAX_EMAIL_LENGTH = 120`) without control characters and match a valid email format (`400` `invalid_email`). Successful responses return HTTP `200` with `{ ok: true, profile: { login, provider, nickname, website, email, updatedAt } }`; if the profile backing store is unavailable, the endpoint returns HTTP `503` (`profile_unavailable`).
+`GET`, `PUT`, and `POST /api/profile` allow an authenticated user to read (`GET`) or upsert (`PUT`/`POST`) their editable author profile (`nickname`, `website`, and `email`). All methods require a valid OAuth session cookie (unauthenticated requests return HTTP `401` `auth_required`) and return `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`. `PUT` and `POST` first enforce same-origin verification (rejecting missing or cross-origin mutations with HTTP `403` `cross_origin_rejected`), require `Content-Type: application/json` (otherwise returning HTTP `415` `unsupported_media_type`), accept a JSON object body of at most `4,096` bytes (oversized payloads return HTTP `413`; empty, non-object, or malformed JSON bodies return HTTP `400` `invalid_request`), and validate each field after trimming: `nickname` MUST be at most `60` characters (`MAX_NICKNAME_LENGTH = 60`) without control characters (`400` `invalid_nickname`), `website` when non-empty MUST be at most `200` characters (`MAX_WEBSITE_LENGTH = 200`) without control characters and use `http://` or `https://` (`400` `invalid_website`), and `email` when non-empty MUST be at most `120` characters (`MAX_EMAIL_LENGTH = 120`) without control characters and match a valid email format (`400` `invalid_email`). Successful responses return HTTP `200` with `{ ok: true, profile: { login, provider, nickname, website, email, updatedAt } }`; if the profile backing store is unavailable, the endpoint returns HTTP `503` (`profile_unavailable`).
 
 `GET` and `HEAD /api/rendered-doc` serve sanitized HTML for a verified visible plugin release's versioned README or CHANGELOG from immutable catalog generation snapshots. The endpoint accepts 6 query parameters: `kind` (`readme` or `changelog`, otherwise HTTP `400` `invalid_kind`), `generationId` (valid generation ID, otherwise HTTP `400` `invalid_generation`), `pluginId` (safe plugin ID token, otherwise HTTP `400` `invalid_plugin_id`), `version` (safe version token, otherwise HTTP `400` `invalid_version`), `locale` (`en`, `zh`, `ja`, or `ko`, otherwise HTTP `400` `invalid_locale`), and optional `idPrefix` (defaults to `readme-` for `readme` or `changelog-` for `changelog`; `readme` permits only `readme-` and `changelog` permits only `changelog-`, `changelog-recommended-`, or `history-changelog-<version>-`, otherwise HTTP `400` `invalid_id_prefix`; malformed request URLs return HTTP `400` `invalid_request`). Successful responses return `Content-Type: application/json; charset=utf-8` with `{ html, locale }` (`HEAD` returns headers without a body) and `X-Content-Type-Options: nosniff`. Caching uses `Cache-Control: public, max-age=31536000, immutable` when the requested `generationId` exists on disk, falls back to `CATALOG_CACHE_CONTROL` (`public, max-age=60, stale-while-revalidate=86400`) when resolved via fallback generation, uses `Cache-Control: public, max-age=60, stale-while-revalidate=300` for HTTP `404` (`not_found`), and `Cache-Control: no-store` for HTTP `400` errors.
 
@@ -222,7 +222,7 @@ Before publication, every release must be backed by a strictly inspected Java `.
 - descriptor `turboismApi`, `environment.requiresCubism`, permissions, and dependencies agree with the release after documented default normalization;
 - release `category` equals descriptor category;
 - release `tags` equals the descriptor's immutable ordered tag list;
-- the artifact passes Turboism's strict plugin JAR or Python ZIP archive and capability audit policy.
+- the artifact passes Turboism's strict Java `.jar` or Python `.zip` archive and static capability audit policy (see [Submission Security Gate](submission-security-gate.md) for auto-merge eligibility, manual review triggers, and capability-to-permission mappings).
 
 Permissions normalize omitted descriptor scope to `application`; catalog reasons remain required. Dependencies normalize omitted type to `required` and ordering to `none`. For Python `.zip` manifests, omitted or `null` `environment` / `environment.requiresCubism` defaults to `true` (matching `Turboism`'s `PythonPluginManifestReader.normalize`), so Cubism-independent Python plugins must declare `"environment": { "requiresCubism": false }`.
 
@@ -339,7 +339,7 @@ Publication fails before deployment when:
 - category/tags or other bound descriptor metadata differ;
 - an official category is outside the reviewed registry;
 - an artifact is unavailable anonymously, redirects outside the approved host set, or downgrades HTTPS;
-- size, JAR hash, descriptor hash, identity, or strict JAR policy differs;
+- size, artifact hash (`.jar` or `.zip`), descriptor hash, identity, or strict Java `.jar` / Python `.zip` archive and capability audit policy differs;
 - a yanked release is selected as current;
 - signing fails or verification with the committed production public key fails;
 - generated search results differ from equivalent local filtering fixtures.
@@ -368,8 +368,8 @@ Automated checks must prove:
 8. deterministic sorts and pagination edges;
 9. ETag 304 has no body;
 10. exact catalog/signature bytes verify with a deterministic test Ed25519 key;
-11. tampered catalog/signature/hash/key/JAR/descriptor/category/tag fixtures fail closed;
-12. production identity encoding and anonymous JAR download are measured after key/catalog provisioning.
+11. tampered catalog/signature/hash/key/artifact (`.jar` or `.zip`)/descriptor/category/tag fixtures fail closed;
+12. production identity encoding and anonymous artifact (`.jar` or `.zip`) download are measured after key/catalog provisioning.
 
 The implementation is production-ready only while gates 1–11 and the repository lint, typecheck, and build gates pass. Activation requires gate 12 to run against the deployed canonical origin with the committed production allowlist. Run:
 
@@ -379,6 +379,6 @@ node scripts/catalog-v2/ingest-official-release.mjs verify-production \
   --keys lib/catalog-v2/trusted-keys.json
 ```
 
-This gate requires exact identity-encoded catalog/signature bytes, production-key verification, redirect-safe HTTPS downloads confined to the approved GitHub Release host set, and anonymous size/SHA-256 verification for every cataloged JAR. A legitimately empty verified catalog reports zero measured JARs; that is not non-empty JAR evidence and MUST NOT be represented as such.
+This gate requires exact identity-encoded catalog/signature bytes, production-key verification, redirect-safe HTTPS downloads confined to the approved GitHub Release host set, and anonymous size/SHA-256 verification for every cataloged Java `.jar` or Python `.zip` artifact. A legitimately empty verified catalog reports zero measured artifacts; that is not non-empty artifact evidence and MUST NOT be represented as such.
 
 Provider fixtures do not constitute production endpoint or artifact evidence. Production serves the live signed v2 catalog (`catalog/v2/catalog.json` and `catalog/v2/catalog.json.sig`); no catalog entry or anonymous artifact evidence may be fabricated.

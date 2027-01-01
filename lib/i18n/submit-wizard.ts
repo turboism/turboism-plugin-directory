@@ -43,6 +43,8 @@ export type SubmitWizardCopy = {
   publisherFailHelpTitle: string;
   publisherFailHelpBody: string;
   existingPluginNotice: string;
+  existingPluginOidcHint: string;
+  existingPluginOidcLink: string;
   noEligibleReleases: string;
   selectReleaseLabel: string;
   selectAssetLabel: string;
@@ -231,9 +233,11 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
     },
     publisherFailHelpTitle: "저장소 게시 권한을 확인할 수 없습니다",
     publisherFailHelpBody:
-      '조직이 비공개 멤버십을 사용하거나 공동 메인테이너인 경우, 기본 브랜치의 .github/turboism-publishers.json 파일에 { "publishers": ["your-github-login"] } 형식으로 등록하세요.',
+      '조직이 비공개 멤버십을 사용하거나 공동 메인테이너인 경우, 기본 브랜치의 .github/turboism-publishers.json 파일에 { "publishers": ["your-github-login"], "trustedWorkflows": [".github/workflows/turboism-release.yml"] } 형식으로 등록하세요. trustedWorkflows를 추가하면 GitHub Actions OIDC 자동 릴리스도 활성화할 수 있습니다.',
     existingPluginNotice:
       "이미 등록된 플러그인({pluginId}, slug: {slug})이 감지되었습니다. 새 상위 버전 릴리스를 제출합니다.",
+    existingPluginOidcHint: "GitHub Release 시 자동으로 새 버전을 게시하고 싶다면",
+    existingPluginOidcLink: "게시자 콘솔에서 OIDC 설정 템플릿 생성하기",
     noEligibleReleases:
       "허용 용량 이내의 .jar 또는 .zip 자산이 포함된 공개(non-draft) GitHub 릴리스가 없습니다.",
     selectReleaseLabel: "대상 릴리스 태그",
@@ -471,9 +475,11 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
     },
     publisherFailHelpTitle: "Repository publishing authority could not be verified",
     publisherFailHelpBody:
-      'If your organization membership is private or you are a collaborator, commit .github/turboism-publishers.json on the default branch with { "publishers": ["your-github-login"] }.',
+      'If your organization membership is private or you are a collaborator, commit .github/turboism-publishers.json on the default branch with { "publishers": ["your-github-login"], "trustedWorkflows": [".github/workflows/turboism-release.yml"] }. Adding trustedWorkflows also authorizes headless GitHub Actions OIDC auto-releases.',
     existingPluginNotice:
       "Existing cataloged plugin detected ({pluginId}, slug: {slug}). Submitting a new higher release version.",
+    existingPluginOidcHint: "Want future GitHub Releases to publish automatically?",
+    existingPluginOidcLink: "Generate an OIDC setup template in Publisher Console",
     noEligibleReleases: "No eligible non-draft releases with a .jar or .zip asset were found.",
     selectReleaseLabel: "Target release tag",
     selectAssetLabel: "Release asset (.jar / .zip)",
@@ -708,9 +714,11 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
     },
     publisherFailHelpTitle: "无法核验该仓库的发布归属权",
     publisherFailHelpBody:
-      '若您属于组织私有成员或协作者，请在仓库默认分支根目录提交 .github/turboism-publishers.json，内容格式为 { "publishers": ["your-github-login"] }。',
+      '若您属于组织私有成员或协作者，请在仓库默认分支提交 .github/turboism-publishers.json，例如 { "publishers": ["your-github-login"], "trustedWorkflows": [".github/workflows/turboism-release.yml"] }。配置 trustedWorkflows 还可启用 GitHub Actions OIDC 自动发版。',
     existingPluginNotice:
       "检测到已收录插件（{pluginId}，slug: {slug}），本次提交将作为更高版本更新审核。",
+    existingPluginOidcHint: "希望后续发布 GitHub Release 时自动同步版本？",
+    existingPluginOidcLink: "前往发布者控制台生成 OIDC 配置模板",
     noEligibleReleases: "未找到包含符合体积限制的 .jar 或 .zip 资产的非草稿 GitHub Release。",
     selectReleaseLabel: "目标 Release Tag",
     selectAssetLabel: "构建产物 (.jar / .zip)",
@@ -945,9 +953,11 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
     },
     publisherFailHelpTitle: "リポジトリの公開権限を確認できませんでした",
     publisherFailHelpBody:
-      '組織メンバーシップが非公開の場合や共同メンテナーの場合は、デフォルトブランチに .github/turboism-publishers.json を { "publishers": ["your-github-login"] } 形式で配置してください。',
+      '組織メンバーシップが非公開の場合や共同メンテナーの場合は、デフォルトブランチに .github/turboism-publishers.json を { "publishers": ["your-github-login"], "trustedWorkflows": [".github/workflows/turboism-release.yml"] } 形式で配置してください。trustedWorkflows を併記すると GitHub Actions OIDC 自動リリースも有効化できます。',
     existingPluginNotice:
       "既存の掲載プラグイン（{pluginId}、slug: {slug}）を検出しました。より新しいバージョンの提出として扱われます。",
+    existingPluginOidcHint: "今後の GitHub Release を自動で公開したい場合は、",
+    existingPluginOidcLink: "パブリッシャーコンソールで OIDC 設定テンプレートを生成",
     noEligibleReleases:
       "サイズ上限内の .jar または .zip アセットを含む非ドラフトリリースが見つかりませんでした。",
     selectReleaseLabel: "対象リリースタグ",

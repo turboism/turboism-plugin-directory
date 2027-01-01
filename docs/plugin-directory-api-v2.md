@@ -96,7 +96,97 @@ All `POST`, `PUT`, and `DELETE` write operations on `/api/v2/reviews` and `/api/
 
 `GET /api/directory` serves a paginated, filtered, and sorted web directory listing slice (`items`, `metrics`, `pagination`, and `facets`) backed by cached listing projections and read-only telemetry metrics. It accepts optional query parameters `q`, `category`, repeatable `tag`, `author`, `license`, `trust`, `runtime`, `access`, repeatable `perm`, `cubism`, `cubismVersion`, `turboismApi`, `sort`, `page`, `locale`, and `liked` (`1` to filter to the caller's liked plugins). Responses always include `X-Content-Type-Options: nosniff`; public queries return `Cache-Control: public, s-maxage=30, stale-while-revalidate=60`, whereas `liked=1` queries return `Cache-Control: no-store` with `Vary: Cookie, X-Turboism-Client-Id`. This endpoint is for web discovery display only and never substitutes for signed catalog verification.
 
-`POST /api/submissions/ci-release` handles headless GitHub Actions OIDC release submissions for already-claimed third-party repositories. Callers MUST authenticate with `Authorization: Bearer <github-oidc-jwt>` (missing or invalid tokens return HTTP `401` `unauthorized`); the handler verifies the RS256 OIDC JWT against the deployment origin audience, validates repository ownership `repoId` binding and default-branch `.github/turboism-publishers.json` `trustedWorkflows` authorization, accepts a bounded JSON object body with `repository` (defaulting to the OIDC `repository` claim), `tag` (defaulting to the OIDC tag ref), and optional `assetFileName` and `dryRun` boolean, and runs authoritative preflight and fail-closed auto-merge policy evaluation before opening or merging a curated catalog PR.
+`POST /api/submissions/ci-release` handles headless GitHub Actions OIDC release submissions for already-claimed third-party repositories. Callers MUST authenticate with `Authorization: Bearer <github-oidc-jwt>` (missing or invalid tokens return HTTP `401` `unauthorized`); the handler verifies the RS256 OIDC JWT against the deployment origin audience (`config.publicAppOrigin`, canonically `https://turboism.dev`), validates repository ownership `repoId` binding and default-branch `.github/turboism-publishers.json` `trustedWorkflows` authorization, accepts a bounded JSON object body with `repository` (defaulting to the OIDC `repository` claim), `tag` (defaulting to the OIDC tag ref when `ref` starts with `refs/tags/`), and optional `assetFileName` and `dryRun` boolean, and runs authoritative preflight and fail-closed auto-merge policy evaluation before opening or merging a curated catalog PR. Directory-hosted plugins (`DIRECTORY_HOSTED_REPO_ID`) and unclaimed repositories are rejected with HTTP `403` (`repository_not_claimed`).
+
+#### Authorizing workflows via `.github/turboism-publishers.json`
+
+The target repository's default branch MUST contain `.github/turboism-publishers.json` with a non-empty `trustedWorkflows` array (up to `20` entries). Each entry MUST reference `.github/workflows/<name>.yml` or `.yaml` without `..` path traversal, and MAY be declared either as a plain workflow path string or as an object restricting execution to a specific GitHub Deployment Environment (non-empty string up to `100` characters without leading/trailing whitespace or control characters). Existing `publishers` entries remain fully compatible alongside `trustedWorkflows`:
+
+```json
+{
+  "publishers": ["your-github-login"],
+  "trustedWorkflows": [
+    ".github/workflows/turboism-release.yml",
+    {
+      "workflow": ".github/workflows/turboism-release-prod.yml",
+      "environment": "release"
+    }
+  ]
+}
+```
+
+#### GitHub Actions workflow example (`POST /api/submissions/ci-release`)
+
+Grant `permissions.id-token: write` so GitHub Actions can issue an OIDC JWT for the directory's origin audience (`https://turboism.dev` in production). For initial verification, include `"dryRun": true` in the JSON payload: the server runs full OIDC verification, manifest authorization, and package preflight checks, returning HTTP `200` with `X-Turboism-Dry-Run: true` without creating a catalog PR. Remove `"dryRun": true` (or set it to `false`) for production releases:
+
+```yaml
+name: Publish to Turboism Plugin Directory
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish-to-directory:
+    runs-on: ubuntu-latest
+    # Optional: match trustedWorkflows[].environment when configured
+    # environment: release
+    steps:
+      - name: Submit release via GitHub Actions OIDC
+        env:
+          OIDC_AUDIENCE: https://turboism.dev
+          CI_RELEASE_URL: https://turboism.dev/plugins/api/submissions/ci-release
+          PLUGIN_REPOSITORY: owner/repo
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          ENCODED_AUDIENCE="$(jq -rn --arg v "${OIDC_AUDIENCE}" '$v | @uri')"
+          OIDC_TOKEN="$(
+            curl --fail --silent --show-error \
+              -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+              "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${ENCODED_AUDIENCE}" \
+            | jq -er '.value'
+          )"
+          # Add --argjson dryRun true (and dryRun: $dryRun) to validate without opening a PR.
+          # Add --arg assetFileName "my-plugin-1.0.0.jar" if the release has multiple archives.
+          PAYLOAD="$(
+            jq -n \
+              --arg repository "${PLUGIN_REPOSITORY}" \
+              --arg tag "${RELEASE_TAG}" \
+              '{repository: $repository, tag: $tag}'
+          )"
+          curl --fail-with-body --silent --show-error \
+            -X POST "${CI_RELEASE_URL}" \
+            -H "Authorization: Bearer ${OIDC_TOKEN}" \
+            -H "Content-Type: application/json" \
+            -d "${PAYLOAD}"
+```
+
+#### Disallowed OIDC trigger events
+
+To prevent fork or pull-request workflow abuse, `POST /api/submissions/ci-release` unconditionally rejects OIDC tokens issued from pull request contexts (`oidc_untrusted_context`, HTTP `403`):
+
+- Disallowed `event_name` values: `pull_request`, `pull_request_target`, `pull_request_review`, and `pull_request_review_comment`.
+- Any token whose `ref` starts with `refs/pull/` or includes a non-empty `head_ref`.
+- Any token whose `job_workflow_ref` belongs to a different repository than the `repository` claim.
+
+#### Common `ci-release` OIDC error codes
+
+| HTTP  | Error code                                                 | Cause & resolution                                                                                                                                                                                                                                                                                     |
+| ----- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `401` | `unauthorized`                                             | Missing `Authorization: Bearer <jwt>` header. Ensure the step requests a token from `ACTIONS_ID_TOKEN_REQUEST_URL` and passes it in the `Authorization` header.                                                                                                                                        |
+| `401` | `oidc_audience_invalid`                                    | JWT `aud` claim does not match the deployment origin (`https://turboism.dev`). Pass `audience=https%3A%2F%2Fturboism.dev` when requesting the OIDC token.                                                                                                                                              |
+| `401` | `oidc_token_expired` / `oidc_token_replayed`               | Token expired or its `jti` was already consumed. Request a fresh OIDC token immediately before calling `POST /api/submissions/ci-release`.                                                                                                                                                             |
+| `403` | `oidc_untrusted_context`                                   | Triggered from a disallowed PR/fork event (`pull_request`, `pull_request_target`, `pull_request_review`, `pull_request_review_comment`, `refs/pull/*`, or non-empty `head_ref`) or cross-repo reusable workflow. Trigger from `release`, tag `push`, or `workflow_dispatch` in the claimed repository. |
+| `403` | `repository_not_claimed`                                   | Repository has not been claimed yet or is directory-hosted (`DIRECTORY_HOSTED_REPO_ID`). Complete the initial third-party GitHub claim via `/plugins/submit` first.                                                                                                                                    |
+| `403` | `oidc_repository_mismatch` / `oidc_repository_id_mismatch` | Request `repository` does not match the OIDC `repository` claim, or the OIDC `repository_id` differs from the claimed `repoId`.                                                                                                                                                                        |
+| `403` | `publisher_verification_failed`                            | Default-branch `.github/turboism-publishers.json` is missing, malformed, or does not list the executing `job_workflow_ref` path (and matching `environment` if configured) in `trustedWorkflows`.                                                                                                      |
+| `400` | `invalid_release_tag`                                      | Missing `tag` when the workflow `ref` is not `refs/tags/<tag>`. Pass `tag` explicitly in the JSON request body (for example from `github.event.release.tag_name`).                                                                                                                                     |
+| `503` | `oidc_jwks_fetch_failed`                                   | Temporary failure fetching GitHub OIDC JWKS keys. Retry the workflow job.                                                                                                                                                                                                                              |
 
 Authenticated companion operations (submissions, dashboard edits, media uploads, reviews, and likes) use OAuth session routes under `/api/auth/github/*`, `/api/auth/discord/*`, and `/api/auth/google/*` (each providing `login` and `callback` endpoints), along with `/api/auth/session` and `/api/auth/logout`. GitHub sign-in is required for GitHub Release imports and repository ownership verification.
 

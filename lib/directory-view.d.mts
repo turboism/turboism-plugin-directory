@@ -28,6 +28,7 @@ export const CATALOG_LOCALES: readonly CatalogLocale[];
 export const PERMISSION_ACCESS_FILTERS: readonly PermissionAccessFilter[];
 export const DIRECTORY_PAGE_SIZE: number;
 export const DIRECTORY_SORT_OPTIONS: readonly DirectorySortOption[];
+export const DIRECTORY_SORT_ALIASES: Readonly<Record<string, DirectorySortOption>>;
 
 export type PaginationItem = number | "ellipsis";
 

@@ -2,7 +2,21 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { PERMISSION_TAXONOMY } from "../../lib/permissions/taxonomy.mjs";
+import {
+  PERMISSION_TAXONOMY,
+  SYSTEM_PERMISSION_NAMESPACES,
+} from "../../lib/permissions/taxonomy.mjs";
+import { NO_STORE_CACHE } from "../../lib/http/v2-json.mjs";
+import {
+  CATALOG_LOCALES,
+  DIRECTORY_PAGE_SIZE,
+  DIRECTORY_SORT_ALIASES,
+  DIRECTORY_SORT_OPTIONS,
+  PERMISSION_ACCESS_FILTERS,
+} from "../../lib/directory-view.mjs";
+import { MAX_JSON_BODY_BYTES } from "../../lib/submissions/http.mjs";
+import { OIDC_ERROR_CODES } from "../../lib/auth/github-oidc.mjs";
+import { ERROR_CODES as SUBMISSION_ERROR_CODES } from "../../lib/submissions/github-client.mjs";
 
 const specPath = path.join(process.cwd(), "docs", "openapi", "plugin-directory-v2.openapi.json");
 const spec = JSON.parse(readFileSync(specPath, "utf8"));
@@ -608,7 +622,12 @@ test("every live app/api route is documented or explicitly allowlisted, companio
     "`cubismVersion`",
     "`body`",
     "required: false",
-    'body: ""',
+    "omits `body`",
+    "omitting `body`",
+    "`null`/`undefined`",
+    "preserves any existing review body",
+    '`""`',
+    "overwrites or clears",
     "2,000",
     "16,384",
     "`15`",
@@ -630,6 +649,89 @@ test("every live app/api route is documented or explicitly allowlisted, companio
       `POST/PUT /api/v2/reviews contract in Section 3 must document "${token}"`,
     );
   }
+  assert.doesNotMatch(
+    reviewsWriteDoc,
+    /submits\s+`?body:\s*""`?\s+by default/i,
+    'POST/PUT /api/v2/reviews contract must not claim the web UI submits body: "" by default',
+  );
+
+  // GET /api/directory contract assertions (driven by runtime constants)
+  const directoryMatch = section3.match(/`GET \/api\/directory`[\s\S]*?(?=\n\n|$)/);
+  assert.ok(directoryMatch, "Section 3 must include a GET /api/directory contract paragraph");
+  const directoryDoc = directoryMatch[0];
+  for (const token of [
+    `DIRECTORY_PAGE_SIZE = ${DIRECTORY_PAGE_SIZE}`,
+    "X-Content-Type-Options: nosniff",
+    "Cache-Control: public, s-maxage=30, stale-while-revalidate=60",
+    `Cache-Control: ${NO_STORE_CACHE}`,
+    "Vary: Cookie, X-Turboism-Client-Id",
+    ...PERMISSION_ACCESS_FILTERS.map((value) => `\`${value}\``),
+    ...SYSTEM_PERMISSION_NAMESPACES.map((value) => `\`${value}\``),
+    ...DIRECTORY_SORT_OPTIONS.map((value) => `\`${value}\``),
+    ...Object.entries(DIRECTORY_SORT_ALIASES).map(
+      ([alias, target]) => `\`${alias}\` → \`${target}\``,
+    ),
+    ...CATALOG_LOCALES.map((locale) => `\`${locale}\``),
+  ]) {
+    assert.ok(
+      directoryDoc.includes(token),
+      `GET /api/directory contract in Section 3 must document "${token}"`,
+    );
+  }
+  assert.doesNotMatch(
+    directoryDoc,
+    /Cache-Control:\s*no-store\b/i,
+    `GET /api/directory contract must document "Cache-Control: ${NO_STORE_CACHE}" rather than bare "Cache-Control: no-store"`,
+  );
+
+  // POST /api/submissions/ci-release contract assertions (driven by runtime constants)
+  const ciReleaseMatch = section3.match(/`POST \/api\/submissions\/ci-release`[\s\S]*?(?=\n\n|$)/);
+  assert.ok(
+    ciReleaseMatch,
+    "Section 3 must include a POST /api/submissions/ci-release contract paragraph",
+  );
+  const ciReleaseDoc = ciReleaseMatch[0];
+  const ciReleaseMaxKiB = MAX_JSON_BODY_BYTES / 1024;
+  const ciReleaseMaxBytesFormatted = MAX_JSON_BODY_BYTES.toLocaleString("en-US");
+  for (const token of [
+    `Cache-Control: ${NO_STORE_CACHE}`,
+    "X-Content-Type-Options: nosniff",
+    `\`${ciReleaseMaxKiB} KiB\``,
+    `\`${ciReleaseMaxBytesFormatted}\``,
+    "`MAX_JSON_BODY_BYTES`",
+    "X-Turboism-Dry-Run: true",
+    "200 OK",
+    "201 Created",
+    "HTTP `400`",
+    "HTTP `401`",
+    "HTTP `403`",
+    "HTTP `422`",
+    "HTTP `429`",
+    "HTTP `503`",
+    "`unauthorized`",
+    "`invalid_ci_release_request`",
+    "`invalid_repository`",
+    "`invalid_release_tag`",
+    "`oidc_repository_mismatch`",
+    "`repository_not_claimed`",
+    "`oidc_repository_id_mismatch`",
+    ...Object.values(OIDC_ERROR_CODES).map((code) => `\`${code}\``),
+    `\`${SUBMISSION_ERROR_CODES.ARTIFACT_HASH_CONFLICT}\``,
+    `\`${SUBMISSION_ERROR_CODES.SLUG_COLLISION}\``,
+    `\`${SUBMISSION_ERROR_CODES.SUBMISSION_RATE_LIMITED}\``,
+    `\`${SUBMISSION_ERROR_CODES.GITHUB_APP_CONFIG_MISSING}\``,
+    `\`${SUBMISSION_ERROR_CODES.GITHUB_API_ERROR}\``,
+  ]) {
+    assert.ok(
+      ciReleaseDoc.includes(token),
+      `POST /api/submissions/ci-release contract in Section 3 must document "${token}"`,
+    );
+  }
+  assert.doesNotMatch(
+    ciReleaseDoc,
+    /\b413\b/,
+    "POST /api/submissions/ci-release contract must document HTTP 400 invalid_ci_release_request rather than HTTP 413 for oversized bodies",
+  );
 
   for (const token of [
     "POST /api/v2/metrics/download",

@@ -10,6 +10,8 @@ export interface SubmissionRouteOptions {
   scheduleAfter?: ((task: () => Promise<void>) => void) | null;
 }
 
+export const MAX_JSON_BODY_BYTES: number;
+
 export { verifySameOriginMutation } from "../auth/session.d.mts";
 export type { VerifySameOriginResult } from "../auth/session.d.mts";
 

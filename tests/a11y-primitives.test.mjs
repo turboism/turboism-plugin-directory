@@ -754,7 +754,27 @@ test("PublisherAuthBar author profile trigger button preserves WCAG 2.2 SC 2.5.3
     /\{effectiveAuthorProfile\?\.nickname \|\| `@\$\{session\.user\.login\}`\}[\s\S]*?<Pencil\b[^>]*aria-hidden="true"[^>]*\/>\s*<span className="sr-only">\s*\{" — "\}\s*\{profileCopy\.editProfileAria\}\s*<\/span>/,
   );
 
-  // All 4 locales define non-empty editProfileAria and composed accessible name starts with visible label
+  const spanContents = [...profileButton.matchAll(/<span\b[^>]*>([\s\S]*?)<\/span>/g)].map((m) =>
+    m[1].trim(),
+  );
+  assert.equal(
+    spanContents.length,
+    2,
+    `Expected visible label and sr-only <span> nodes inside author profile trigger button, found ${spanContents.length}`,
+  );
+  const computeAccessibleNameFromButtonMarkup = (visibleLabel, editProfileAria) =>
+    spanContents
+      .map((content) =>
+        content
+          .replace("{effectiveAuthorProfile?.nickname || `@${session.user.login}`}", visibleLabel)
+          .replace(/\{\s*"([^"]*)"\s*\}/g, "$1")
+          .replace("{profileCopy.editProfileAria}", editProfileAria),
+      )
+      .join("")
+      .replace(/\s+/g, " ")
+      .trim();
+
+  // All 4 locales define non-empty editProfileAria and the button markup composes the expected accessible name
   const localeEntries = [
     ...authorProfileI18n.matchAll(/\b(en|zh|ja|ko):\s*\{[\s\S]*?editProfileAria:\s*"([^"]+)"/g),
   ];
@@ -770,14 +790,15 @@ test("PublisherAuthBar author profile trigger button preserves WCAG 2.2 SC 2.5.3
       `Expected non-empty editProfileAria for locale "${locale}"`,
     );
     for (const visibleLabel of ["Ada Lovelace", "@alice"]) {
-      const accessibleName = `${visibleLabel} — ${editProfileAria}`;
-      assert.ok(
-        accessibleName.startsWith(visibleLabel),
-        `Expected accessible name "${accessibleName}" for locale "${locale}" to start with visible label "${visibleLabel}"`,
+      const computedAccessibleName = computeAccessibleNameFromButtonMarkup(
+        visibleLabel,
+        editProfileAria,
       );
-      assert.ok(
-        accessibleName.includes(editProfileAria),
-        `Expected accessible name "${accessibleName}" for locale "${locale}" to include "${editProfileAria}"`,
+      const expectedAccessibleName = `${visibleLabel} — ${editProfileAria}`;
+      assert.equal(
+        computedAccessibleName,
+        expectedAccessibleName,
+        `Expected author profile button accessible name for locale "${locale}" to match "${expectedAccessibleName}"`,
       );
     }
   }

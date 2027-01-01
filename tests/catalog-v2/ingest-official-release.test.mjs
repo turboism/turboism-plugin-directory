@@ -25,11 +25,14 @@ import http from "node:http";
 import { once } from "node:events";
 import {
   loadTrustedKeys,
+  parseQuery,
+  runSearch,
   signCatalogBytes,
   stringifyCanonical,
   validateCatalogBytes,
   verifyCatalogBytes,
 } from "../../lib/catalog-v2/catalog.mjs";
+import { filterPlugins, projectCatalogToDirectory } from "../../lib/directory-view.mjs";
 import {
   checkTentativeCapacity,
   redirectSafeFetch,
@@ -3749,6 +3752,575 @@ test("official release ingestion accepts a valid Python .zip artifact with appli
     assert.equal(parsedCatalog.plugins.length, 1);
     assert.equal(parsedCatalog.plugins[0].releases[0].artifact.fileName, asset);
     assert.equal(parsedCatalog.plugins[0].releases[0].artifact.mediaType, "application/zip");
+    assert.equal(parsedCatalog.plugins[0].releases[0].runtime, "python");
+    assert.equal("requiresPython" in parsedCatalog.plugins[0].releases[0], false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+function buildOfficialPythonBundle(
+  dir,
+  {
+    module = "pyv3demo",
+    pluginId = "dev.turboism.plugin.pyv3demo",
+    version = "1.0.0",
+    embeddedPython = { requiresPython: ">=3.10" },
+    sidecarPython = { requiresPython: ">=3.10" },
+    embeddedOverrides = {},
+    sidecarDescriptorOverrides = {},
+  } = {},
+) {
+  const bundleDir = path.join(dir, "py-v3-bundle");
+  mkdirSync(bundleDir, { recursive: true });
+  const embeddedDescriptor = {
+    format: "turboism.plugin.meta",
+    schemaVersion: 3,
+    id: pluginId,
+    name: "Python V3 Official Plugin",
+    version,
+    description: "Official schema v3 Python plugin.",
+    language: "python",
+    entry: "main.py:register",
+    category: "workflow",
+    tags: ["python", "official-demo"],
+    turboismApi: "[0.70.0,1.0.0)",
+    authors: [{ name: "Turboism" }],
+    license: "MIT",
+    environment: { requiresCubism: false, ui: "none" },
+    dependencies: [],
+    permissions: [
+      {
+        id: "turboism.config.plugin.read",
+        scope: "application",
+        reason: "Reads plugin config.",
+      },
+    ],
+    lifecycle: { hotReload: true },
+    ...(embeddedPython !== null ? { python: embeddedPython } : {}),
+    ...embeddedOverrides,
+  };
+  const embeddedJson = JSON.stringify(embeddedDescriptor);
+  const zipBytes = makeZip([
+    { name: `${module}/plugin.json`, data: embeddedJson },
+    { name: `${module}/main.py`, data: "def register(ctx):\n    pass\n" },
+    { name: `${module}/README.md`, data: "# Python V3 Official Plugin\n" },
+  ]);
+  const asset = `${module}-${version}.zip`;
+  writeFileSync(path.join(bundleDir, asset), zipBytes);
+
+  const sidecarDescriptor = {
+    id: pluginId,
+    version,
+    name: "Python V3 Official Plugin",
+    description: "Official schema v3 Python plugin.",
+    author: "Turboism",
+    license: "MIT",
+    category: "workflow",
+    tags: ["python", "official-demo"],
+    turboismApi: "[0.70.0,1.0.0)",
+    environment: { requiresCubism: false, ui: "none" },
+    dependencies: [],
+    permissions: [
+      {
+        id: "turboism.config.plugin.read",
+        scope: "application",
+        reason: "Reads plugin config.",
+      },
+    ],
+    lifecycle: { hotReload: true },
+    ...(sidecarPython !== null ? { python: sidecarPython } : {}),
+    ...sidecarDescriptorOverrides,
+  };
+
+  const sidecar = {
+    format: "turboism.market-release",
+    schemaVersion: 1,
+    source: { revision: SOURCE_SHA },
+    artifacts: [
+      {
+        project: `:plugins:${module}`,
+        module,
+        asset,
+        sha256: sha256Hex(zipBytes),
+        size: zipBytes.byteLength,
+        descriptorSha256: sha256Hex(Buffer.from(embeddedJson, "utf8")),
+        policy: makePolicy({ cubismVersions: [] }),
+        descriptor: sidecarDescriptor,
+        localizations: makeLocalizations("Python V3 Official Plugin", "official python demo"),
+      },
+    ],
+  };
+  const sidecarPath = path.join(bundleDir, "market-release.json");
+  writeFileSync(sidecarPath, JSON.stringify(sidecar));
+  return { bundleDir, sidecarPath, asset, zipBytes, module, version };
+}
+
+test("official schema v3 Python .zip with requiresPython flows through validate-bundle, preflight, ingest, search, and directory-view", async () => {
+  const dir = tempDir();
+  try {
+    const { bundleDir, sidecarPath, asset, zipBytes, module, version } = buildOfficialPythonBundle(
+      dir,
+      {
+        embeddedPython: { requiresPython: ">=3.10" },
+        sidecarPython: { requiresPython: ">=3.10" },
+      },
+    );
+
+    const normalizedPath = path.join(dir, "normalized.json");
+    const validated = await runIngest([
+      "validate-bundle",
+      "--expected-revision",
+      SOURCE_SHA,
+      "--sidecar",
+      sidecarPath,
+      "--bundle-dir",
+      bundleDir,
+      "--out",
+      normalizedPath,
+    ]);
+    assert.ok(validated.ok, validated.stderr);
+
+    const normalizedDoc = JSON.parse(readFileSync(normalizedPath, "utf8"));
+    assert.equal(normalizedDoc.artifacts.length, 1);
+    assert.equal(normalizedDoc.artifacts[0].runtime, "python");
+    assert.equal(normalizedDoc.artifacts[0].requiresPython, ">=3.10");
+
+    const sourceCatalog = path.join(dir, "catalog.json");
+    writeFileSync(sourceCatalog, stringifyCanonical(emptyCatalog(1), "catalog"));
+
+    const preflight = await runIngest([
+      "preflight",
+      "--catalog",
+      sourceCatalog,
+      "--bundle",
+      normalizedPath,
+    ]);
+    assert.ok(preflight.ok, preflight.stderr);
+
+    const releasesFile = path.join(dir, "releases.json");
+    writeFileSync(
+      releasesFile,
+      JSON.stringify({
+        format: "turboism.market-release.meta",
+        schemaVersion: 1,
+        releases: {
+          [`${module}@${version}`]: {
+            module,
+            version,
+            tag: `plugin-${module}-v${version}`,
+            releaseUrl: `https://github.com/${PUBLIC_REPO}/releases/tag/plugin-${module}-v${version}`,
+            publishedAt: PUBLISHED_AT,
+            artifactUrl: `https://github.com/${PUBLIC_REPO}/releases/download/plugin-${module}-v${version}/${asset}`,
+            assetName: asset,
+            sha256: sha256Hex(zipBytes),
+            size: zipBytes.byteLength,
+          },
+        },
+      }),
+    );
+
+    const outCatalog = path.join(dir, "out-catalog.json");
+    const ingested = await runIngest([
+      "ingest",
+      "--catalog",
+      sourceCatalog,
+      "--bundle",
+      normalizedPath,
+      "--releases",
+      releasesFile,
+      "--out",
+      outCatalog,
+    ]);
+    assert.ok(ingested.ok, ingested.stderr);
+
+    const catalogBytes = readFileSync(outCatalog);
+    const catalogCheck = validateCatalogBytes(catalogBytes);
+    assert.ok(catalogCheck.ok, JSON.stringify(catalogCheck.errors));
+
+    const parsedCatalog = JSON.parse(catalogBytes.toString("utf8"));
+    assert.equal(parsedCatalog.plugins.length, 1);
+    const release = parsedCatalog.plugins[0].releases[0];
+    assert.equal(release.runtime, "python");
+    assert.equal(release.requiresPython, ">=3.10");
+    assert.equal(release.artifact.mediaType, "application/zip");
+    assert.equal(release.artifact.fileName, asset);
+
+    const pyQuery = parseQuery(new URLSearchParams("runtime=python"));
+    assert.ok(pyQuery.ok);
+    const pySearch = runSearch(parsedCatalog, pyQuery.query);
+    assert.equal(pySearch.items.length, 1);
+    assert.equal(pySearch.items[0].id, "dev.turboism.plugin.pyv3demo");
+
+    const javaQuery = parseQuery(new URLSearchParams("runtime=java"));
+    assert.ok(javaQuery.ok);
+    const javaSearch = runSearch(parsedCatalog, javaQuery.query);
+    assert.equal(javaSearch.items.length, 0);
+
+    const directory = projectCatalogToDirectory(parsedCatalog);
+    assert.equal(directory.plugins.length, 1);
+    assert.equal(directory.plugins[0].runtime, "python");
+    assert.equal(directory.plugins[0].requiresPython, ">=3.10");
+    assert.equal(directory.plugins[0].releases[0].runtime, "python");
+    assert.equal(directory.plugins[0].releases[0].requiresPython, ">=3.10");
+    assert.equal(
+      filterPlugins(directory.plugins, "", null, null, "en", null, null, null, "python").length,
+      1,
+    );
+    assert.equal(
+      filterPlugins(directory.plugins, "", null, null, "en", null, null, null, "java").length,
+      0,
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("official Python .zip normalizes PEP 440 whitespace differences between sidecar and embedded plugin.json", async () => {
+  const dir = tempDir();
+  try {
+    const { bundleDir, sidecarPath, asset, zipBytes, module, version } = buildOfficialPythonBundle(
+      dir,
+      {
+        module: "pynorm",
+        pluginId: "dev.turboism.plugin.pynorm",
+        embeddedPython: { requiresPython: ">=3.10, <4.0" },
+        sidecarPython: { requiresPython: " >= 3.10 , < 4.0 " },
+      },
+    );
+
+    const normalizedPath = path.join(dir, "normalized.json");
+    const validated = await runIngest([
+      "validate-bundle",
+      "--expected-revision",
+      SOURCE_SHA,
+      "--sidecar",
+      sidecarPath,
+      "--bundle-dir",
+      bundleDir,
+      "--out",
+      normalizedPath,
+    ]);
+    assert.ok(validated.ok, validated.stderr);
+
+    const normalizedDoc = JSON.parse(readFileSync(normalizedPath, "utf8"));
+    assert.equal(normalizedDoc.artifacts[0].runtime, "python");
+    assert.equal(normalizedDoc.artifacts[0].requiresPython, ">=3.10,<4.0");
+
+    const sourceCatalog = path.join(dir, "catalog.json");
+    writeFileSync(sourceCatalog, stringifyCanonical(emptyCatalog(1), "catalog"));
+    const releasesFile = path.join(dir, "releases.json");
+    writeFileSync(
+      releasesFile,
+      JSON.stringify({
+        format: "turboism.market-release.meta",
+        schemaVersion: 1,
+        releases: {
+          [`${module}@${version}`]: {
+            module,
+            version,
+            tag: `plugin-${module}-v${version}`,
+            releaseUrl: `https://github.com/${PUBLIC_REPO}/releases/tag/plugin-${module}-v${version}`,
+            publishedAt: PUBLISHED_AT,
+            artifactUrl: `https://github.com/${PUBLIC_REPO}/releases/download/plugin-${module}-v${version}/${asset}`,
+            assetName: asset,
+            sha256: sha256Hex(zipBytes),
+            size: zipBytes.byteLength,
+          },
+        },
+      }),
+    );
+
+    const outCatalog = path.join(dir, "out-catalog.json");
+    const ingested = await runIngest([
+      "ingest",
+      "--catalog",
+      sourceCatalog,
+      "--bundle",
+      normalizedPath,
+      "--releases",
+      releasesFile,
+      "--out",
+      outCatalog,
+    ]);
+    assert.ok(ingested.ok, ingested.stderr);
+
+    const catalogBytes = readFileSync(outCatalog);
+    const catalogCheck = validateCatalogBytes(catalogBytes);
+    assert.ok(catalogCheck.ok, JSON.stringify(catalogCheck.errors));
+    const parsedCatalog = JSON.parse(catalogBytes.toString("utf8"));
+    assert.equal(parsedCatalog.plugins[0].releases[0].runtime, "python");
+    assert.equal(parsedCatalog.plugins[0].releases[0].requiresPython, ">=3.10,<4.0");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("validate-bundle rejects invalid requiresPython, unknown python fields, sidecar/embedded drift, and python config on .jar", async () => {
+  // 1. Invalid PEP 440 expression in sidecar
+  {
+    const dir = tempDir();
+    try {
+      const { bundleDir, sidecarPath } = buildOfficialPythonBundle(dir, {
+        embeddedPython: { requiresPython: ">=3.10" },
+        sidecarPython: { requiresPython: "python3.10" },
+      });
+      const res = await runIngest(
+        [
+          "validate-bundle",
+          "--expected-revision",
+          SOURCE_SHA,
+          "--sidecar",
+          sidecarPath,
+          "--bundle-dir",
+          bundleDir,
+          "--out",
+          path.join(dir, "out.json"),
+        ],
+        { expectFailure: true },
+      );
+      assert.equal(res.ok, false);
+      assert.match(res.stderr, /requiresPython/i);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  // 2. Unknown field inside descriptor.python
+  {
+    const dir = tempDir();
+    try {
+      const { bundleDir, sidecarPath } = buildOfficialPythonBundle(dir, {
+        embeddedPython: { requiresPython: ">=3.10" },
+        sidecarPython: { requiresPython: ">=3.10", unexpected: true },
+      });
+      const res = await runIngest(
+        [
+          "validate-bundle",
+          "--expected-revision",
+          SOURCE_SHA,
+          "--sidecar",
+          sidecarPath,
+          "--bundle-dir",
+          bundleDir,
+          "--out",
+          path.join(dir, "out.json"),
+        ],
+        { expectFailure: true },
+      );
+      assert.equal(res.ok, false);
+      assert.match(res.stderr, /unknown field "unexpected"/i);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  // 3. Sidecar vs embedded requiresPython drift (different version constraints)
+  {
+    const dir = tempDir();
+    try {
+      const { bundleDir, sidecarPath } = buildOfficialPythonBundle(dir, {
+        embeddedPython: { requiresPython: ">=3.10" },
+        sidecarPython: { requiresPython: ">=3.11" },
+      });
+      const res = await runIngest(
+        [
+          "validate-bundle",
+          "--expected-revision",
+          SOURCE_SHA,
+          "--sidecar",
+          sidecarPath,
+          "--bundle-dir",
+          bundleDir,
+          "--out",
+          path.join(dir, "out.json"),
+        ],
+        { expectFailure: true },
+      );
+      assert.equal(res.ok, false);
+      assert.match(res.stderr, /requiresPython.*does not match/i);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  // 4. Sidecar omits python.requiresPython while embedded declares it
+  {
+    const dir = tempDir();
+    try {
+      const { bundleDir, sidecarPath } = buildOfficialPythonBundle(dir, {
+        embeddedPython: { requiresPython: ">=3.10" },
+        sidecarPython: null,
+      });
+      const res = await runIngest(
+        [
+          "validate-bundle",
+          "--expected-revision",
+          SOURCE_SHA,
+          "--sidecar",
+          sidecarPath,
+          "--bundle-dir",
+          bundleDir,
+          "--out",
+          path.join(dir, "out.json"),
+        ],
+        { expectFailure: true },
+      );
+      assert.equal(res.ok, false);
+      assert.match(res.stderr, /requiresPython.*does not match/i);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  // 5. Java .jar artifact declaring descriptor.python
+  {
+    const dir = tempDir();
+    try {
+      const desc = makeEmbeddedDescriptor();
+      const { bundleDir, sidecarPath } = buildBundle(dir, [
+        {
+          module: "backup",
+          descriptor: desc,
+          policy: makePolicy(),
+          localizations: makeLocalizations(desc.name, desc.description),
+        },
+      ]);
+      const sidecar = JSON.parse(readFileSync(sidecarPath, "utf8"));
+      sidecar.artifacts[0].descriptor.python = { requiresPython: ">=3.10" };
+      writeFileSync(sidecarPath, JSON.stringify(sidecar));
+
+      const res = await runIngest(
+        [
+          "validate-bundle",
+          "--expected-revision",
+          SOURCE_SHA,
+          "--sidecar",
+          sidecarPath,
+          "--bundle-dir",
+          bundleDir,
+          "--out",
+          path.join(dir, "out.json"),
+        ],
+        { expectFailure: true },
+      );
+      assert.equal(res.ok, false);
+      assert.match(res.stderr, /descriptor\.python/i);
+      assert.match(res.stderr, /\.jar/i);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  // 6. Unsafe vendorDir paths (absolute path, parent traversal, dot segment, backslash, drive prefix)
+  for (const badVendorDir of [
+    "/vendor",
+    "../vendor",
+    "vendor/../other",
+    "./vendor",
+    "vendor\\sub",
+    "C:vendor",
+  ]) {
+    const dir = tempDir();
+    try {
+      const { bundleDir, sidecarPath } = buildOfficialPythonBundle(dir, {
+        embeddedPython: { requiresPython: ">=3.10", vendorDir: badVendorDir },
+        sidecarPython: { requiresPython: ">=3.10", vendorDir: badVendorDir },
+      });
+      const res = await runIngest(
+        [
+          "validate-bundle",
+          "--expected-revision",
+          SOURCE_SHA,
+          "--sidecar",
+          sidecarPath,
+          "--bundle-dir",
+          bundleDir,
+          "--out",
+          path.join(dir, "out.json"),
+        ],
+        { expectFailure: true },
+      );
+      assert.equal(res.ok, false, `Expected validate-bundle failure for vendorDir=${badVendorDir}`);
+      assert.match(res.stderr, /vendorDir/i);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+});
+
+test("ingest hard-fails defensively when normalized bundle carries an invalid requiresPython spec", async () => {
+  const dir = tempDir();
+  try {
+    const { bundleDir, sidecarPath, module, version, asset, zipBytes } = buildOfficialPythonBundle(
+      dir,
+      {
+        embeddedPython: { requiresPython: ">=3.10" },
+        sidecarPython: { requiresPython: ">=3.10" },
+      },
+    );
+    const normalizedPath = path.join(dir, "normalized.json");
+    const validateRes = await runIngest([
+      "validate-bundle",
+      "--expected-revision",
+      SOURCE_SHA,
+      "--sidecar",
+      sidecarPath,
+      "--bundle-dir",
+      bundleDir,
+      "--out",
+      normalizedPath,
+    ]);
+    assert.ok(validateRes.ok, validateRes.stderr);
+
+    // Tamper with normalized.json to bypass validate-bundle and exercise buildReleaseEntry's defensive check.
+    const normalized = JSON.parse(readFileSync(normalizedPath, "utf8"));
+    normalized.artifacts[0].requiresPython = "not-a-pep440-spec";
+    writeFileSync(normalizedPath, JSON.stringify(normalized));
+
+    const sourceCatalogPath = path.join(dir, "catalog.json");
+    writeFileSync(sourceCatalogPath, stringifyCanonical(emptyCatalog(1), "catalog"));
+
+    const tag = `plugin-${module}-v${version}`;
+    const releasesPath = path.join(dir, "releases.json");
+    writeFileSync(
+      releasesPath,
+      JSON.stringify({
+        format: "turboism.market-release.meta",
+        schemaVersion: 1,
+        releases: {
+          [`${module}@${version}`]: {
+            module,
+            version,
+            tag,
+            releaseUrl: `https://github.com/${PUBLIC_REPO}/releases/tag/${tag}`,
+            publishedAt: PUBLISHED_AT,
+            artifactUrl: `https://github.com/${PUBLIC_REPO}/releases/download/${tag}/${asset}`,
+            assetName: asset,
+            sha256: sha256Hex(zipBytes),
+            size: zipBytes.byteLength,
+          },
+        },
+      }),
+    );
+
+    const outCatalog = path.join(dir, "out-catalog.json");
+    const ingestRes = await runIngest(
+      [
+        "ingest",
+        "--catalog",
+        sourceCatalogPath,
+        "--bundle",
+        normalizedPath,
+        "--releases",
+        releasesPath,
+        "--out",
+        outCatalog,
+      ],
+      { expectFailure: true },
+    );
+    assert.equal(ingestRes.ok, false);
+    assert.match(ingestRes.stderr, /invalid requiresPython/i);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

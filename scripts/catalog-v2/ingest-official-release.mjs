@@ -113,6 +113,13 @@ import {
   loadTrustedKeys,
 } from "../../lib/catalog-v2/catalog.mjs";
 import { writeGenerationChangelogs } from "../../lib/catalog-v2/changelog.mjs";
+import {
+  PYTHON_ALLOWED_CONFIG_FIELDS,
+  isPythonPluginDescriptor,
+  parsePep440VersionSpec,
+  parsePythonVendorDir,
+  validateAndNormalizePythonManifest,
+} from "../../lib/catalog-v2/python-manifest.mjs";
 import { writeGenerationReadmes } from "../../lib/catalog-v2/readme.mjs";
 import { isPlainObject, writeFileAtomic } from "./lib/fs-guards.mjs";
 import {
@@ -660,7 +667,7 @@ async function mainVerifyRun(argv) {
 const POLICY_KEYS = ["channel", "cubismVersions", "repository", "support"];
 const DESCRIPTOR_KEYS = ["id", "version", "name", "description", "author", "license", "category", "tags", "turboismApi", "environment", "dependencies", "permissions"];
 const ARRAY_DESCRIPTOR_KEYS = ["publishedEvents", "subscribedEvents", "embeddedContracts"];
-const OPTIONAL_DESCRIPTOR_KEYS = [...ARRAY_DESCRIPTOR_KEYS, "lifecycle"];
+const OPTIONAL_DESCRIPTOR_KEYS = [...ARRAY_DESCRIPTOR_KEYS, "lifecycle", "python"];
 const ALLOWED_DESCRIPTOR_KEYS = [...DESCRIPTOR_KEYS, ...OPTIONAL_DESCRIPTOR_KEYS];
 const ENVIRONMENT_KEYS = ["requiresCubism", "ui"];
 const LOCALIZATION_KEYS = ["name", "description"];
@@ -778,6 +785,29 @@ function validateDescriptorSubset(descriptor, path, issues) {
       checkKeysOnly(descriptor.lifecycle, ["hotReload"], `${path}.lifecycle`, issues);
       if (descriptor.lifecycle.hotReload !== undefined && typeof descriptor.lifecycle.hotReload !== "boolean") {
         issues.push({ path: `${path}.lifecycle.hotReload`, message: "must be a boolean" });
+      }
+    }
+  }
+  if (descriptor.python !== undefined) {
+    const pythonPath = `${path}.python`;
+    if (!isPlainObject(descriptor.python)) {
+      issues.push({ path: pythonPath, message: "must be an object" });
+    } else {
+      checkKeysOnly(descriptor.python, [...PYTHON_ALLOWED_CONFIG_FIELDS], pythonPath, issues);
+      if (descriptor.python.requiresPython !== undefined) {
+        const parsedSpec = parsePep440VersionSpec(descriptor.python.requiresPython);
+        if (!parsedSpec.ok) {
+          issues.push({ path: `${pythonPath}.requiresPython`, message: parsedSpec.message });
+        }
+      }
+      if (descriptor.python.vendorDir !== undefined) {
+        const parsedVendorDir = parsePythonVendorDir(descriptor.python.vendorDir);
+        if (!parsedVendorDir.ok) {
+          issues.push({
+            path: `${pythonPath}.vendorDir`,
+            message: parsedVendorDir.message,
+          });
+        }
       }
     }
   }
@@ -970,6 +1000,12 @@ async function mainValidateBundle(argv) {
         message: `"${asset}" must be exactly "<module>-<version>.jar" or "<module>-<version>.zip" (got "${asset}")`,
       });
     }
+    if (asset !== null && descriptor !== null && asset.endsWith(".jar") && descriptor.python !== undefined) {
+      itemIssues.push({
+        path: `${pathPrefix}.descriptor.python`,
+        message: 'Java .jar artifact must not declare a "python" configuration section',
+      });
+    }
     if (descriptor !== null) {
       if (seenIds.has(descriptor.id)) itemIssues.push({ path: `${pathPrefix}.descriptor.id`, message: `duplicate plugin id "${descriptor.id}" in one bundle` });
       seenIds.add(descriptor.id);
@@ -1013,9 +1049,10 @@ async function mainValidateBundle(argv) {
     if (!resolved.startsWith(bundleRoot + path.sep)) fail(`artifact "${artifact.asset}" escapes the bundle root`);
     requireFileRegular(resolved, "bundle JAR");
     expectedFiles.add(artifact.asset);
+    const isZipAsset = artifact.asset.endsWith(".zip");
     const inspected = inspectJarFile(resolved, {
       fileName: artifact.asset,
-      mediaType: artifact.asset.endsWith(".zip") ? "application/zip" : "application/java-archive",
+      mediaType: isZipAsset ? "application/zip" : "application/java-archive",
       sha256: artifact.sha256,
       size: artifact.size,
       descriptorSha256: artifact.descriptorSha256,
@@ -1023,6 +1060,35 @@ async function mainValidateBundle(argv) {
     if (!inspected.ok) {
       const detail = inspected.errors.slice(0, 5).map((issue) => `${issue.path}: ${issue.message}`).join("; ");
       fail(`bundle JAR ${artifact.asset}: ${detail}`);
+    }
+    let normalizedRequiresPython;
+    if (isZipAsset) {
+      const pythonValidation = validateAndNormalizePythonManifest(inspected.descriptor, {
+        officialCategories: OFFICIAL_CATEGORIES,
+        maxTags: 12,
+        permissionScopes: PERMISSION_SCOPE_VALUES,
+        dependencyTypes: DEPENDENCY_TYPE_VALUES,
+        orderingValues: ORDERING_VALUES,
+      });
+      if (!pythonValidation.ok) {
+        const detail = pythonValidation.issues
+          .slice(0, 5)
+          .map((issue) => `${issue.path}: ${issue.message}`)
+          .join("; ");
+        fail(`bundle JAR ${artifact.asset}: ${detail}`);
+      }
+      normalizedRequiresPython = pythonValidation.normalized.requiresPython;
+      const sidecarRequiresPython =
+        artifact.descriptor.python?.requiresPython !== undefined
+          ? parsePep440VersionSpec(artifact.descriptor.python.requiresPython).normalized
+          : undefined;
+      if (normalizedRequiresPython !== sidecarRequiresPython) {
+        fail(
+          `bundle JAR ${artifact.asset}: embedded descriptor python.requiresPython (${JSON.stringify(normalizedRequiresPython ?? null)}) does not match sidecar descriptor.python.requiresPython (${JSON.stringify(sidecarRequiresPython ?? null)})`,
+        );
+      }
+    } else if (isPythonPluginDescriptor(inspected.descriptor)) {
+      fail(`bundle JAR ${artifact.asset}: Java .jar artifact must not contain a Python plugin descriptor`);
     }
     const bound = bindReleaseToDescriptor(
       {
@@ -1042,6 +1108,8 @@ async function mainValidateBundle(argv) {
           scope: permission.scope ?? "application",
         })),
         ...(artifact.descriptor.lifecycle?.hotReload !== undefined ? { hotReload: artifact.descriptor.lifecycle.hotReload } : {}),
+        ...(isZipAsset ? { runtime: "python" } : {}),
+        ...(isZipAsset && normalizedRequiresPython !== undefined ? { requiresPython: normalizedRequiresPython } : {}),
       },
       artifact.descriptor.id,
       inspected.descriptor,
@@ -1053,10 +1121,7 @@ async function mainValidateBundle(argv) {
     // Every market field of the sidecar must agree with the embedded
     // descriptor; author is a derived view of the embedded authors[0].name
     // (the accepted source sidecar carries the derived first author).
-    const isPythonEmbedded =
-      [2, 3, 4, 5].includes(inspected.descriptor.schemaVersion) &&
-      typeof inspected.descriptor.language === "string" &&
-      typeof inspected.descriptor.entry === "string";
+    const isPythonEmbedded = isZipAsset;
     let drift = null;
     for (const key of DESCRIPTOR_KEYS) {
       if (isPythonEmbedded && inspected.descriptor[key] === undefined && key !== "author") {
@@ -1095,6 +1160,8 @@ async function mainValidateBundle(argv) {
       sha256: artifact.sha256,
       size: artifact.size,
       descriptorSha256: artifact.descriptorSha256,
+      ...(isZipAsset ? { runtime: "python" } : {}),
+      ...(isZipAsset && normalizedRequiresPython !== undefined ? { requiresPython: normalizedRequiresPython } : {}),
       policy: artifact.policy,
       descriptor: artifact.descriptor,
       localizations: artifact.localizations,
@@ -1776,6 +1843,22 @@ function normalizeReleaseMetadata(releasesFile) {
 
 function buildReleaseEntry(artifact, meta, revision) {
   const descriptor = artifact.descriptor;
+  const isZipAsset = artifact.asset.endsWith(".zip");
+  const runtime = isZipAsset ? "python" : undefined;
+  let requiresPython;
+  if (isZipAsset) {
+    const rawRequiresPython =
+      artifact.requiresPython !== undefined
+        ? artifact.requiresPython
+        : descriptor.python?.requiresPython;
+    if (rawRequiresPython !== undefined) {
+      const parsed = parsePep440VersionSpec(rawRequiresPython);
+      if (!parsed.ok) {
+        fail(`invalid requiresPython for ${descriptor.id}@${descriptor.version}: ${parsed.message}`);
+      }
+      requiresPython = parsed.normalized;
+    }
+  }
   return {
     version: descriptor.version,
     channel: artifact.policy.channel,
@@ -1803,10 +1886,12 @@ function buildReleaseEntry(artifact, meta, revision) {
       reason: permission.reason,
     })),
     ...(descriptor.lifecycle?.hotReload !== undefined ? { hotReload: descriptor.lifecycle.hotReload } : {}),
+    ...(runtime !== undefined ? { runtime } : {}),
+    ...(requiresPython !== undefined ? { requiresPython } : {}),
     releaseUrl: meta.releaseUrl,
     sourceRevision: revision,
     artifact: {
-      mediaType: artifact.asset.endsWith(".zip") ? "application/zip" : "application/java-archive",
+      mediaType: isZipAsset ? "application/zip" : "application/java-archive",
       fileName: artifact.asset,
       url: meta.artifactUrl,
       sha256: artifact.sha256,

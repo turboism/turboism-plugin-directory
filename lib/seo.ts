@@ -4,11 +4,45 @@ export const SITE_ORIGIN = "https://turboism.dev";
 export const BASE_PATH = "/plugins";
 export const BASE_URL = `${SITE_ORIGIN}${BASE_PATH}`;
 export const SITEMAP_URL = `${BASE_URL}/sitemap.xml`;
+export const DIRECTORY_RSS_PATH = `${BASE_PATH}/rss.xml`;
 export const SITE_NAME = "Turboism Plugin Directory";
 export const SHORT_SITE_NAME = "Turboism Plugins";
 export const TITLE_TEMPLATE = `%s · ${SHORT_SITE_NAME}`;
 export const SITE_DESCRIPTION =
   "The curated public directory for Official and Reviewed Third-Party Turboism plugins.";
+
+export const DIRECTORY_RSS_ALTERNATES: NonNullable<NonNullable<Metadata["alternates"]>["types"]> = {
+  "application/rss+xml": [
+    {
+      url: DIRECTORY_RSS_PATH,
+      title: `${SITE_NAME} RSS Feed`,
+    },
+  ],
+};
+
+/** Builds RSS autodiscovery alternates for a publisher profile page, including both the publisher feed and the full directory feed. */
+export function buildPublisherRssAlternates(
+  publisherSlug: string,
+  displayName: string,
+): NonNullable<NonNullable<Metadata["alternates"]>["types"]> {
+  const normalizedSlug = publisherSlug.trim();
+  const normalizedName = displayName.trim() || normalizedSlug;
+  if (!normalizedSlug) {
+    return DIRECTORY_RSS_ALTERNATES;
+  }
+  return {
+    "application/rss+xml": [
+      {
+        url: `${DIRECTORY_RSS_PATH}?publisher=${encodeURIComponent(normalizedSlug)}`,
+        title: `${normalizedName} · ${SITE_NAME} RSS Feed`,
+      },
+      {
+        url: DIRECTORY_RSS_PATH,
+        title: `${SITE_NAME} RSS Feed`,
+      },
+    ],
+  };
+}
 
 export const SITE_KEYWORDS = [
   "Turboism plugins",

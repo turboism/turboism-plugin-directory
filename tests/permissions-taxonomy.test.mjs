@@ -668,11 +668,14 @@ test("upstream permission drift workflow is configured and sync-permissions --up
   const workflow = readFileSync(workflowPath, "utf8");
   assert.match(workflow, /repository_dispatch:/);
   assert.match(workflow, /upstream-permissions-updated/);
-  assert.match(workflow, /schedule:/);
+  assert.match(workflow, /schedule:\n\s+- cron: "0 6 \* \* \*"/);
   assert.match(workflow, /workflow_dispatch:/);
+  assert.match(workflow, /workflow_call:/);
   assert.match(workflow, /^permissions:\n  contents: read\n\n/m);
   assert.doesNotMatch(workflow, /^  pull-requests:\s*write$/m);
   assert.doesNotMatch(workflow, /^  issues:\s*write$/m);
+  assert.match(workflow, /report-drift-issue:[\s\S]*?permissions:\n      issues: write/);
+  assert.match(workflow, /GH_TOKEN:\s*\$\{\{\s*github\.token\s*\}\}/);
   assert.match(workflow, /repository:\s*turboism\/Turboism/);
   assert.match(workflow, /node scripts\/sync-permissions\.mjs --upstream\s+/);
   assert.match(workflow, /uses:\s*actions\/create-github-app-token@[0-9a-f]{40}\b/);
@@ -686,6 +689,10 @@ test("upstream permission drift workflow is configured and sync-permissions --up
   assert.match(workflow, /GITHUB_STEP_SUMMARY/);
   assert.match(workflow, /gh pr create[\s\S]*--draft/);
   assert.match(workflow, /gh pr edit/);
+  assert.match(workflow, /permission-vocabulary-drift-tracker/);
+  assert.match(workflow, /chore\(permissions\): upstream Turboism SDK permission vocabulary drift/);
+  assert.match(workflow, /gh issue create/);
+  assert.match(workflow, /gh issue edit/);
   assert.match(workflow, /SYNC_BRANCH:\s*automation\/sync-upstream-permissions/);
 
   const scriptPath = path.join(REPO_ROOT, "scripts/sync-permissions.mjs");
@@ -766,20 +773,50 @@ test("upstream permission drift workflow is configured and sync-permissions --up
   }
 });
 
-test("check-upstream-permissions.yml validates token and PR API before pushing and idempotently creates or updates draft PR", () => {
-  const workflowPath = path.join(REPO_ROOT, ".github/workflows/check-upstream-permissions.yml");
-  const workflow = readFileSync(workflowPath, "utf8");
-  const stepMarker = "- name: Sync snapshot and create or update draft PR";
+function extractStepRunScript(workflow, stepMarker) {
   const stepStart = workflow.indexOf(stepMarker);
-  assert.notEqual(stepStart, -1, "could not find sync step in check-upstream-permissions.yml");
+  assert.notEqual(stepStart, -1, `could not find step ${stepMarker}`);
   const runMarker = "        run: |\n";
   const runStart = workflow.indexOf(runMarker, stepStart);
-  assert.notEqual(runStart, -1, "could not find run block in sync step");
-  const rawScript = workflow
-    .slice(runStart + runMarker.length)
-    .split("\n")
-    .map((line) => (line.startsWith("          ") ? line.slice(10) : line))
-    .join("\n");
+  assert.notEqual(runStart, -1, `could not find run block in step ${stepMarker}`);
+  const lines = workflow.slice(runStart + runMarker.length).split("\n");
+  const scriptLines = [];
+  for (const line of lines) {
+    if (line.length === 0) {
+      scriptLines.push("");
+      continue;
+    }
+    if (!line.startsWith("          ")) {
+      break;
+    }
+    scriptLines.push(line.slice(10));
+  }
+  return scriptLines.join("\n");
+}
+
+function parseGithubOutputFile(filePath) {
+  const outputs = {};
+  const text = readFileSync(filePath, "utf8");
+  for (const line of text.split("\n")) {
+    if (!line) continue;
+    const eqIdx = line.indexOf("=");
+    if (eqIdx === -1) continue;
+    outputs[line.slice(0, eqIdx)] = line.slice(eqIdx + 1);
+  }
+  return outputs;
+}
+
+test("check-upstream-permissions.yml validates token and PR API before pushing, falls back to deduplicated tracking issue, and idempotently creates or updates draft PR", () => {
+  const workflowPath = path.join(REPO_ROOT, ".github/workflows/check-upstream-permissions.yml");
+  const workflow = readFileSync(workflowPath, "utf8");
+  const syncScript = extractStepRunScript(
+    workflow,
+    "- name: Sync snapshot and create or update draft PR",
+  );
+  const fallbackIssueScript = extractStepRunScript(
+    workflow,
+    "- name: Create or update deduplicated tracking issue",
+  );
 
   const tempDir = mkdtempSync(path.join(os.tmpdir(), "turboism-perm-preflight-"));
   try {
@@ -788,6 +825,7 @@ test("check-upstream-permissions.yml validates token and PR API before pushing a
     const stateFile = path.join(tempDir, "gh-state.json");
     const callsLog = path.join(tempDir, "gh-calls.log");
     const summaryFile = path.join(tempDir, "step-summary.md");
+    const githubOutputFile = path.join(tempDir, "github-output.txt");
     const workRepo = path.join(tempDir, "work-repo");
 
     const run = (cmd, args, opts = {}) => {
@@ -805,7 +843,7 @@ test("check-upstream-permissions.yml validates token and PR API before pushing a
       fakeBinDir,
       runnerTemp,
       path.join(workRepo, "lib/permissions"),
-      path.join(workRepo, "scripts"),
+      path.join(workRepo, "scripts/lib"),
       path.join(workRepo, "upstream-turboism/sdk/src/main/resources/dev/turboism/sdk/permission"),
     ]);
 
@@ -813,6 +851,7 @@ test("check-upstream-permissions.yml validates token and PR API before pushing a
       "lib/permissions/permission-ids.txt",
       "lib/permissions/taxonomy.mjs",
       "lib/permissions/titles.mjs",
+      "scripts/lib/upstream-sync-cli.mjs",
       "scripts/sync-permissions.mjs",
     ]) {
       writeFileSync(path.join(workRepo, rel), readFileSync(path.join(REPO_ROOT, rel), "utf8"));
@@ -859,7 +898,9 @@ const args = process.argv.slice(2);
 const statePath = process.env.MOCK_GH_STATE;
 const callsPath = process.env.MOCK_GH_CALLS;
 appendFileSync(callsPath, JSON.stringify(args) + "\\n");
-const state = existsSync(statePath) ? JSON.parse(readFileSync(statePath, "utf8")) : { prNumber: null, bodies: [] };
+const state = existsSync(statePath)
+  ? JSON.parse(readFileSync(statePath, "utf8"))
+  : { prNumber: null, bodies: [], issueNumber: null, issueTitles: [], issueBodies: [] };
 
 if (args[0] === "api") {
   if (process.env.MOCK_API_FAIL === "true") {
@@ -888,27 +929,21 @@ if (args[0] === "pr" && args[1] === "edit") {
   process.exit(0);
 }
 if (args[0] === "issue" && args[1] === "list") {
-  if (process.env.MOCK_ISSUE_LIST_STDERR) {
-    process.stderr.write(process.env.MOCK_ISSUE_LIST_STDERR + "\\n");
-  }
-  if (process.env.MOCK_ISSUE_LIST_FAIL === "true") {
-    process.exit(1);
-  }
   process.stdout.write(state.issueNumber ? String(state.issueNumber) : "");
   process.exit(0);
 }
 if (args[0] === "issue" && args[1] === "create") {
+  const titleIdx = args.indexOf("--title");
   const bodyIdx = args.indexOf("--body-file");
-  state.issueNumber = 202;
-  state.issueBodies = state.issueBodies || [];
+  state.issueNumber = 218;
+  state.issueTitles.push(titleIdx >= 0 ? args[titleIdx + 1] : "");
   state.issueBodies.push(bodyIdx >= 0 ? readFileSync(args[bodyIdx + 1], "utf8") : "");
   writeFileSync(statePath, JSON.stringify(state));
-  process.stdout.write("https://github.com/turboism/turboism-plugin-directory/issues/202\\n");
+  process.stdout.write("https://github.com/turboism/turboism-plugin-directory/issues/218\\n");
   process.exit(0);
 }
 if (args[0] === "issue" && args[1] === "edit") {
   const bodyIdx = args.indexOf("--body-file");
-  state.issueBodies = state.issueBodies || [];
   state.issueBodies.push(bodyIdx >= 0 ? readFileSync(args[bodyIdx + 1], "utf8") : "");
   writeFileSync(statePath, JSON.stringify(state));
   process.exit(0);
@@ -924,7 +959,10 @@ process.exit(2);
       PATH: `${fakeBinDir}:${process.env.PATH}`,
       RUNNER_TEMP: runnerTemp,
       GITHUB_STEP_SUMMARY: summaryFile,
+      GITHUB_OUTPUT: githubOutputFile,
       GITHUB_REPOSITORY: "turboism/turboism-plugin-directory",
+      GITHUB_SERVER_URL: "https://github.com",
+      GITHUB_RUN_ID: "52761722929",
       SYNC_BRANCH: "automation/sync-upstream-permissions",
       UPSTREAM_REF: "main",
       UPSTREAM_SHA: "abc1234",
@@ -941,8 +979,9 @@ process.exit(2);
         "refs/heads",
       ]).stdout.trim();
 
-    // Case 1: Missing PERMISSION_SYNC_APP_PRIVATE_KEY -> aborts before git push --force, no orphan branch
-    const missingKeyRun = spawnSync("bash", ["-c", rawScript], {
+    // Case 1: Missing PERMISSION_SYNC_APP_PRIVATE_KEY -> aborts before git push --force, no orphan branch, hands off to report-drift-issue
+    writeFileSync(githubOutputFile, "", "utf8");
+    const missingKeyRun = spawnSync("bash", ["-c", syncScript], {
       cwd: workRepo,
       env: {
         ...baseEnv,
@@ -953,113 +992,58 @@ process.exit(2);
       },
       encoding: "utf8",
     });
-    assert.notEqual(missingKeyRun.status, 0, "expected non-zero exit when private key is missing");
+    assert.equal(
+      missingKeyRun.status,
+      0,
+      `expected clean handoff exit 0 when private key is missing:\n${missingKeyRun.stdout}\n${missingKeyRun.stderr}`,
+    );
     assert.match(missingKeyRun.stdout, /Aborting before git push --force/);
     assert.match(missingKeyRun.stdout, /PERMISSION_SYNC_APP_PRIVATE_KEY/);
     assert.equal(listRemoteBranches(), "", "remote must not have an orphaned sync branch");
     assert.match(readFileSync(summaryFile, "utf8"), /Draft PR Sync Aborted/);
 
-    // Reset working tree before next case
-    run("git", ["checkout", "--", "lib/permissions/permission-ids.txt"], { cwd: workRepo });
-    writeFileSync(summaryFile, "", "utf8");
+    const missingKeyOutputs = parseGithubOutputFile(githubOutputFile);
+    assert.equal(missingKeyOutputs.fallback_needed, "true");
+    assert.equal(missingKeyOutputs.fallback_reason, "missing-app-credentials");
+    assert.equal(missingKeyOutputs.branch_pushed, "false");
+    assert.ok(missingKeyOutputs.summary_md_b64.length > 0);
 
-    // Case 1b: Missing credentials with DRIFT_ISSUE_FALLBACK=true -> creates drift issue, still exits non-zero, no orphan branch
-    const fallbackIssueRun = spawnSync("bash", ["-c", rawScript], {
+    // Run fallback tracking issue job -> creates deduplicated tracking issue
+    const issueRun1 = spawnSync("bash", ["-c", fallbackIssueScript], {
       cwd: workRepo,
       env: {
         ...baseEnv,
-        GH_TOKEN: "",
-        APP_CONFIGURED: "false",
-        MISSING_ID: "true",
-        MISSING_KEY: "true",
-        DRIFT_ISSUE_FALLBACK: "true",
-        DRIFT_ISSUE_TOKEN: "fake-issue-token",
-        GITHUB_RUN_ID: "52761722929",
+        GH_TOKEN: "fake-default-github-token",
+        FALLBACK_REASON: missingKeyOutputs.fallback_reason,
+        BRANCH_PUSHED: missingKeyOutputs.branch_pushed,
+        SUMMARY_MD_B64: missingKeyOutputs.summary_md_b64,
+        FALLBACK_ERROR_B64: missingKeyOutputs.fallback_error_b64,
       },
       encoding: "utf8",
     });
-    assert.notEqual(
-      fallbackIssueRun.status,
-      0,
-      "expected non-zero exit even when drift issue fallback succeeds",
-    );
-    assert.equal(listRemoteBranches(), "", "remote must not have an orphaned sync branch");
-    const stateAfterFallback = JSON.parse(readFileSync(stateFile, "utf8"));
-    assert.equal(stateAfterFallback.issueNumber, 202);
-    assert.match(stateAfterFallback.issueBodies[0], /turboism\.cubism\.preflight-test\.intercept/);
-    assert.match(stateAfterFallback.issueBodies[0], /52761722929/);
-
-    // Reset working tree before next case
-    run("git", ["checkout", "--", "lib/permissions/permission-ids.txt"], { cwd: workRepo });
-    writeFileSync(summaryFile, "", "utf8");
-    writeFileSync(callsLog, "", "utf8");
-
-    // Case 1c: gh issue list emits stderr on failure -> warns with stderr text without calling gh issue edit
-    const listFailRun = spawnSync("bash", ["-c", rawScript], {
-      cwd: workRepo,
-      env: {
-        ...baseEnv,
-        GH_TOKEN: "",
-        APP_CONFIGURED: "false",
-        MISSING_ID: "true",
-        MISSING_KEY: "true",
-        DRIFT_ISSUE_FALLBACK: "true",
-        DRIFT_ISSUE_TOKEN: "fake-issue-token",
-        MOCK_ISSUE_LIST_STDERR: "gh: HTTP 503 Service Unavailable",
-        MOCK_ISSUE_LIST_FAIL: "true",
-      },
-      encoding: "utf8",
-    });
-    assert.notEqual(listFailRun.status, 0, "expected non-zero exit when credentials are missing");
-    assert.match(
-      listFailRun.stdout,
-      /::warning::Unable to query existing permission drift tracking issues: gh: HTTP 503 Service Unavailable/,
-    );
-    const listFailCalls = readFileSync(callsLog, "utf8")
-      .trim()
-      .split("\n")
-      .map((line) => JSON.parse(line));
     assert.equal(
-      listFailCalls.filter((c) => c[0] === "issue" && (c[1] === "edit" || c[1] === "create"))
-        .length,
+      issueRun1.status,
       0,
-      "must not pass gh issue list stderr into gh issue edit/create",
+      `fallback issue run 1 failed:\n${issueRun1.stdout}\n${issueRun1.stderr}`,
     );
-
-    // Case 1d: gh issue list emits warning on stderr while succeeding -> still edits numeric issue #202 cleanly
-    run("git", ["checkout", "--", "lib/permissions/permission-ids.txt"], { cwd: workRepo });
-    writeFileSync(summaryFile, "", "utf8");
-    writeFileSync(callsLog, "", "utf8");
-    const listStderrWarnRun = spawnSync("bash", ["-c", rawScript], {
-      cwd: workRepo,
-      env: {
-        ...baseEnv,
-        GH_TOKEN: "",
-        APP_CONFIGURED: "false",
-        MISSING_ID: "true",
-        MISSING_KEY: "true",
-        DRIFT_ISSUE_FALLBACK: "true",
-        DRIFT_ISSUE_TOKEN: "fake-issue-token",
-        MOCK_ISSUE_LIST_STDERR: "warning: transient notice",
-        MOCK_ISSUE_LIST_FAIL: "false",
-      },
-      encoding: "utf8",
-    });
-    assert.notEqual(listStderrWarnRun.status, 0);
-    const listWarnCalls = readFileSync(callsLog, "utf8")
-      .trim()
-      .split("\n")
-      .map((line) => JSON.parse(line));
-    const issueEditCalls = listWarnCalls.filter((c) => c[0] === "issue" && c[1] === "edit");
-    assert.equal(issueEditCalls.length, 1, "expected gh issue edit for existing issue #202");
-    assert.equal(issueEditCalls[0][2], "202", "stderr must not pollute captured issue number");
+    const stateAfterIssue1 = JSON.parse(readFileSync(stateFile, "utf8"));
+    assert.equal(stateAfterIssue1.issueNumber, 218);
+    assert.equal(
+      stateAfterIssue1.issueTitles[0],
+      "chore(permissions): upstream Turboism SDK permission vocabulary drift",
+    );
+    assert.match(stateAfterIssue1.issueBodies[0], /<!-- permission-vocabulary-drift-tracker -->/);
+    assert.match(stateAfterIssue1.issueBodies[0], /turboism\.cubism\.preflight-test\.intercept/);
+    assert.match(stateAfterIssue1.issueBodies[0], /not pushed/);
+    assert.doesNotMatch(stateAfterIssue1.issueBodies[0], /Sync branch pushed:/);
 
     // Reset working tree before next case
     run("git", ["checkout", "--", "lib/permissions/permission-ids.txt"], { cwd: workRepo });
     writeFileSync(summaryFile, "", "utf8");
+    writeFileSync(githubOutputFile, "", "utf8");
 
-    // Case 2: PR API pre-flight returns HTTP 403 -> aborts before git push --force, no orphan branch
-    const preflightFailRun = spawnSync("bash", ["-c", rawScript], {
+    // Case 2: PR API pre-flight returns HTTP 403 -> aborts before git push --force, no orphan branch, updates existing tracking issue
+    const preflightFailRun = spawnSync("bash", ["-c", syncScript], {
       cwd: workRepo,
       env: {
         ...baseEnv,
@@ -1071,10 +1055,10 @@ process.exit(2);
       },
       encoding: "utf8",
     });
-    assert.notEqual(
+    assert.equal(
       preflightFailRun.status,
       0,
-      "expected non-zero exit when PR API pre-flight fails",
+      `expected clean handoff exit 0 when PR API pre-flight fails:\n${preflightFailRun.stdout}\n${preflightFailRun.stderr}`,
     );
     assert.match(preflightFailRun.stdout, /Pull Requests API/);
     assert.equal(
@@ -1083,10 +1067,41 @@ process.exit(2);
       "remote must not have an orphaned sync branch after pre-flight failure",
     );
 
+    const preflightOutputs = parseGithubOutputFile(githubOutputFile);
+    assert.equal(preflightOutputs.fallback_needed, "true");
+    assert.equal(preflightOutputs.fallback_reason, "pr-api-preflight-failed");
+    assert.equal(preflightOutputs.branch_pushed, "false");
+
+    const issueRun2 = spawnSync("bash", ["-c", fallbackIssueScript], {
+      cwd: workRepo,
+      env: {
+        ...baseEnv,
+        GH_TOKEN: "fake-default-github-token",
+        FALLBACK_REASON: preflightOutputs.fallback_reason,
+        BRANCH_PUSHED: preflightOutputs.branch_pushed,
+        SUMMARY_MD_B64: preflightOutputs.summary_md_b64,
+        FALLBACK_ERROR_B64: preflightOutputs.fallback_error_b64,
+      },
+      encoding: "utf8",
+    });
+    assert.equal(
+      issueRun2.status,
+      0,
+      `fallback issue run 2 failed:\n${issueRun2.stdout}\n${issueRun2.stderr}`,
+    );
+    const stateAfterIssue2 = JSON.parse(readFileSync(stateFile, "utf8"));
+    assert.equal(
+      stateAfterIssue2.issueBodies.length,
+      2,
+      "expected existing tracking issue to be updated",
+    );
+    assert.match(stateAfterIssue2.issueBodies[1], /HTTP 403/);
+
     // Reset working tree before happy path
     run("git", ["checkout", "--", "lib/permissions/permission-ids.txt"], { cwd: workRepo });
     writeFileSync(summaryFile, "", "utf8");
     writeFileSync(callsLog, "", "utf8");
+    writeFileSync(githubOutputFile, "", "utf8");
 
     // Case 3: Valid GitHub App token -> Run 1 creates draft PR, Run 2 idempotently edits existing PR
     const happyEnv = {
@@ -1098,13 +1113,14 @@ process.exit(2);
       MOCK_API_FAIL: "false",
     };
 
-    const run1 = spawnSync("bash", ["-c", rawScript], {
+    const run1 = spawnSync("bash", ["-c", syncScript], {
       cwd: workRepo,
       env: happyEnv,
       encoding: "utf8",
     });
     assert.equal(run1.status, 0, `Run 1 failed:\n${run1.stdout}\n${run1.stderr}`);
     assert.equal(listRemoteBranches(), "automation/sync-upstream-permissions");
+    assert.equal(parseGithubOutputFile(githubOutputFile).fallback_needed, "false");
 
     const stateAfter1 = JSON.parse(readFileSync(stateFile, "utf8"));
     assert.equal(stateAfter1.prNumber, 101);
@@ -1114,12 +1130,14 @@ process.exit(2);
     // Reset to main and run again -> should call `gh pr edit` instead of creating a duplicate PR
     run("git", ["checkout", "main"], { cwd: workRepo });
     writeFileSync(summaryFile, "", "utf8");
-    const run2 = spawnSync("bash", ["-c", rawScript], {
+    writeFileSync(githubOutputFile, "", "utf8");
+    const run2 = spawnSync("bash", ["-c", syncScript], {
       cwd: workRepo,
       env: happyEnv,
       encoding: "utf8",
     });
     assert.equal(run2.status, 0, `Run 2 failed:\n${run2.stdout}\n${run2.stderr}`);
+    assert.equal(parseGithubOutputFile(githubOutputFile).fallback_needed, "false");
 
     const calls = readFileSync(callsLog, "utf8")
       .trim()

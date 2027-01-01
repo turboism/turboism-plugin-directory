@@ -743,12 +743,13 @@ test("PluginReviewsSection and PluginDetailView release diff changelog persisten
   assert.match(reviewListLoadingMatch[0], /aria-busy="true"/);
   assert.doesNotMatch(reviewListLoadingMatch[0], /role="status"/);
 
-  // 3. Release diff changelog cell persistently mounts LiveRegion for changelogStatus === "loading"
+  // 3. Release diff changelog cell persistently mounts LiveRegion driven by formatChangelogLiveStatus
+  assert.match(detailView, /formatChangelogLiveStatus/);
   const diffSectionMatch = detailView.match(/id="plugin-release-diff"[\s\S]*?<\/table>/);
   assert.ok(diffSectionMatch, "Expected #plugin-release-diff table markup");
   assert.match(
     diffSectionMatch[0],
-    /<LiveRegion\s+message=\{changelogStatus === "loading" \? copy\.changelogLoading : ""\}\s+debounceMs=\{0\}\s*\/>/,
+    /<LiveRegion\s+message=\{changelogLiveStatusMessage\}\s+debounceMs=\{0\}\s*\/>/,
   );
 });
 

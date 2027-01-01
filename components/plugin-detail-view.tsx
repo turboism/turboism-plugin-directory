@@ -81,6 +81,7 @@ import { StatusBanner } from "@/components/ui/status-banner";
 import { useVersionedChangelog } from "@/components/use-versioned-changelog";
 import { useVersionedReadme } from "@/components/use-versioned-readme";
 import { selectLocalizedReadme } from "@/lib/localized-doc.mjs";
+import { formatChangelogLiveStatus } from "@/lib/versioned-doc-loader.mjs";
 import {
   buildPublisherProfilePath,
   resolvePluginPublisherSlug,
@@ -892,6 +893,18 @@ export function PluginDetailView({
     activeChangelogsHtml,
     catalogLocale,
   );
+  const changelogLiveStatusMessage = useMemo(
+    () =>
+      formatChangelogLiveStatus(
+        {
+          status: changelogStatus,
+          hasContent: Boolean(activeChangelogHtml),
+          version: activeRelease?.version ?? activeVersion,
+        },
+        copy,
+      ),
+    [changelogStatus, activeChangelogHtml, activeRelease?.version, activeVersion, copy],
+  );
   const { content: recommendedChangelogHtml } = selectLocalizedReadme(
     recommendedChangelogsHtml,
     catalogLocale,
@@ -1395,10 +1408,7 @@ export function PluginDetailView({
                       <span>{copy.changelogColumnLabel}</span>
                     </th>
                     <td className="px-4 py-3 text-[var(--tb-ink)] align-top">
-                      <LiveRegion
-                        message={changelogStatus === "loading" ? copy.changelogLoading : ""}
-                        debounceMs={0}
-                      />
+                      <LiveRegion message={changelogLiveStatusMessage} debounceMs={0} />
                       {changelogStatus === "loading" ? (
                         <div
                           className="flex items-center gap-1.5 text-xs text-[var(--tb-muted)]"

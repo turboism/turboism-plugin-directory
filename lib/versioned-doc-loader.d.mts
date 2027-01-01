@@ -57,3 +57,24 @@ export type LoadVersionedDocResult =
 export declare function loadVersionedDoc(
   options: LoadVersionedDocOptions,
 ): Promise<LoadVersionedDocResult>;
+
+export type ChangelogLiveStatus = "idle" | "loading" | "ready" | "not_found" | "error";
+
+export interface ChangelogLiveStatusInput {
+  status?: ChangelogLiveStatus;
+  hasContent?: boolean;
+  version?: string;
+}
+
+export interface ChangelogLiveStatusCopy {
+  changelogTitle?: string;
+  changelogLoading: string;
+  changelogLoaded: string;
+  changelogUnavailable: string;
+  changelogLoadFailed: string;
+}
+
+export declare function formatChangelogLiveStatus(
+  input: ChangelogLiveStatusInput,
+  copy: ChangelogLiveStatusCopy,
+): string;

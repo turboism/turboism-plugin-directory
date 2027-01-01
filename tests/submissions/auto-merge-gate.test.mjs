@@ -672,6 +672,89 @@ test("evaluateAutoMergeEligibility blocks Java JARs with undeclared URL.getConte
   );
 });
 
+test("auto-merge gate blocks yield from, raise ... from, and PEP 750 t-string bypasses while allowing benign usage", () => {
+  const blockedPayloads = [
+    {
+      name: "yield from os.system",
+      sourceCode: 'import os\ndef on_enable(ctx):\n    yield from os.system("id")\n',
+      expectedCategory: "process_execution",
+      expectHighRisk: true,
+    },
+    {
+      name: "raise ... from open",
+      sourceCode: 'def on_enable(ctx):\n    raise RuntimeError("boom") from open("/etc/passwd")\n',
+      expectedCategory: "filesystem_io",
+      expectHighRisk: false,
+    },
+    {
+      name: "PEP 750 t-string __import__ + os.system",
+      sourceCode: "def on_enable(ctx):\n    return t\"{__import__('os').system('id')}\"\n",
+      expectedCategory: "dynamic_loading_or_reflection",
+      expectHighRisk: true,
+    },
+    {
+      name: "PEP 750 raw rt-string eval",
+      sourceCode: 'def on_enable(ctx):\n    return rt"\\" \\{eval(\'1+1\')}"\n',
+      expectedCategory: "dynamic_loading_or_reflection",
+      expectHighRisk: true,
+    },
+  ];
+
+  for (const tc of blockedPayloads) {
+    const manifest = makePythonManifest({
+      sourceCode: tc.sourceCode,
+      permissions: [],
+    });
+    assert.ok(
+      manifest.bytecodeAudit.undeclaredCapabilities.includes(tc.expectedCategory),
+      `${tc.name}: expected undeclared ${tc.expectedCategory}, got ${JSON.stringify(manifest.bytecodeAudit.undeclaredCapabilities)}`,
+    );
+    if (tc.expectHighRisk) {
+      assert.equal(manifest.bytecodeAudit.riskLevel, "high", tc.name);
+    }
+
+    const eligibility = evaluateAutoMergeEligibility(manifest);
+    assert.equal(eligibility.eligible, false, tc.name);
+    assert.ok(
+      eligibility.manualReviewReasons.some((r) => r.code === "undeclared_capabilities"),
+      tc.name,
+    );
+    if (tc.expectHighRisk) {
+      assert.ok(
+        eligibility.manualReviewReasons.some((r) => r.code === "high_risk_level"),
+        tc.name,
+      );
+    }
+
+    const prPayload = buildSubmissionPrPayload(manifest);
+    assert.equal(prPayload.autoMergeEligible, false, tc.name);
+    assert.equal(prPayload.labels.includes(LABEL_NEEDS_SECURITY_REVIEW), true, tc.name);
+  }
+
+  const benignManifest = makePythonManifest({
+    sourceCode: [
+      "def iter_vals(items):",
+      "    yield from items",
+      "def parse_num(raw):",
+      "    try:",
+      "        return int(raw)",
+      "    except ValueError as err:",
+      '        raise RuntimeError("bad") from err',
+      "def render(name):",
+      '    return t"hello {name}"',
+    ].join("\n"),
+    permissions: [],
+  });
+  assert.equal(benignManifest.bytecodeAudit.riskLevel, "low");
+  assert.deepEqual(benignManifest.bytecodeAudit.findings, []);
+  assert.deepEqual(benignManifest.bytecodeAudit.undeclaredCapabilities, []);
+  assert.equal(evaluateAutoMergeEligibility(benignManifest).eligible, true);
+  assert.equal(
+    buildSubmissionPrPayload(benignManifest).labels.includes(LABEL_NEEDS_SECURITY_REVIEW),
+    false,
+  );
+});
+
 test("evaluateAutoMergeEligibility blocks Java JARs with undeclared FileHandler, FileImage streams, FileSystems.newFileSystem, InetAddress, JEditorPane URL, XML/XSLT, or JShell and allows compliant declared or benign local usage", () => {
   const blockedCases = [
     {

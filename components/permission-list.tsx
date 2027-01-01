@@ -1,11 +1,13 @@
 "use client";
 
+import Link from "next/link";
 import { Layers, LayoutPanelTop, ShieldAlert, ShieldCheck } from "lucide-react";
 import type { Copy } from "@/components/language-provider";
 import {
   resolvePermissionTitle,
   summarizePermissionRisks,
   type ClassifiedReleaseDiffPermission,
+  type DirectoryPermissionSummary,
   type PermissionRiskSummary,
   type PermissionRiskTier,
 } from "@/lib/permissions/taxonomy.mjs";
@@ -116,6 +118,77 @@ export function PermissionRiskSummaryStrip({
         </span>
       ))}
     </span>
+  );
+}
+
+export function PermissionCardSummaryBadge({
+  summary,
+  copy,
+  href,
+  pluginName,
+  maxVisiblePills = 2,
+}: {
+  summary: DirectoryPermissionSummary | null | undefined;
+  copy: Copy;
+  href: string;
+  pluginName: string;
+  maxVisiblePills?: number;
+}) {
+  if (!summary || summary.total === 0) return null;
+
+  if (!summary.hasSystemAccess) {
+    const ariaLabel = copy.permissionCardLinkAria
+      .replace("{name}", pluginName)
+      .replace("{summary}", copy.permissionNoSystemAccess);
+    return (
+      <Link
+        href={href}
+        aria-label={ariaLabel}
+        className="tb-focus-ring inline-flex max-w-full items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-medium text-emerald-900 transition-colors hover:border-emerald-300 hover:bg-emerald-100/70"
+      >
+        <ShieldCheck size={12} className="shrink-0 text-emerald-700" aria-hidden="true" />
+        <span className="truncate">{copy.permissionNoSystemAccess}</span>
+      </Link>
+    );
+  }
+
+  const systemIds = summary.systemPermissionIds ?? [];
+  const visibleIds = systemIds.slice(0, maxVisiblePills);
+  const overflowCount = Math.max(0, systemIds.length - visibleIds.length);
+  const countLabel = copy.permissionSystemAccessSummary.replace(
+    "{count}",
+    String(systemIds.length),
+  );
+  const detailTitles = systemIds.map((id) => getPermissionTitle(id, copy)).join(", ");
+  const summaryDescription = detailTitles ? `${countLabel} (${detailTitles})` : countLabel;
+  const ariaLabel = copy.permissionCardLinkAria
+    .replace("{name}", pluginName)
+    .replace("{summary}", summaryDescription);
+
+  return (
+    <Link
+      href={href}
+      aria-label={ariaLabel}
+      className="tb-focus-ring group/perm inline-flex max-w-full flex-wrap items-center gap-1.5 rounded-xl py-0.5 transition-opacity hover:opacity-90"
+    >
+      <span className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-100 px-2.5 py-0.5 text-[11px] font-semibold text-amber-950 transition-colors group-hover/perm:border-amber-400">
+        <ShieldAlert size={12} className="shrink-0 text-amber-700" aria-hidden="true" />
+        <span>{countLabel}</span>
+      </span>
+      {visibleIds.map((id) => (
+        <span
+          key={id}
+          className="inline-flex max-w-[11rem] items-center truncate rounded-full border border-amber-300/80 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-950"
+        >
+          <span className="truncate">{getPermissionTitle(id, copy)}</span>
+        </span>
+      ))}
+      {overflowCount > 0 && (
+        <span className="inline-flex items-center rounded-full border border-amber-300/80 bg-amber-50 px-2 py-0.5 font-mono text-[11px] font-semibold text-amber-950">
+          +{overflowCount}
+        </span>
+      )}
+    </Link>
   );
 }
 

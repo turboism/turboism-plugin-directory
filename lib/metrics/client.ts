@@ -99,13 +99,14 @@ export async function fetchPluginMetrics(
 /** Records a plugin download event without blocking browser file download navigation. */
 export async function trackPluginDownload(
   pluginId: string,
+  version?: string,
 ): Promise<{ downloads: number; likes: number } | null> {
   try {
     const response = await fetch(withBasePath(DOWNLOAD_ENDPOINT), {
       method: "POST",
       credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ pluginId, source: "web" }),
+      body: JSON.stringify({ pluginId, source: "web", ...(version ? { version } : {}) }),
       keepalive: true,
     });
     if (!response.ok) return null;

@@ -333,7 +333,7 @@ export function filterPlugins<
   > & {
     trust?: PluginTrust;
     runtime?: PluginRuntime;
-    manifestAuthor?: string;
+    authorAliases?: readonly string[];
     requiresCubism?: boolean;
     turboismApi?: string;
     releases?: readonly Pick<

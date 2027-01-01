@@ -480,7 +480,7 @@ export type DirectoryListingEntry = Pick<
   routePath?: string;
   publisherSlug?: string;
   verifiedOwnerLogin?: string;
-  manifestAuthor?: string;
+  authorAliases?: string[];
   compatibility?: PluginHostCompatibility[];
   cover?: PluginMediaItem | null;
 };
@@ -526,9 +526,10 @@ function mapDirectoryListingEntry(
   const ownerLogin = claims[plugin.id]?.ownerLogin?.trim() || null;
   const publisherSlug = resolvePluginPublisherSlug(plugin, ownerLogin);
   const resolvedAuthor = resolveCardAuthor(plugin, ownerLogin, authorProfilesMap);
-  const manifestAuthor =
-    plugin.author.trim() && plugin.author.trim() !== resolvedAuthor.trim()
-      ? plugin.author
+  const manifestAuthor = typeof plugin.author === "string" ? plugin.author.trim() : "";
+  const authorAliases =
+    manifestAuthor && manifestAuthor.toLowerCase() !== resolvedAuthor.trim().toLowerCase()
+      ? [manifestAuthor]
       : undefined;
   const media = mediaMap?.[plugin.id] ?? plugin.media;
   const cover = media?.cover ?? media?.screenshots?.[0] ?? null;
@@ -543,7 +544,7 @@ function mapDirectoryListingEntry(
     localizations: plugin.localizations,
     trust: plugin.trust,
     author: resolvedAuthor,
-    ...(manifestAuthor ? { manifestAuthor } : {}),
+    ...(authorAliases ? { authorAliases } : {}),
     license: plugin.license,
     category: plugin.category,
     tags: plugin.tags,

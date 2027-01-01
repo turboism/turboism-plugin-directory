@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -90,6 +90,10 @@ test("parseSyncCliArgs handles --help and -h and rejects unknown or incomplete a
     ["--summary-json"],
     ["--summary-md"],
     ["--local"],
+    ["--upstream", "--write"],
+    ["--upstream", "-h"],
+    ["--local", "--check"],
+    ["--upstream", ""],
     ["toString", "value"],
   ]) {
     assert.throws(
@@ -245,6 +249,33 @@ test("runSyncCliIfMain guards direct execution and sync scripts expose --help an
     true,
   );
   assert.equal(called, 1);
+
+  // Symlinked invocation should still match the real module path.
+  const tempDir = mkdtempSync(path.join(os.tmpdir(), "upstream-sync-cli-symlink-"));
+  try {
+    const symlinkEntry = path.join(tempDir, "sync-permissions-link.mjs");
+    symlinkSync(fakeEntry, symlinkEntry);
+    assert.equal(
+      runSyncCliIfMain({
+        metaUrl: fakeUrl,
+        scriptName: "demo",
+        main: () => {
+          called += 1;
+        },
+        argv1: symlinkEntry,
+      }),
+      true,
+    );
+    assert.equal(called, 2);
+
+    const symlinkHelp = spawnSync(process.execPath, [symlinkEntry, "--help"], {
+      encoding: "utf8",
+    });
+    assert.equal(symlinkHelp.status, 0);
+    assert.match(symlinkHelp.stdout, /Usage: node scripts\/sync-permissions\.mjs \[options\]/);
+  } finally {
+    rmSync(tempDir, { recursive: true, force: true });
+  }
 
   for (const [relScript, expectedUsage, expectedPrefix] of [
     [

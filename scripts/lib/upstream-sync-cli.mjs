@@ -5,9 +5,16 @@
  * under Node 22 without `npm ci`.
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 /**
  * Writes UTF-8 text to `filePath`, creating parent directories as needed.
@@ -108,8 +115,13 @@ export function parseSyncCliArgs(
       opts.write = false;
     } else if (arg === "--write") {
       opts.write = true;
-    } else if (Object.prototype.hasOwnProperty.call(valueFlags, arg) && argv[i + 1]) {
-      opts[valueFlags[arg]] = argv[++i];
+    } else if (Object.prototype.hasOwnProperty.call(valueFlags, arg)) {
+      const nextArg = argv[i + 1];
+      if (typeof nextArg !== "string" || nextArg.length === 0 || nextArg.startsWith("-")) {
+        throw new Error(`Unknown or incomplete argument: ${arg}`);
+      }
+      opts[valueFlags[arg]] = nextArg;
+      i += 1;
     } else if (arg === "--help" || arg === "-h") {
       const helpText = helpLines.join("\n");
       if (typeof onHelp === "function") {
@@ -125,6 +137,26 @@ export function parseSyncCliArgs(
   return opts;
 }
 
+function resolveRealPath(filePath) {
+  const resolved = path.resolve(filePath);
+  try {
+    return realpathSync(resolved);
+  } catch {
+    return resolved;
+  }
+}
+
+function resolveRealFileUrl(metaUrl) {
+  if (!metaUrl.startsWith("file://")) {
+    return metaUrl;
+  }
+  try {
+    return pathToFileURL(resolveRealPath(fileURLToPath(metaUrl))).href;
+  } catch {
+    return metaUrl;
+  }
+}
+
 /**
  * Runs `main` only when the calling module is executed directly as the CLI entrypoint.
  *
@@ -137,7 +169,7 @@ export function parseSyncCliArgs(
  * @returns {boolean}
  */
 export function runSyncCliIfMain({ metaUrl, scriptName, main, argv1 = process.argv[1] }) {
-  if (!argv1 || metaUrl !== pathToFileURL(path.resolve(argv1)).href) {
+  if (!argv1 || resolveRealFileUrl(metaUrl) !== pathToFileURL(resolveRealPath(argv1)).href) {
     return false;
   }
   try {

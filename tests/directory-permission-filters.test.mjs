@@ -227,6 +227,7 @@ test("4-locale permission filter translations are complete and language-provider
     "permissionAccessSystem",
     "permissionNamespaceFilterLabel",
     "permissionNamespaceShortLabels",
+    "permissionSwitchHint",
     "permissionCardLinkAria",
   ]) {
     const matches = source.match(new RegExp(`\\b${key}:`, "g")) ?? [];
@@ -271,7 +272,19 @@ test("server-paginated /api/directory payload and client query string support ac
     defaultPayload.facets.permissionAccessCounts.editorOnly,
   );
   assert.ok(editorOnlyPayload.items.every((item) => !item.permissionSummary?.hasSystemAccess));
-  assert.ok(editorOnlyPayload.facets.permissionNamespaceCounts.every((entry) => entry.count === 0));
+  assert.deepEqual(
+    editorOnlyPayload.facets.permissionNamespaceCounts,
+    defaultPayload.facets.permissionNamespaceCounts,
+  );
+  assert.ok(editorOnlyPayload.facets.permissionNamespaceCounts.some((entry) => entry.count > 0));
+
+  const impossiblePayload = buildDirectoryPagePayload(
+    listings,
+    {},
+    { access: "editor-only", perm: ["file"] },
+  );
+  assert.equal(impossiblePayload.pagination.totalItems, 0);
+  assert.ok(impossiblePayload.facets.permissionNamespaceCounts.every((entry) => entry.count === 0));
 
   const response = await handleGetDirectoryPage(
     new Request("https://example.test/api/directory?access=system&perm=file"),

@@ -1028,11 +1028,7 @@ export function buildDirectoryPagePayload(
   };
 
   const permissionNamespaceBasePool =
-    query.perms.length > 0
-      ? filteredPlugins
-      : query.access === "editor-only"
-        ? []
-        : permissionAccessBasePlugins;
+    query.perms.length > 0 ? filteredPlugins : permissionAccessBasePlugins;
   const permissionNamespaceCounts: PermissionNamespaceFacetCountEntry[] =
     SYSTEM_PERMISSION_NAMESPACES.map((namespace) => {
       let count = 0;

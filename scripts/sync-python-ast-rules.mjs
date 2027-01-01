@@ -17,10 +17,15 @@
  *   node scripts/sync-python-ast-rules.mjs --upstream-ref main --upstream-repo ../Turboism
  *   node scripts/sync-python-ast-rules.mjs --write --upstream ../Turboism
  */
-import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
+import {
+  parseSyncCliArgs,
+  readUpstreamText,
+  runSyncCliIfMain,
+  writeTextEnsuringDir,
+} from "./lib/upstream-sync-cli.mjs";
 
 export const UPSTREAM_RELATIVE_PATH = "scripts/python_sdk_template/python-ast-rules.json";
 export const LOCAL_RELATIVE_PATH = "lib/submissions/python-ast-rules.json";
@@ -265,103 +270,37 @@ export function renderPythonAstRulesDriftMarkdown(summary) {
   return lines.join("\n");
 }
 
-function writeTextEnsuringDir(filePath, content) {
-  const resolved = path.resolve(filePath);
-  mkdirSync(path.dirname(resolved), { recursive: true });
-  writeFileSync(resolved, content, "utf8");
-}
-
-function readUpstreamText({ upstreamPath, upstreamRef, upstreamRepo }) {
-  if (upstreamRef) {
-    const repoDir = path.resolve(upstreamRepo || "../Turboism");
-    return {
-      label: `${repoDir}@${upstreamRef}:${UPSTREAM_RELATIVE_PATH}`,
-      text: execFileSync(
-        "git",
-        ["-C", repoDir, "show", `${upstreamRef}:${UPSTREAM_RELATIVE_PATH}`],
-        {
-          encoding: "utf8",
-        },
-      ),
-    };
-  }
-  if (!upstreamPath) return null;
-  const resolved = path.resolve(upstreamPath);
-  if (!existsSync(resolved)) {
-    throw new Error(`Upstream path does not exist: ${resolved}`);
-  }
-  const filePath = statSync(resolved).isDirectory()
-    ? path.join(resolved, UPSTREAM_RELATIVE_PATH)
-    : resolved;
-  if (!existsSync(filePath)) {
-    throw new Error(`Upstream python-ast-rules.json not found at: ${filePath}`);
-  }
-  return {
-    label: filePath,
-    text: readFileSync(filePath, "utf8"),
-  };
-}
-
-function parseCliArgs(argv) {
-  const opts = {
-    write: false,
-    upstreamPath: null,
-    upstreamRef: null,
-    upstreamRepo: null,
-    localPath: null,
-    summaryJsonPath: null,
-    summaryMdPath: null,
-  };
-  for (let i = 0; i < argv.length; i += 1) {
-    const arg = argv[i];
-    if (arg === "--check") {
-      opts.write = false;
-    } else if (arg === "--write") {
-      opts.write = true;
-    } else if (arg === "--upstream" && argv[i + 1]) {
-      opts.upstreamPath = argv[++i];
-    } else if (arg === "--upstream-ref" && argv[i + 1]) {
-      opts.upstreamRef = argv[++i];
-    } else if (arg === "--upstream-repo" && argv[i + 1]) {
-      opts.upstreamRepo = argv[++i];
-    } else if (arg === "--local" && argv[i + 1]) {
-      opts.localPath = argv[++i];
-    } else if (arg === "--summary-json" && argv[i + 1]) {
-      opts.summaryJsonPath = argv[++i];
-    } else if (arg === "--summary-md" && argv[i + 1]) {
-      opts.summaryMdPath = argv[++i];
-    } else if (arg === "--help" || arg === "-h") {
-      console.log(
-        [
-          "Usage: node scripts/sync-python-ast-rules.mjs [options]",
-          "",
-          "Options:",
-          "  --check                       Validate local rules (and compare with upstream if given)",
-          "  --write                       Sync local python-ast-rules.json from upstream",
-          "  --upstream <path>             Path to Turboism repo or python-ast-rules.json",
-          "  --upstream-ref <git-ref>      Git ref in upstream Turboism repo",
-          "  --upstream-repo <path>        Upstream Turboism repo directory (default: ../Turboism)",
-          "  --local <path>                Override local lib/submissions/python-ast-rules.json path",
-          "  --summary-json <path>         Write structured JSON drift summary to path",
-          "  --summary-md <path>           Write Markdown PR drift summary to path",
-        ].join("\n"),
-      );
-      process.exit(0);
-    } else {
-      throw new Error(`Unknown or incomplete argument: ${arg}`);
-    }
-  }
-  return opts;
-}
+const CLI_HELP_LINES = [
+  "Usage: node scripts/sync-python-ast-rules.mjs [options]",
+  "",
+  "Options:",
+  "  --check                       Validate local rules (and compare with upstream if given)",
+  "  --write                       Sync local python-ast-rules.json from upstream",
+  "  --upstream <path>             Path to Turboism repo or python-ast-rules.json",
+  "  --upstream-ref <git-ref>      Git ref in upstream Turboism repo",
+  "  --upstream-repo <path>        Upstream Turboism repo directory (default: ../Turboism)",
+  "  --local <path>                Override local lib/submissions/python-ast-rules.json path",
+  "  --summary-json <path>         Write structured JSON drift summary to path",
+  "  --summary-md <path>           Write Markdown PR drift summary to path",
+];
 
 function main() {
   const scriptDir = path.dirname(fileURLToPath(import.meta.url));
   const repoRoot = path.resolve(scriptDir, "..");
-  const opts = parseCliArgs(process.argv.slice(2));
+  const opts = parseSyncCliArgs(process.argv.slice(2), {
+    extraValueFlags: {
+      "--local": "localPath",
+    },
+    helpLines: CLI_HELP_LINES,
+  });
   const localPath = path.resolve(opts.localPath || path.join(repoRoot, LOCAL_RELATIVE_PATH));
 
   const localBeforeRules = parsePythonAstRulesJson(readFileSync(localPath, "utf8"), localPath);
-  const upstream = readUpstreamText(opts);
+  const upstream = readUpstreamText({
+    ...opts,
+    upstreamRelativePath: UPSTREAM_RELATIVE_PATH,
+    missingFileLabel: "python-ast-rules.json",
+  });
   const upstreamRules = upstream ? parsePythonAstRulesJson(upstream.text, upstream.label) : null;
 
   if (!upstreamRules) {
@@ -413,13 +352,8 @@ function main() {
   );
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
-  try {
-    main();
-  } catch (error) {
-    console.error(
-      `sync-python-ast-rules failed: ${error instanceof Error ? error.message : String(error)}`,
-    );
-    process.exit(1);
-  }
-}
+runSyncCliIfMain({
+  metaUrl: import.meta.url,
+  scriptName: "sync-python-ast-rules",
+  main,
+});

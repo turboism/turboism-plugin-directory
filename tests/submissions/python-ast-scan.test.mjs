@@ -2740,3 +2740,177 @@ test("Python AST scanner zero-allocation sys dynamic attr scanning matches exact
   const benignResult = scanPythonSource(benignSource, "main.py", []);
   assert.deepEqual(benignResult.findings, []);
 });
+
+test("Python AST scanner detects calls after yield from and raise ... from without regressing valid from-imports", () => {
+  const maliciousCases = [
+    {
+      name: "yield from os.system",
+      source: 'import os\ndef gen():\n    yield from os.system("id")\n',
+      expectedCategory: CAPABILITY_CATEGORIES.PROCESS_EXECUTION,
+      expectedSymbol: "os.system",
+    },
+    {
+      name: "yield from open",
+      source: 'def gen():\n    yield from open("/etc/passwd")\n',
+      expectedCategory: CAPABILITY_CATEGORIES.FILESYSTEM_IO,
+      expectedSymbol: "open",
+    },
+    {
+      name: "compound if cond: yield from os.system",
+      source: 'import os\ndef gen(cond):\n    if cond: yield from os.system("id")\n',
+      expectedCategory: CAPABILITY_CATEGORIES.PROCESS_EXECUTION,
+      expectedSymbol: "os.system",
+    },
+    {
+      name: "raise ... from os.system",
+      source: 'import os\ndef fail():\n    raise RuntimeError("x") from os.system("id")\n',
+      expectedCategory: CAPABILITY_CATEGORIES.PROCESS_EXECUTION,
+      expectedSymbol: "os.system",
+    },
+    {
+      name: "raise ... from open",
+      source: 'def fail():\n    raise ValueError("x") from open("/etc/passwd")\n',
+      expectedCategory: CAPABILITY_CATEGORIES.FILESYSTEM_IO,
+      expectedSymbol: "open",
+    },
+    {
+      name: "multiline parenthesized raise ... from __import__",
+      source:
+        'def fail():\n    raise (\n        RuntimeError("x")\n    ) from (\n        __import__("os").system("id")\n    )\n',
+      expectedCategory: CAPABILITY_CATEGORIES.DYNAMIC_LOADING_OR_REFLECTION,
+      expectedSymbol: "__import__",
+    },
+    {
+      name: "line-continued raise ... from os.popen",
+      source:
+        'import os\ndef fail():\n    raise RuntimeError("x") \\\n        from os.popen("id")\n',
+      expectedCategory: CAPABILITY_CATEGORIES.PROCESS_EXECUTION,
+      expectedSymbol: "os.popen",
+    },
+    {
+      name: "malformed statement-start from without import backtracks and scans call",
+      source: 'import os\nfrom os.system("id")\n',
+      expectedCategory: CAPABILITY_CATEGORIES.PROCESS_EXECUTION,
+      expectedSymbol: "os.system",
+    },
+    {
+      name: "single-line semicolon from-import",
+      source: 'x = 1; from os import system\nsystem("id")\n',
+      expectedCategory: CAPABILITY_CATEGORIES.PROCESS_EXECUTION,
+      expectedSymbol: "os.system",
+    },
+    {
+      name: "compound suite from-import",
+      source: "if True: from os import system\n",
+      expectedCategory: CAPABILITY_CATEGORIES.PROCESS_EXECUTION,
+      expectedSymbol: "os.system",
+    },
+    {
+      name: "multiline parenthesized from-import",
+      source: "from os import (\n    system as run_cmd,\n)\nrun_cmd('id')\n",
+      expectedCategory: CAPABILITY_CATEGORIES.PROCESS_EXECUTION,
+      expectedSymbol: "os.system",
+    },
+  ];
+
+  for (const tc of maliciousCases) {
+    const res = scanPythonSource(tc.source, "main.py", []);
+    assert.ok(
+      res.findings.some(
+        (f) =>
+          f.category === tc.expectedCategory &&
+          f.symbol === tc.expectedSymbol &&
+          f.declaredPermissionMatched === false,
+      ),
+      `${tc.name}: expected finding ${tc.expectedCategory}/${tc.expectedSymbol}, got ${JSON.stringify(res.findings)}`,
+    );
+  }
+
+  // Benign yield from, raise ... from, and relative from-imports must produce 0 findings.
+  const benignSource = [
+    "from . import helper",
+    "from ..utils import (fmt, normalize)",
+    "def iter_vals(items):",
+    "    yield from items",
+    "def parse_num(raw):",
+    "    try:",
+    "        return int(raw)",
+    "    except ValueError as err:",
+    '        raise RuntimeError("bad int") from err',
+    "async def run_async(items):",
+    "    return [fmt(normalize(x)) for x in items]",
+  ].join("\n");
+  const benignRes = scanPythonSource(benignSource, "main.py", []);
+  assert.deepEqual(benignRes.findings, []);
+});
+
+test("Python AST scanner supports PEP 750 t-strings across valid prefixes, rejects invalid prefixes, and preserves depth guard", () => {
+  const validPrefixes = ["t", "T", "rt", "rT", "Rt", "RT", "tr", "tR", "Tr", "TR"];
+  for (const prefix of validPrefixes) {
+    const source = `x = ${prefix}"{eval('1+1')}"\n`;
+    const res = scanPythonSource(source, "main.py", []);
+    assert.ok(
+      res.findings.some(
+        (f) =>
+          f.category === CAPABILITY_CATEGORIES.DYNAMIC_LOADING_OR_REFLECTION &&
+          f.symbol === "eval" &&
+          f.declaredPermissionMatched === false,
+      ),
+      `Expected eval finding for prefix ${prefix}, got ${JSON.stringify(res.findings)}`,
+    );
+  }
+
+  // Same-quote reuse, nested t/f strings, comments, format specifiers, and raw backslash rules.
+  const complexCases = [
+    "import os\nx = t\"{os.system('id')}\"\n",
+    'x = t"""{\n    # }\n    eval("1+1")\n}"""\n',
+    'x = t"{"a" + eval("1+1")}"\n',
+    'x = t"{f"{t"{eval(\'1+1\')}"}"}"\n',
+    'x = t"{1:>{eval("1")}}"\n',
+    'x = rt"\\" \\{eval("1")}"\n',
+    'x = tr"path\\\\"\neval("1")\n',
+  ];
+  for (const source of complexCases) {
+    const res = scanPythonSource(source, "main.py", []);
+    assert.ok(
+      res.findings.some((f) => f.declaredPermissionMatched === false),
+      `Expected undeclared finding for PEP 750 sample ${JSON.stringify(source)}, got ${JSON.stringify(res.findings)}`,
+    );
+  }
+
+  // Invalid prefix combinations (ft, bt, ut, fb, rr) must NOT be treated as interpolated string prefixes.
+  const invalidPrefixCases = [
+    "x = ft\"{eval('1')}\"\n",
+    "x = bt\"{eval('1')}\"\n",
+    "x = ut\"{eval('1')}\"\n",
+  ];
+  for (const source of invalidPrefixCases) {
+    const res = scanPythonSource(source, "main.py", []);
+    assert.deepEqual(
+      res.findings,
+      [],
+      `Invalid prefix ${JSON.stringify(source)} should not enter interpolated string stack`,
+    );
+  }
+
+  // Benign t-string and plain identifiers t/rt/tr must produce 0 findings.
+  const benignSource = [
+    "def render(name):",
+    '    msg = t"hello {name}"',
+    '    raw = rt"path\\\\{name}"',
+    "    t = 1",
+    "    rt = t + 2",
+    "    tr = str(rt)",
+    "    return (msg, raw, tr)",
+  ].join("\n");
+  assert.deepEqual(scanPythonSource(benignSource, "main.py", []).findings, []);
+
+  // Excessive t-string nesting must trigger fail-closed MAX_AST_DEPTH guard.
+  const depth = pythonAstRules.quotas.maxAstDepth + 5;
+  const deepTString = `${'t"{'.repeat(depth)}1${'}"'.repeat(depth)}\n`;
+  const deepRes = scanPythonSource(deepTString, "main.py", []);
+  assert.ok(
+    deepRes.findings.some((f) => f.symbol.startsWith("ast-parse-error")),
+    `Expected ast-parse-error for excessive t-string depth, got ${JSON.stringify(deepRes.findings)}`,
+  );
+});

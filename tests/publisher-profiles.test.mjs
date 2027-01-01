@@ -14,7 +14,10 @@ import {
   getLivePublisherProfile,
   resolvePluginPublisherSlug,
 } from "../lib/directory.ts";
-import { computePublisherMetrics as computePublisherMetricsShared } from "../lib/publisher-metrics.mjs";
+import {
+  computePublisherMetrics as computePublisherMetricsShared,
+  resolvePublisherMetrics,
+} from "../lib/publisher-metrics.mjs";
 import { buildPublisherJsonLd, serializeJsonLd } from "../lib/seo.ts";
 import {
   OWNERSHIP_FORMAT,
@@ -280,6 +283,77 @@ test("computePublisherMetrics is re-exported from browser-safe lib/publisher-met
     r1: { downloads: 1, likes: 1, ratingCount: 3, ratingSum: 14 },
   });
   assert.equal(roundedUp.weightedRatingAverage, 4.7);
+});
+
+test("resolvePublisherMetrics falls back to precomputed metrics when no live plugin metrics match and recomputes when any match", () => {
+  const plugins = [{ id: "p1" }, { id: "p2" }];
+  const fallback = {
+    pluginCount: 2,
+    totalDownloads: 420,
+    totalLikes: 35,
+    ratingCount: 4,
+    ratingSum: 19,
+    weightedRatingAverage: 4.8,
+  };
+
+  // Empty, null, or undefined live metrics map returns fallback directly
+  assert.strictEqual(resolvePublisherMetrics(plugins, {}, fallback), fallback);
+  assert.strictEqual(resolvePublisherMetrics(plugins, null, fallback), fallback);
+  assert.strictEqual(resolvePublisherMetrics(plugins, undefined, fallback), fallback);
+
+  // Live metrics only containing unrelated plugin IDs returns fallback directly
+  assert.strictEqual(
+    resolvePublisherMetrics(
+      plugins,
+      { "unrelated.plugin": { downloads: 999, likes: 99, ratingCount: 10, ratingSum: 50 } },
+      fallback,
+    ),
+    fallback,
+  );
+
+  // Empty plugin list returns fallback directly
+  assert.strictEqual(
+    resolvePublisherMetrics(
+      [],
+      { p1: { downloads: 10, likes: 1, ratingCount: 1, ratingSum: 5 } },
+      fallback,
+    ),
+    fallback,
+  );
+
+  // When at least one plugin matches in liveMetricsById, recomputes via computePublisherMetrics
+  assert.deepEqual(
+    resolvePublisherMetrics(
+      plugins,
+      { p1: { downloads: 10, likes: 3, ratingCount: 2, ratingSum: 9 } },
+      fallback,
+    ),
+    {
+      pluginCount: 2,
+      totalDownloads: 10,
+      totalLikes: 3,
+      ratingCount: 2,
+      ratingSum: 9,
+      weightedRatingAverage: 4.5,
+    },
+  );
+
+  // Matching entry with zero counts still activates live metrics rather than stale fallback
+  assert.deepEqual(
+    resolvePublisherMetrics(
+      plugins,
+      { p2: { downloads: 0, likes: 0, ratingCount: 0, ratingSum: 0 } },
+      fallback,
+    ),
+    {
+      pluginCount: 2,
+      totalDownloads: 0,
+      totalLikes: 0,
+      ratingCount: 0,
+      ratingSum: 0,
+      weightedRatingAverage: null,
+    },
+  );
 });
 
 test("bundled directory exposes publisherSlug/verifiedOwnerLogin, live lookup is case-insensitive, and sitemap includes active publishers", async () => {

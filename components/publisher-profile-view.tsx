@@ -27,7 +27,7 @@ import {
   formatRatingAverage,
 } from "@/lib/metrics/client";
 import {
-  computePublisherMetrics,
+  resolvePublisherMetrics,
   type PublisherAggregateMetrics,
 } from "@/lib/publisher-metrics.mjs";
 
@@ -49,11 +49,10 @@ export function PublisherProfileView({
     setLiveMetricsById(nextMetrics);
   }, []);
 
-  const aggregateMetrics = useMemo<PublisherAggregateMetrics>(() => {
-    const hasLiveMetrics = profile.plugins.some((plugin) => Boolean(liveMetricsById[plugin.id]));
-    if (!hasLiveMetrics) return profile.metrics;
-    return computePublisherMetrics(profile.plugins, liveMetricsById);
-  }, [profile.plugins, liveMetricsById, profile.metrics]);
+  const aggregateMetrics = useMemo<PublisherAggregateMetrics>(
+    () => resolvePublisherMetrics(profile.plugins, liveMetricsById, profile.metrics),
+    [profile.plugins, liveMetricsById, profile.metrics],
+  );
 
   const isOfficial = profile.kind === "official";
   const githubHandle = isOfficial ? "turboism" : (profile.verifiedOwnerLogin ?? profile.slug);

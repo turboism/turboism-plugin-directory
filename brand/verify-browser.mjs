@@ -23,6 +23,160 @@ const browser = await chromium.launch({
   executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || undefined,
 });
 const report = [];
+function parseRgb(color) {
+  const match = String(color).match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+  assert.ok(match, `Expected rgb() color, got ${color}`);
+  return [Number(match[1]), Number(match[2]), Number(match[3])];
+}
+function contrastRatioRgb(fg, bg) {
+  const lum = (rgb) => {
+    const [r, g, b] = rgb.map((v) => {
+      const c = v / 255;
+      return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const l1 = lum(fg);
+  const l2 = lum(bg);
+  return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+}
+async function verifyActiveIndicatorContrast(page, label, { mobile = false } = {}) {
+  const header = page.locator("header.tb-header");
+  const menu = header.locator("details.tb-menu");
+  let openedHere = false;
+  if (mobile && (await menu.getAttribute("open")) === null) {
+    await menu.locator(":scope > summary").click();
+    openedHere = true;
+  }
+  try {
+    const scopeSelector = mobile ? ".tb-menu-panel" : ".tb-header-row";
+    const styles = await header.evaluate((node, scope) => {
+      const container = node.querySelector(scope);
+      const navActive = container.querySelector('.tb-nav a[aria-current="page"]');
+      const navInactive = container.querySelector('.tb-nav a:not([aria-current="page"])');
+      const localeActive = container.querySelector('.tb-locale button[aria-pressed="true"]');
+      const localeInactive = container.querySelector('.tb-locale button[aria-pressed="false"]');
+      const bg = getComputedStyle(mobileSurface(node, scope)).backgroundColor;
+      function mobileSurface(root, sc) {
+        return sc === ".tb-menu-panel" ? root.querySelector(".tb-menu-panel") : root;
+      }
+      const pick = (el) => {
+        if (!el) return null;
+        const s = getComputedStyle(el);
+        return {
+          color: s.color,
+          fontWeight: s.fontWeight,
+          borderBottomStyle: s.borderBottomStyle,
+          borderBottomWidth: parseFloat(s.borderBottomWidth),
+          borderBottomColor: s.borderBottomColor,
+        };
+      };
+      return {
+        bg,
+        navActive: pick(navActive),
+        navInactive: pick(navInactive),
+        localeActive: pick(localeActive),
+        localeInactive: pick(localeInactive),
+      };
+    }, scopeSelector);
+    const bgRgb = parseRgb(styles.bg);
+    for (const [kind, active, inactive] of [
+      ["nav", styles.navActive, styles.navInactive],
+      ["locale", styles.localeActive, styles.localeInactive],
+    ]) {
+      assert.ok(active, `${label}: missing active ${kind} control`);
+      assert.ok(inactive, `${label}: missing inactive ${kind} control`);
+      assert.equal(active.color, "rgb(88, 72, 181)", `${label}: active ${kind} color`);
+      assert.equal(active.fontWeight, "600", `${label}: active ${kind} font-weight`);
+      assert.equal(inactive.fontWeight, "400", `${label}: inactive ${kind} font-weight`);
+      assert.equal(
+        active.borderBottomStyle,
+        "solid",
+        `${label}: active ${kind} border-bottom-style`,
+      );
+      assert.ok(
+        active.borderBottomWidth >= 2,
+        `${label}: active ${kind} border-bottom-width >= 2px, got ${active.borderBottomWidth}`,
+      );
+      assert.equal(
+        active.borderBottomColor,
+        "rgb(106, 90, 205)",
+        `${label}: active ${kind} border-bottom-color`,
+      );
+      const indicatorRatio = contrastRatioRgb(parseRgb(active.borderBottomColor), bgRgb);
+      assert.ok(
+        indicatorRatio >= 5.12,
+        `${label}: active ${kind} indicator contrast ${indicatorRatio.toFixed(2)}:1 < 5.12:1`,
+      );
+      const textRatio = contrastRatioRgb(parseRgb(active.color), bgRgb);
+      assert.ok(
+        textRatio >= 4.5,
+        `${label}: active ${kind} text contrast ${textRatio.toFixed(2)}:1 < 4.5:1`,
+      );
+    }
+    await page.emulateMedia({ forcedColors: "active" });
+    try {
+      const forced = await header.evaluate((node, scope) => {
+        const container = node.querySelector(scope);
+        const navActive = container.querySelector('.tb-nav a[aria-current="page"]');
+        const localeActive = container.querySelector('.tb-locale button[aria-pressed="true"]');
+        const pick = (el) => {
+          const s = getComputedStyle(el);
+          return {
+            borderBottomStyle: s.borderBottomStyle,
+            borderBottomWidth: parseFloat(s.borderBottomWidth),
+          };
+        };
+        return { nav: pick(navActive), locale: pick(localeActive) };
+      }, scopeSelector);
+      assert.equal(forced.nav.borderBottomStyle, "solid", `${label}: forced-colors nav border`);
+      assert.ok(forced.nav.borderBottomWidth >= 2, `${label}: forced-colors nav border width`);
+      assert.equal(
+        forced.locale.borderBottomStyle,
+        "solid",
+        `${label}: forced-colors locale border`,
+      );
+      assert.ok(
+        forced.locale.borderBottomWidth >= 2,
+        `${label}: forced-colors locale border width`,
+      );
+    } finally {
+      await page.emulateMedia({ forcedColors: "none" });
+    }
+  } finally {
+    if (openedHere && (await menu.getAttribute("open")) !== null) {
+      await menu.locator(":scope > summary").click();
+    }
+  }
+}
+async function verifyQqCopyHoverContrast(page, label) {
+  const header = page.locator("header.tb-header");
+  const trigger = header.locator("[data-qq-trigger]");
+  if ((await trigger.count()) === 0) return;
+  await page.waitForFunction(() => document.querySelector("[data-qq-trigger]")?.disabled === false);
+  await trigger.click();
+  const panel = header.locator(".tb-qq-panel");
+  await panel.waitFor({ state: "visible" });
+  try {
+    const copy = panel.locator("[data-qq-copy]");
+    await copy.hover();
+    const hover = await copy.evaluate((el) => {
+      const s = getComputedStyle(el);
+      return { color: s.color, backgroundColor: s.backgroundColor };
+    });
+    assert.equal(hover.color, "rgb(48, 41, 75)", `${label}: .tb-qq-copy:hover text color`);
+    assert.equal(
+      hover.backgroundColor,
+      "rgb(238, 232, 170)",
+      `${label}: .tb-qq-copy:hover background color`,
+    );
+    const ratio = contrastRatioRgb(parseRgb(hover.color), parseRgb(hover.backgroundColor));
+    assert.ok(ratio >= 10.8, `${label}: .tb-qq-copy:hover contrast ${ratio.toFixed(2)}:1 < 10.8:1`);
+  } finally {
+    await page.keyboard.press("Escape");
+    await panel.waitFor({ state: "hidden" });
+  }
+}
 async function verifySkipLinkAndScrollPadding(page, label) {
   const scrollPaddingTop = await page.evaluate(() =>
     parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop),
@@ -226,6 +380,12 @@ try {
       assert.equal(css.logo, "rgb(106, 90, 205)");
       assert.match(css.font, /geist/i);
       assert.equal(css.overflow, false, `${site}/${locale}/${width} horizontal overflow`);
+      await verifyActiveIndicatorContrast(page, `${site}/${locale}/${width}`, {
+        mobile: width < 1200,
+      });
+      if (locale === "en" && width >= 1200) {
+        await verifyQqCopyHoverContrast(page, `${site}/${locale}/${width}`);
+      }
       await verifyFooterTargets(page, `${site}/${locale}/${width}`);
       await page.evaluate(() => {
         document.activeElement?.blur();
@@ -236,6 +396,39 @@ try {
         fullPage: true,
       });
       report.push({ site, locale, width, ...css });
+    }
+    await page.close();
+  }
+  {
+    const page = await browser.newPage({
+      viewport: { width: 1200, height: 800 },
+      reducedMotion: "reduce",
+    });
+    await page.goto(origin + route, { waitUntil: "domcontentloaded" });
+    for (const locale of ["en", "zh", "ja", "ko"]) {
+      const header = page.locator("header.tb-header");
+      await header
+        .locator(
+          `.tb-header-row > .tb-language .tb-locale button[lang="${locale === "zh" ? "zh-CN" : locale}"]`,
+        )
+        .click();
+      await page.waitForFunction(
+        (lang) => document.documentElement.lang === (lang === "zh" ? "zh-CN" : lang),
+        locale,
+      );
+      await page.evaluate(() => document.fonts.ready);
+      const metrics = await header.evaluate((node) => {
+        const navLinks = [...node.querySelectorAll(".tb-header-row > nav.tb-nav > a")];
+        const tops = navLinks.map((a) => Math.round(a.getBoundingClientRect().top));
+        return {
+          height: getComputedStyle(node).height,
+          overflow: document.documentElement.scrollWidth > innerWidth,
+          wrapped: tops.length > 0 && Math.max(...tops) - Math.min(...tops) > 4,
+        };
+      });
+      assert.equal(metrics.height, "80px", `${site}/${locale}/1200 header height`);
+      assert.equal(metrics.overflow, false, `${site}/${locale}/1200 horizontal overflow`);
+      assert.equal(metrics.wrapped, false, `${site}/${locale}/1200 nav link wrapping`);
     }
     await page.close();
   }

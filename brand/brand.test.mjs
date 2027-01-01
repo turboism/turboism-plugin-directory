@@ -116,6 +116,58 @@ test("brand footer links meet WCAG 2.2 minimum target size and alignment", () =>
   );
 });
 
+test("header active nav and locale indicators meet WCAG 2.2 non-text contrast and use non-color cues", () => {
+  const css = read("brand.css");
+  const navActiveRule = css.match(/(?:^|\})\.tb-nav a\[aria-current=page\]\{([^}]+)\}/)?.[1] ?? "";
+  const localeActiveRule =
+    css.match(/(?:^|\})\.tb-locale button\[aria-pressed=true\]\{([^}]+)\}/)?.[1] ?? "";
+
+  for (const [name, rule] of [
+    [".tb-nav a[aria-current=page]", navActiveRule],
+    [".tb-locale button[aria-pressed=true]", localeActiveRule],
+  ]) {
+    assert.ok(rule.includes("color:var(--tb-deep)"), `${name} must use --tb-deep text color`);
+    assert.ok(rule.includes("font-weight:600"), `${name} must use font-weight:600`);
+    assert.ok(
+      rule.includes("border-bottom:2px solid var(--tb-violet)"),
+      `${name} must use a 2px solid --tb-violet border-bottom indicator`,
+    );
+    assert.doesNotMatch(
+      rule,
+      /--tb-yellow/,
+      `${name} must not use low-contrast --tb-yellow as an indicator`,
+    );
+  }
+  assert.ok(
+    navActiveRule.includes("padding-bottom:10px"),
+    ".tb-nav a[aria-current=page] must compensate padding-bottom for its 2px border",
+  );
+  assert.ok(
+    localeActiveRule.includes("padding-bottom:6px"),
+    ".tb-locale button[aria-pressed=true] must compensate padding-bottom for its 2px border",
+  );
+
+  const luminance = (hex) => {
+    const [r, g, b] = [0, 2, 4]
+      .map((i) => Number.parseInt(hex.slice(1 + i, 3 + i), 16) / 255)
+      .map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const contrast = (a, b) => {
+    const l1 = luminance(a);
+    const l2 = luminance(b);
+    return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+  };
+  assert.ok(
+    contrast("#6A5ACD", "#FCFBF7") >= 5.12,
+    "indicator --tb-violet on --tb-paper must achieve >= 5.12:1 (5.13:1 rounded, >= 3:1 WCAG SC 1.4.11)",
+  );
+  assert.ok(
+    contrast("#5848B5", "#FCFBF7") >= 6.5,
+    "active text --tb-deep on --tb-paper must achieve >= 6.5:1 (>= 4.5:1 WCAG SC 1.4.3)",
+  );
+});
+
 function createMenuFixture({ hasTools = false } = {}) {
   const emitter = () => {
     const map = new Map();

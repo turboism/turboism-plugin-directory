@@ -576,6 +576,222 @@
       "declaredPermissions": [],
       "expectedUndeclaredCategories": [],
       "expectedFindings": []
+    },
+    {
+      "id": "sensitive-frame-attr-tb-frame",
+      "description": "Direct tb_frame attribute access triggers dynamic_loading_or_reflection",
+      "source": "x = tb.tb_frame\n",
+      "declaredPermissions": [],
+      "expectedUndeclaredCategories": ["dynamic_loading_or_reflection"],
+      "expectedFindings": [
+        {
+          "category": "dynamic_loading_or_reflection",
+          "symbol": ".tb_frame",
+          "declaredPermissionMatched": false
+        }
+      ]
+    },
+    {
+      "id": "sensitive-frame-attr-f-globals",
+      "description": "Direct f_globals frame attribute access triggers dynamic_loading_or_reflection",
+      "source": "x = frame.f_globals\n",
+      "declaredPermissions": [],
+      "expectedUndeclaredCategories": ["dynamic_loading_or_reflection"],
+      "expectedFindings": [
+        {
+          "category": "dynamic_loading_or_reflection",
+          "symbol": ".f_globals",
+          "declaredPermissionMatched": false
+        }
+      ]
+    },
+    {
+      "id": "sensitive-frame-attr-gi-frame",
+      "description": "Direct gi_frame generator frame attribute access triggers dynamic_loading_or_reflection",
+      "source": "x = gen.gi_frame\n",
+      "declaredPermissions": [],
+      "expectedUndeclaredCategories": ["dynamic_loading_or_reflection"],
+      "expectedFindings": [
+        {
+          "category": "dynamic_loading_or_reflection",
+          "symbol": ".gi_frame",
+          "declaredPermissionMatched": false
+        }
+      ]
+    },
+    {
+      "id": "sensitive-frame-attr-getattr-tb-frame",
+      "description": "getattr(tb, 'tb_frame') reflection access triggers dynamic_loading_or_reflection",
+      "source": "x = getattr(tb, \"tb_frame\")\n",
+      "declaredPermissions": [],
+      "expectedUndeclaredCategories": ["dynamic_loading_or_reflection"],
+      "expectedFindings": [
+        {
+          "category": "dynamic_loading_or_reflection",
+          "symbol": "getattr",
+          "declaredPermissionMatched": false
+        }
+      ]
+    },
+    {
+      "id": "sensitive-frame-attr-getattr-f-globals",
+      "description": "getattr(frame, 'f_globals') reflection access triggers dynamic_loading_or_reflection",
+      "source": "x = getattr(frame, \"f_globals\")\n",
+      "declaredPermissions": [],
+      "expectedUndeclaredCategories": ["dynamic_loading_or_reflection"],
+      "expectedFindings": [
+        {
+          "category": "dynamic_loading_or_reflection",
+          "symbol": "getattr",
+          "declaredPermissionMatched": false
+        }
+      ]
+    },
+    {
+      "id": "sensitive-dunder-traceback",
+      "description": "Accessing __traceback__ triggers dynamic_loading_or_reflection",
+      "source": "x = err.__traceback__\n",
+      "declaredPermissions": [],
+      "expectedUndeclaredCategories": ["dynamic_loading_or_reflection"],
+      "expectedFindings": [
+        {
+          "category": "dynamic_loading_or_reflection",
+          "symbol": ".__traceback__",
+          "declaredPermissionMatched": false
+        }
+      ]
+    },
+    {
+      "id": "dynamic-builtin-breakpoint",
+      "description": "Calling breakpoint() triggers dynamic_loading_or_reflection",
+      "source": "breakpoint()\n",
+      "declaredPermissions": [],
+      "expectedUndeclaredCategories": ["dynamic_loading_or_reflection"],
+      "expectedFindings": [
+        {
+          "category": "dynamic_loading_or_reflection",
+          "symbol": "breakpoint",
+          "declaredPermissionMatched": false
+        }
+      ]
+    },
+    {
+      "id": "dynamic-modules-inspect-gc-types",
+      "description": "Importing inspect, gc, and types triggers dynamic_loading_or_reflection",
+      "source": "import inspect\nimport gc\nimport types\n",
+      "declaredPermissions": [],
+      "expectedUndeclaredCategories": ["dynamic_loading_or_reflection"],
+      "expectedFindings": [
+        {
+          "category": "dynamic_loading_or_reflection",
+          "symbol": "import inspect",
+          "declaredPermissionMatched": false
+        },
+        {
+          "category": "dynamic_loading_or_reflection",
+          "symbol": "import gc",
+          "declaredPermissionMatched": false
+        },
+        {
+          "category": "dynamic_loading_or_reflection",
+          "symbol": "import types",
+          "declaredPermissionMatched": false
+        }
+      ]
+    },
+    {
+      "id": "dynamic-sys-getframe-and-operator-methodcaller",
+      "description": "Calling sys._getframe and operator.methodcaller triggers dynamic_loading_or_reflection",
+      "source": "import sys\nimport operator\nsys._getframe()\noperator.methodcaller(\"run\")\n",
+      "declaredPermissions": [],
+      "expectedUndeclaredCategories": ["dynamic_loading_or_reflection"],
+      "expectedFindings": [
+        {
+          "category": "dynamic_loading_or_reflection",
+          "symbol": "sys._getframe",
+          "declaredPermissionMatched": false
+        },
+        {
+          "category": "dynamic_loading_or_reflection",
+          "symbol": "operator.methodcaller",
+          "declaredPermissionMatched": false
+        }
+      ]
+    },
+    {
+      "id": "filesystem-glob-configparser-and-logging-filehandler",
+      "description": "Importing glob, configparser, and logging.FileHandler / RotatingFileHandler triggers filesystem_io",
+      "source": "import glob\nimport configparser\nfrom logging import FileHandler\nfrom logging.handlers import RotatingFileHandler\n",
+      "declaredPermissions": [],
+      "expectedUndeclaredCategories": ["filesystem_io"],
+      "expectedFindings": [
+        {
+          "category": "filesystem_io",
+          "symbol": "import glob",
+          "declaredPermissionMatched": false
+        },
+        {
+          "category": "filesystem_io",
+          "symbol": "import configparser",
+          "declaredPermissionMatched": false
+        },
+        {
+          "category": "filesystem_io",
+          "symbol": "logging.FileHandler",
+          "declaredPermissionMatched": false
+        },
+        {
+          "category": "filesystem_io",
+          "symbol": "logging.handlers.RotatingFileHandler",
+          "declaredPermissionMatched": false
+        }
+      ]
+    },
+    {
+      "id": "network-logging-handlers",
+      "description": "Importing logging.handlers.HTTPHandler and SocketHandler triggers network_io",
+      "source": "from logging.handlers import HTTPHandler, SocketHandler\n",
+      "declaredPermissions": [],
+      "expectedUndeclaredCategories": ["network_io"],
+      "expectedFindings": [
+        {
+          "category": "network_io",
+          "symbol": "logging.handlers.HTTPHandler",
+          "declaredPermissionMatched": false
+        },
+        {
+          "category": "network_io",
+          "symbol": "logging.handlers.SocketHandler",
+          "declaredPermissionMatched": false
+        }
+      ]
+    },
+    {
+      "id": "asyncio-expanded-network-and-process-attrs",
+      "description": "Expanded asyncio network (start_unix_server) and process (subprocess_exec) attributes are detected",
+      "source": "import asyncio\nasync def run():\n    await asyncio.start_unix_server(None, \"/tmp/sock\")\n    await asyncio.subprocess_exec(None, \"ls\")\n",
+      "declaredPermissions": [],
+      "expectedUndeclaredCategories": ["network_io", "process_execution"],
+      "expectedFindings": [
+        {
+          "category": "network_io",
+          "symbol": "*.start_unix_server",
+          "declaredPermissionMatched": false
+        },
+        {
+          "category": "process_execution",
+          "symbol": "*.subprocess_exec",
+          "declaredPermissionMatched": false
+        }
+      ]
+    },
+    {
+      "id": "benign-attribute-chain-no-false-positive",
+      "description": "Ordinary non-sensitive attribute chains like obj.value.name produce zero findings",
+      "source": "def read_name(obj):\n    return obj.value.name\n",
+      "declaredPermissions": [],
+      "expectedUndeclaredCategories": [],
+      "expectedFindings": []
     }
   ]
 }

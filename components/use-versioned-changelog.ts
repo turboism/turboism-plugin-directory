@@ -12,7 +12,8 @@ export interface UseVersionedChangelogOptions {
   generationId?: string;
   pluginId: string;
   idPrefix?: string;
-  initialChangelogsHtml: Record<string, string>;
+  initialChangelogsHtml?: Record<string, string>;
+  initialDocsAuthoritativeWhenEmpty?: boolean;
   enabled?: boolean;
 }
 
@@ -23,13 +24,13 @@ export interface UseVersionedChangelogResult {
 }
 
 /**
- * Loads localized server-sanitized CHANGELOG HTML for non-recommended plugin versions with:
+ * Loads localized server-sanitized CHANGELOG HTML for plugin versions with:
  * - AbortController cancellation + monotonic sequence guard against stale races
- * - Per-version, per-locale in-memory cache (Map)
- * - Automatic re-fetch when catalogLocale changes
+ * - Per-version, per-locale in-memory cache (Map) with SSR English fallback reuse
+ * - Automatic re-fetch when catalogLocale changes (including non-default locales of recommendedVersion)
+ * - Zero client fetches when SSR initialChangelogsHtml already contains the target locale
  * - Explicit idle / loading / ready / not_found / error states and retry action
- * - Zero client fetches for plugin.recommendedVersion (uses SSR initialChangelogsHtml)
- * - Optional lazy activation via `enabled` (e.g. when expanding a version history row)
+ * - Optional lazy activation via `enabled` (e.g. when opening compare panel or expanding a version history row)
  */
 export function useVersionedChangelog({
   selectedVersion,
@@ -40,6 +41,7 @@ export function useVersionedChangelog({
   pluginId,
   idPrefix = "changelog-",
   initialChangelogsHtml,
+  initialDocsAuthoritativeWhenEmpty = initialChangelogsHtml !== undefined,
   enabled = true,
 }: UseVersionedChangelogOptions): UseVersionedChangelogResult {
   const { status, docs, retry } = useVersionedDoc({
@@ -52,6 +54,7 @@ export function useVersionedChangelog({
     pluginId,
     idPrefix,
     initialDocs: initialChangelogsHtml,
+    initialDocsAuthoritativeWhenEmpty,
     enabled,
     trackNotFound: true,
     fallbackInitialWhenIdle: false,

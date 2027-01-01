@@ -21,12 +21,13 @@ export interface UseVersionedReadmeResult {
 }
 
 /**
- * Loads localized server-sanitized README HTML for non-recommended plugin versions with:
+ * Loads localized server-sanitized README HTML for plugin versions with:
  * - AbortController cancellation + monotonic sequence guard against stale races
- * - Per-version, per-locale in-memory cache (Map)
- * - Automatic re-fetch when catalogLocale changes
+ * - Per-version, per-locale in-memory cache (Map) with SSR English fallback reuse
+ * - Automatic re-fetch when catalogLocale changes (including non-default locales of recommendedVersion)
+ * - Zero client fetches when SSR initialReadmesHtml already contains the target locale
+ * - Placeholder retention of SSR default-locale HTML while loading non-default locales
  * - Explicit idle / loading / ready / error states and retry action
- * - Zero client fetches for plugin.recommendedVersion (uses SSR initialReadmesHtml)
  */
 export function useVersionedReadme({
   selectedVersion,
@@ -47,6 +48,7 @@ export function useVersionedReadme({
     pluginId,
     idPrefix: "readme-",
     initialDocs: initialReadmesHtml,
+    initialDocsAuthoritativeWhenEmpty: true,
     trackNotFound: false,
     fallbackInitialWhenIdle: true,
   });

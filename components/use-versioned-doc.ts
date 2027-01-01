@@ -11,6 +11,8 @@ import {
 
 export type VersionedDocStatus = "idle" | "loading" | "ready" | "not_found" | "error";
 
+const EMPTY_DOCS: Record<string, string> = {};
+
 export interface UseVersionedDocOptions {
   selectedVersion: string;
   recommendedVersion: string;
@@ -20,7 +22,14 @@ export interface UseVersionedDocOptions {
   generationId?: string;
   pluginId: string;
   idPrefix?: string;
-  initialDocs: Record<string, string>;
+  initialDocs?: Record<string, string>;
+  /**
+   * When true, an empty `initialDocs` map for `recommendedVersion` indicates
+   * that SSR confirmed no document exists in any locale (skipping fetches).
+   * Set to false for lazy views that receive no SSR HTML for their `idPrefix`
+   * (e.g. compare panel and version history changelog rows).
+   */
+  initialDocsAuthoritativeWhenEmpty?: boolean;
   enabled?: boolean;
   trackNotFound?: boolean;
   fallbackInitialWhenIdle?: boolean;
@@ -37,9 +46,11 @@ export interface UseVersionedDocResult {
  * versioned plugin documents (README and CHANGELOG) with:
  * - AbortController cancellation + monotonic sequence guard against stale races
  * - Per-version, per-locale in-memory cache (Map) with English fallback reuse
- * - Automatic re-fetch when catalogLocale changes
+ * - Automatic re-fetch when catalogLocale changes (including non-default locales
+ *   of plugin.recommendedVersion when not pre-rendered in SSR initialDocs)
+ * - Zero client fetches when SSR initialDocs already satisfies targetLocale
+ * - Placeholder retention of SSR initialDocs during recommended-version locale loads
  * - Explicit idle / loading / ready / (optional) not_found / error states and retry action
- * - Zero client fetches for plugin.recommendedVersion (uses SSR initialDocs)
  * - Optional lazy activation via `enabled`
  */
 export function useVersionedDoc({
@@ -51,7 +62,8 @@ export function useVersionedDoc({
   generationId,
   pluginId,
   idPrefix,
-  initialDocs,
+  initialDocs = EMPTY_DOCS,
+  initialDocsAuthoritativeWhenEmpty = true,
   enabled = true,
   trackNotFound = false,
   fallbackInitialWhenIdle = false,
@@ -67,6 +79,31 @@ export function useVersionedDoc({
   const isRecommended = selectedVersion === recommendedVersion;
   const targetLocale = docLocaleOf(catalogLocale);
   const canFetch = Boolean(renderedDocEndpoint && generationId && pluginId);
+  const hasInitialTargetLocale =
+    isRecommended &&
+    Object.hasOwn(initialDocs, targetLocale) &&
+    typeof initialDocs[targetLocale] === "string" &&
+    initialDocs[targetLocale].length > 0;
+  const hasAnyInitialDocs =
+    isRecommended &&
+    Object.values(initialDocs).some((value) => typeof value === "string" && value.length > 0);
+  const isRecommendedEmptyAuthoritative =
+    isRecommended && initialDocsAuthoritativeWhenEmpty && !hasAnyInitialDocs;
+  // SSR always selects "en" first when available; if SSR returned a non-en fallback
+  // for recommendedVersion, "en" is already known to be absent.
+  const isRecommendedMissingEnglish =
+    isRecommended &&
+    initialDocsAuthoritativeWhenEmpty &&
+    hasAnyInitialDocs &&
+    !Object.hasOwn(initialDocs, "en") &&
+    targetLocale === "en";
+  const shouldSkipFetch =
+    !enabled ||
+    !canFetch ||
+    hasInitialTargetLocale ||
+    isRecommendedEmptyAuthoritative ||
+    isRecommendedMissingEnglish;
+
   const cacheScope = canFetch
     ? `${renderedDocEndpoint}::${kind}::${generationId}::${pluginId}::${idPrefix ?? ""}`
     : "";
@@ -79,18 +116,16 @@ export function useVersionedDoc({
   const requestKey = `${cacheKey}::${retryNonce}`;
 
   const cachedDocs = cacheKey ? cache.get(cacheKey) : undefined;
-  const cachedEnglish = englishCacheKey ? (cache.get(englishCacheKey)?.en ?? null) : null;
+  const initialEnglish =
+    isRecommended && typeof initialDocs.en === "string" && initialDocs.en.length > 0
+      ? initialDocs.en
+      : null;
+  const cachedEnglish =
+    (englishCacheKey ? (cache.get(englishCacheKey)?.en ?? null) : null) ?? initialEnglish;
   const isCached = cachedDocs !== undefined;
 
   useEffect(() => {
-    if (
-      !enabled ||
-      isRecommended ||
-      !canFetch ||
-      !renderedDocEndpoint ||
-      !generationId ||
-      isCached
-    ) {
+    if (shouldSkipFetch || !renderedDocEndpoint || !generationId || isCached) {
       return;
     }
 
@@ -140,9 +175,7 @@ export function useVersionedDoc({
       controller.abort();
     };
   }, [
-    enabled,
-    isRecommended,
-    canFetch,
+    shouldSkipFetch,
     renderedDocEndpoint,
     kind,
     generationId,
@@ -164,7 +197,7 @@ export function useVersionedDoc({
     setRetryNonce((nonce) => nonce + 1);
   }, []);
 
-  if (!enabled || isRecommended || !canFetch) {
+  if (shouldSkipFetch) {
     return {
       status: "idle",
       docs: isRecommended || fallbackInitialWhenIdle ? initialDocs : {},
@@ -180,17 +213,20 @@ export function useVersionedDoc({
     };
   }
 
+  const placeholderDocs =
+    isRecommended && fallbackInitialWhenIdle && hasAnyInitialDocs ? initialDocs : {};
+
   if (failedState && failedState.requestKey === requestKey) {
     return {
       status: trackNotFound && failedState.notFound ? "not_found" : "error",
-      docs: {},
+      docs: placeholderDocs,
       retry,
     };
   }
 
   return {
     status: "loading",
-    docs: {},
+    docs: placeholderDocs,
     retry,
   };
 }

@@ -681,9 +681,25 @@ test("useVersionedChangelog, PluginDetailView, SubmitWizard, and i18n satisfy UI
     "PluginDetailView must consume server-rendered HTML instead of invoking renderSafeReadmeMarkdown on the client",
   );
   const detailPage = read("app/[...slug]/page.tsx");
-  assert.match(detailPage, /renderLocalizedMarkdownMap/);
+  assert.match(detailPage, /renderDefaultLocalizedDocCached/);
+  assert.doesNotMatch(
+    detailPage,
+    /renderLocalizedMarkdownMap/,
+    "app/[...slug]/page.tsx must render only the default single locale via shared cache instead of renderLocalizedMarkdownMap",
+  );
+  assert.doesNotMatch(
+    detailPage,
+    /recommendedChangelogsHtml/,
+    "app/[...slug]/page.tsx must not pre-render or serialize recommendedChangelogsHtml into RSC props",
+  );
+  assert.doesNotMatch(
+    detailView,
+    /recommendedChangelogsHtml/,
+    "PluginDetailView must lazy-load recommended changelogs instead of accepting recommendedChangelogsHtml prop",
+  );
   const renderedDocHttp = read("lib/versioned-doc-http.mjs");
   assert.match(renderedDocHttp, /renderSafeReadmeMarkdown/);
+  assert.match(renderedDocHttp, /renderCachedPluginDoc/);
 
   const lang = read("components/language-provider.tsx");
   const requiredLangKeys = [

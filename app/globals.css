@@ -11,9 +11,9 @@
 }
 @layer base {
   :root {
-    --tb-star-gold: #f5c518;
-    --tb-star-gold-stroke: #d4a017;
-    --tb-star-gold-text: #9a6e00;
+    --tb-star-gold: #b57600;
+    --tb-star-gold-stroke: #a16207;
+    --tb-star-gold-text: #7c5300;
     --tb-input-border: #8a809e;
     --tb-input-border-hover: var(--tb-muted);
     --tb-input-border-error: #e11d48;

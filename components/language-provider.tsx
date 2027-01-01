@@ -2,7 +2,10 @@
 import { persistLanguagePreference, readLanguagePreference } from "@/brand/language-preference.mjs";
 import { normalizeCatalogLocale, type CatalogLocale } from "@/lib/directory-view.mjs";
 import { createContext, useContext, useEffect, useState } from "react";
-import { PERMISSION_TITLES } from "../lib/permissions/titles.mjs";
+import {
+  PERMISSION_NAMESPACE_SHORT_LABELS,
+  PERMISSION_TITLES,
+} from "../lib/permissions/titles.mjs";
 
 export type Language = "en" | "zh" | "ja" | "ko";
 
@@ -231,6 +234,9 @@ export type Copy = {
   likedSyncLoading: string;
   likedSyncErrorTitle: string;
   likedSyncErrorGuidance: string;
+  directoryPageLoading: string;
+  directoryPageErrorTitle: string;
+  directoryPageErrorGuidance: string;
   noLikedPluginsTitle: string;
   noLikedPluginsGuidance: string;
   noLikedMatchTitle: string;
@@ -399,12 +405,7 @@ const copy: Record<Language, Copy> = {
     permissionAccessEditorOnly: "에디터 전용",
     permissionAccessSystem: "시스템 권한",
     permissionNamespaceFilterLabel: "시스템 권한 유형",
-    permissionNamespaceShortLabels: {
-      file: "로컬 파일",
-      network: "네트워크",
-      process: "외부 프로세스",
-      host: "호스트 API",
-    },
+    permissionNamespaceShortLabels: PERMISSION_NAMESPACE_SHORT_LABELS.ko,
     permissionCardLinkAria: "{name}의 선언된 권한 보기: {summary}",
     permissionAuthorNoteLabel: "작성자 설명",
     permissionJumpToSection: "선언된 권한 확인하기",
@@ -484,6 +485,10 @@ const copy: Record<Language, Copy> = {
     likedSyncErrorTitle: "좋아요한 플러그인을 불러오지 못했습니다.",
     likedSyncErrorGuidance:
       "지금은 좋아요 목록을 동기화할 수 없습니다. 다시 시도하거나 필터를 초기화해 전체 디렉터리를 둘러보세요.",
+    directoryPageLoading: "플러그인 목록을 불러오는 중...",
+    directoryPageErrorTitle: "플러그인 목록을 불러오지 못했습니다.",
+    directoryPageErrorGuidance:
+      "지금은 디렉터리 결과를 가져올 수 없습니다. 다시 시도하거나 필터를 초기화해 주세요.",
     noLikedPluginsTitle: "아직 좋아요한 플러그인이 없습니다.",
     noLikedPluginsGuidance: "플러그인 카드나 상세 페이지에서 하트를 눌러 즐겨찾기를 모아보세요.",
     noLikedMatchTitle: "현재 필터와 일치하는 좋아요한 플러그인이 없습니다.",
@@ -697,12 +702,7 @@ const copy: Record<Language, Copy> = {
     permissionAccessEditorOnly: "Editor only",
     permissionAccessSystem: "System access",
     permissionNamespaceFilterLabel: "System capabilities",
-    permissionNamespaceShortLabels: {
-      file: "Local files",
-      network: "Network",
-      process: "External process",
-      host: "Host API",
-    },
+    permissionNamespaceShortLabels: PERMISSION_NAMESPACE_SHORT_LABELS.en,
     permissionCardLinkAria: "View declared permissions for {name}: {summary}",
     permissionAuthorNoteLabel: "Author note",
     permissionJumpToSection: "Review declared permissions",
@@ -782,6 +782,10 @@ const copy: Record<Language, Copy> = {
     likedSyncErrorTitle: "Couldn't load your liked plugins.",
     likedSyncErrorGuidance:
       "We couldn't sync your liked plugins right now. Try again, or clear filters to browse the full directory.",
+    directoryPageLoading: "Loading plugins...",
+    directoryPageErrorTitle: "Couldn't load plugins.",
+    directoryPageErrorGuidance:
+      "We couldn't load directory results right now. Try again, or clear filters to return to the default list.",
     noLikedPluginsTitle: "No liked plugins yet.",
     noLikedPluginsGuidance:
       "Click the heart on any plugin card or detail page to save it here for quick access.",
@@ -992,12 +996,7 @@ const copy: Record<Language, Copy> = {
     permissionAccessEditorOnly: "仅编辑器内运行",
     permissionAccessSystem: "包含系统权限",
     permissionNamespaceFilterLabel: "系统权限类别",
-    permissionNamespaceShortLabels: {
-      file: "本地文件",
-      network: "网络访问",
-      process: "外部进程",
-      host: "宿主能力",
-    },
+    permissionNamespaceShortLabels: PERMISSION_NAMESPACE_SHORT_LABELS.zh,
     permissionCardLinkAria: "查看 {name} 的声明权限：{summary}",
     permissionAuthorNoteLabel: "作者说明",
     permissionJumpToSection: "查看声明权限",
@@ -1074,6 +1073,9 @@ const copy: Record<Language, Copy> = {
     likedSyncLoading: "正在同步已点赞插件...",
     likedSyncErrorTitle: "无法加载已点赞插件",
     likedSyncErrorGuidance: "当前无法同步你的已点赞插件，请重试或清除筛选以浏览全部目录。",
+    directoryPageLoading: "正在加载插件列表...",
+    directoryPageErrorTitle: "无法加载插件列表",
+    directoryPageErrorGuidance: "当前无法获取目录筛选结果，请重试或清除筛选返回默认列表。",
     noLikedPluginsTitle: "暂无已点赞插件",
     noLikedPluginsGuidance: "在插件卡片或详情页点击点赞按钮后，即可在此快速回看收藏的插件",
     noLikedMatchTitle: "当前筛选条件下没有已点赞插件",
@@ -1280,12 +1282,7 @@ const copy: Record<Language, Copy> = {
     permissionAccessEditorOnly: "エディタ内のみ",
     permissionAccessSystem: "システム権限あり",
     permissionNamespaceFilterLabel: "システム権限カテゴリ",
-    permissionNamespaceShortLabels: {
-      file: "ローカルファイル",
-      network: "ネットワーク",
-      process: "外部プロセス",
-      host: "ホストAPI",
-    },
+    permissionNamespaceShortLabels: PERMISSION_NAMESPACE_SHORT_LABELS.ja,
     permissionCardLinkAria: "{name} の宣言された権限を見る: {summary}",
     permissionAuthorNoteLabel: "作者による説明",
     permissionJumpToSection: "宣言された権限を確認",
@@ -1366,6 +1363,10 @@ const copy: Record<Language, Copy> = {
     likedSyncErrorTitle: "いいね済みプラグインを読み込めませんでした。",
     likedSyncErrorGuidance:
       "現在、いいね済みプラグインを同期できませんでした。再試行するか、フィルターを解除してディレクトリ全体をご覧ください。",
+    directoryPageLoading: "プラグイン一覧を読み込み中...",
+    directoryPageErrorTitle: "プラグイン一覧を読み込めませんでした。",
+    directoryPageErrorGuidance:
+      "現在、ディレクトリ結果を取得できませんでした。再試行するか、フィルターを解除してください。",
     noLikedPluginsTitle: "いいね済みのプラグインはまだありません。",
     noLikedPluginsGuidance:
       "プラグインカードや詳細ページでハートを押すと、ここにまとめて表示されます。",

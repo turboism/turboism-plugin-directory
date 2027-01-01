@@ -241,3 +241,50 @@ test("4-locale permission filter translations are complete and language-provider
     `Expected components/language-provider.tsx < 70 KiB, got ${Buffer.byteLength(source, "utf8")} bytes`,
   );
 });
+
+test("server-paginated /api/directory payload and client query string support access and perm filters with live facet counts", async () => {
+  const { buildDirectoryPagePayload, handleGetDirectoryPage } = await import("../lib/directory.ts");
+  const queryClientSource = readFileSync(
+    path.join(REPO_ROOT, "lib/directory-query-client.ts"),
+    "utf8",
+  );
+  assert.match(queryClientSource, /params\.set\("access", query\.access\)/);
+  assert.match(queryClientSource, /params\.append\("perm", trimmed\)/);
+
+  const listings = await getLiveDirectoryListingPlugins({ env: {} });
+
+  const defaultPayload = buildDirectoryPagePayload(listings, {}, {});
+  assert.equal(defaultPayload.facets.permissionAccessCounts.all, listings.length);
+  assert.equal(
+    defaultPayload.facets.permissionAccessCounts.editorOnly +
+      defaultPayload.facets.permissionAccessCounts.system,
+    listings.length,
+  );
+  assert.deepEqual(
+    defaultPayload.facets.permissionNamespaceCounts.map((entry) => entry.namespace),
+    [...SYSTEM_PERMISSION_NAMESPACES],
+  );
+
+  const editorOnlyPayload = buildDirectoryPagePayload(listings, {}, { access: "editor-only" });
+  assert.equal(
+    editorOnlyPayload.pagination.totalItems,
+    defaultPayload.facets.permissionAccessCounts.editorOnly,
+  );
+  assert.ok(editorOnlyPayload.items.every((item) => !item.permissionSummary?.hasSystemAccess));
+  assert.ok(editorOnlyPayload.facets.permissionNamespaceCounts.every((entry) => entry.count === 0));
+
+  const response = await handleGetDirectoryPage(
+    new Request("https://example.test/api/directory?access=system&perm=file"),
+    { env: {} },
+  );
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.ok(body.pagination.totalItems > 0);
+  assert.ok(
+    body.items.every(
+      (item) =>
+        item.permissionSummary?.hasSystemAccess === true &&
+        item.permissionSummary?.systemNamespaces?.includes("file"),
+    ),
+  );
+});

@@ -34,10 +34,12 @@ import {
 } from "react";
 import type {
   DirectoryListingEntry,
+  DirectoryPagePayload,
   DirectorySortOption,
   PluginRuntime,
   PluginTrust,
 } from "@/lib/directory";
+import { buildDirectoryApiQueryString, fetchDirectoryPage } from "@/lib/directory-query-client";
 import {
   type PluginMetricCounts,
   fetchPluginMetrics,
@@ -210,6 +212,7 @@ function normalizeTagParams(rawTags: readonly string[]): string[] {
 
 export function DirectoryBrowser({
   plugins = [],
+  initialPage,
   frameworkChannels = {},
   initialMetrics = {},
   header,
@@ -219,6 +222,7 @@ export function DirectoryBrowser({
   onMetricsChange,
 }: {
   plugins?: DirectoryListingEntry[];
+  initialPage?: DirectoryPagePayload;
   frameworkChannels?: FrameworkChannelHeads;
   initialMetrics?: Record<string, PluginMetricCounts>;
   header?: ReactNode;
@@ -227,6 +231,11 @@ export function DirectoryBrowser({
   currentPublisherSlug?: string | null;
   onMetricsChange?: (metrics: Record<string, PluginMetricCounts>) => void;
 }) {
+  const isServerPaginated = initialPage !== undefined;
+  const seedMetrics = useMemo(
+    () => (initialPage ? initialPage.metrics : initialMetrics),
+    [initialPage, initialMetrics],
+  );
   const { copy, catalogLocale, language } = useLanguage();
   const normalizedCurrentPublisherSlug =
     typeof currentPublisherSlug === "string" && currentPublisherSlug.trim()
@@ -236,15 +245,25 @@ export function DirectoryBrowser({
     ? buildPublisherProfilePath(normalizedCurrentPublisherSlug)
     : null;
   const searchParams = useSearchParams();
-  const [metricsById, setMetricsById] =
-    useState<Record<string, PluginMetricCounts>>(initialMetrics);
+  const [metricsById, setMetricsById] = useState<Record<string, PluginMetricCounts>>(seedMetrics);
   const [sortMetricsSnapshot, setSortMetricsSnapshot] =
-    useState<Record<string, PluginMetricCounts>>(initialMetrics);
+    useState<Record<string, PluginMetricCounts>>(seedMetrics);
   const metricsByIdRef = useRef<Record<string, PluginMetricCounts>>(metricsById);
   const [likedIds, setLikedIds] = useState<Set<string>>(() => new Set());
   const [likedSyncStatus, setLikedSyncStatus] = useState<LikedSyncStatus>("idle");
   const likedSyncStatusRef = useRef<LikedSyncStatus>("idle");
   const activeMetricsControllerRef = useRef<AbortController | null>(null);
+  const activeDirectoryControllerRef = useRef<AbortController | null>(null);
+  const [serverPageState, setServerPageState] = useState<{
+    status: "idle" | "loading" | "ready" | "error";
+    queryKey: string;
+    data: DirectoryPagePayload | null;
+  }>({
+    status: "idle",
+    queryKey: "",
+    data: null,
+  });
+  const [serverRefreshNonce, setServerRefreshNonce] = useState(0);
   const wasAuthenticatedRef = useRef<boolean>(getLastKnownAuthenticated());
   const [togglingLikeId, setTogglingLikeId] = useState<string | null>(null);
   const [likeErrorById, setLikeErrorById] = useState<Record<string, boolean>>({});
@@ -258,7 +277,7 @@ export function DirectoryBrowser({
     onMetricsChange?.(metricsById);
   }, [metricsById, onMetricsChange]);
 
-  const hasInitialMetrics = Object.keys(initialMetrics).length > 0;
+  const hasInitialMetrics = Object.keys(seedMetrics).length > 0;
 
   const applyLikedSyncEvent = useCallback((event: LikedSyncEvent, aborted = false) => {
     const nextStatus = transitionLikedSyncStatus(likedSyncStatusRef.current, event, { aborted });
@@ -317,11 +336,17 @@ export function DirectoryBrowser({
       wasAuthenticatedRef.current = authenticated;
       if (authenticated || hasClientLikeIdentity()) {
         syncMetrics();
+        if (isServerPaginated && likedOnly) {
+          setServerRefreshNonce((prev) => prev + 1);
+        }
       } else if (wasAuthenticated) {
         activeMetricsControllerRef.current?.abort();
         activeMetricsControllerRef.current = null;
         setLikedIds((prev) => (prev.size === 0 ? prev : new Set()));
         applyLikedSyncEvent("signed-out");
+        if (isServerPaginated && likedOnly) {
+          setServerRefreshNonce((prev) => prev + 1);
+        }
       }
     };
 
@@ -329,12 +354,14 @@ export function DirectoryBrowser({
     return () => {
       window.removeEventListener(AUTH_SESSION_SYNCED_EVENT, handleAuthSessionSync);
     };
-  }, [applyLikedSyncEvent, syncMetrics]);
+  }, [applyLikedSyncEvent, isServerPaginated, likedOnly, syncMetrics]);
 
   useEffect(() => {
     return () => {
       activeMetricsControllerRef.current?.abort();
       activeMetricsControllerRef.current = null;
+      activeDirectoryControllerRef.current?.abort();
+      activeDirectoryControllerRef.current = null;
       if (likedSyncStatusRef.current === "loading") {
         likedSyncStatusRef.current = "idle";
       }
@@ -584,9 +611,200 @@ export function DirectoryBrowser({
   const isTurboismApiInvalid =
     trimmedTurboismApiInput.length > 0 && normalizedTurboismApiInput === null;
 
+  const committedQuery = qParam.trim();
+  const isPendingSearchReset =
+    pendingSearchResetFromQ !== null &&
+    pendingSearchResetFromQ === committedQuery &&
+    trimmedQuery !== committedQuery;
+  const requestedPage = isPendingSearchReset ? FIRST_PAGE : pageParam;
+
+  const isDefaultServerView =
+    isServerPaginated &&
+    !committedQuery &&
+    !likedOnly &&
+    !selectedCategory &&
+    selectedTags.length === 0 &&
+    !selectedAuthor &&
+    !selectedLicense &&
+    !selectedTrust &&
+    !selectedRuntime &&
+    !selectedAccess &&
+    selectedPermNamespaces.length === 0 &&
+    !selectedCubism &&
+    !selectedCubismVersion &&
+    !selectedTurboismApi &&
+    selectedSort === "published-desc" &&
+    requestedPage === FIRST_PAGE;
+
+  const serverQueryKey = useMemo(
+    () =>
+      isServerPaginated && !isDefaultServerView
+        ? buildDirectoryApiQueryString({
+            q: committedQuery,
+            category: selectedCategory,
+            tags: selectedTags,
+            author: selectedAuthor,
+            license: selectedLicense,
+            trust: selectedTrust,
+            runtime: selectedRuntime,
+            access: selectedAccess,
+            perms: selectedPermNamespaces,
+            cubism: selectedCubism,
+            cubismVersion: selectedCubismVersion,
+            turboismApi: selectedTurboismApi,
+            sort: selectedSort,
+            page: requestedPage,
+            locale: catalogLocale,
+            liked: likedOnly,
+          })
+        : "",
+    [
+      isServerPaginated,
+      isDefaultServerView,
+      committedQuery,
+      selectedCategory,
+      selectedTags,
+      selectedAuthor,
+      selectedLicense,
+      selectedTrust,
+      selectedRuntime,
+      selectedAccess,
+      selectedPermNamespaces,
+      selectedCubism,
+      selectedCubismVersion,
+      selectedTurboismApi,
+      selectedSort,
+      requestedPage,
+      catalogLocale,
+      likedOnly,
+    ],
+  );
+
+  const serverRequestKey = serverQueryKey ? `${serverQueryKey}#${serverRefreshNonce}` : "";
+
+  useEffect(() => {
+    if (!isServerPaginated) return;
+    if (isDefaultServerView) {
+      activeDirectoryControllerRef.current?.abort();
+      activeDirectoryControllerRef.current = null;
+      return;
+    }
+    if (isPendingSearchReset) return;
+
+    activeDirectoryControllerRef.current?.abort();
+    const controller = new AbortController();
+    activeDirectoryControllerRef.current = controller;
+
+    void fetchDirectoryPage(
+      {
+        q: committedQuery,
+        category: selectedCategory,
+        tags: selectedTags,
+        author: selectedAuthor,
+        license: selectedLicense,
+        trust: selectedTrust,
+        runtime: selectedRuntime,
+        access: selectedAccess,
+        perms: selectedPermNamespaces,
+        cubism: selectedCubism,
+        cubismVersion: selectedCubismVersion,
+        turboismApi: selectedTurboismApi,
+        sort: selectedSort,
+        page: requestedPage,
+        locale: catalogLocale,
+        liked: likedOnly,
+      },
+      controller.signal,
+    )
+      .then((payload) => {
+        if (controller.signal.aborted) return;
+        if (activeDirectoryControllerRef.current === controller) {
+          activeDirectoryControllerRef.current = null;
+        }
+        setServerPageState({
+          status: "ready",
+          queryKey: serverRequestKey,
+          data: payload,
+        });
+        setMetricsById((prev) => ({ ...prev, ...payload.metrics }));
+      })
+      .catch(() => {
+        if (controller.signal.aborted) return;
+        if (activeDirectoryControllerRef.current === controller) {
+          activeDirectoryControllerRef.current = null;
+        }
+        setServerPageState((prev) => ({
+          status: "error",
+          queryKey: serverRequestKey,
+          data: prev.data,
+        }));
+      });
+
+    return () => {
+      controller.abort();
+      if (activeDirectoryControllerRef.current === controller) {
+        activeDirectoryControllerRef.current = null;
+      }
+    };
+  }, [
+    isServerPaginated,
+    isDefaultServerView,
+    isPendingSearchReset,
+    serverRequestKey,
+    committedQuery,
+    selectedCategory,
+    selectedTags,
+    selectedAuthor,
+    selectedLicense,
+    selectedTrust,
+    selectedRuntime,
+    selectedAccess,
+    selectedPermNamespaces,
+    selectedCubism,
+    selectedCubismVersion,
+    selectedTurboismApi,
+    selectedSort,
+    requestedPage,
+    catalogLocale,
+    likedOnly,
+  ]);
+
+  const retryServerPage = useCallback(() => {
+    setServerRefreshNonce((prev) => prev + 1);
+  }, []);
+
+  const activeServerPage = isServerPaginated
+    ? isDefaultServerView
+      ? initialPage
+      : (serverPageState.data ?? initialPage)
+    : null;
+  const serverHasFreshData =
+    !isServerPaginated ||
+    isDefaultServerView ||
+    (serverPageState.status === "ready" && serverPageState.queryKey === serverRequestKey);
+  const serverPageError =
+    isServerPaginated &&
+    !isDefaultServerView &&
+    serverPageState.status === "error" &&
+    serverPageState.queryKey === serverRequestKey;
+  const serverPageLoading =
+    isServerPaginated && !isDefaultServerView && !serverPageError && !serverHasFreshData;
+
   const stableFrameworkApi = normalizeTurboismApiParam(frameworkChannels.stable ?? null);
-  const cubismMinorCounts = useMemo(() => collectCubismMinorCounts(plugins), [plugins]);
-  const availableCubismVersions = useMemo(() => collectAvailableCubismVersions(plugins), [plugins]);
+  const localCubismMinorCounts = useMemo(
+    () => (isServerPaginated ? [] : collectCubismMinorCounts(plugins)),
+    [isServerPaginated, plugins],
+  );
+  const cubismMinorCounts = activeServerPage
+    ? activeServerPage.facets.cubismMinorCounts
+    : localCubismMinorCounts;
+  const localAvailableCubismVersions = useMemo(
+    () => (isServerPaginated ? [] : collectAvailableCubismVersions(plugins)),
+    [isServerPaginated, plugins],
+  );
+  const availableCubismVersions = activeServerPage
+    ? activeServerPage.facets.availableCubismVersions
+    : localAvailableCubismVersions;
   const cubismVersionOptions = useMemo(() => {
     if (!selectedCubismVersion || availableCubismVersions.includes(selectedCubismVersion)) {
       return availableCubismVersions;
@@ -594,34 +812,41 @@ export function DirectoryBrowser({
     return [selectedCubismVersion, ...availableCubismVersions];
   }, [availableCubismVersions, selectedCubismVersion]);
 
-  const likedPluginCount = useMemo(
-    () => plugins.reduce((count, plugin) => count + (likedIds.has(plugin.id) ? 1 : 0), 0),
-    [plugins, likedIds],
+  const localLikedPluginCount = useMemo(
+    () =>
+      isServerPaginated
+        ? 0
+        : plugins.reduce((count, plugin) => count + (likedIds.has(plugin.id) ? 1 : 0), 0),
+    [isServerPaginated, plugins, likedIds],
   );
+  const likedPluginCount = isServerPaginated ? likedIds.size : localLikedPluginCount;
 
   const categoryBasePlugins = useMemo(
     () =>
-      filterPlugins(
-        plugins,
-        deferredQuery,
-        selectedTags,
-        null,
-        catalogLocale,
-        selectedAuthor,
-        selectedLicense,
-        selectedTrust,
-        selectedRuntime,
-        {
-          cubismVersion: selectedCubismVersion,
-          selectedCubism,
-          turboismApi: selectedTurboismApi,
-          likedOnly,
-          likedIds,
-          permissionAccess: selectedAccess,
-          permissionNamespaces: selectedPermNamespaces,
-        },
-      ),
+      isServerPaginated
+        ? []
+        : filterPlugins(
+            plugins,
+            deferredQuery,
+            selectedTags,
+            null,
+            catalogLocale,
+            selectedAuthor,
+            selectedLicense,
+            selectedTrust,
+            selectedRuntime,
+            {
+              cubismVersion: selectedCubismVersion,
+              selectedCubism,
+              turboismApi: selectedTurboismApi,
+              likedOnly,
+              likedIds,
+              permissionAccess: selectedAccess,
+              permissionNamespaces: selectedPermNamespaces,
+            },
+          ),
     [
+      isServerPaginated,
       plugins,
       deferredQuery,
       selectedTags,
@@ -642,33 +867,38 @@ export function DirectoryBrowser({
 
   const filteredPlugins = useMemo(
     () =>
-      selectedCategory
-        ? categoryBasePlugins.filter((plugin) => plugin.category === selectedCategory)
-        : categoryBasePlugins,
-    [categoryBasePlugins, selectedCategory],
+      isServerPaginated
+        ? []
+        : selectedCategory
+          ? categoryBasePlugins.filter((plugin) => plugin.category === selectedCategory)
+          : categoryBasePlugins,
+    [isServerPaginated, categoryBasePlugins, selectedCategory],
   );
 
   const permissionAccessBasePlugins = useMemo(
     () =>
-      filterPlugins(
-        plugins,
-        deferredQuery,
-        selectedTags,
-        selectedCategory,
-        catalogLocale,
-        selectedAuthor,
-        selectedLicense,
-        selectedTrust,
-        selectedRuntime,
-        {
-          cubismVersion: selectedCubismVersion,
-          selectedCubism,
-          turboismApi: selectedTurboismApi,
-          likedOnly,
-          likedIds,
-        },
-      ),
+      isServerPaginated
+        ? []
+        : filterPlugins(
+            plugins,
+            deferredQuery,
+            selectedTags,
+            selectedCategory,
+            catalogLocale,
+            selectedAuthor,
+            selectedLicense,
+            selectedTrust,
+            selectedRuntime,
+            {
+              cubismVersion: selectedCubismVersion,
+              selectedCubism,
+              turboismApi: selectedTurboismApi,
+              likedOnly,
+              likedIds,
+            },
+          ),
     [
+      isServerPaginated,
       plugins,
       deferredQuery,
       selectedTags,
@@ -686,7 +916,10 @@ export function DirectoryBrowser({
     ],
   );
 
-  const permissionAccessCounts = useMemo(() => {
+  const localPermissionAccessCounts = useMemo(() => {
+    if (isServerPaginated) {
+      return { all: 0, editorOnly: 0, system: 0 };
+    }
     let editorOnly = 0;
     let system = 0;
     for (const plugin of permissionAccessBasePlugins) {
@@ -701,9 +934,16 @@ export function DirectoryBrowser({
       editorOnly,
       system,
     };
-  }, [permissionAccessBasePlugins]);
+  }, [isServerPaginated, permissionAccessBasePlugins]);
 
-  const permissionNamespaceCounts = useMemo(() => {
+  const permissionAccessCounts = activeServerPage
+    ? activeServerPage.facets.permissionAccessCounts
+    : localPermissionAccessCounts;
+
+  const localPermissionNamespaceCounts = useMemo(() => {
+    if (isServerPaginated) {
+      return SYSTEM_PERMISSION_NAMESPACES.map((namespace) => ({ namespace, count: 0 }));
+    }
     const basePool =
       selectedPermNamespaces.length > 0
         ? filteredPlugins
@@ -718,12 +958,28 @@ export function DirectoryBrowser({
       );
       return { namespace, count };
     });
-  }, [filteredPlugins, permissionAccessBasePlugins, selectedAccess, selectedPermNamespaces.length]);
+  }, [
+    isServerPaginated,
+    filteredPlugins,
+    permissionAccessBasePlugins,
+    selectedAccess,
+    selectedPermNamespaces.length,
+  ]);
 
-  const categoryCounts = useMemo(
-    () => collectCategoryCounts(categoryBasePlugins),
-    [categoryBasePlugins],
+  const permissionNamespaceCounts = activeServerPage
+    ? activeServerPage.facets.permissionNamespaceCounts
+    : localPermissionNamespaceCounts;
+
+  const localCategoryCounts = useMemo(
+    () => (isServerPaginated ? [] : collectCategoryCounts(categoryBasePlugins)),
+    [isServerPaginated, categoryBasePlugins],
   );
+  const categoryCounts = activeServerPage
+    ? activeServerPage.facets.categoryCounts
+    : localCategoryCounts;
+  const allCategoriesCount = activeServerPage
+    ? activeServerPage.facets.allCategoriesCount
+    : categoryBasePlugins.length;
   const categoryBarItems = useMemo(() => {
     const countByCategory = new Map(categoryCounts.map(({ category, count }) => [category, count]));
     const items: Array<{ category: string; count: number }> = OFFICIAL_CATEGORIES.map(
@@ -745,10 +1001,11 @@ export function DirectoryBrowser({
     return items;
   }, [categoryCounts, selectedCategory]);
 
-  const tagCounts = useMemo(
-    () => collectFacetTagCounts(plugins, filteredPlugins, selectedTags),
-    [plugins, filteredPlugins, selectedTags],
+  const localTagCounts = useMemo(
+    () => (isServerPaginated ? [] : collectFacetTagCounts(plugins, filteredPlugins, selectedTags)),
+    [isServerPaginated, plugins, filteredPlugins, selectedTags],
   );
+  const tagCounts = activeServerPage ? activeServerPage.facets.tagCounts : localTagCounts;
   const availableTagCount = useMemo(
     () => tagCounts.reduce((acc, item) => acc + (item.count > 0 ? 1 : 0), 0),
     [tagCounts],
@@ -862,28 +1119,41 @@ export function DirectoryBrowser({
 
   const sortedPlugins = useMemo(
     () =>
-      sortPlugins(filteredPlugins, selectedSort, {
-        metricsById: sortMetricsSnapshot,
-        locale: catalogLocale,
-      }),
-    [filteredPlugins, selectedSort, sortMetricsSnapshot, catalogLocale],
+      isServerPaginated
+        ? []
+        : sortPlugins(filteredPlugins, selectedSort, {
+            metricsById: sortMetricsSnapshot,
+            locale: catalogLocale,
+          }),
+    [isServerPaginated, filteredPlugins, selectedSort, sortMetricsSnapshot, catalogLocale],
   );
 
-  const committedQuery = qParam.trim();
-  const isPendingSearchReset =
-    pendingSearchResetFromQ !== null &&
-    pendingSearchResetFromQ === committedQuery &&
-    trimmedQuery !== committedQuery;
-  const requestedPage = isPendingSearchReset ? FIRST_PAGE : pageParam;
-
-  const paginated = useMemo(
-    () => paginateDirectoryItems(sortedPlugins, requestedPage, DIRECTORY_PAGE_SIZE),
-    [sortedPlugins, requestedPage],
+  const localPaginated = useMemo(
+    () =>
+      isServerPaginated
+        ? null
+        : paginateDirectoryItems(sortedPlugins, requestedPage, DIRECTORY_PAGE_SIZE),
+    [isServerPaginated, sortedPlugins, requestedPage],
   );
+
+  const paginated = useMemo(() => {
+    if (activeServerPage) {
+      const items =
+        likedOnly && likedSyncStatus === "synced"
+          ? activeServerPage.items.filter((plugin) => likedIds.has(plugin.id))
+          : activeServerPage.items;
+      return {
+        ...activeServerPage.pagination,
+        items,
+      };
+    }
+    return localPaginated!;
+  }, [activeServerPage, likedIds, likedOnly, likedSyncStatus, localPaginated]);
 
   // Normalizes invalid or out-of-range page query params in place without adding history entries.
   useEffect(() => {
     if (isPendingSearchReset || rawPageParam === null) return;
+    if (isServerPaginated && !serverHasFreshData) return;
     const canonicalPageParam = paginated.page > FIRST_PAGE ? String(paginated.page) : null;
     if (rawPageParam === canonicalPageParam) return;
     const params = new URLSearchParams(window.location.search);
@@ -895,7 +1165,7 @@ export function DirectoryBrowser({
     const qs = params.toString();
     const pathname = window.location.pathname;
     window.history.replaceState(null, "", qs ? `${pathname}?${qs}` : pathname);
-  }, [isPendingSearchReset, paginated.page, rawPageParam]);
+  }, [isPendingSearchReset, isServerPaginated, paginated.page, rawPageParam, serverHasFreshData]);
 
   const handlePageChange = useCallback(
     (nextPage: number) => {
@@ -985,8 +1255,8 @@ export function DirectoryBrowser({
     return params.toString();
   }, [searchParams, trimmedQuery, paginated.page]);
 
-  const resolvedAuthorPublisherSlug = useMemo(() => {
-    if (!selectedAuthor) return null;
+  const localResolvedAuthorPublisherSlug = useMemo(() => {
+    if (isServerPaginated || !selectedAuthor) return null;
     const authorMatches = filterPlugins(plugins, "", null, null, catalogLocale, selectedAuthor);
     const slugs = new Set<string>();
     for (const plugin of authorMatches) {
@@ -996,7 +1266,10 @@ export function DirectoryBrowser({
       if (slug) slugs.add(slug);
     }
     return slugs.size === 1 ? ([...slugs][0] ?? null) : null;
-  }, [plugins, selectedAuthor, catalogLocale]);
+  }, [isServerPaginated, plugins, selectedAuthor, catalogLocale]);
+  const resolvedAuthorPublisherSlug = activeServerPage
+    ? activeServerPage.facets.resolvedAuthorPublisherSlug
+    : localResolvedAuthorPublisherSlug;
 
   const activeFacetCount =
     [
@@ -1218,6 +1491,9 @@ export function DirectoryBrowser({
               likes: updated.likes,
             },
           }));
+          if (isServerPaginated && likedOnly && !updated.liked) {
+            setServerRefreshNonce((prev) => prev + 1);
+          }
         } else {
           setLikedIds((prev) => {
             const next = new Set(prev);
@@ -1241,7 +1517,7 @@ export function DirectoryBrowser({
         setTogglingLikeId(null);
       }
     },
-    [likedIds, likedOnly, metricsById, paginated.items, togglingLikeId],
+    [isServerPaginated, likedIds, likedOnly, metricsById, paginated.items, togglingLikeId],
   );
 
   const handleRemoveActiveFilter = (item: ActiveFilterChipItem, scope: "bar" | "empty" = "bar") => {
@@ -1384,25 +1660,29 @@ export function DirectoryBrowser({
     pendingFocusTargetRef.current = null;
   }, [activeFilterKeys, currentPagePluginIdsKey, filterOpen, hasActiveFilters]);
   const hasAnyFilter = Boolean(query || hasActiveFilters);
-  const liveStatusMessage =
-    likedSyncPending && filteredPlugins.length === 0
-      ? copy.likedSyncLoading
-      : likedSyncError && filteredPlugins.length === 0
-        ? copy.likedSyncErrorTitle
-        : filteredPlugins.length === 0
-          ? likedOnly && likedPluginCount === 0
-            ? copy.noLikedPluginsTitle
-            : hasAnyFilter
-              ? copy.noMatchTitle
-              : copy.emptyTitle
-          : paginated.totalPages > FIRST_PAGE
-            ? `${copy.paginationRangeSummary
-                .replace("{start}", String(paginated.startItem))
-                .replace("{end}", String(paginated.endItem))
-                .replace("{total}", String(paginated.totalItems))} · ${copy.paginationPageStatus
-                .replace("{page}", String(paginated.page))
-                .replace("{total}", String(paginated.totalPages))}`
-            : copy.filteredResultsCount.replace("{count}", String(filteredPlugins.length));
+  const totalMatchingCount = paginated.totalItems;
+  const liveStatusMessage = serverPageError
+    ? copy.directoryPageErrorTitle
+    : serverPageLoading
+      ? copy.directoryPageLoading
+      : likedSyncPending && totalMatchingCount === 0
+        ? copy.likedSyncLoading
+        : likedSyncError && totalMatchingCount === 0
+          ? copy.likedSyncErrorTitle
+          : totalMatchingCount === 0
+            ? likedOnly && likedPluginCount === 0
+              ? copy.noLikedPluginsTitle
+              : hasAnyFilter
+                ? copy.noMatchTitle
+                : copy.emptyTitle
+            : paginated.totalPages > FIRST_PAGE
+              ? `${copy.paginationRangeSummary
+                  .replace("{start}", String(paginated.startItem))
+                  .replace("{end}", String(paginated.endItem))
+                  .replace("{total}", String(paginated.totalItems))} · ${copy.paginationPageStatus
+                  .replace("{page}", String(paginated.page))
+                  .replace("{total}", String(paginated.totalPages))}`
+              : copy.filteredResultsCount.replace("{count}", String(totalMatchingCount));
 
   return (
     <section
@@ -2121,7 +2401,7 @@ export function DirectoryBrowser({
                     : "text-[var(--tb-muted)]"
                 }`}
               >
-                {categoryBasePlugins.length}
+                {allCategoriesCount}
               </span>
             </button>
             {categoryBarItems.map(({ category, count }) => {
@@ -2215,14 +2495,61 @@ export function DirectoryBrowser({
       <div
         ref={resultsTopRef}
         tabIndex={-1}
+        aria-busy={serverPageLoading ? "true" : undefined}
         className="tb-focus-ring scroll-mt-24 rounded-2xl min-h-[calc(100vh-20rem)]"
       >
-        {sortedPlugins.length === 0 ? (
+        {serverPageError ? (
+          <StatusBanner
+            tone="error"
+            layout="custom"
+            className="flex flex-col items-center justify-center p-12 text-center rounded-3xl border border-dashed border-rose-300 bg-white max-w-xl mx-auto my-12"
+          >
+            <div className="w-12 h-12 rounded-full bg-rose-50 flex items-center justify-center text-rose-600 mb-4">
+              <AlertCircle size={20} aria-hidden="true" />
+            </div>
+            <h2 className="text-xl font-bold text-[var(--tb-ink)] mb-2">
+              {copy.directoryPageErrorTitle}
+            </h2>
+            <p className="text-[var(--tb-muted)] text-sm max-w-md mb-6 leading-relaxed">
+              {copy.directoryPageErrorGuidance}
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-3">
+              <button
+                type="button"
+                onClick={retryServerPage}
+                className="tb-focus-ring inline-flex items-center gap-2 rounded-full bg-[var(--tb-violet)] text-white px-5 py-2.5 text-sm font-medium hover:bg-[var(--tb-deep)] transition-colors shadow-sm cursor-pointer"
+              >
+                <RotateCw size={15} aria-hidden="true" />
+                {copy.retryAction}
+              </button>
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  onClick={clearAllFilters}
+                  className="tb-focus-ring inline-flex items-center gap-2 rounded-full border border-[var(--tb-border)] bg-white text-[var(--tb-ink)] px-5 py-2.5 text-sm font-medium hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)] transition-colors cursor-pointer"
+                >
+                  {copy.clearAllFilters}
+                </button>
+              )}
+            </div>
+          </StatusBanner>
+        ) : serverPageLoading && serverPageState.data === null && likedOnly ? (
+          <StatusBanner
+            tone="loading"
+            layout="custom"
+            className="flex flex-col items-center justify-center p-12 text-center rounded-3xl border border-dashed border-[var(--tb-border)] bg-white max-w-xl mx-auto my-12"
+          >
+            <div className="w-12 h-12 rounded-full bg-[var(--tb-soft)] flex items-center justify-center text-[var(--tb-violet)] mb-4">
+              <Loader2 size={20} className="animate-spin" aria-hidden="true" />
+            </div>
+            <p className="text-sm font-medium text-[var(--tb-ink)]">{copy.directoryPageLoading}</p>
+          </StatusBanner>
+        ) : paginated.items.length === 0 ? (
           <EmptyDirectory
             query={query}
             activeFilters={activeFilterChips}
             likedOnly={likedOnly}
-            likedSyncPending={likedSyncPending}
+            likedSyncPending={likedSyncPending || serverPageLoading}
             likedSyncError={likedSyncError}
             hasAnyLikes={likedPluginCount > 0}
             onRetryLikedSync={syncMetrics}
@@ -2234,33 +2561,37 @@ export function DirectoryBrowser({
           />
         ) : (
           <>
-            <div className="tb-plugin-grid-3d grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {paginated.items.map((plugin, index) => (
-                <PluginCard
-                  key={plugin.id}
-                  plugin={plugin}
-                  cardIndex={index}
-                  detailHref={buildPluginDetailHref(
-                    plugin.routePath ?? `/${plugin.slug}`,
-                    currentDirectoryQuery,
-                    returnBasePath,
-                  )}
-                  currentPublisherSlug={normalizedCurrentPublisherSlug}
-                  frameworkChannels={frameworkChannels}
-                  metric={metricsById[plugin.id] ?? { downloads: 0, likes: 0 }}
-                  liked={likedIds.has(plugin.id)}
-                  liking={togglingLikeId === plugin.id}
-                  likeError={Boolean(likeErrorById[plugin.id])}
-                  selectedCategory={selectedCategory}
-                  selectedTagSet={selectedTagSet}
-                  onSelectCategory={toggleCategory}
-                  onToggleTag={toggleTag}
-                  onDownload={handleTrackDownload}
-                  onToggleLike={handleToggleLike}
-                  onLikeButtonRef={(node) => setPluginLikeButtonRef(plugin.id, node)}
-                  onDismissLikeError={handleDismissLikeError}
-                />
-              ))}
+            <div
+              className={`transition-opacity ${serverPageLoading ? "opacity-60" : "opacity-100"}`}
+            >
+              <div className="tb-plugin-grid-3d grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                {paginated.items.map((plugin, index) => (
+                  <PluginCard
+                    key={plugin.id}
+                    plugin={plugin}
+                    cardIndex={index}
+                    detailHref={buildPluginDetailHref(
+                      plugin.routePath ?? `/${plugin.slug}`,
+                      currentDirectoryQuery,
+                      returnBasePath,
+                    )}
+                    currentPublisherSlug={normalizedCurrentPublisherSlug}
+                    frameworkChannels={frameworkChannels}
+                    metric={metricsById[plugin.id] ?? { downloads: 0, likes: 0 }}
+                    liked={likedIds.has(plugin.id)}
+                    liking={togglingLikeId === plugin.id}
+                    likeError={Boolean(likeErrorById[plugin.id])}
+                    selectedCategory={selectedCategory}
+                    selectedTagSet={selectedTagSet}
+                    onSelectCategory={toggleCategory}
+                    onToggleTag={toggleTag}
+                    onDownload={handleTrackDownload}
+                    onToggleLike={handleToggleLike}
+                    onLikeButtonRef={(node) => setPluginLikeButtonRef(plugin.id, node)}
+                    onDismissLikeError={handleDismissLikeError}
+                  />
+                ))}
+              </div>
             </div>
             <Pagination
               currentPage={paginated.page}

@@ -2588,6 +2588,159 @@ test("python-ast-rules.json keeps stdlib public modules aligned with CPython C-e
   assert.deepEqual(benignEligibility.manualReviewReasons, []);
 });
 
+test("Python AST scanner preserves arg-dependent permission merging across repeated call targets", () => {
+  const readOnly = [PERMISSION_FILE_READ];
+  const readAndWrite = [PERMISSION_FILE_READ, PERMISSION_FILE_WRITE];
+
+  const openCases = [
+    {
+      name: "builtin open",
+      source: ['open("a.txt", "r")', 'open("b.txt", "w")'].join("\n"),
+      symbol: "open",
+    },
+    {
+      name: "module-qualified io.open",
+      source: ["import io", 'io.open("a.txt", "r")', 'io.open("b.txt", "w")'].join("\n"),
+      symbol: "io.open",
+    },
+    {
+      name: "chained pathlib.Path().open",
+      source: [
+        "from pathlib import Path",
+        'Path("a.txt").open("r")',
+        'Path("b.txt").open("w")',
+      ].join("\n"),
+      symbol: "pathlib.Path.open",
+    },
+    {
+      name: "wildcard io FileIO",
+      source: ["from io import *", 'FileIO("a.txt", "r")', 'FileIO("b.txt", "w")'].join("\n"),
+      symbol: "io.FileIO",
+    },
+    {
+      name: "unknown-receiver obj.open with io import",
+      source: ["import io", 'obj.open("a.txt", "r")', 'obj.open("b.txt", "w")'].join("\n"),
+      symbol: "*.open",
+    },
+    {
+      name: "unknown-receiver obj.FileIO with io import",
+      source: ["import io", 'obj.FileIO("a.txt", "r")', 'obj.FileIO("b.txt", "w")'].join("\n"),
+      symbol: "*.FileIO",
+    },
+    {
+      name: "unknown-receiver obj.open with pathlib import",
+      source: ["import pathlib", 'obj.open("r")', 'obj.open("w")'].join("\n"),
+      symbol: "*.open",
+    },
+    {
+      name: "unknown-receiver obj.open with both io and pathlib imported",
+      source: [
+        "import io",
+        "import pathlib",
+        'obj.open("a.txt", "r")',
+        'obj.open("b.txt", "w")',
+      ].join("\n"),
+      symbol: "*.open",
+    },
+  ];
+
+  for (const testCase of openCases) {
+    const readOnlyResult = scanPythonSource(testCase.source, "main.py", readOnly);
+    const readOnlyFinding = readOnlyResult.findings.find(
+      (f) => f.category === CAPABILITY_CATEGORIES.FILESYSTEM_IO && f.symbol === testCase.symbol,
+    );
+    assert.ok(readOnlyFinding, `Expected finding ${testCase.symbol} for ${testCase.name}`);
+    assert.equal(
+      readOnlyFinding.declaredPermissionMatched,
+      false,
+      `Expected read-only permission to be insufficient for ${testCase.name} when second call writes`,
+    );
+
+    const readWriteResult = scanPythonSource(testCase.source, "main.py", readAndWrite);
+    const readWriteFinding = readWriteResult.findings.find(
+      (f) => f.category === CAPABILITY_CATEGORIES.FILESYSTEM_IO && f.symbol === testCase.symbol,
+    );
+    assert.ok(readWriteFinding, `Expected finding ${testCase.symbol} for ${testCase.name}`);
+    assert.equal(
+      readWriteFinding.declaredPermissionMatched,
+      true,
+      `Expected read+write permissions to match for ${testCase.name}`,
+    );
+  }
+
+  // Repeated getattr: first call is benign, second call accesses a dangerous attribute.
+  const getattrSource = [
+    "def inspect(obj):",
+    '    safe = getattr(obj, "normal_attr")',
+    '    danger = getattr(obj, "system")',
+    "    return safe, danger",
+  ].join("\n");
+  const getattrResult = scanPythonSource(getattrSource, "main.py", []);
+  assert.ok(
+    getattrResult.findings.some(
+      (f) =>
+        f.category === CAPABILITY_CATEGORIES.DYNAMIC_LOADING_OR_REFLECTION &&
+        f.symbol === "getattr",
+    ),
+    "Expected second dangerous getattr call not to be deduplicated after benign first call",
+  );
+
+  // Repeated sys.modules["io"].open: read first, then write.
+  const sysModulesOpenSource = [
+    "import sys",
+    'sys.modules["io"].open("a.txt", "r")',
+    'sys.modules["io"].open("b.txt", "w")',
+  ].join("\n");
+  const sysModulesReadOnly = scanPythonSource(sysModulesOpenSource, "main.py", [
+    PERMISSION_HOST_UNSAFE,
+    PERMISSION_FILE_READ,
+  ]);
+  const sysModulesOpenReadOnly = sysModulesReadOnly.findings.find(
+    (f) => f.category === CAPABILITY_CATEGORIES.FILESYSTEM_IO && f.symbol === "io.open",
+  );
+  assert.ok(sysModulesOpenReadOnly, 'Expected io.open finding via sys.modules["io"].open');
+  assert.equal(
+    sysModulesOpenReadOnly.declaredPermissionMatched,
+    false,
+    'Expected sys.modules["io"].open second write call not to be deduplicated',
+  );
+  const sysModulesReadWrite = scanPythonSource(sysModulesOpenSource, "main.py", [
+    PERMISSION_HOST_UNSAFE,
+    PERMISSION_FILE_READ,
+    PERMISSION_FILE_WRITE,
+  ]);
+  const sysModulesOpenReadWrite = sysModulesReadWrite.findings.find(
+    (f) => f.category === CAPABILITY_CATEGORIES.FILESYSTEM_IO && f.symbol === "io.open",
+  );
+  assert.ok(sysModulesOpenReadWrite);
+  assert.equal(sysModulesOpenReadWrite.declaredPermissionMatched, true);
+});
+
+test("Python AST scanner zero-allocation sys dynamic attr scanning matches exact segments without false positives", () => {
+  const positiveCases = [
+    'import sys\nfoo.modules["os"]\n',
+    "import sys\nfoo.bar.modules()\n",
+    "import sys\na.b().c[0].modules[1].d()\n",
+  ];
+  for (const source of positiveCases) {
+    const result = scanPythonSource(source, "main.py", []);
+    assert.ok(
+      result.findings.some(
+        (f) =>
+          f.category === CAPABILITY_CATEGORIES.DYNAMIC_LOADING_OR_REFLECTION &&
+          f.symbol === "*.modules",
+      ),
+      `Expected *.modules finding for: ${source.trim()}`,
+    );
+  }
+
+  const benignSource = ["import sys", "def helper(foo):", "    return foo.modules_list.bar()"].join(
+    "\n",
+  );
+  const benignResult = scanPythonSource(benignSource, "main.py", []);
+  assert.deepEqual(benignResult.findings, []);
+});
+
 test("Python AST scanner detects calls after yield from and raise ... from without regressing valid from-imports", () => {
   const maliciousCases = [
     {

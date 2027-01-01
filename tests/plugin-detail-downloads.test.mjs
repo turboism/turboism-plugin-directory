@@ -26,6 +26,7 @@ import {
   classifyReleaseDiffPermissions,
   summarizePermissionRisks,
 } from "../lib/permissions/taxonomy.mjs";
+import { formatChangelogLiveStatus } from "../lib/versioned-doc-loader.mjs";
 
 const require = createRequire(import.meta.url);
 
@@ -251,6 +252,11 @@ function loadPluginDetailView(getActiveCopy, getActiveLang, transformSource = (s
     if (id === "@/lib/localized-doc.mjs") {
       return {
         selectLocalizedReadme: () => ({ content: "", locale: "en" }),
+      };
+    }
+    if (id === "@/lib/versioned-doc-loader.mjs") {
+      return {
+        formatChangelogLiveStatus,
       };
     }
     if (id === "@/lib/submissions/slug-namespace.mjs") {

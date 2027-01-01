@@ -68,10 +68,11 @@ export function AuthorProfileModal({
   const profileCopy = getAuthorProfileCopy(language);
   const router = useRouter();
 
+  const [prevOpen, setPrevOpen] = useState(open);
   const [nickname, setNickname] = useState(initialProfile?.nickname ?? "");
   const [website, setWebsite] = useState(initialProfile?.website ?? "");
   const [email, setEmail] = useState(initialProfile?.email ?? "");
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(open);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [errorField, setErrorField] = useState<ProfileErrorField | null>(null);
@@ -80,28 +81,27 @@ export function AuthorProfileModal({
   const nicknameInputRef = useRef<HTMLInputElement | null>(null);
   const websiteInputRef = useRef<HTMLInputElement | null>(null);
   const emailInputRef = useRef<HTMLInputElement | null>(null);
-  const initialProfileRef = useRef<AuthorProfilePayload | null | undefined>(initialProfile);
 
-  useEffect(() => {
-    initialProfileRef.current = initialProfile;
-  }, [initialProfile]);
+  if (open !== prevOpen) {
+    setPrevOpen(open);
+    if (open) {
+      setError(null);
+      setErrorField(null);
+      setSaved(false);
+      setLoading(true);
+      if (initialProfile) {
+        setNickname(initialProfile.nickname);
+        setWebsite(initialProfile.website);
+        setEmail(initialProfile.email);
+      }
+    }
+  }
 
   useEffect(() => {
     if (!open) return;
     const controller = new AbortController();
 
     void (async () => {
-      setError(null);
-      setErrorField(null);
-      setSaved(false);
-      setLoading(true);
-      const snapshot = initialProfileRef.current;
-      if (snapshot) {
-        setNickname(snapshot.nickname);
-        setWebsite(snapshot.website);
-        setEmail(snapshot.email);
-      }
-
       try {
         const response = await fetch(withBasePath(PROFILE_API_PATH), {
           method: "GET",

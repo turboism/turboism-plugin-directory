@@ -154,11 +154,16 @@ test("AuthorProfileModal maps field-level validation errors to aria-invalid, ari
   );
 });
 
-test("AuthorProfileModal resets transient feedback state in the open effect instead of handleDialogOpenChange", () => {
+test("AuthorProfileModal resets transient feedback state synchronously on open transition before paint", () => {
   assert.match(
     authorProfileModal,
-    /useEffect\(\(\) => \{\s*if \(!open\) return;[\s\S]*?setError\(null\);\s*setErrorField\(null\);\s*setSaved\(false\);\s*setLoading\(true\);/,
-    "Opening AuthorProfileModal must clear error, errorField, and saved inside the open useEffect",
+    /const \[prevOpen, setPrevOpen\] = useState\(open\);/,
+    "AuthorProfileModal must track prevOpen to detect controlled open transitions during render",
+  );
+  assert.match(
+    authorProfileModal,
+    /if \(open !== prevOpen\) \{\s*setPrevOpen\(open\);\s*if \(open\) \{\s*setError\(null\);\s*setErrorField\(null\);\s*setSaved\(false\);\s*setLoading\(true\);/,
+    "Opening AuthorProfileModal must clear error, errorField, and saved during render before paint",
   );
   assert.match(
     authorProfileModal,

@@ -16,7 +16,8 @@ import {
   prefetchPluginMedia,
   prefetchPluginMetrics,
 } from "@/lib/storage/neon-store.mjs";
-import { deriveGitRefFromReleaseUrl, renderLocalizedMarkdownMap } from "@/lib/readme-renderer";
+import { deriveGitRefFromReleaseUrl } from "@/lib/readme-renderer";
+import { renderDefaultLocalizedDocCached } from "@/lib/rendered-doc-cache.mjs";
 import { resolvePluginPublicRoutePath } from "@/lib/submissions/slug-namespace.mjs";
 import {
   BASE_PATH,
@@ -139,16 +140,25 @@ export default async function PluginDetailPage({ params }: { params: Promise<Plu
     recommendedRelease?.releaseUrl,
     recommendedRelease?.sourceRevision,
   );
-  const readmesHtml = renderLocalizedMarkdownMap(readmes, plugin.repository, {
+  const readmesHtml = renderDefaultLocalizedDocCached({
+    docs: readmes,
+    generationId,
+    kind: "readme",
+    pluginId: plugin.id,
+    version: plugin.recommendedVersion,
+    idPrefix: "readme-",
+    repository: plugin.repository,
     gitRef: recommendedGitRef,
   });
-  const changelogsHtml = renderLocalizedMarkdownMap(changelogs, plugin.repository, {
-    gitRef: recommendedGitRef,
+  const changelogsHtml = renderDefaultLocalizedDocCached({
+    docs: changelogs,
+    generationId,
+    kind: "changelog",
+    pluginId: plugin.id,
+    version: plugin.recommendedVersion,
     idPrefix: "changelog-",
-  });
-  const recommendedChangelogsHtml = renderLocalizedMarkdownMap(changelogs, plugin.repository, {
+    repository: plugin.repository,
     gitRef: recommendedGitRef,
-    idPrefix: "changelog-recommended-",
   });
   const canonicalPath =
     segments.length === 1
@@ -177,7 +187,6 @@ export default async function PluginDetailPage({ params }: { params: Promise<Plu
         canonicalPath={canonicalPath}
         readmesHtml={readmesHtml}
         changelogsHtml={changelogsHtml}
-        recommendedChangelogsHtml={recommendedChangelogsHtml}
         generationId={generationId}
         frameworkChannels={frameworkChannels}
         dependencyPlugins={dependencyPlugins}

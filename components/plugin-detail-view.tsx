@@ -186,7 +186,6 @@ function VersionHistoryChangelogRow({
   renderedDocEndpoint,
   generationId,
   pluginId,
-  initialChangelogsHtml,
   releaseUrl,
   colSpan,
   copy,
@@ -197,7 +196,6 @@ function VersionHistoryChangelogRow({
   renderedDocEndpoint?: string;
   generationId?: string;
   pluginId: string;
-  initialChangelogsHtml: Record<string, string>;
   releaseUrl?: string;
   colSpan: number;
   copy: LanguageCopy;
@@ -211,7 +209,6 @@ function VersionHistoryChangelogRow({
     generationId,
     pluginId,
     idPrefix: historyIdPrefix,
-    initialChangelogsHtml,
     enabled: true,
   });
   const { content: html } = selectLocalizedReadme(changelogsHtml, catalogLocale);
@@ -545,7 +542,6 @@ export function PluginDetailView({
   canonicalPath,
   readmesHtml = {},
   changelogsHtml = {},
-  recommendedChangelogsHtml = {},
   generationId,
   renderedDocEndpoint = `${BASE_PATH}/api/rendered-doc`,
   frameworkChannels = {},
@@ -559,7 +555,6 @@ export function PluginDetailView({
   canonicalPath?: string;
   readmesHtml?: Record<string, string>;
   changelogsHtml?: Record<string, string>;
-  recommendedChangelogsHtml?: Record<string, string>;
   generationId?: string;
   renderedDocEndpoint?: string;
   frameworkChannels?: FrameworkChannelHeads;
@@ -892,8 +887,22 @@ export function PluginDetailView({
     activeChangelogsHtml,
     catalogLocale,
   );
+  const {
+    status: recommendedChangelogStatus,
+    changelogsHtml: loadedRecommendedChangelogsHtml,
+    retry: retryRecommendedChangelog,
+  } = useVersionedChangelog({
+    selectedVersion: plugin.recommendedVersion,
+    recommendedVersion: plugin.recommendedVersion,
+    catalogLocale,
+    renderedDocEndpoint,
+    generationId,
+    pluginId: plugin.id,
+    idPrefix: "changelog-recommended-",
+    enabled: compareOpen,
+  });
   const { content: recommendedChangelogHtml } = selectLocalizedReadme(
-    recommendedChangelogsHtml,
+    loadedRecommendedChangelogsHtml,
     catalogLocale,
   );
   const activeReleaseUrl = resolveSafeReleaseUrl(activeRelease?.releaseUrl);
@@ -1430,15 +1439,41 @@ export function PluginDetailView({
                       )}
                     </td>
                     <td className="px-4 py-3 text-[var(--tb-ink)] align-top">
-                      {recommendedChangelogHtml ? (
+                      {recommendedChangelogStatus === "loading" ? (
+                        <div
+                          className="flex items-center gap-1.5 text-xs text-[var(--tb-muted)]"
+                          aria-busy="true"
+                        >
+                          <Loader2
+                            size={13}
+                            className="animate-spin text-[var(--tb-violet)]"
+                            aria-hidden="true"
+                          />
+                          <span>{copy.changelogLoading}</span>
+                        </div>
+                      ) : recommendedChangelogHtml ? (
                         <div
                           className={`${COMPACT_CHANGELOG_PROSE_CLASS} max-h-60 overflow-y-auto pr-1`}
                           dangerouslySetInnerHTML={{ __html: recommendedChangelogHtml }}
                         />
                       ) : (
-                        <p className="text-xs text-[var(--tb-muted)]">
-                          {copy.changelogUnavailable}
-                        </p>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="text-xs text-[var(--tb-muted)]">
+                            {recommendedChangelogStatus === "error"
+                              ? copy.changelogLoadFailed
+                              : copy.changelogUnavailable}
+                          </p>
+                          {recommendedChangelogStatus === "error" && (
+                            <button
+                              type="button"
+                              onClick={retryRecommendedChangelog}
+                              className="tb-focus-ring inline-flex items-center gap-1 rounded-md border border-[var(--tb-border)] bg-[var(--tb-paper)] px-2 py-0.5 text-[11px] font-semibold text-[var(--tb-ink)] hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)] transition-colors cursor-pointer"
+                            >
+                              <RotateCcw size={11} aria-hidden="true" />
+                              <span>{copy.retryAction}</span>
+                            </button>
+                          )}
+                        </div>
                       )}
                       {recommendedReleaseUrl && (
                         <div className="mt-2">
@@ -2053,7 +2088,6 @@ export function PluginDetailView({
                               renderedDocEndpoint={renderedDocEndpoint}
                               generationId={generationId}
                               pluginId={plugin.id}
-                              initialChangelogsHtml={recommendedChangelogsHtml}
                               releaseUrl={release.releaseUrl}
                               colSpan={7}
                               copy={copy}
@@ -2111,7 +2145,7 @@ export function PluginDetailView({
           </div>
         )}
 
-        {readmeStatus === "loading" && (
+        {readmeStatus === "loading" && !readmeHtml && (
           <section
             className="mt-14 pt-10 border-t border-[var(--tb-border)]"
             aria-label={copy.readmeLoading}
@@ -2166,7 +2200,7 @@ export function PluginDetailView({
           </StatusBanner>
         )}
 
-        {readmeStatus !== "loading" && readmeHtml ? (
+        {readmeHtml ? (
           <section
             className="mt-14 pt-10 border-t border-[var(--tb-border)]"
             aria-label={copy.pluginDocumentationLabel}

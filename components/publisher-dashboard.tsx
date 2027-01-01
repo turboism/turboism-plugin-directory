@@ -25,6 +25,7 @@ import {
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useAuthorProfile } from "@/components/author-profile-provider";
 import { trustBadgeClassName } from "@/components/plugin-directory-shared";
 import { useLanguage } from "@/components/language-provider";
 import { PluginMetadataEditorModal } from "@/components/plugin-metadata-editor-modal";
@@ -150,6 +151,8 @@ export function PublisherDashboard() {
   const submissionErrors = getSubmissionErrors(language);
   const router = useRouter();
   const { session, loading: sessionLoading } = usePublisherAuthSession();
+  const { authorProfile, userLogin, isProfileModalOpen, openAuthorProfileModal } =
+    useAuthorProfile();
   const [data, setData] = useState<SubmissionsMineResponse | null>(null);
   const [loadingMine, setLoadingMine] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -1285,6 +1288,10 @@ export function PublisherDashboard() {
 
       <PluginMetadataEditorModal
         plugin={editingPlugin}
+        authorProfile={authorProfile}
+        userLogin={userLogin}
+        isAuthorProfileModalOpen={isProfileModalOpen}
+        onOpenAuthorProfile={openAuthorProfileModal}
         finalFocus={editTriggerRef}
         onClose={() => setEditingPlugin(null)}
         onSaveStart={handleMetadataSaveStart}

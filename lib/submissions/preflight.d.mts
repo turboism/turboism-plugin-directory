@@ -13,7 +13,11 @@ export interface PreflightIssue {
 }
 
 export type SubmissionVerificationReason =
-  "repo_owner" | "org_public_member" | "publishers_manifest" | "direct_package_upload";
+  | "repo_owner"
+  | "org_public_member"
+  | "publishers_manifest"
+  | "direct_package_upload"
+  | "trusted_ci_workflow";
 
 export interface SubmissionSubmitterInput {
   githubId: number;

@@ -11,6 +11,12 @@ import {
   loadBundledOwnershipClaims,
 } from "./catalog-v2/storage-files.mjs";
 import {
+  SYSTEM_PERMISSION_NAMESPACES,
+  buildCompactPermissionSummary,
+  type DirectoryPermissionSummary,
+  type SystemPermissionNamespace,
+} from "./permissions/taxonomy.mjs";
+import {
   CATALOG_LOCALES,
   DIRECTORY_PAGE_SIZE,
   DIRECTORY_SORT_OPTIONS,
@@ -32,6 +38,8 @@ import {
   normalizeCatalogLocale,
   normalizeDirectoryPage,
   normalizeDirectorySort,
+  normalizePermissionAccessParam,
+  normalizePermissionNamespaceParams,
   normalizeTurboismApiParam,
   paginateDirectoryItems,
   parseDirectoryReturnContext,
@@ -53,6 +61,7 @@ import {
   type FilterPluginsOptions,
   type LocalizedPluginText,
   type PaginationItem,
+  type PermissionAccessFilter,
   type PluginChannel,
   type PluginDependencyEntry,
   type PluginEntry,
@@ -77,8 +86,10 @@ import {
 } from "./directory-view.mjs";
 import {
   type AuthorProfileRecord,
+  type NeonStoreOptions,
   getNeonOwnershipCacheVersion,
   isNeonStoreConfigured,
+  loadActorLikedPluginIds,
   loadAuthorProfilesMap,
   loadNeonOwnershipClaims,
   loadNeonSignedCatalog,
@@ -88,6 +99,8 @@ import {
 } from "./storage/neon-store.mjs";
 import { resolveAuthorDisplayName } from "./profile/author-profile.mjs";
 import type { PluginMetricCounts } from "./metrics/client";
+import { resolveReadOnlyActorKey } from "./metrics/http.mjs";
+import { NO_STORE_CACHE } from "./http/v2-json.mjs";
 import {
   fetchRemoteOwnershipRegistry,
   resolveSubmissionRuntimeConfig,
@@ -179,12 +192,26 @@ export interface DirectoryStorageOptions {
 export const PLUGIN_VISIBILITY_CACHE_TAG = "plugin-visibility";
 
 const MAX_SNAPSHOT_CACHE_ENTRIES = 8;
+const MAX_LISTING_CACHE_ENTRIES = 8;
 const MAX_NEON_OWNERSHIP_CACHE_ENTRIES = 8;
 const LIVE_OWNERSHIP_CACHE_TTL_MS = 30_000;
+const PUBLIC_DIRECTORY_PAGE_CACHE = "public, s-maxage=30, stale-while-revalidate=60";
 
 interface CachedSnapshotEntry {
   fingerprint: string;
   snapshot: DirectorySnapshot;
+}
+
+interface CachedListingProjectionEntry {
+  snapshot: DirectorySnapshot;
+  claims: Record<string, OwnershipClaim>;
+  claimsFingerprint: string | null;
+  mediaMap: Readonly<Record<string, Readonly<PluginMediaManifest>>>;
+  mediaFingerprint: string | null;
+  authorProfilesMap: Readonly<Record<string, AuthorProfileRecord>>;
+  authorProfilesFingerprint: string | null;
+  visibilityEpoch: number;
+  listings: DirectoryListingEntry[];
 }
 
 interface CachedLiveOwnershipEntry {
@@ -204,10 +231,12 @@ interface InflightNeonOwnershipEntry {
 
 const snapshotCache = new Map<string, CachedSnapshotEntry>();
 const liveSnapshotCache = new Map<string, DirectorySnapshot>();
+const liveListingCache = new Map<string, CachedListingProjectionEntry>();
 let liveOwnershipCache: CachedLiveOwnershipEntry | null = null;
 const neonOwnershipCache = new Map<string, CachedNeonOwnershipEntry>();
 const neonOwnershipInflight = new Map<string, InflightNeonOwnershipEntry>();
 let neonOwnershipInvalidationEpoch = 0;
+let localVisibilityOverrideEpoch = 0;
 const localVisibilityOverrides = new Map<string, boolean>();
 
 function resolveStoragePaths(storage?: DirectoryStorageOptions): {
@@ -259,31 +288,38 @@ function setNeonOwnershipCacheEntry(connectionKey: string, entry: CachedNeonOwne
 export function invalidateLiveOwnershipCache(): void {
   liveOwnershipCache = null;
   clearNeonOwnershipCache();
+  liveListingCache.clear();
 }
 
 /** Records an immediate in-process visibility change and drops stale remote ownership cache. */
 export function applyLocalVisibilityOverride(pluginId: string, hidden: boolean): void {
   if (typeof pluginId !== "string" || pluginId.trim().length === 0) return;
   localVisibilityOverrides.set(pluginId.trim(), hidden);
+  localVisibilityOverrideEpoch += 1;
   liveOwnershipCache = null;
   clearNeonOwnershipCache();
+  liveListingCache.clear();
 }
 
 /** Clears all in-process visibility overrides and cached remote ownership data. */
 export function resetLiveOwnershipStateForTest(): void {
   localVisibilityOverrides.clear();
+  localVisibilityOverrideEpoch += 1;
   liveOwnershipCache = null;
   clearNeonOwnershipCache();
+  liveListingCache.clear();
 }
 
 /** Clears the cached live directory snapshot so subsequent reads observe fresh catalog metadata. */
 export function invalidateLiveDirectorySnapshotCache(): void {
   liveSnapshotCache.clear();
+  liveListingCache.clear();
 }
 
 /** Clears the in-memory projected live directory snapshot cache for isolated tests. */
 export function resetLiveDirectorySnapshotCacheForTest(): void {
   liveSnapshotCache.clear();
+  liveListingCache.clear();
 }
 
 /**
@@ -486,8 +522,19 @@ export type DirectoryListingEntry = Pick<
   verifiedOwnerLogin?: string;
   authorAliases?: string[];
   compatibility?: PluginHostCompatibility[];
+  permissionSummary?: DirectoryPermissionSummary;
   cover?: PluginMediaItem | null;
 };
+
+function resolveRecommendedReleasePermissions(
+  plugin: Pick<PluginEntry, "releases" | "permissions">,
+): readonly PluginPermissionEntry[] {
+  const activeReleases = Array.isArray(plugin.releases)
+    ? plugin.releases.filter((release) => release.status === "active")
+    : [];
+  const recommended = selectRecommendedRelease(activeReleases);
+  return recommended?.permissions ?? plugin.permissions ?? [];
+}
 
 function collectListingCompatibility(plugin: PluginEntry): PluginHostCompatibility[] {
   const seen = new Set<string>();
@@ -529,14 +576,14 @@ function mapDirectoryListingEntry(
 ): DirectoryListingEntry {
   const ownerLogin = claims[plugin.id]?.ownerLogin?.trim() || null;
   const publisherSlug = resolvePluginPublisherSlug(plugin, ownerLogin);
-  const media = mediaMap?.[plugin.id] ?? plugin.media;
-  const cover = media?.cover ?? media?.screenshots?.[0] ?? null;
   const resolvedAuthor = resolveCardAuthor(plugin, ownerLogin, authorProfilesMap);
   const manifestAuthor = typeof plugin.author === "string" ? plugin.author.trim() : "";
   const authorAliases =
     manifestAuthor && manifestAuthor.toLowerCase() !== resolvedAuthor.trim().toLowerCase()
       ? [manifestAuthor]
       : undefined;
+  const media = mediaMap?.[plugin.id] ?? plugin.media;
+  const cover = media?.cover ?? media?.screenshots?.[0] ?? null;
   return {
     id: plugin.id,
     slug: plugin.slug,
@@ -560,6 +607,7 @@ function mapDirectoryListingEntry(
     requiresCubism: plugin.requiresCubism,
     cubismVersions: plugin.cubismVersions,
     compatibility: collectListingCompatibility(plugin),
+    permissionSummary: buildCompactPermissionSummary(resolveRecommendedReleasePermissions(plugin)),
     recommendedVersion: plugin.recommendedVersion,
     recommendedChannel: plugin.recommendedChannel,
     recommendedDownloadUrl: plugin.recommendedDownloadUrl,
@@ -611,11 +659,121 @@ export async function loadLiveDirectorySnapshot(
   return loadDirectorySnapshot(storage);
 }
 
+function fingerprintClaimsForListing(claims: Record<string, OwnershipClaim>): string {
+  const keys = Object.keys(claims);
+  if (keys.length === 0) return "";
+  keys.sort();
+  let out = "";
+  for (let i = 0; i < keys.length; i += 1) {
+    const id = keys[i];
+    const claim = claims[id];
+    const hidden = claim?.hidden === true ? "1" : "0";
+    const owner = typeof claim?.ownerLogin === "string" ? claim.ownerLogin.trim() : "";
+    out += `${id}\0${hidden}\0${owner}\n`;
+  }
+  return out;
+}
+
+function fingerprintMediaForListing(
+  mediaMap: Readonly<Record<string, Readonly<PluginMediaManifest>>>,
+): string {
+  const keys = Object.keys(mediaMap);
+  if (keys.length === 0) return "";
+  keys.sort();
+  let out = "";
+  for (let i = 0; i < keys.length; i += 1) {
+    const id = keys[i];
+    const media = mediaMap[id];
+    const cover = media?.cover ?? media?.screenshots?.[0] ?? null;
+    if (!cover) continue;
+    out += `${id}\0${cover.url ?? ""}\0${cover.sha256 ?? ""}\0${cover.altText ?? ""}\0${cover.width ?? ""}\0${cover.height ?? ""}\n`;
+  }
+  return out;
+}
+
+function fingerprintAuthorProfilesForListing(
+  authorProfilesMap: Readonly<Record<string, AuthorProfileRecord>>,
+): string {
+  const keys = Object.keys(authorProfilesMap);
+  if (keys.length === 0) return "";
+  keys.sort();
+  let out = "";
+  for (let i = 0; i < keys.length; i += 1) {
+    const login = keys[i];
+    const profile = authorProfilesMap[login];
+    const nickname = typeof profile?.nickname === "string" ? profile.nickname : "";
+    out += `${login}\0${nickname}\n`;
+  }
+  return out;
+}
+
+function isListingProjectionCacheHit(
+  cached: CachedListingProjectionEntry,
+  snapshot: DirectorySnapshot,
+  claims: Record<string, OwnershipClaim>,
+  mediaMap: Readonly<Record<string, Readonly<PluginMediaManifest>>>,
+  authorProfilesMap: Readonly<Record<string, AuthorProfileRecord>>,
+  visibilityEpoch: number,
+): boolean {
+  if (cached.snapshot !== snapshot || cached.visibilityEpoch !== visibilityEpoch) {
+    return false;
+  }
+  if (cached.claims !== claims) {
+    if (cached.claimsFingerprint === null) {
+      cached.claimsFingerprint = fingerprintClaimsForListing(cached.claims);
+    }
+    if (fingerprintClaimsForListing(claims) !== cached.claimsFingerprint) {
+      return false;
+    }
+  }
+  if (cached.mediaMap !== mediaMap) {
+    if (cached.mediaFingerprint === null) {
+      cached.mediaFingerprint = fingerprintMediaForListing(cached.mediaMap);
+    }
+    if (fingerprintMediaForListing(mediaMap) !== cached.mediaFingerprint) {
+      return false;
+    }
+  }
+  if (cached.authorProfilesMap !== authorProfilesMap) {
+    if (cached.authorProfilesFingerprint === null) {
+      cached.authorProfilesFingerprint = fingerprintAuthorProfilesForListing(
+        cached.authorProfilesMap,
+      );
+    }
+    if (
+      fingerprintAuthorProfilesForListing(authorProfilesMap) !== cached.authorProfilesFingerprint
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function setListingProjectionCacheEntry(
+  cacheKey: string,
+  entry: CachedListingProjectionEntry,
+): void {
+  if (liveListingCache.has(cacheKey)) {
+    liveListingCache.delete(cacheKey);
+  } else if (liveListingCache.size >= MAX_LISTING_CACHE_ENTRIES) {
+    const oldestKey = liveListingCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      liveListingCache.delete(oldestKey);
+    }
+  }
+  liveListingCache.set(cacheKey, entry);
+}
+
 /** Projects public listing cards using live ownership visibility state, media, and author profiles. */
 export async function getLiveDirectoryListingPlugins(
   storage?: DirectoryStorageOptions,
 ): Promise<DirectoryListingEntry[]> {
+  const { dir, trustedKeysFile, ownershipFile } = resolveStoragePaths(storage);
   const env = storage?.env ?? process.env;
+  const connectionKey = isNeonStoreConfigured(env) ? resolveNeonConnectionString(env) : "";
+  const cacheKey = `${dir}\0${trustedKeysFile}\0${ownershipFile}\0${connectionKey}`;
+  const visibilityEpoch = localVisibilityOverrideEpoch;
+
   const [claims, snapshot, mediaMap, authorProfilesMap] = await Promise.all([
     loadLiveOwnershipClaims(storage),
     loadLiveDirectorySnapshot(storage),
@@ -624,12 +782,393 @@ export async function getLiveDirectoryListingPlugins(
     ),
     loadAuthorProfilesMap({ env }).catch((): Record<string, AuthorProfileRecord> => ({})),
   ]);
-  return snapshot.plugins
+
+  const cached = liveListingCache.get(cacheKey);
+  if (
+    cached !== undefined &&
+    isListingProjectionCacheHit(
+      cached,
+      snapshot,
+      claims,
+      mediaMap,
+      authorProfilesMap,
+      visibilityEpoch,
+    )
+  ) {
+    return cached.listings;
+  }
+
+  const listings = snapshot.plugins
     .filter((plugin) => claims[plugin.id]?.hidden !== true)
     .map((plugin) => mapDirectoryListingEntry(plugin, claims, mediaMap, authorProfilesMap));
+
+  if (localVisibilityOverrideEpoch === visibilityEpoch) {
+    setListingProjectionCacheEntry(cacheKey, {
+      snapshot,
+      claims,
+      claimsFingerprint: null,
+      mediaMap,
+      mediaFingerprint: null,
+      authorProfilesMap,
+      authorProfilesFingerprint: null,
+      visibilityEpoch,
+      listings,
+    });
+  }
+
+  return listings;
+}
+
+const RE_DIRECTORY_HOST_VERSION = /^[0-9]+\.[0-9]+\.[0-9]+$/;
+const RE_DIRECTORY_CUBISM_MINOR = /^[0-9]+\.[0-9]+$/;
+
+export interface PermissionAccessFacetCounts {
+  all: number;
+  editorOnly: number;
+  system: number;
+}
+
+export interface PermissionNamespaceFacetCountEntry {
+  namespace: SystemPermissionNamespace;
+  count: number;
+}
+
+export interface DirectoryPageFacets {
+  allCategoriesCount: number;
+  categoryCounts: CategoryCountEntry[];
+  tagCounts: TagCountEntry[];
+  cubismMinorCounts: CubismMinorCountEntry[];
+  availableCubismVersions: string[];
+  permissionAccessCounts: PermissionAccessFacetCounts;
+  permissionNamespaceCounts: PermissionNamespaceFacetCountEntry[];
+  resolvedAuthorPublisherSlug: string | null;
+  totalCatalogCount: number;
+}
+
+export interface DirectoryPagePayload {
+  items: DirectoryListingEntry[];
+  metrics: Record<string, PluginMetricCounts>;
+  pagination: Omit<DirectoryPaginationResult<DirectoryListingEntry>, "items">;
+  facets: DirectoryPageFacets;
+}
+
+export interface DirectoryPageQueryInput {
+  q?: string | null;
+  category?: string | null;
+  tag?: string | readonly string[] | null;
+  author?: string | null;
+  license?: string | null;
+  trust?: string | null;
+  runtime?: string | null;
+  access?: string | null;
+  perm?: string | readonly string[] | null;
+  cubism?: string | null;
+  cubismVersion?: string | null;
+  turboismApi?: string | null;
+  sort?: string | null;
+  page?: string | number | null;
+  locale?: string | null;
+  liked?: string | boolean | null;
+}
+
+export interface NormalizedDirectoryPageQuery {
+  q: string;
+  category: string | null;
+  tags: string[];
+  author: string | null;
+  license: string | null;
+  trust: PluginTrust | null;
+  runtime: PluginRuntime | null;
+  access: PermissionAccessFilter | null;
+  perms: SystemPermissionNamespace[];
+  cubism: string | null;
+  cubismVersion: string | null;
+  turboismApi: string | null;
+  sort: DirectorySortOption;
+  page: number;
+  locale: CatalogLocale;
+  likedOnly: boolean;
+}
+
+function normalizeOptionalString(value: string | null | undefined): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed ? trimmed : null;
+}
+
+function normalizeTagList(raw: string | readonly string[] | null | undefined): string[] {
+  const rawList = typeof raw === "string" ? [raw] : Array.isArray(raw) ? raw : [];
+  const seen = new Set<string>();
+  const tags: string[] = [];
+  for (const item of rawList) {
+    if (typeof item !== "string") continue;
+    const trimmed = item.trim();
+    if (!trimmed || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    tags.push(trimmed);
+  }
+  return tags;
+}
+
+/** Normalizes directory page query parameters identically to client-side DirectoryBrowser & directory-view. */
+export function normalizeDirectoryPageQuery(
+  input: DirectoryPageQueryInput = {},
+): NormalizedDirectoryPageQuery {
+  const q = typeof input.q === "string" ? input.q : "";
+  const category = normalizeOptionalString(input.category);
+  const tags = normalizeTagList(input.tag);
+  const author = normalizeOptionalString(input.author);
+  const license = normalizeOptionalString(input.license);
+  const rawTrust = normalizeOptionalString(input.trust);
+  const trust: PluginTrust | null =
+    rawTrust === "official" || rawTrust === "reviewed-third-party" ? rawTrust : null;
+  const rawRuntime = normalizeOptionalString(input.runtime);
+  const runtime: PluginRuntime | null =
+    rawRuntime === "java" || rawRuntime === "python" ? rawRuntime : null;
+  const access = normalizePermissionAccessParam(input.access ?? null);
+  const perms = normalizePermissionNamespaceParams(input.perm ?? null);
+  const rawCubism = normalizeOptionalString(input.cubism);
+  const cubism = rawCubism && RE_DIRECTORY_CUBISM_MINOR.test(rawCubism) ? rawCubism : null;
+  const rawCubismVersion = normalizeOptionalString(input.cubismVersion);
+  const cubismVersion =
+    rawCubismVersion && RE_DIRECTORY_HOST_VERSION.test(rawCubismVersion) ? rawCubismVersion : null;
+  const turboismApi = normalizeTurboismApiParam(input.turboismApi ?? null);
+  const sort = normalizeDirectorySort(input.sort ?? null);
+  const page = normalizeDirectoryPage(input.page ?? 1);
+  const locale = normalizeCatalogLocale(input.locale ?? "en");
+  const likedOnly = input.liked === true || input.liked === "1";
+
+  return {
+    q,
+    category,
+    tags,
+    author,
+    license,
+    trust,
+    runtime,
+    access,
+    perms,
+    cubism,
+    cubismVersion,
+    turboismApi,
+    sort,
+    page,
+    locale,
+    likedOnly,
+  };
+}
+
+/**
+ * Pure server-side projection of a paginated directory page, metrics slice, and live facets
+ * reusing lib/directory-view.mjs filtering, sorting, pagination, and facet helpers.
+ */
+export function buildDirectoryPagePayload(
+  allPlugins: readonly DirectoryListingEntry[],
+  metricsMap: Readonly<Record<string, Readonly<PluginMetricCounts>>> = {},
+  queryInput: DirectoryPageQueryInput = {},
+  options: { likedIds?: ReadonlySet<string> | readonly string[] | null; pageSize?: number } = {},
+): DirectoryPagePayload {
+  const query = normalizeDirectoryPageQuery(queryInput);
+  const pageSize = options.pageSize ?? DIRECTORY_PAGE_SIZE;
+
+  const categoryBasePlugins = filterPlugins(
+    allPlugins,
+    query.q,
+    query.tags,
+    null,
+    query.locale,
+    query.author,
+    query.license,
+    query.trust,
+    query.runtime,
+    {
+      cubismVersion: query.cubismVersion,
+      selectedCubism: query.cubism,
+      turboismApi: query.turboismApi,
+      likedOnly: query.likedOnly,
+      likedIds: options.likedIds ?? null,
+      permissionAccess: query.access,
+      permissionNamespaces: query.perms,
+    },
+  );
+
+  const filteredPlugins = query.category
+    ? categoryBasePlugins.filter((plugin) => plugin.category === query.category)
+    : categoryBasePlugins;
+
+  const permissionAccessBasePlugins = filterPlugins(
+    allPlugins,
+    query.q,
+    query.tags,
+    query.category,
+    query.locale,
+    query.author,
+    query.license,
+    query.trust,
+    query.runtime,
+    {
+      cubismVersion: query.cubismVersion,
+      selectedCubism: query.cubism,
+      turboismApi: query.turboismApi,
+      likedOnly: query.likedOnly,
+      likedIds: options.likedIds ?? null,
+    },
+  );
+
+  let editorOnlyCount = 0;
+  let systemAccessCount = 0;
+  for (const plugin of permissionAccessBasePlugins) {
+    if (plugin.permissionSummary?.hasSystemAccess) {
+      systemAccessCount += 1;
+    } else {
+      editorOnlyCount += 1;
+    }
+  }
+  const permissionAccessCounts: PermissionAccessFacetCounts = {
+    all: permissionAccessBasePlugins.length,
+    editorOnly: editorOnlyCount,
+    system: systemAccessCount,
+  };
+
+  const permissionNamespaceBasePool =
+    query.perms.length > 0
+      ? filteredPlugins
+      : query.access === "editor-only"
+        ? []
+        : permissionAccessBasePlugins;
+  const permissionNamespaceCounts: PermissionNamespaceFacetCountEntry[] =
+    SYSTEM_PERMISSION_NAMESPACES.map((namespace) => {
+      let count = 0;
+      for (const plugin of permissionNamespaceBasePool) {
+        if (plugin.permissionSummary?.systemNamespaces?.includes(namespace)) {
+          count += 1;
+        }
+      }
+      return { namespace, count };
+    });
+
+  const sortedPlugins = sortPlugins(filteredPlugins, query.sort, {
+    metricsById: metricsMap,
+    locale: query.locale,
+  });
+
+  const { items, ...pagination } = paginateDirectoryItems(sortedPlugins, query.page, pageSize);
+
+  const metrics: Record<string, PluginMetricCounts> = {};
+  for (const plugin of items) {
+    if (Object.hasOwn(metricsMap, plugin.id)) {
+      metrics[plugin.id] = { ...metricsMap[plugin.id] };
+    }
+  }
+
+  let resolvedAuthorPublisherSlug: string | null = null;
+  if (query.author) {
+    const authorMatches = filterPlugins(allPlugins, "", null, null, query.locale, query.author);
+    const slugs = new Set<string>();
+    for (const plugin of authorMatches) {
+      const slug =
+        plugin.publisherSlug ??
+        resolvePluginPublisherSlug(plugin, plugin.verifiedOwnerLogin ?? null);
+      if (slug) slugs.add(slug);
+    }
+    resolvedAuthorPublisherSlug = slugs.size === 1 ? ([...slugs][0] ?? null) : null;
+  }
+
+  return {
+    items,
+    metrics,
+    pagination,
+    facets: {
+      allCategoriesCount: categoryBasePlugins.length,
+      categoryCounts: collectCategoryCounts(categoryBasePlugins),
+      tagCounts: collectFacetTagCounts(allPlugins, filteredPlugins, query.tags),
+      cubismMinorCounts: collectCubismMinorCounts(allPlugins),
+      availableCubismVersions: collectAvailableCubismVersions(allPlugins),
+      permissionAccessCounts,
+      permissionNamespaceCounts,
+      resolvedAuthorPublisherSlug,
+      totalCatalogCount: allPlugins.length,
+    },
+  };
+}
+
+export interface DirectoryPageStorageOptions extends DirectoryStorageOptions {
+  sqlImpl?: NeonStoreOptions["sqlImpl"];
+  likedIds?: ReadonlySet<string> | readonly string[] | null;
+}
+
+/** Loads a single paginated directory slice using cached listing projections and readonly metrics. */
+export async function getLiveDirectoryPage(
+  queryInput: DirectoryPageQueryInput = {},
+  storage?: DirectoryPageStorageOptions,
+): Promise<DirectoryPagePayload> {
+  const env = storage?.env ?? process.env;
+  const sqlImpl = storage?.sqlImpl;
+  const [allPlugins, metricsMap] = await Promise.all([
+    getLiveDirectoryListingPlugins(storage),
+    loadPluginMetricsMap({ env, sqlImpl, readonly: true }).catch(
+      (): Readonly<Record<string, Readonly<PluginMetricCounts>>> => ({}),
+    ),
+  ]);
+  return buildDirectoryPagePayload(allPlugins, metricsMap, queryInput, {
+    likedIds: storage?.likedIds ?? null,
+  });
+}
+
+/** Handles GET /api/directory requests with paginated items, metrics slice, facets, and safe caching. */
+export async function handleGetDirectoryPage(
+  request: Request,
+  options: DirectoryPageStorageOptions = {},
+): Promise<Response> {
+  const env = options.env ?? process.env;
+  const sqlImpl = options.sqlImpl;
+  const searchParams = new URL(request.url).searchParams;
+  const queryInput: DirectoryPageQueryInput = {
+    q: searchParams.get("q"),
+    category: searchParams.get("category"),
+    tag: searchParams.getAll("tag"),
+    author: searchParams.get("author"),
+    license: searchParams.get("license"),
+    trust: searchParams.get("trust"),
+    runtime: searchParams.get("runtime"),
+    access: searchParams.get("access"),
+    perm: searchParams.getAll("perm"),
+    cubism: searchParams.get("cubism"),
+    cubismVersion: searchParams.get("cubismVersion"),
+    turboismApi: searchParams.get("turboismApi"),
+    sort: searchParams.get("sort"),
+    page: searchParams.get("page"),
+    locale: searchParams.get("locale"),
+    liked: searchParams.get("liked"),
+  };
+
+  const isLikedQuery = queryInput.liked === "1";
+  let likedIds: ReadonlySet<string> | readonly string[] | null = options.likedIds ?? null;
+  if (isLikedQuery && likedIds === null) {
+    const actorKey = resolveReadOnlyActorKey(request, env);
+    likedIds = actorKey ? await loadActorLikedPluginIds(actorKey, { env, sqlImpl }) : [];
+  }
+
+  const payload = await getLiveDirectoryPage(queryInput, {
+    ...options,
+    env,
+    sqlImpl,
+    likedIds,
+  });
+
+  const headers: Record<string, string> = {
+    "X-Content-Type-Options": "nosniff",
+    "Cache-Control": isLikedQuery ? NO_STORE_CACHE : PUBLIC_DIRECTORY_PAGE_CACHE,
+  };
+  if (isLikedQuery) {
+    headers.Vary = "Cookie, X-Turboism-Client-Id";
+  }
+
+  return Response.json(payload, { status: 200, headers });
 }
 
 export { OFFICIAL_PUBLISHER_SLUG, buildPublisherProfilePath, resolvePluginPublisherSlug };
+export type { DirectoryPermissionSummary, SystemPermissionNamespace };
 
 const OFFICIAL_PUBLISHER_DISPLAY_NAME = "Turboism";
 const OFFICIAL_PUBLISHER_GITHUB_URL = "https://github.com/turboism";

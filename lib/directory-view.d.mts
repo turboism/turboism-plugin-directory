@@ -333,6 +333,8 @@ export function filterPlugins<
   > & {
     trust?: PluginTrust;
     runtime?: PluginRuntime;
+    publisherSlug?: string;
+    verifiedOwnerLogin?: string;
     authorAliases?: readonly string[];
     requiresCubism?: boolean;
     turboismApi?: string;

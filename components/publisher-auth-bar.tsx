@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { FolderGit2, LogIn, LogOut, Pencil, PlusCircle, Sparkles, User, X } from "lucide-react";
 import { useRef, useState } from "react";
-import { AuthorProfileModal } from "@/components/author-profile-modal";
+import { useAuthorProfile } from "@/components/author-profile-provider";
 import { DiscordIcon, GitHubIcon, GoogleIcon } from "@/components/auth-provider-icons";
 import { useLanguage } from "@/components/language-provider";
 import { OAuthErrorBanner } from "@/components/oauth-error-banner";
@@ -31,22 +31,24 @@ export function PublisherAuthBar() {
   const profileCopy = getAuthorProfileCopy(language);
   const pathname = usePathname() || "/";
   const { session, loading, setSession } = usePublisherAuthSession();
+  const {
+    authorProfile: effectiveAuthorProfile,
+    setAuthorProfile,
+    openAuthorProfileModal,
+  } = useAuthorProfile();
   const [signingOut, setSigningOut] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
-  const [profileModalOpen, setProfileModalOpen] = useState(false);
   const [signInReturnPath, setSignInReturnPath] = useState<string | null>(null);
   const signInButtonRef = useRef<HTMLButtonElement | null>(null);
   const nominateButtonRef = useRef<HTMLButtonElement | null>(null);
   const profileButtonRef = useRef<HTMLButtonElement | null>(null);
   const finalFocusRef = useRef<HTMLButtonElement | null>(null);
 
-  const effectiveAuthorProfile =
-    session?.authenticated && session.user ? (session.profile ?? null) : null;
-
   const handleSignOut = async () => {
     setSigningOut(true);
     try {
       await logoutAuthSession();
+      setAuthorProfile(null);
       const nextSession = await fetchAuthSession().catch(() => null);
       setSession(nextSession);
     } finally {
@@ -112,7 +114,7 @@ export function PublisherAuthBar() {
               aria-haspopup="dialog"
               aria-label={profileCopy.editProfileAria}
               title={profileCopy.editProfileAria}
-              onClick={() => setProfileModalOpen(true)}
+              onClick={() => openAuthorProfileModal(profileButtonRef.current)}
               className="tb-focus-ring inline-flex min-h-[42px] items-center gap-2 rounded-[5px] border border-[var(--tb-border)] bg-white px-3 text-xs font-medium text-[var(--tb-ink)] transition-colors hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)] cursor-pointer"
             >
               {isSafeAvatarUrl(session.user.avatarUrl) ? (
@@ -244,19 +246,6 @@ export function PublisherAuthBar() {
             )}
           </DialogContent>
         </Dialog>
-
-        {session?.authenticated && session.user && (
-          <AuthorProfileModal
-            open={profileModalOpen}
-            onOpenChange={setProfileModalOpen}
-            userLogin={session.user.login}
-            initialProfile={effectiveAuthorProfile}
-            finalFocus={profileButtonRef}
-            onSaved={(savedProfile) => {
-              setSession((prev) => (prev ? { ...prev, profile: savedProfile } : prev));
-            }}
-          />
-        )}
       </div>
       <OAuthErrorBanner
         returnPath={returnPath}

@@ -284,6 +284,7 @@ export function upsertPluginReview(params: {
   authorName?: string;
   authorAvatarUrl?: string;
   rating: number;
+  /** When omitted (`undefined`), inserts `""` for new rows and preserves existing `body` on conflict updates. */
   body?: string;
   pluginVersion: string;
   cubismVersion?: string | null;

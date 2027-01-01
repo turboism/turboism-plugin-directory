@@ -638,11 +638,17 @@ test("sqlImpl injection bypasses module-level author profile cache for unit test
   assert.equal(selectCalls, 2);
 });
 
-test("PublisherAuthBar consumes inline session.profile without serial GET /api/profile waterfall", () => {
-  const source = readFileSync(
+test("AuthorProfileProvider and PublisherAuthBar consume inline session.profile without serial GET /api/profile waterfall", () => {
+  const providerSource = readFileSync(
+    new URL("../components/author-profile-provider.tsx", import.meta.url),
+    "utf8",
+  );
+  const authBarSource = readFileSync(
     new URL("../components/publisher-auth-bar.tsx", import.meta.url),
     "utf8",
   );
-  assert.match(source, /session\.profile/);
-  assert.doesNotMatch(source, /\/api\/profile/);
+  assert.match(providerSource, /session\?\.profile/);
+  assert.doesNotMatch(providerSource, /\/api\/profile/);
+  assert.match(authBarSource, /useAuthorProfile\(\)/);
+  assert.doesNotMatch(authBarSource, /\/api\/profile/);
 });

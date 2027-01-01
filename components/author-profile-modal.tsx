@@ -50,7 +50,7 @@ export function AuthorProfileModal({
   onOpenChange: (open: boolean) => void;
   userLogin: string;
   initialProfile?: AuthorProfilePayload | null;
-  finalFocus?: RefObject<HTMLElement | null>;
+  finalFocus?: boolean | RefObject<HTMLElement | null>;
   onSaved?: (profile: AuthorProfilePayload) => void;
 }) {
   const { language } = useLanguage();
@@ -110,6 +110,9 @@ export function AuthorProfileModal({
         setWebsite(initialProfile.website);
         setEmail(initialProfile.email);
       }
+    } else {
+      setError(null);
+      setSaved(false);
     }
     onOpenChange(nextOpen);
   };

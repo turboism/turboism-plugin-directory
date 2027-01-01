@@ -254,8 +254,40 @@ test("buildDirectoryRssXml supports lang, channel, category, trust, publisher fi
     emptyUnknown,
     /<atom:link href="https:\/\/turboism\.dev\/plugins\/rss\.xml\?category=unknown\+%26\+%3Ccat%3E&amp;publisher=nobody\+here" rel="self" type="application\/rss\+xml" \/>/,
   );
-  // Empty filtered feed still has deterministic lastBuildDate from catalog's newest plugin
-  assert.match(emptyUnknown, /<lastBuildDate>Tue, 20 Oct 2026 08:00:00 GMT<\/lastBuildDate>/);
+  // Empty filtered feed omits lastBuildDate instead of inheriting unrelated catalog timestamps
+  assert.doesNotMatch(emptyUnknown, /<lastBuildDate>/);
+
+  // Publishing a newer unrelated plugin must not change lastBuildDate or ETag on filtered feeds
+  const emptyBefore = getDirectoryRssPayload(plugins, {
+    category: "unknown & <cat>",
+    publisher: "nobody here",
+  });
+  const bobBefore = getDirectoryRssPayload(plugins, { publisher: "bob" });
+  assert.match(bobBefore.xml, /<lastBuildDate>Mon, 19 Oct 2026 12:00:00 GMT<\/lastBuildDate>/);
+
+  const withUnrelatedNewerRelease = [
+    ...plugins,
+    makeListingPlugin({
+      id: "com.charlie.brand-new",
+      slug: "charlie-brand-new",
+      routePath: "/charlie/brand-new",
+      publisherSlug: "charlie",
+      verifiedOwnerLogin: "charlie",
+      category: "animation",
+      publishedAt: "2026-12-31T23:59:59Z",
+    }),
+  ];
+
+  const emptyAfter = getDirectoryRssPayload(withUnrelatedNewerRelease, {
+    category: "unknown & <cat>",
+    publisher: "nobody here",
+  });
+  assert.equal(emptyAfter.etag, emptyBefore.etag);
+  assert.equal(emptyAfter.xml, emptyBefore.xml);
+
+  const bobAfter = getDirectoryRssPayload(withUnrelatedNewerRelease, { publisher: "bob" });
+  assert.equal(bobAfter.etag, bobBefore.etag);
+  assert.equal(bobAfter.xml, bobBefore.xml);
 });
 
 test("buildDirectoryRssXml caps default output to DEFAULT_RSS_MAX_ITEMS and respects custom limits", () => {

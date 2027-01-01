@@ -6,19 +6,12 @@ import {
   type PluginChannel,
   type PluginTrust,
 } from "./directory-view.mjs";
+import { BASE_URL, DIRECTORY_RSS_PATH, SITE_DESCRIPTION, SITE_NAME, SITE_ORIGIN } from "./seo.ts";
 import {
   resolvePluginPublicRoutePath,
   resolvePluginPublisherSlug,
 } from "./submissions/slug-namespace.mjs";
 import type { DirectoryListingEntry } from "./directory";
-
-export const SITE_ORIGIN = "https://turboism.dev";
-export const BASE_PATH = "/plugins";
-export const BASE_URL = `${SITE_ORIGIN}${BASE_PATH}`;
-export const DIRECTORY_RSS_PATH = `${BASE_PATH}/rss.xml`;
-const SITE_NAME = "Turboism Plugin Directory";
-const SITE_DESCRIPTION =
-  "The curated public directory for Official and Reviewed Third-Party Turboism plugins.";
 
 export const RSS_CONTENT_TYPE = "application/rss+xml; charset=utf-8";
 export const RSS_CACHE_CONTROL = "public, s-maxage=300, stale-while-revalidate=600";
@@ -319,19 +312,6 @@ function buildItemDescription(plugin: DirectoryListingEntry, localizedSummary: s
   return summary || metaParts.join(" · ");
 }
 
-function findNewestPublishedAt(plugins: readonly DirectoryListingEntry[]): string | null {
-  let newestMs = -1;
-  let newestIso: string | null = null;
-  for (const plugin of plugins) {
-    const ms = resolveValidDateMs(plugin.publishedAt);
-    if (ms !== null && ms > newestMs) {
-      newestMs = ms;
-      newestIso = plugin.publishedAt;
-    }
-  }
-  return newestIso;
-}
-
 function filterDirectoryPluginsForRss(
   plugins: readonly DirectoryListingEntry[],
   filters: NormalizedDirectoryRssFilters,
@@ -436,7 +416,7 @@ function buildRssSnapshotKey(
 function serializeDirectoryRssXml(
   selectedPlugins: readonly DirectoryListingEntry[],
   filters: NormalizedDirectoryRssFilters,
-  lastBuildDate: string,
+  lastBuildDate: string | null,
 ): string {
   const feedTitle = buildFeedTitle(filters);
   const feedLink = buildFeedHtmlLink(filters);
@@ -452,7 +432,9 @@ function serializeDirectoryRssXml(
       const guid = plugin.latestVersion?.trim()
         ? `turboism-plugin:${plugin.id}@${plugin.latestVersion.trim()}`
         : `turboism-plugin:${plugin.id}`;
-      const pubDate = formatRssDate(plugin.publishedAt, lastBuildDate);
+      const itemPubDateMs =
+        resolveValidDateMs(plugin.publishedAt) ?? resolveValidDateMs(lastBuildDate);
+      const pubDate = itemPubDateMs !== null ? new Date(itemPubDateMs).toUTCString() : null;
       const description = buildItemDescription(plugin, localized.summary);
 
       const categories: string[] = [];
@@ -472,7 +454,7 @@ function serializeDirectoryRssXml(
         `      <title>${escapeXml(itemTitle)}</title>`,
         `      <link>${escapeXml(itemLink)}</link>`,
         `      <guid isPermaLink="false">${escapeXml(guid)}</guid>`,
-        `      <pubDate>${escapeXml(pubDate)}</pubDate>`,
+        ...(pubDate !== null ? [`      <pubDate>${escapeXml(pubDate)}</pubDate>`] : []),
         ...categories.map((cat) => `      <category>${escapeXml(cat)}</category>`),
         `      <description>${escapeXml(description)}</description>`,
         "    </item>",
@@ -489,7 +471,9 @@ function serializeDirectoryRssXml(
     `    <link>${escapeXml(feedLink)}</link>`,
     `    <description>${escapeXml(SITE_DESCRIPTION)}</description>`,
     `    <language>${escapeXml(languageTag)}</language>`,
-    `    <lastBuildDate>${escapeXml(lastBuildDate)}</lastBuildDate>`,
+    ...(lastBuildDate !== null
+      ? [`    <lastBuildDate>${escapeXml(lastBuildDate)}</lastBuildDate>`]
+      : []),
     `    <atom:link href="${escapeXml(selfUrl)}" rel="self" type="application/rss+xml" />`,
   ];
 
@@ -511,26 +495,24 @@ export function getDirectoryRssPayload(
   const filters = normalizeDirectoryRssOptions(options);
   const selectedPlugins = filterDirectoryPluginsForRss(plugins, filters);
 
-  const primaryTimestamp =
-    selectedPlugins[0]?.publishedAt ?? findNewestPublishedAt(plugins) ?? null;
+  // Derive lastBuildDate strictly from matched plugins (or explicit fallback) so
+  // unrelated releases do not churn lastBuildDate or ETag on filtered feeds.
+  const primaryTimestamp = selectedPlugins[0]?.publishedAt ?? null;
   const validTimestampMs =
     resolveValidDateMs(primaryTimestamp) ?? resolveValidDateMs(options.fallbackLastBuildDate);
-  const lastBuildDate =
-    validTimestampMs !== null ? new Date(validTimestampMs).toUTCString() : new Date().toUTCString();
+  const lastBuildDate = validTimestampMs !== null ? new Date(validTimestampMs).toUTCString() : null;
 
-  // Only cache when lastBuildDate is deterministic (derived from snapshot data or explicit fallback).
-  const snapshotKey =
-    validTimestampMs !== null
-      ? buildRssSnapshotKey(filters, selectedPlugins, String(validTimestampMs))
-      : null;
+  const snapshotKey = buildRssSnapshotKey(
+    filters,
+    selectedPlugins,
+    validTimestampMs !== null ? String(validTimestampMs) : "",
+  );
 
-  if (snapshotKey !== null) {
-    const cached = rssSnapshotCache.get(snapshotKey);
-    if (cached) {
-      rssSnapshotCache.delete(snapshotKey);
-      rssSnapshotCache.set(snapshotKey, cached);
-      return cached;
-    }
+  const cached = rssSnapshotCache.get(snapshotKey);
+  if (cached) {
+    rssSnapshotCache.delete(snapshotKey);
+    rssSnapshotCache.set(snapshotKey, cached);
+    return cached;
   }
 
   const xml = serializeDirectoryRssXml(selectedPlugins, filters, lastBuildDate);
@@ -539,17 +521,15 @@ export function getDirectoryRssPayload(
     etag: computeRssEtag(xml),
   };
 
-  if (snapshotKey !== null) {
-    if (rssSnapshotCache.has(snapshotKey)) {
-      rssSnapshotCache.delete(snapshotKey);
-    } else if (rssSnapshotCache.size >= MAX_RSS_SNAPSHOT_CACHE_ENTRIES) {
-      const oldestKey = rssSnapshotCache.keys().next().value;
-      if (oldestKey !== undefined) {
-        rssSnapshotCache.delete(oldestKey);
-      }
+  if (rssSnapshotCache.has(snapshotKey)) {
+    rssSnapshotCache.delete(snapshotKey);
+  } else if (rssSnapshotCache.size >= MAX_RSS_SNAPSHOT_CACHE_ENTRIES) {
+    const oldestKey = rssSnapshotCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      rssSnapshotCache.delete(oldestKey);
     }
-    rssSnapshotCache.set(snapshotKey, payload);
   }
+  rssSnapshotCache.set(snapshotKey, payload);
 
   return payload;
 }

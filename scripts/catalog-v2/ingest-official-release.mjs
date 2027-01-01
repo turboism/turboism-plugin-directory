@@ -117,6 +117,7 @@ import {
   PYTHON_ALLOWED_CONFIG_FIELDS,
   isPythonPluginDescriptor,
   parsePep440VersionSpec,
+  parsePythonVendorDir,
   validateAndNormalizePythonManifest,
 } from "../../lib/catalog-v2/python-manifest.mjs";
 import { writeGenerationReadmes } from "../../lib/catalog-v2/readme.mjs";
@@ -800,14 +801,11 @@ function validateDescriptorSubset(descriptor, path, issues) {
         }
       }
       if (descriptor.python.vendorDir !== undefined) {
-        if (
-          typeof descriptor.python.vendorDir !== "string" ||
-          descriptor.python.vendorDir.trim().length === 0 ||
-          descriptor.python.vendorDir.trim().length > 512
-        ) {
+        const parsedVendorDir = parsePythonVendorDir(descriptor.python.vendorDir);
+        if (!parsedVendorDir.ok) {
           issues.push({
             path: `${pythonPath}.vendorDir`,
-            message: "must be a non-empty relative directory path of at most 512 characters",
+            message: parsedVendorDir.message,
           });
         }
       }
@@ -1849,12 +1847,16 @@ function buildReleaseEntry(artifact, meta, revision) {
   const runtime = isZipAsset ? "python" : undefined;
   let requiresPython;
   if (isZipAsset) {
-    if (typeof artifact.requiresPython === "string") {
-      const parsed = parsePep440VersionSpec(artifact.requiresPython);
-      requiresPython = parsed.ok ? parsed.normalized : artifact.requiresPython.trim();
-    } else if (typeof descriptor.python?.requiresPython === "string") {
-      const parsed = parsePep440VersionSpec(descriptor.python.requiresPython);
-      requiresPython = parsed.ok ? parsed.normalized : descriptor.python.requiresPython.trim();
+    const rawRequiresPython =
+      artifact.requiresPython !== undefined
+        ? artifact.requiresPython
+        : descriptor.python?.requiresPython;
+    if (rawRequiresPython !== undefined) {
+      const parsed = parsePep440VersionSpec(rawRequiresPython);
+      if (!parsed.ok) {
+        fail(`invalid requiresPython for ${descriptor.id}@${descriptor.version}: ${parsed.message}`);
+      }
+      requiresPython = parsed.normalized;
     }
   }
   return {

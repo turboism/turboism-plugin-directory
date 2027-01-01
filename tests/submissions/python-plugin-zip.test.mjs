@@ -2544,3 +2544,56 @@ test("Python manifest validation accepts newly added canonical permissions and r
     JSON.stringify(v5Invalid.issues),
   );
 });
+
+test("validateAndNormalizePythonManifest rejects absolute and traversal python.vendorDir paths", () => {
+  const baseManifest = {
+    format: "turboism.plugin.meta",
+    schemaVersion: 3,
+    id: "com.example.py-vendor-check",
+    name: "Py Vendor Check",
+    version: "1.0.0",
+    description: "Tests strict relative path validation for python.vendorDir.",
+    category: "workflow",
+    language: "python",
+    entry: "main.py",
+    authors: [{ name: "Tester" }],
+    license: "MIT",
+  };
+
+  for (const validVendorDir of ["vendor", "vendor/", "third_party/libs"]) {
+    const res = validateAndNormalizePythonManifest(
+      { ...baseManifest, python: { vendorDir: validVendorDir } },
+      { categories: ["workflow"], permissionScopes: ["application", "user"] },
+    );
+    assert.equal(
+      res.ok,
+      true,
+      `Expected valid vendorDir=${validVendorDir}: ${JSON.stringify(res.issues)}`,
+    );
+    assert.equal(res.normalized.vendorDir, validVendorDir);
+  }
+
+  for (const badVendorDir of [
+    "/vendor",
+    "/",
+    "../vendor",
+    "vendor/../other",
+    "vendor/..",
+    ".",
+    "./vendor",
+    "vendor//sub",
+    "vendor\\sub",
+    "C:vendor",
+    "vendor\0sub",
+  ]) {
+    const res = validateAndNormalizePythonManifest(
+      { ...baseManifest, python: { vendorDir: badVendorDir } },
+      { categories: ["workflow"], permissionScopes: ["application", "user"] },
+    );
+    assert.equal(res.ok, false, `Expected failure for vendorDir=${JSON.stringify(badVendorDir)}`);
+    assert.ok(
+      res.issues.some((issue) => issue.path === "descriptor.python.vendorDir"),
+      `Expected descriptor.python.vendorDir issue for ${JSON.stringify(badVendorDir)}, got ${JSON.stringify(res.issues)}`,
+    );
+  }
+});

@@ -4211,4 +4211,117 @@ test("validate-bundle rejects invalid requiresPython, unknown python fields, sid
       rmSync(dir, { recursive: true, force: true });
     }
   }
+
+  // 6. Unsafe vendorDir paths (absolute path, parent traversal, dot segment, backslash, drive prefix)
+  for (const badVendorDir of [
+    "/vendor",
+    "../vendor",
+    "vendor/../other",
+    "./vendor",
+    "vendor\\sub",
+    "C:vendor",
+  ]) {
+    const dir = tempDir();
+    try {
+      const { bundleDir, sidecarPath } = buildOfficialPythonBundle(dir, {
+        embeddedPython: { requiresPython: ">=3.10", vendorDir: badVendorDir },
+        sidecarPython: { requiresPython: ">=3.10", vendorDir: badVendorDir },
+      });
+      const res = await runIngest(
+        [
+          "validate-bundle",
+          "--expected-revision",
+          SOURCE_SHA,
+          "--sidecar",
+          sidecarPath,
+          "--bundle-dir",
+          bundleDir,
+          "--out",
+          path.join(dir, "out.json"),
+        ],
+        { expectFailure: true },
+      );
+      assert.equal(res.ok, false, `Expected validate-bundle failure for vendorDir=${badVendorDir}`);
+      assert.match(res.stderr, /vendorDir/i);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+});
+
+test("ingest hard-fails defensively when normalized bundle carries an invalid requiresPython spec", async () => {
+  const dir = tempDir();
+  try {
+    const { bundleDir, sidecarPath, module, version, asset, zipBytes } = buildOfficialPythonBundle(
+      dir,
+      {
+        embeddedPython: { requiresPython: ">=3.10" },
+        sidecarPython: { requiresPython: ">=3.10" },
+      },
+    );
+    const normalizedPath = path.join(dir, "normalized.json");
+    const validateRes = await runIngest([
+      "validate-bundle",
+      "--expected-revision",
+      SOURCE_SHA,
+      "--sidecar",
+      sidecarPath,
+      "--bundle-dir",
+      bundleDir,
+      "--out",
+      normalizedPath,
+    ]);
+    assert.ok(validateRes.ok, validateRes.stderr);
+
+    // Tamper with normalized.json to bypass validate-bundle and exercise buildReleaseEntry's defensive check.
+    const normalized = JSON.parse(readFileSync(normalizedPath, "utf8"));
+    normalized.artifacts[0].requiresPython = "not-a-pep440-spec";
+    writeFileSync(normalizedPath, JSON.stringify(normalized));
+
+    const sourceCatalogPath = path.join(dir, "catalog.json");
+    writeFileSync(sourceCatalogPath, stringifyCanonical(emptyCatalog(1), "catalog"));
+
+    const tag = `plugin-${module}-v${version}`;
+    const releasesPath = path.join(dir, "releases.json");
+    writeFileSync(
+      releasesPath,
+      JSON.stringify({
+        format: "turboism.market-release.meta",
+        schemaVersion: 1,
+        releases: {
+          [`${module}@${version}`]: {
+            module,
+            version,
+            tag,
+            releaseUrl: `https://github.com/${PUBLIC_REPO}/releases/tag/${tag}`,
+            publishedAt: PUBLISHED_AT,
+            artifactUrl: `https://github.com/${PUBLIC_REPO}/releases/download/${tag}/${asset}`,
+            assetName: asset,
+            sha256: sha256Hex(zipBytes),
+            size: zipBytes.byteLength,
+          },
+        },
+      }),
+    );
+
+    const outCatalog = path.join(dir, "out-catalog.json");
+    const ingestRes = await runIngest(
+      [
+        "ingest",
+        "--catalog",
+        sourceCatalogPath,
+        "--bundle",
+        normalizedPath,
+        "--releases",
+        releasesPath,
+        "--out",
+        outCatalog,
+      ],
+      { expectFailure: true },
+    );
+    assert.equal(ingestRes.ok, false);
+    assert.match(ingestRes.stderr, /invalid requiresPython/i);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

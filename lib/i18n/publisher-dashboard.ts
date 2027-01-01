@@ -39,6 +39,51 @@ export type MetadataEditorCopy = {
   };
 };
 
+export type OidcSetupCopy = {
+  modalTitle: string;
+  modalDescription: string;
+  repositoryLabel: string;
+  endpointLabel: string;
+  audienceLabel: string;
+  workflowPathLabel: string;
+  workflowPathPlaceholder: string;
+  workflowPathHint: string;
+  environmentLabel: string;
+  environmentPlaceholder: string;
+  environmentHint: string;
+  assetFileNameLabel: string;
+  assetFileNamePlaceholder: string;
+  assetFileNameHint: string;
+  dryRunLabel: string;
+  dryRunHint: string;
+  validationBlockedNotice: string;
+  step1Title: string;
+  step1Description: string;
+  step2Title: string;
+  step2Description: string;
+  copyButton: string;
+  copiedButton: string;
+  copiedAnnouncement: string;
+  copyFailedButton: string;
+  copyFailedNotice: string;
+  previewOriginNotice: string;
+  openRepoLink: string;
+  openActionsLink: string;
+  closeButton: string;
+  errors: {
+    workflow_required: string;
+    workflow_traversal: string;
+    workflow_too_long: string;
+    workflow_invalid_format: string;
+    environment_whitespace: string;
+    environment_too_long: string;
+    environment_control_chars: string;
+    asset_whitespace: string;
+    asset_too_long: string;
+    asset_invalid_chars: string;
+  };
+};
+
 export type DashboardCopy = {
   pageTitle: string;
   pageSubtitle: string;
@@ -74,6 +119,7 @@ export type DashboardCopy = {
   hideConfirmCancelButton: string;
   hideConfirmConfirmButton: string;
   editMetadataButton: string;
+  oidcSetupButton: string;
   editMetadataTitle: string;
   editMetadataSubtitle: string;
   editMetadataSaveButton: string;
@@ -106,6 +152,7 @@ export type DashboardCopy = {
   statsDegradedMetricsNotice: string;
   statsDegradedReviewsNotice: string;
   metadataEditor: MetadataEditorCopy;
+  oidcSetup: OidcSetupCopy;
 };
 
 const dashboardCopy: Record<Language, DashboardCopy> = {
@@ -153,6 +200,7 @@ const dashboardCopy: Record<Language, DashboardCopy> = {
     hideConfirmCancelButton: "취소",
     hideConfirmConfirmButton: "플러그인 숨기기",
     editMetadataButton: "정보 편집",
+    oidcSetupButton: "CI 자동 릴리스",
     editMetadataTitle: "플러그인 기본 정보 편집",
     editMetadataSubtitle: "업로드 시 수동으로 입력한 표시 정보를 수정합니다.",
     editMetadataSaveButton: "변경 사항 저장",
@@ -234,6 +282,60 @@ const dashboardCopy: Record<Language, DashboardCopy> = {
         generic: "입력 값을 다시 확인해 주세요.",
       },
     },
+    oidcSetup: {
+      modalTitle: "GitHub Actions OIDC 자동 릴리스 설정",
+      modalDescription:
+        "장기 토큰 없이 GitHub Actions OIDC로 새 릴리스를 디렉터리에 자동 제출할 수 있습니다. 아래 두 파일을 저장소 기본 브랜치에 커밋하세요.",
+      repositoryLabel: "대상 저장소",
+      endpointLabel: "발행 엔드포인트",
+      audienceLabel: "OIDC Audience",
+      workflowPathLabel: "워크플로 파일 경로",
+      workflowPathPlaceholder: ".github/workflows/turboism-release.yml",
+      workflowPathHint:
+        "기본 브랜치의 .github/workflows/<파일명>.yml 또는 .yaml 경로와 정확히 일치해야 합니다.",
+      environmentLabel: "GitHub Deployment Environment (선택)",
+      environmentPlaceholder: "예: release",
+      environmentHint:
+        "입력하면 해당 GitHub Environment에서 실행된 워크플로만 허용하도록 제한합니다.",
+      assetFileNameLabel: "릴리스 자산 파일명 (선택)",
+      assetFileNamePlaceholder: "예: my-plugin-1.2.0.jar",
+      assetFileNameHint:
+        "비워 두면 릴리스의 적격 .jar/.zip 자산을 자동 선택합니다. 자산이 여러 개일 때 지정하세요.",
+      dryRunLabel: "사전 검증 전용 모드 (dryRun: true)",
+      dryRunHint:
+        "PR을 생성하지 않고 OIDC 인증과 패키지 사전 검사만 실행합니다. 첫 설정 검증 시 권장합니다.",
+      validationBlockedNotice: "위의 입력 오류를 수정하면 유효한 JSON 및 YAML 템플릿이 생성됩니다.",
+      step1Title: "1단계 · .github/turboism-publishers.json",
+      step1Description:
+        "저장소 기본 브랜치에 신뢰할 워크플로를 등록하세요. 기존 publishers 목록이 있다면 trustedWorkflows 필드를 병합합니다.",
+      step2Title: "2단계 · GitHub Actions 워크플로",
+      step2Description:
+        "지정한 경로에 워크플로를 추가하면 새 GitHub Release 게시 시 OIDC JWT를 발급해 자동 제출합니다.",
+      copyButton: "복사",
+      copiedButton: "복사됨",
+      copiedAnnouncement: "클립보드에 복사되었습니다.",
+      copyFailedButton: "복사 실패",
+      copyFailedNotice:
+        "클립보드에 복사할 수 없습니다. 브라우저 권한을 확인하거나 코드 블록을 직접 선택해 복사해 주세요.",
+      previewOriginNotice:
+        "비프로덕션(프리뷰/로컬) 도메인에서 열었습니다. 401 oidc_audience_invalid 오류를 방지하기 위해 OIDC Audience와 발행 엔드포인트는 프로덕션 도메인({origin})으로 고정되어 있습니다.",
+      openRepoLink: "GitHub 저장소 열기",
+      openActionsLink: "Actions 탭 열기",
+      closeButton: "닫기",
+      errors: {
+        workflow_required: "워크플로 파일 경로를 입력해 주세요.",
+        workflow_traversal: "워크플로 경로에 '..'를 포함할 수 없습니다.",
+        workflow_too_long: "워크플로 경로는 최대 200자까지 입력할 수 있습니다.",
+        workflow_invalid_format:
+          "경로는 .github/workflows/<이름>.yml 또는 .yaml 형식이어야 합니다(영문자, 숫자, ., _, -만 허용).",
+        environment_whitespace: "Environment 이름의 앞뒤 공백을 제거해 주세요.",
+        environment_too_long: "Environment 이름은 최대 100자까지 입력할 수 있습니다.",
+        environment_control_chars: "Environment 이름에 제어 문자를 포함할 수 없습니다.",
+        asset_whitespace: "자산 파일명의 앞뒤 공백을 제거해 주세요.",
+        asset_too_long: "자산 파일명은 최대 200자까지 입력할 수 있습니다.",
+        asset_invalid_chars: "자산 파일명에 경로 구분자(/, \\)나 제어 문자를 포함할 수 없습니다.",
+      },
+    },
   },
   en: {
     pageTitle: "Publisher Console",
@@ -280,6 +382,7 @@ const dashboardCopy: Record<Language, DashboardCopy> = {
     hideConfirmCancelButton: "Cancel",
     hideConfirmConfirmButton: "Hide plugin",
     editMetadataButton: "Edit info",
+    oidcSetupButton: "CI auto-release",
     editMetadataTitle: "Edit plugin basic info",
     editMetadataSubtitle:
       "Update the editable listing details that can be filled in during upload.",
@@ -363,6 +466,62 @@ const dashboardCopy: Record<Language, DashboardCopy> = {
         generic: "Please check this field and try again.",
       },
     },
+    oidcSetup: {
+      modalTitle: "Configure GitHub Actions OIDC Auto-Release",
+      modalDescription:
+        "Publish new releases headlessly using short-lived GitHub Actions OIDC tokens—no long-lived secrets required. Commit the two files below to your default branch.",
+      repositoryLabel: "Target repository",
+      endpointLabel: "Release endpoint",
+      audienceLabel: "OIDC audience",
+      workflowPathLabel: "Workflow file path",
+      workflowPathPlaceholder: ".github/workflows/turboism-release.yml",
+      workflowPathHint:
+        "Must match .github/workflows/<name>.yml or .yaml on your repository's default branch.",
+      environmentLabel: "GitHub Deployment Environment (optional)",
+      environmentPlaceholder: "e.g. release",
+      environmentHint:
+        "When set, only runs executed inside this GitHub Environment are authorized to publish.",
+      assetFileNameLabel: "Release asset filename (optional)",
+      assetFileNamePlaceholder: "e.g. my-plugin-1.2.0.jar",
+      assetFileNameHint:
+        "Leave blank to auto-select the eligible .jar or .zip asset. Specify when a release attaches multiple archives.",
+      dryRunLabel: "Dry-run preflight mode (dryRun: true)",
+      dryRunHint:
+        "Verifies OIDC auth and runs full preflight checks without opening a PR. Recommended for your first test run.",
+      validationBlockedNotice:
+        "Fix the validation errors above to generate valid manifest JSON and workflow YAML.",
+      step1Title: "Step 1 · .github/turboism-publishers.json",
+      step1Description:
+        "Commit this manifest to your default branch to authorize the workflow. If the file already exists, merge trustedWorkflows alongside publishers.",
+      step2Title: "Step 2 · GitHub Actions workflow",
+      step2Description:
+        "Save this workflow at the path above. Publishing a GitHub Release will request an OIDC JWT and call the directory endpoint.",
+      copyButton: "Copy",
+      copiedButton: "Copied",
+      copiedAnnouncement: "Copied to clipboard.",
+      copyFailedButton: "Copy failed",
+      copyFailedNotice:
+        "Unable to copy to clipboard. Check browser permissions or select and copy the code block manually.",
+      previewOriginNotice:
+        "You are viewing a non-production (preview/local) origin. To avoid 401 oidc_audience_invalid errors, OIDC audience and release endpoint are pinned to the production origin ({origin}).",
+      openRepoLink: "Open repository on GitHub",
+      openActionsLink: "Open Actions tab",
+      closeButton: "Close",
+      errors: {
+        workflow_required: "Enter a workflow file path.",
+        workflow_traversal: "Workflow path cannot contain '..'.",
+        workflow_too_long: "Workflow path must be at most 200 characters.",
+        workflow_invalid_format:
+          "Path must match .github/workflows/<name>.yml or .yaml (letters, digits, '.', '_', '-' only).",
+        environment_whitespace: "Remove leading or trailing spaces from the environment name.",
+        environment_too_long: "Environment name must be at most 100 characters.",
+        environment_control_chars: "Environment name cannot contain control characters.",
+        asset_whitespace: "Remove leading or trailing spaces from the asset filename.",
+        asset_too_long: "Asset filename must be at most 200 characters.",
+        asset_invalid_chars:
+          "Asset filename cannot contain path separators (/ or \\) or control characters.",
+      },
+    },
   },
   zh: {
     pageTitle: "发布者控制台",
@@ -406,6 +565,7 @@ const dashboardCopy: Record<Language, DashboardCopy> = {
     hideConfirmCancelButton: "取消",
     hideConfirmConfirmButton: "确认隐藏",
     editMetadataButton: "编辑信息",
+    oidcSetupButton: "CI 自动发版",
     editMetadataTitle: "编辑插件基本信息",
     editMetadataSubtitle: "修改上传时可手动填写的展示信息。",
     editMetadataSaveButton: "保存修改",
@@ -482,6 +642,58 @@ const dashboardCopy: Record<Language, DashboardCopy> = {
         generic: "请检查该项输入后重试。",
       },
     },
+    oidcSetup: {
+      modalTitle: "配置 GitHub Actions OIDC 自动发版",
+      modalDescription:
+        "无需配置长期密钥，通过 GitHub Actions OIDC 在发布 GitHub Release 后自动同步新版本到插件目录。将以下两份配置提交到仓库默认分支即可生效。",
+      repositoryLabel: "目标仓库",
+      endpointLabel: "发版接口地址",
+      audienceLabel: "OIDC Audience",
+      workflowPathLabel: "Workflow 文件路径",
+      workflowPathPlaceholder: ".github/workflows/turboism-release.yml",
+      workflowPathHint:
+        "必须与仓库默认分支上的 .github/workflows/<名称>.yml 或 .yaml 路径完全一致。",
+      environmentLabel: "GitHub Deployment Environment（可选）",
+      environmentPlaceholder: "例如：release",
+      environmentHint: "填写后，仅允许在该 GitHub Environment 中运行的 workflow 触发自动发版。",
+      assetFileNameLabel: "Release 资产文件名（可选）",
+      assetFileNamePlaceholder: "例如：my-plugin-1.2.0.jar",
+      assetFileNameHint:
+        "留空则自动匹配 Release 中符合条件的 .jar/.zip 资产；当包含多个产物时可显式指定。",
+      dryRunLabel: "仅执行预检演练（dryRun: true）",
+      dryRunHint: "校验 OIDC 鉴权与完整安全预检但不创建目录 PR，建议首次配置时开启验证。",
+      validationBlockedNotice:
+        "请先修正上方的输入格式问题，修正后将自动生成合法的 JSON 与 YAML 模板。",
+      step1Title: "第 1 步 · .github/turboism-publishers.json",
+      step1Description:
+        "在仓库默认分支提交发布者清单以授权该 workflow。若已有 publishers 数组，可直接合并 trustedWorkflows 字段。",
+      step2Title: "第 2 步 · GitHub Actions Workflow",
+      step2Description:
+        "将以下 YAML 保存到上方指定的 workflow 路径，发布 GitHub Release 时将自动签发 OIDC JWT 并调用发版接口。",
+      copyButton: "复制代码",
+      copiedButton: "已复制",
+      copiedAnnouncement: "已复制到剪贴板。",
+      copyFailedButton: "复制失败",
+      copyFailedNotice: "无法自动复制到剪贴板，请检查浏览器权限或手动选中上方代码块进行复制。",
+      previewOriginNotice:
+        "当前处于非生产（预览或本地）域名。为避免 401 oidc_audience_invalid 错误，生成的 OIDC Audience 与发版接口已固定为生产域名（{origin}）。",
+      openRepoLink: "前往 GitHub 仓库",
+      openActionsLink: "查看 Actions",
+      closeButton: "关闭",
+      errors: {
+        workflow_required: "请填写 workflow 文件路径。",
+        workflow_traversal: "workflow 路径不能包含 '..'。",
+        workflow_too_long: "workflow 路径最多不能超过 200 个字符。",
+        workflow_invalid_format:
+          "路径必须符合 .github/workflows/<名称>.yml 或 .yaml 格式（仅限字母、数字、.、_、-）。",
+        environment_whitespace: "Environment 名称首尾不能包含空白字符。",
+        environment_too_long: "Environment 名称最多不能超过 100 个字符。",
+        environment_control_chars: "Environment 名称不能包含控制字符。",
+        asset_whitespace: "资产文件名首尾不能包含空白字符。",
+        asset_too_long: "资产文件名最多不能超过 200 个字符。",
+        asset_invalid_chars: "资产文件名不能包含路径分隔符（/ 或 \\）或控制字符。",
+      },
+    },
   },
   ja: {
     pageTitle: "パブリッシャーコンソール",
@@ -527,6 +739,7 @@ const dashboardCopy: Record<Language, DashboardCopy> = {
     hideConfirmCancelButton: "キャンセル",
     hideConfirmConfirmButton: "非表示にする",
     editMetadataButton: "基本情報を編集",
+    oidcSetupButton: "CI 自動リリース",
     editMetadataTitle: "プラグイン基本情報の編集",
     editMetadataSubtitle: "アップロード時に手動入力した表示情報を更新します。",
     editMetadataSaveButton: "変更を保存",
@@ -606,6 +819,62 @@ const dashboardCopy: Record<Language, DashboardCopy> = {
         invalid_summary_type: "サマリーはテキストで入力してください。",
         no_editable_fields: "更新する項目を 1 つ以上指定してください。",
         generic: "入力内容を確認してもう一度お試しください。",
+      },
+    },
+    oidcSetup: {
+      modalTitle: "GitHub Actions OIDC 自動リリース設定",
+      modalDescription:
+        "長期トークン不要で GitHub Actions OIDC から新バージョンを自動提出できます。以下の 2 つのファイルをリポジトリのデフォルトブランチにコミットしてください。",
+      repositoryLabel: "対象リポジトリ",
+      endpointLabel: "リリースエンドポイント",
+      audienceLabel: "OIDC Audience",
+      workflowPathLabel: "ワークフローファイルパス",
+      workflowPathPlaceholder: ".github/workflows/turboism-release.yml",
+      workflowPathHint:
+        "デフォルトブランチ上の .github/workflows/<名前>.yml または .yaml と完全に一致する必要があります。",
+      environmentLabel: "GitHub Deployment Environment（任意）",
+      environmentPlaceholder: "例: release",
+      environmentHint:
+        "指定した場合、この GitHub Environment 内で実行されたワークフローのみ許可されます。",
+      assetFileNameLabel: "リリースアセットファイル名（任意）",
+      assetFileNamePlaceholder: "例: my-plugin-1.2.0.jar",
+      assetFileNameHint:
+        "空欄の場合は対象の .jar/.zip アセットを自動選択します。複数アセットがある場合に指定してください。",
+      dryRunLabel: "ドライラン事前検証モード（dryRun: true）",
+      dryRunHint:
+        "PR を作成せずに OIDC 認証と事前検査のみを実行します。初回設定の確認におすすめです。",
+      validationBlockedNotice:
+        "上記の入力エラーを修正すると、有効な JSON および YAML テンプレートが生成されます。",
+      step1Title: "ステップ 1 · .github/turboism-publishers.json",
+      step1Description:
+        "デフォルトブランチにマニフェストを配置してワークフローを許可します。既存の publishers がある場合は trustedWorkflows を併記してください。",
+      step2Title: "ステップ 2 · GitHub Actions ワークフロー",
+      step2Description:
+        "指定パスにワークフローを保存すると、GitHub Release 公開時に OIDC JWT を取得してディレクトリへ自動提出します。",
+      copyButton: "コピー",
+      copiedButton: "コピーしました",
+      copiedAnnouncement: "クリップボードにコピーしました。",
+      copyFailedButton: "コピー失敗",
+      copyFailedNotice:
+        "クリップボードにコピーできませんでした。ブラウザの権限を確認するか、コードブロックを手動で選択してコピーしてください。",
+      previewOriginNotice:
+        "非本番（プレビュー／ローカル）ドメインで開いています。401 oidc_audience_invalid を防ぐため、OIDC Audience とリリースエンドポイントは本番ドメイン（{origin}）に固定されています。",
+      openRepoLink: "GitHub リポジトリを開く",
+      openActionsLink: "Actions タブを開く",
+      closeButton: "閉じる",
+      errors: {
+        workflow_required: "ワークフローファイルパスを入力してください。",
+        workflow_traversal: "ワークフローパスに '..' を含めることはできません。",
+        workflow_too_long: "ワークフローパスは 200 文字以内で入力してください。",
+        workflow_invalid_format:
+          "パスは .github/workflows/<名前>.yml または .yaml 形式で入力してください（英数字、'.'、'_'、'-' のみ）。",
+        environment_whitespace: "Environment 名の前後の空白を削除してください。",
+        environment_too_long: "Environment 名は 100 文字以内で入力してください。",
+        environment_control_chars: "Environment 名に制御文字は使用できません。",
+        asset_whitespace: "アセットファイル名の前後の空白を削除してください。",
+        asset_too_long: "アセットファイル名は 200 文字以内で入力してください。",
+        asset_invalid_chars:
+          "アセットファイル名にパス区切り文字（/、\\）や制御文字は使用できません。",
       },
     },
   },

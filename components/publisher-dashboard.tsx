@@ -22,6 +22,7 @@ import {
   RefreshCw,
   Star,
   Undo2,
+  Workflow,
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -29,6 +30,7 @@ import { useAuthorProfile } from "@/components/author-profile-provider";
 import { trustBadgeClassName } from "@/components/plugin-directory-shared";
 import { useLanguage } from "@/components/language-provider";
 import { PluginMetadataEditorModal } from "@/components/plugin-metadata-editor-modal";
+import { PublisherOidcSetupModal } from "@/components/publisher-oidc-setup-modal";
 import { getDashboardCopy } from "@/lib/i18n/publisher-dashboard";
 import { getPublisherSharedCopy } from "@/lib/i18n/publisher-shared";
 import { getSubmissionErrors } from "@/lib/i18n/submission-errors";
@@ -160,9 +162,11 @@ export function PublisherDashboard() {
   const [visibilityNotice, setVisibilityNotice] = useState<VisibilityNoticeState | null>(null);
   const [confirmHidePlugin, setConfirmHidePlugin] = useState<AuthorCatalogedPlugin | null>(null);
   const [editingPlugin, setEditingPlugin] = useState<AuthorCatalogedPlugin | null>(null);
+  const [oidcSetupPlugin, setOidcSetupPlugin] = useState<AuthorCatalogedPlugin | null>(null);
   const [unrepliedOnlyFilter, setUnrepliedOnlyFilter] = useState(false);
   const hideTriggerRef = useRef<HTMLButtonElement | null>(null);
   const editTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const oidcTriggerRef = useRef<HTMLButtonElement | null>(null);
   const noticeTriggerRef = useRef<HTMLElement | null>(null);
   const pageHeadingRef = useRef<HTMLHeadingElement | null>(null);
 
@@ -1149,6 +1153,19 @@ export function PublisherDashboard() {
                               <PlusCircle size={13} />
                               {dashboardCopy.submitNewReleaseButton}
                             </Link>
+                            {!isDirectHosted && (
+                              <button
+                                type="button"
+                                onClick={(event) => {
+                                  oidcTriggerRef.current = event.currentTarget;
+                                  setOidcSetupPlugin(plugin);
+                                }}
+                                className="tb-focus-ring inline-flex items-center gap-1.5 rounded-full border border-[var(--tb-violet)]/40 bg-[var(--tb-soft)] px-3.5 py-1.5 text-xs font-medium text-[var(--tb-violet)] hover:border-[var(--tb-violet)] hover:bg-[var(--tb-violet)] hover:text-white transition-colors cursor-pointer whitespace-nowrap"
+                              >
+                                <Workflow size={13} aria-hidden="true" />
+                                {dashboardCopy.oidcSetupButton}
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={(event) => {
@@ -1296,6 +1313,13 @@ export function PublisherDashboard() {
         onClose={() => setEditingPlugin(null)}
         onSaveStart={handleMetadataSaveStart}
         onSaved={handleMetadataSaved}
+      />
+
+      <PublisherOidcSetupModal
+        plugin={session?.authenticated ? oidcSetupPlugin : null}
+        userLogin={activeData?.user?.login ?? userLogin}
+        finalFocus={oidcTriggerRef}
+        onClose={() => setOidcSetupPlugin(null)}
       />
     </section>
   );

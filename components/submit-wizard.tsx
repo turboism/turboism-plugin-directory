@@ -1908,10 +1908,21 @@ export function SubmitWizard() {
                       </div>
 
                       {releasesData.catalogedPlugin && (
-                        <StatusBanner tone="info">
-                          {submitCopy.existingPluginNotice
-                            .replace("{pluginId}", releasesData.catalogedPlugin.pluginId)
-                            .replace("{slug}", releasesData.catalogedPlugin.slug)}
+                        <StatusBanner tone="info" className="space-y-1.5">
+                          <p>
+                            {submitCopy.existingPluginNotice
+                              .replace("{pluginId}", releasesData.catalogedPlugin.pluginId)
+                              .replace("{slug}", releasesData.catalogedPlugin.slug)}
+                          </p>
+                          <p className="text-xs">
+                            {submitCopy.existingPluginOidcHint}{" "}
+                            <Link
+                              href="/dashboard"
+                              className="font-semibold text-[var(--tb-violet)] underline underline-offset-2 hover:text-[var(--tb-deep)]"
+                            >
+                              {submitCopy.existingPluginOidcLink}
+                            </Link>
+                          </p>
                         </StatusBanner>
                       )}
 

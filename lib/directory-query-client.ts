@@ -11,6 +11,8 @@ export interface DirectoryPageClientQuery {
   license?: string | null;
   trust?: string | null;
   runtime?: string | null;
+  access?: string | null;
+  perms?: readonly string[];
   cubism?: string | null;
   cubismVersion?: string | null;
   turboismApi?: string | null;
@@ -39,6 +41,16 @@ export function buildDirectoryApiQueryString(query: DirectoryPageClientQuery): s
   if (query.license) params.set("license", query.license);
   if (query.trust) params.set("trust", query.trust);
   if (query.runtime) params.set("runtime", query.runtime);
+  if (query.access) params.set("access", query.access);
+  if (Array.isArray(query.perms)) {
+    const seen = new Set<string>();
+    for (const raw of query.perms) {
+      const trimmed = raw.trim();
+      if (!trimmed || seen.has(trimmed)) continue;
+      seen.add(trimmed);
+      params.append("perm", trimmed);
+    }
+  }
   if (query.cubism) params.set("cubism", query.cubism);
   if (query.cubismVersion) params.set("cubismVersion", query.cubismVersion);
   if (query.turboismApi) params.set("turboismApi", query.turboismApi);

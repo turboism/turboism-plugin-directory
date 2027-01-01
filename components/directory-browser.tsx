@@ -600,7 +600,6 @@ export function DirectoryBrowser({
     selectedSortDirection === "asc" ? copy.sortAscending : copy.sortDescending;
   const SortDirectionIcon =
     selectedSortDirection === "asc" ? ArrowUpNarrowWide : ArrowDownWideNarrow;
-  const sortTriggerAriaLabel = `${copy.sortByLabel}: ${selectedSortFieldLabel} · ${selectedSortDirectionLabel}`;
   const applySort = (field: string, direction: "asc" | "desc") => {
     const nextSort = normalizeSortParam(`${field}-${direction}`);
     updateParam("sort", nextSort === "published-desc" ? null : nextSort);
@@ -1770,7 +1769,6 @@ export function DirectoryBrowser({
 
           <Popover.Root open={sortOpen} onOpenChange={setSortOpen} modal="trap-focus">
             <Popover.Trigger
-              aria-label={sortTriggerAriaLabel}
               className={`tb-focus-ring inline-flex items-center gap-2 h-11 min-w-0 max-w-full px-4 rounded-full bg-white text-sm font-medium transition-colors cursor-pointer ${
                 selectedSort !== "published-desc" || sortOpen
                   ? "border-2 border-[var(--tb-violet)] text-[var(--tb-violet)] shadow-sm"
@@ -1780,9 +1778,17 @@ export function DirectoryBrowser({
               <SortDirectionIcon size={16} className="shrink-0" aria-hidden="true" />
               <span className="truncate max-w-[9.5rem] sm:max-w-[12rem]">
                 {selectedSortFieldLabel}
-              </span>
+              </span>{" "}
               <span className="hidden sm:inline shrink-0 text-xs text-[var(--tb-muted)]">
                 · {selectedSortDirectionLabel}
+              </span>
+              <span className="sr-only sm:hidden">
+                {" · "}
+                {selectedSortDirectionLabel}
+              </span>
+              <span className="sr-only">
+                {" — "}
+                {copy.sortByLabel}
               </span>
             </Popover.Trigger>
 

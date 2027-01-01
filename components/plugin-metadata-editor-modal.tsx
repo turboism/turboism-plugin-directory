@@ -166,10 +166,9 @@ function RequiredMarker({ label }: { label: string }) {
 }
 
 const BASE_INPUT_CLASS =
-  "tb-focus-ring w-full rounded-xl border px-3 py-2 text-sm text-[var(--tb-ink)] transition-colors";
-const VALID_INPUT_CLASS =
-  "border-[var(--tb-border)] bg-[var(--tb-paper)] focus:border-[var(--tb-violet)]";
-const INVALID_INPUT_CLASS = "border-rose-400 bg-rose-50/40 focus:border-rose-500";
+  "tb-focus-ring tb-form-control w-full rounded-xl border px-3 py-2 text-sm text-[var(--tb-ink)] transition-colors";
+const VALID_INPUT_CLASS = "bg-[var(--tb-paper)]";
+const INVALID_INPUT_CLASS = "tb-form-control-error bg-rose-50/40";
 
 export function PluginMetadataEditorModal({
   plugin,

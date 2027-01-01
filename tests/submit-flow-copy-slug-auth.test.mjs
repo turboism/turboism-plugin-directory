@@ -404,7 +404,7 @@ test("OptionalOverridesPanel renders slugOverride input and highlights slug_coll
   );
 
   assert.ok(errorHtml.includes('aria-invalid="true"'));
-  assert.ok(errorHtml.includes("border-rose-400"));
+  assert.ok(errorHtml.includes("tb-form-control-error"));
   assert.ok(errorHtml.includes("catalog-slug"));
 });
 

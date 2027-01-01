@@ -725,3 +725,201 @@ test("PluginReviewsSection and PluginDetailView preserve WCAG 2.2 SC 2.5.3 Label
     /<span className="text-\[var\(--tb-muted\)\]">\{copy\.ratingNoReviews\}<\/span>\s*<span className="sr-only">\s*\{" — "\}\s*\{copy\.jumpToReviewsLabel\}\s*<\/span>/,
   );
 });
+
+function parseHexColor(hex) {
+  const normalized = hex.trim().replace(/^#/, "");
+  const full =
+    normalized.length === 3
+      ? normalized
+          .split("")
+          .map((ch) => ch + ch)
+          .join("")
+      : normalized;
+  assert.match(full, /^[0-9a-fA-F]{6}$/, `Expected valid hex color, received "${hex}"`);
+  return [
+    Number.parseInt(full.slice(0, 2), 16),
+    Number.parseInt(full.slice(2, 4), 16),
+    Number.parseInt(full.slice(4, 6), 16),
+  ];
+}
+
+function relativeLuminance(hex) {
+  const [r, g, b] = parseHexColor(hex).map((channel) => {
+    const srgb = channel / 255;
+    return srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+function contrastRatio(hexA, hexB) {
+  const lumA = relativeLuminance(hexA);
+  const lumB = relativeLuminance(hexB);
+  const lighter = Math.max(lumA, lumB);
+  const darker = Math.min(lumA, lumB);
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+function extractCssVar(cssText, varName) {
+  const escaped = varName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const match = cssText.match(new RegExp(`${escaped}\\s*:\\s*([^;}\\n]+)`));
+  assert.ok(match, `Expected CSS custom property ${varName} to be defined`);
+  return match[1].trim();
+}
+
+function resolveCssHex(value, cssSources) {
+  let current = value.trim();
+  for (let depth = 0; depth < 5; depth += 1) {
+    if (current.startsWith("#")) {
+      return current;
+    }
+    const varMatch = current.match(/^var\((--[a-zA-Z0-9-]+)\)$/);
+    assert.ok(varMatch, `Unable to resolve CSS color value "${current}"`);
+    current = extractCssVar(cssSources, varMatch[1]);
+  }
+  assert.fail(`CSS variable resolution exceeded depth limit for "${value}"`);
+}
+
+test("form control border tokens and .tb-form-control meet WCAG 2.2 SC 1.4.11 >= 3:1 contrast without editing brand.css", () => {
+  const globalsCss = read("app/globals.css");
+  const brandCss = read("brand/brand.css");
+  const combinedCss = `${brandCss}\n${globalsCss}`;
+
+  // New semantic form border tokens live in app/globals.css, leaving brand/brand.css intact
+  assert.doesNotMatch(brandCss, /--tb-input-border/);
+  assert.match(brandCss, /--tb-border:\s*#E5E1EE/i);
+
+  const paperHex = resolveCssHex(extractCssVar(brandCss, "--tb-paper"), combinedCss);
+  const softHex = resolveCssHex(extractCssVar(brandCss, "--tb-soft"), combinedCss);
+  const inputBorderHex = resolveCssHex(extractCssVar(globalsCss, "--tb-input-border"), combinedCss);
+  const inputBorderHoverHex = resolveCssHex(
+    extractCssVar(globalsCss, "--tb-input-border-hover"),
+    combinedCss,
+  );
+  const inputBorderErrorHex = resolveCssHex(
+    extractCssVar(globalsCss, "--tb-input-border-error"),
+    combinedCss,
+  );
+
+  for (const [surfaceName, surfaceHex] of [
+    ["#FFFFFF", "#FFFFFF"],
+    ["--tb-paper", paperHex],
+    ["--tb-soft", softHex],
+  ]) {
+    const ratio = contrastRatio(inputBorderHex, surfaceHex);
+    assert.ok(
+      ratio >= 3.0,
+      `Expected --tb-input-border (${inputBorderHex}) vs ${surfaceName} (${surfaceHex}) >= 3.0:1, got ${ratio.toFixed(2)}:1`,
+    );
+  }
+
+  for (const [surfaceName, surfaceHex] of [
+    ["#FFFFFF", "#FFFFFF"],
+    ["--tb-paper", paperHex],
+  ]) {
+    const hoverRatio = contrastRatio(inputBorderHoverHex, surfaceHex);
+    assert.ok(
+      hoverRatio >= 3.0,
+      `Expected --tb-input-border-hover (${inputBorderHoverHex}) vs ${surfaceName} (${surfaceHex}) >= 3.0:1, got ${hoverRatio.toFixed(2)}:1`,
+    );
+  }
+
+  for (const [surfaceName, surfaceHex] of [
+    ["#FFFFFF", "#FFFFFF"],
+    ["rose-50 (#FFF1F2)", "#FFF1F2"],
+  ]) {
+    const errorRatio = contrastRatio(inputBorderErrorHex, surfaceHex);
+    assert.ok(
+      errorRatio >= 3.0,
+      `Expected --tb-input-border-error (${inputBorderErrorHex}) vs ${surfaceName} (${surfaceHex}) >= 3.0:1, got ${errorRatio.toFixed(2)}:1`,
+    );
+  }
+
+  // Shared .tb-form-control rules cover default, hover, focus, error, and forced-colors states
+  assert.match(globalsCss, /\.tb-form-control\s*\{\s*border-color:\s*var\(--tb-input-border\);/);
+  assert.match(
+    globalsCss,
+    /\.tb-form-control:hover:not\(:disabled\)\s*\{\s*border-color:\s*var\(--tb-input-border-hover\);/,
+  );
+  assert.match(
+    globalsCss,
+    /\.tb-form-control:focus-visible,\s*\.tb-form-control:focus-within\s*\{\s*border-color:\s*var\(--tb-violet\);/,
+  );
+  assert.match(
+    globalsCss,
+    /\.tb-form-control\[aria-invalid="true"\][\s\S]*?border-color:\s*var\(--tb-input-border-error\);/,
+  );
+  assert.match(
+    globalsCss,
+    /@media\s*\(forced-colors:\s*active\)\s*\{[\s\S]*?\.tb-form-control\s*\{[^}]*border-color:\s*CanvasText;[\s\S]*?\.tb-form-control:hover:not\(:disabled\)[\s\S]*?border-color:\s*Highlight;/,
+  );
+});
+
+test("all 7 interactive components migrate visible form controls off --tb-border and low-contrast rose borders onto .tb-form-control", () => {
+  const componentFiles = [
+    "components/directory-browser.tsx",
+    "components/plugin-detail-view.tsx",
+    "components/plugin-reviews-section.tsx",
+    "components/submit-wizard.tsx",
+    "components/plugin-metadata-editor-modal.tsx",
+    "components/plugin-media-manager.tsx",
+    "components/author-profile-modal.tsx",
+  ];
+
+  for (const relPath of componentFiles) {
+    const source = read(relPath);
+    assert.match(
+      source,
+      /\btb-form-control\b/,
+      `Expected ${relPath} to adopt the shared .tb-form-control class`,
+    );
+
+    // Inspect every <input>, <select>, and <textarea> opening tag in the component
+    const controlTags = source.match(/<(?:input|select|textarea)\b[\s\S]*?>/g) ?? [];
+    for (const tag of controlTags) {
+      if (/\btype="(?:file|checkbox|radio|hidden)"/.test(tag)) {
+        continue;
+      }
+      assert.doesNotMatch(
+        tag,
+        /border-\[var\(--tb-border\)\]/,
+        `Found visible form control still using --tb-border in ${relPath}: ${tag.slice(0, 140)}`,
+      );
+      assert.doesNotMatch(
+        tag,
+        /\bborder-rose-(?:300|400)\b/,
+        `Found visible form control using low-contrast rose border in ${relPath}: ${tag.slice(0, 140)}`,
+      );
+      assert.doesNotMatch(
+        tag,
+        /\bfocus:outline-none\b/,
+        `Found visible form control suppressing native focus outline in ${relPath}: ${tag.slice(0, 140)}`,
+      );
+    }
+  }
+
+  // Also verify shared helper constants and composite .tb-search-field container
+  const browser = read("components/directory-browser.tsx");
+  const searchLabelMatch = browser.match(/<label\s+className="[^"]*tb-search-field[^"]*">/);
+  assert.ok(searchLabelMatch, "Expected .tb-search-field <label> in directory-browser.tsx");
+  assert.match(searchLabelMatch[0], /\btb-form-control\b/);
+  assert.doesNotMatch(searchLabelMatch[0], /border-\[var\(--tb-border\)\]/);
+
+  const submitWizard = read("components/submit-wizard.tsx");
+  const inputStateFnMatch = submitWizard.match(/const inputStateClassName =[\s\S]*?;/);
+  assert.ok(inputStateFnMatch, "Expected inputStateClassName helper in submit-wizard.tsx");
+  assert.match(inputStateFnMatch[0], /\btb-form-control\b/);
+  assert.match(inputStateFnMatch[0], /\btb-form-control-error\b/);
+  assert.doesNotMatch(inputStateFnMatch[0], /border-\[var\(--tb-border\)\]|border-rose-400/);
+
+  const metadataModal = read("components/plugin-metadata-editor-modal.tsx");
+  const modalClassBlockMatch = metadataModal.match(
+    /const BASE_INPUT_CLASS =[\s\S]*?const INVALID_INPUT_CLASS =[\s\S]*?;/,
+  );
+  assert.ok(
+    modalClassBlockMatch,
+    "Expected input class constants in plugin-metadata-editor-modal.tsx",
+  );
+  assert.match(modalClassBlockMatch[0], /\btb-form-control\b/);
+  assert.match(modalClassBlockMatch[0], /\btb-form-control-error\b/);
+  assert.doesNotMatch(modalClassBlockMatch[0], /border-\[var\(--tb-border\)\]|border-rose-400/);
+});

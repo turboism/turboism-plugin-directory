@@ -1272,7 +1272,7 @@ export function DirectoryBrowser({
         </div>
       )}
       <div className="relative z-30 flex flex-col sm:flex-row items-stretch sm:items-center gap-3 mb-4">
-        <label className="tb-search-field flex items-center gap-3 w-full flex-1 h-11 px-4 rounded-full border border-[var(--tb-border)] bg-white shadow-sm focus-within:border-[var(--tb-violet)] transition-all">
+        <label className="tb-search-field tb-form-control flex items-center gap-3 w-full flex-1 h-11 px-4 rounded-full border bg-white shadow-sm transition-all">
           <Search size={18} className="text-[var(--tb-muted)] shrink-0" />
           <span className="sr-only">{copy.search}</span>
           <input
@@ -1636,7 +1636,7 @@ export function DirectoryBrowser({
                               cubism: event.target.value ? null : selectedCubism,
                             })
                           }
-                          className="appearance-none w-full h-9 pl-3.5 pr-8 rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] text-xs font-medium text-[var(--tb-ink)] focus:outline-none focus:border-[var(--tb-violet)] focus:ring-2 focus:ring-[var(--tb-violet)]/20 cursor-pointer"
+                          className="tb-focus-ring tb-form-control appearance-none w-full h-9 pl-3.5 pr-8 rounded-xl border bg-[var(--tb-paper)] text-xs font-medium text-[var(--tb-ink)] transition-colors cursor-pointer"
                         >
                           <option value="">{copy.allCubismVersions}</option>
                           {cubismVersionOptions.map((version) => (
@@ -1688,11 +1688,7 @@ export function DirectoryBrowser({
                           aria-describedby={
                             isTurboismApiInvalid ? "directory-turboism-api-hint" : undefined
                           }
-                          className={`w-full h-9 pl-3.5 pr-9 rounded-xl border bg-[var(--tb-paper)] font-mono text-xs text-[var(--tb-ink)] placeholder:font-sans placeholder:text-[var(--tb-muted)] focus:outline-none focus:ring-2 ${
-                            isTurboismApiInvalid
-                              ? "border-amber-500 focus:border-amber-600 focus:ring-amber-500/20"
-                              : "border-[var(--tb-border)] focus:border-[var(--tb-violet)] focus:ring-[var(--tb-violet)]/20"
-                          }`}
+                          className="tb-focus-ring tb-form-control w-full h-9 pl-3.5 pr-9 rounded-xl border bg-[var(--tb-paper)] font-mono text-xs text-[var(--tb-ink)] placeholder:font-sans placeholder:text-[var(--tb-muted)] transition-colors"
                         />
                         {turboismApiInput && (
                           <IconButton
@@ -1745,7 +1741,7 @@ export function DirectoryBrowser({
                         onChange={(event) => setTagSearch(event.target.value)}
                         placeholder={copy.filterTagsPlaceholder}
                         aria-label={copy.filterTagsPlaceholder}
-                        className="w-full h-9 pl-3.5 pr-9 rounded-full border border-[var(--tb-border)] bg-[var(--tb-paper)] text-xs text-[var(--tb-ink)] placeholder:text-[var(--tb-muted)] focus:outline-none focus:border-[var(--tb-violet)] focus:ring-2 focus:ring-[var(--tb-violet)]/20"
+                        className="tb-focus-ring tb-form-control w-full h-9 pl-3.5 pr-9 rounded-full border bg-[var(--tb-paper)] text-xs text-[var(--tb-ink)] placeholder:text-[var(--tb-muted)] transition-colors"
                       />
                       {tagSearch && (
                         <IconButton

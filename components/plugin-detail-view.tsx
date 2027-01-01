@@ -1013,7 +1013,7 @@ export function PluginDetailView({
                 aria-label={copy.selectVersionLabel}
                 value={selectedVersion}
                 onChange={(event) => selectVersion(event.target.value)}
-                className="tb-focus-ring appearance-none h-10 pl-3.5 pr-9 rounded-full border border-[var(--tb-border)] bg-white font-mono text-xs font-semibold text-[var(--tb-ink)] hover:border-[var(--tb-violet)] transition-colors cursor-pointer"
+                className="tb-focus-ring tb-form-control appearance-none h-10 pl-3.5 pr-9 rounded-full border bg-white font-mono text-xs font-semibold text-[var(--tb-ink)] transition-colors cursor-pointer"
               >
                 {plugin.releases.map((release) => (
                   <option key={release.version} value={release.version}>

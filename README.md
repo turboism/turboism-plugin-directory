@@ -13,6 +13,23 @@ npm run dev
 
 Before a production preview, run `npm run release:check` and `npm run build`.
 
+`npm run release:check` runs all 8 verification tasks concurrently: `test`, `test:brand`, `validate:directory`, `check:permissions`, `check:ast-parity`, `lint`, `typecheck`, and `format:check`.
+
+## Documentation & Security Gate
+
+- [Plugin Directory API v2 (`docs/plugin-directory-api-v2.md`)](docs/plugin-directory-api-v2.md): signed catalog contract, endpoints, and Java `.jar` / Python `.zip` descriptor binding rules.
+- [Submission Security Gate (`docs/submission-security-gate.md`)](docs/submission-security-gate.md): auto-merge eligibility criteria, all 5 manual review reason codes, dual-runtime static capability scanning, `turboism.*` permission mappings, and Python archive extension rules.
+
+## Permission & Python AST Verification Scripts
+
+The repository includes 5 scripts for keeping SDK permission metadata and Python AST scanning rules aligned (all default to offline CI verification without needing a local `Turboism` checkout):
+
+- `npm run check:permissions`: verifies `lib/permissions/permission-ids.txt`, `lib/permissions/taxonomy.mjs`, and `lib/permissions/titles.mjs` are aligned locally (pass `-- --upstream /path/to/Turboism` to compare against upstream).
+- `npm run sync:permissions`: updates the local permission snapshot from an upstream `Turboism` checkout (`npm run sync:permissions -- --upstream /path/to/Turboism`).
+- `npm run check:ast-rules`: validates `lib/submissions/python-ast-rules.json` locally (or compares semantically against upstream with `-- --upstream /path/to/Turboism`).
+- `npm run sync:ast-rules`: synchronizes `lib/submissions/python-ast-rules.json` from an upstream `Turboism` checkout (`npm run sync:ast-rules -- --upstream /path/to/Turboism`).
+- `npm run check:ast-parity`: verifies the JS Python AST scanner against `tests/submissions/python-ast-parity-corpus.json` offline, or runs dual-end parity against `Turboism`'s Python CLI with `-- --upstream /path/to/Turboism`.
+
 ## Deployment
 
 Vercel hosts the independently deployed application behind the apex gateway. The UI is built with the `/plugins` base path. `plugin.turboism.dev/api/*` remains the stable machine-facing API contract and is rewritten internally to the base-path build; legacy browser pages redirect to `turboism.dev/plugins`. For a provider-equivalent local build, link the repository with `npx --yes vercel@59.10.0 link`, pull production settings with `npx --yes vercel@59.10.0 pull --yes --environment=production`, then run `npm run release:build`.

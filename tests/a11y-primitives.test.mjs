@@ -726,6 +726,84 @@ test("PluginReviewsSection and PluginDetailView preserve WCAG 2.2 SC 2.5.3 Label
   );
 });
 
+test("PublisherAuthBar author profile trigger button preserves WCAG 2.2 SC 2.5.3 Label in Name via sr-only context and decorative media", () => {
+  const authBar = read("components/publisher-auth-bar.tsx");
+  const authorProfileI18n = read("lib/i18n/author-profile.ts");
+
+  const profileButtonMatch = authBar.match(/<button\s+ref=\{profileButtonRef\}[\s\S]*?<\/button>/);
+  assert.ok(
+    profileButtonMatch,
+    "Expected author profile trigger <button ref={profileButtonRef}> in components/publisher-auth-bar.tsx",
+  );
+  const profileButton = profileButtonMatch[0];
+
+  // Must not override visible nickname/@login with aria-label, while keeping dialog semantics and tooltip
+  assert.doesNotMatch(profileButton, /\baria-label=/);
+  assert.match(profileButton, /aria-haspopup="dialog"/);
+  assert.match(profileButton, /title=\{profileCopy\.editProfileAria\}/);
+
+  // Decorative avatar image and fallback User icon must be excluded from the accessibility tree
+  assert.match(profileButton, /<Image[\s\S]*?alt=""[\s\S]*?\/>/);
+  assert.doesNotMatch(profileButton, /alt=\{session\.user\.login\}/);
+  assert.match(profileButton, /<User\b[^>]*aria-hidden="true"[^>]*\/>/);
+  assert.match(profileButton, /<Pencil\b[^>]*aria-hidden="true"[^>]*\/>/);
+
+  // Visible label precedes sr-only edit action description
+  assert.match(
+    profileButton,
+    /\{effectiveAuthorProfile\?\.nickname \|\| `@\$\{session\.user\.login\}`\}[\s\S]*?<Pencil\b[^>]*aria-hidden="true"[^>]*\/>\s*<span className="sr-only">\s*\{" — "\}\s*\{profileCopy\.editProfileAria\}\s*<\/span>/,
+  );
+
+  const spanContents = [...profileButton.matchAll(/<span\b[^>]*>([\s\S]*?)<\/span>/g)].map((m) =>
+    m[1].trim(),
+  );
+  assert.equal(
+    spanContents.length,
+    2,
+    `Expected visible label and sr-only <span> nodes inside author profile trigger button, found ${spanContents.length}`,
+  );
+  const computeAccessibleNameFromButtonMarkup = (visibleLabel, editProfileAria) =>
+    spanContents
+      .map((content) =>
+        content
+          .replace("{effectiveAuthorProfile?.nickname || `@${session.user.login}`}", visibleLabel)
+          .replace(/\{\s*"([^"]*)"\s*\}/g, "$1")
+          .replace("{profileCopy.editProfileAria}", editProfileAria),
+      )
+      .join("")
+      .replace(/\s+/g, " ")
+      .trim();
+
+  // All 4 locales define non-empty editProfileAria and the button markup composes the expected accessible name
+  const localeEntries = [
+    ...authorProfileI18n.matchAll(/\b(en|zh|ja|ko):\s*\{[\s\S]*?editProfileAria:\s*"([^"]+)"/g),
+  ];
+  assert.deepEqual(
+    localeEntries.map((match) => match[1]),
+    ["en", "zh", "ja", "ko"],
+    "Expected en, zh, ja, and ko locales in lib/i18n/author-profile.ts to define editProfileAria",
+  );
+
+  for (const [, locale, editProfileAria] of localeEntries) {
+    assert.ok(
+      editProfileAria.trim().length > 0,
+      `Expected non-empty editProfileAria for locale "${locale}"`,
+    );
+    for (const visibleLabel of ["Ada Lovelace", "@alice"]) {
+      const computedAccessibleName = computeAccessibleNameFromButtonMarkup(
+        visibleLabel,
+        editProfileAria,
+      );
+      const expectedAccessibleName = `${visibleLabel} — ${editProfileAria}`;
+      assert.equal(
+        computedAccessibleName,
+        expectedAccessibleName,
+        `Expected author profile button accessible name for locale "${locale}" to match "${expectedAccessibleName}"`,
+      );
+    }
+  }
+});
+
 function parseHexColor(hex) {
   const normalized = hex.trim().replace(/^#/, "");
   const full =

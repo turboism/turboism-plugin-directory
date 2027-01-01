@@ -539,6 +539,11 @@ test("every live app/api route is documented or explicitly allowlisted, companio
     "http://",
     "https://",
     "updatedAt",
+    "403",
+    "cross_origin_rejected",
+    "Content-Type: application/json",
+    "415",
+    "unsupported_media_type",
     "auth_required",
     "invalid_request",
     "invalid_nickname",
@@ -661,8 +666,8 @@ test("canonical permission taxonomy matches lib/permissions/permission-ids.txt",
 
   assert.equal(
     filePermissionIds.length,
-    82,
-    "Expected 82 canonical SDK permissions in permission-ids.txt",
+    85,
+    "Expected 85 canonical SDK permissions in permission-ids.txt",
   );
   assert.equal(
     taxonomyIds.length,

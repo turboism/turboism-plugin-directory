@@ -268,6 +268,11 @@ export function collectCubismMinorCounts(
 ): CubismMinorCountEntry[];
 export function normalizeDirectorySort(sortBy?: string | null): DirectorySortOption;
 export function normalizeDirectoryPage(rawPage?: string | number | null): number;
+export function normalizeTrustParam(rawTrust?: string | null): PluginTrust | null;
+export function normalizeRuntimeParam(rawRuntime?: string | null): PluginRuntime | null;
+export function normalizeCubismMinorParam(rawCubism?: string | null): string | null;
+export function normalizeCubismVersionParam(rawVersion?: string | null): string | null;
+export function normalizeTagParams(rawTags?: string | readonly string[] | null): string[];
 export function normalizeTurboismApiParam(rawVersion?: string | null): string | null;
 export function normalizePermissionAccessParam(
   rawAccess?: string | null,

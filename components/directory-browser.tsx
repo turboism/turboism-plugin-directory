@@ -37,7 +37,6 @@ import type {
   DirectoryPagePayload,
   DirectorySortOption,
   PluginRuntime,
-  PluginTrust,
 } from "@/lib/directory";
 import { buildDirectoryApiQueryString, fetchDirectoryPage } from "@/lib/directory-query-client";
 import {
@@ -64,10 +63,15 @@ import {
   collectFacetTagCounts,
   filterPlugins,
   formatFrameworkRequirement,
+  normalizeCubismMinorParam,
+  normalizeCubismVersionParam,
   normalizeDirectoryPage,
   normalizeDirectorySort,
   normalizePermissionAccessParam,
   normalizePermissionNamespaceParams,
+  normalizeRuntimeParam,
+  normalizeTagParams,
+  normalizeTrustParam,
   normalizeTurboismApiParam,
   paginateDirectoryItems,
   resolveLocalizedPlugin,
@@ -109,16 +113,6 @@ const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
 const HEADER_SCROLL_OFFSET_PX = 96;
 const CARD_STAGGER_INDEX_VAR = "--tb-card-index";
 
-function normalizeTrustParam(rawTrust: string | null): PluginTrust | null {
-  if (rawTrust === "official" || rawTrust === "reviewed-third-party") {
-    return rawTrust;
-  }
-  return null;
-}
-
-const RE_HOST_VERSION = /^[0-9]+\.[0-9]+\.[0-9]+$/;
-const RE_CUBISM_MINOR = /^[0-9]+\.[0-9]+$/;
-
 type ActiveFilterChipKind =
   | "query"
   | "liked"
@@ -145,13 +139,6 @@ type PendingFocusTarget =
   | { kind: "chip"; removedKey: string; nextKey: string; scope: "bar" | "empty" }
   | { kind: "filter-trigger"; removedKey?: string }
   | { kind: "plugin-like"; removedPluginId: string; nextPluginId: string | null };
-
-function normalizeRuntimeParam(rawRuntime: string | null): PluginRuntime | null {
-  if (rawRuntime === "java" || rawRuntime === "python") {
-    return rawRuntime;
-  }
-  return null;
-}
 
 const SORT_FIELD_BY_OPTION: Record<
   DirectorySortOption,
@@ -181,34 +168,6 @@ const SORT_DIRECTION_BY_OPTION: Record<DirectorySortOption, "asc" | "desc"> = {
   "name-asc": "asc",
   "name-desc": "desc",
 };
-
-function normalizeSortParam(rawSort: string | null): DirectorySortOption {
-  return normalizeDirectorySort(rawSort);
-}
-
-function normalizeCubismMinorParam(rawCubism: string | null): string | null {
-  if (!rawCubism) return null;
-  const trimmed = rawCubism.trim();
-  return RE_CUBISM_MINOR.test(trimmed) ? trimmed : null;
-}
-
-function normalizeCubismVersionParam(rawVersion: string | null): string | null {
-  if (!rawVersion) return null;
-  const trimmed = rawVersion.trim();
-  return RE_HOST_VERSION.test(trimmed) ? trimmed : null;
-}
-
-function normalizeTagParams(rawTags: readonly string[]): string[] {
-  const seen = new Set<string>();
-  const normalized: string[] = [];
-  for (const raw of rawTags) {
-    const trimmed = raw.trim();
-    if (!trimmed || seen.has(trimmed)) continue;
-    seen.add(trimmed);
-    normalized.push(trimmed);
-  }
-  return normalized;
-}
 
 export function DirectoryBrowser({
   plugins = [],
@@ -412,7 +371,7 @@ export function DirectoryBrowser({
   const cubismParam = normalizeCubismMinorParam(searchParams.get("cubism"));
   const cubismVersionParam = normalizeCubismVersionParam(searchParams.get("cubismVersion"));
   const turboismApiParam = normalizeTurboismApiParam(searchParams.get("turboismApi"));
-  const sortParam = normalizeSortParam(searchParams.get("sort"));
+  const sortParam = normalizeDirectorySort(searchParams.get("sort"));
   const rawPageParam = searchParams.get(PAGE_QUERY_KEY);
   const pageParam = normalizeDirectoryPage(rawPageParam);
   const qParam = searchParams.get("q") || "";
@@ -602,7 +561,7 @@ export function DirectoryBrowser({
     selectedSortDirection === "asc" ? ArrowUpNarrowWide : ArrowDownWideNarrow;
   const sortTriggerAriaLabel = `${copy.sortByLabel}: ${selectedSortFieldLabel} · ${selectedSortDirectionLabel}`;
   const applySort = (field: string, direction: "asc" | "desc") => {
-    const nextSort = normalizeSortParam(`${field}-${direction}`);
+    const nextSort = normalizeDirectorySort(`${field}-${direction}`);
     updateParam("sort", nextSort === "published-desc" ? null : nextSort);
   };
   const trimmedQuery = query.trim();

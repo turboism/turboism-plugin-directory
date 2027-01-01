@@ -36,10 +36,15 @@ import {
   formatPluginVersionLabel,
   frameworkFloorOf,
   normalizeCatalogLocale,
+  normalizeCubismMinorParam,
+  normalizeCubismVersionParam,
   normalizeDirectoryPage,
   normalizeDirectorySort,
   normalizePermissionAccessParam,
   normalizePermissionNamespaceParams,
+  normalizeRuntimeParam,
+  normalizeTagParams,
+  normalizeTrustParam,
   normalizeTurboismApiParam,
   paginateDirectoryItems,
   parseDirectoryReturnContext,
@@ -816,9 +821,6 @@ export async function getLiveDirectoryListingPlugins(
   return listings;
 }
 
-const RE_DIRECTORY_HOST_VERSION = /^[0-9]+\.[0-9]+\.[0-9]+$/;
-const RE_DIRECTORY_CUBISM_MINOR = /^[0-9]+\.[0-9]+$/;
-
 export interface PermissionAccessFacetCounts {
   all: number;
   editorOnly: number;
@@ -893,42 +895,21 @@ function normalizeOptionalString(value: string | null | undefined): string | nul
   return trimmed ? trimmed : null;
 }
 
-function normalizeTagList(raw: string | readonly string[] | null | undefined): string[] {
-  const rawList = typeof raw === "string" ? [raw] : Array.isArray(raw) ? raw : [];
-  const seen = new Set<string>();
-  const tags: string[] = [];
-  for (const item of rawList) {
-    if (typeof item !== "string") continue;
-    const trimmed = item.trim();
-    if (!trimmed || seen.has(trimmed)) continue;
-    seen.add(trimmed);
-    tags.push(trimmed);
-  }
-  return tags;
-}
-
 /** Normalizes directory page query parameters identically to client-side DirectoryBrowser & directory-view. */
 export function normalizeDirectoryPageQuery(
   input: DirectoryPageQueryInput = {},
 ): NormalizedDirectoryPageQuery {
   const q = typeof input.q === "string" ? input.q : "";
   const category = normalizeOptionalString(input.category);
-  const tags = normalizeTagList(input.tag);
+  const tags = normalizeTagParams(input.tag ?? null);
   const author = normalizeOptionalString(input.author);
   const license = normalizeOptionalString(input.license);
-  const rawTrust = normalizeOptionalString(input.trust);
-  const trust: PluginTrust | null =
-    rawTrust === "official" || rawTrust === "reviewed-third-party" ? rawTrust : null;
-  const rawRuntime = normalizeOptionalString(input.runtime);
-  const runtime: PluginRuntime | null =
-    rawRuntime === "java" || rawRuntime === "python" ? rawRuntime : null;
+  const trust = normalizeTrustParam(input.trust ?? null);
+  const runtime = normalizeRuntimeParam(input.runtime ?? null);
   const access = normalizePermissionAccessParam(input.access ?? null);
   const perms = normalizePermissionNamespaceParams(input.perm ?? null);
-  const rawCubism = normalizeOptionalString(input.cubism);
-  const cubism = rawCubism && RE_DIRECTORY_CUBISM_MINOR.test(rawCubism) ? rawCubism : null;
-  const rawCubismVersion = normalizeOptionalString(input.cubismVersion);
-  const cubismVersion =
-    rawCubismVersion && RE_DIRECTORY_HOST_VERSION.test(rawCubismVersion) ? rawCubismVersion : null;
+  const cubism = normalizeCubismMinorParam(input.cubism ?? null);
+  const cubismVersion = normalizeCubismVersionParam(input.cubismVersion ?? null);
   const turboismApi = normalizeTurboismApiParam(input.turboismApi ?? null);
   const sort = normalizeDirectorySort(input.sort ?? null);
   const page = normalizeDirectoryPage(input.page ?? 1);

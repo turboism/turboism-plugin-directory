@@ -13,11 +13,19 @@ import {
   handleGetDirectoryPage,
   invalidateLiveDirectorySnapshotCache,
   invalidateLiveOwnershipCache,
+  normalizeDirectoryPageQuery,
   paginateDirectoryItems,
   resetLiveDirectorySnapshotCacheForTest,
   resetLiveOwnershipStateForTest,
   sortPlugins,
 } from "../lib/directory.ts";
+import {
+  normalizeCubismMinorParam,
+  normalizeCubismVersionParam,
+  normalizeRuntimeParam,
+  normalizeTagParams,
+  normalizeTrustParam,
+} from "../lib/directory-view.mjs";
 import { handleGetPluginMetrics, handleTogglePluginLike } from "../lib/metrics/http.mjs";
 import {
   loadPluginMetricsMap,
@@ -388,4 +396,99 @@ test("buildDirectoryPagePayload keeps page-1 RSC payload constant across 47, 500
     bytes1000 * 20 < fullBytes1000,
     `Expected >20x payload reduction at N=1000 (sliced=${bytes1000} B, full=${fullBytes1000} B)`,
   );
+});
+
+test("shared directory-view query param normalizers handle valid, invalid, nullish, whitespace, case sensitivity, and tag deduplication", () => {
+  // normalizeTrustParam
+  assert.equal(normalizeTrustParam("official"), "official");
+  assert.equal(normalizeTrustParam("reviewed-third-party"), "reviewed-third-party");
+  assert.equal(normalizeTrustParam("  official \t\n "), "official");
+  assert.equal(normalizeTrustParam(" reviewed-third-party "), "reviewed-third-party");
+  assert.equal(normalizeTrustParam("Official"), null);
+  assert.equal(normalizeTrustParam("REVIEWED-THIRD-PARTY"), null);
+  assert.equal(normalizeTrustParam("community"), null);
+  assert.equal(normalizeTrustParam(""), null);
+  assert.equal(normalizeTrustParam("   "), null);
+  assert.equal(normalizeTrustParam(null), null);
+  assert.equal(normalizeTrustParam(undefined), null);
+  assert.equal(normalizeTrustParam(123), null);
+
+  // normalizeRuntimeParam
+  assert.equal(normalizeRuntimeParam("java"), "java");
+  assert.equal(normalizeRuntimeParam("python"), "python");
+  assert.equal(normalizeRuntimeParam("  java "), "java");
+  assert.equal(normalizeRuntimeParam("\tpython\n"), "python");
+  assert.equal(normalizeRuntimeParam("Java"), null);
+  assert.equal(normalizeRuntimeParam("PYTHON"), null);
+  assert.equal(normalizeRuntimeParam("node"), null);
+  assert.equal(normalizeRuntimeParam(""), null);
+  assert.equal(normalizeRuntimeParam("   "), null);
+  assert.equal(normalizeRuntimeParam(null), null);
+  assert.equal(normalizeRuntimeParam(undefined), null);
+  assert.equal(normalizeRuntimeParam(42), null);
+
+  // normalizeCubismMinorParam
+  assert.equal(normalizeCubismMinorParam("5.3"), "5.3");
+  assert.equal(normalizeCubismMinorParam("  5.3  "), "5.3");
+  assert.equal(normalizeCubismMinorParam("10.02"), "10.02");
+  assert.equal(normalizeCubismMinorParam("5.3.04"), null);
+  assert.equal(normalizeCubismMinorParam("v5.3"), null);
+  assert.equal(normalizeCubismMinorParam("5"), null);
+  assert.equal(normalizeCubismMinorParam(""), null);
+  assert.equal(normalizeCubismMinorParam("   "), null);
+  assert.equal(normalizeCubismMinorParam(null), null);
+  assert.equal(normalizeCubismMinorParam(undefined), null);
+  assert.equal(normalizeCubismMinorParam(5.3), null);
+
+  // normalizeCubismVersionParam
+  assert.equal(normalizeCubismVersionParam("5.3.04"), "5.3.04");
+  assert.equal(normalizeCubismVersionParam("  5.3.00 \n"), "5.3.00");
+  assert.equal(normalizeCubismVersionParam("5.3"), null);
+  assert.equal(normalizeCubismVersionParam("v5.3.04"), null);
+  assert.equal(normalizeCubismVersionParam("5.3.04-beta"), null);
+  assert.equal(normalizeCubismVersionParam(""), null);
+  assert.equal(normalizeCubismVersionParam("   "), null);
+  assert.equal(normalizeCubismVersionParam(null), null);
+  assert.equal(normalizeCubismVersionParam(undefined), null);
+  assert.equal(normalizeCubismVersionParam(5304), null);
+
+  // normalizeTagParams
+  assert.deepEqual(normalizeTagParams("automation"), ["automation"]);
+  assert.deepEqual(normalizeTagParams("  Live2D  "), ["Live2D"]);
+  assert.deepEqual(normalizeTagParams("   "), []);
+  assert.deepEqual(normalizeTagParams(""), []);
+  assert.deepEqual(normalizeTagParams(null), []);
+  assert.deepEqual(normalizeTagParams(undefined), []);
+  assert.deepEqual(normalizeTagParams(123), []);
+  assert.deepEqual(
+    normalizeTagParams(["  Live2D ", "automation", "Live2D", "live2d", "  ", "", null, 42, "mcp "]),
+    ["Live2D", "automation", "live2d", "mcp"],
+  );
+
+  // normalizeDirectoryPageQuery delegates to the shared normalizers consistently
+  const normalized = normalizeDirectoryPageQuery({
+    trust: "  official  ",
+    runtime: " python ",
+    cubism: " 5.3 ",
+    cubismVersion: " 5.3.04 ",
+    tag: ["  Live2D ", "automation", "Live2D", "  ", "live2d"],
+  });
+  assert.equal(normalized.trust, "official");
+  assert.equal(normalized.runtime, "python");
+  assert.equal(normalized.cubism, "5.3");
+  assert.equal(normalized.cubismVersion, "5.3.04");
+  assert.deepEqual(normalized.tags, ["Live2D", "automation", "live2d"]);
+
+  const rejected = normalizeDirectoryPageQuery({
+    trust: "Official",
+    runtime: "JAVA",
+    cubism: "5.3.04",
+    cubismVersion: "5.3",
+    tag: "  ",
+  });
+  assert.equal(rejected.trust, null);
+  assert.equal(rejected.runtime, null);
+  assert.equal(rejected.cubism, null);
+  assert.equal(rejected.cubismVersion, null);
+  assert.deepEqual(rejected.tags, []);
 });

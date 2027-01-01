@@ -754,3 +754,278 @@ test("auto-merge gate blocks yield from, raise ... from, and PEP 750 t-string by
     false,
   );
 });
+
+test("evaluateAutoMergeEligibility blocks Java JARs with undeclared FileHandler, FileImage streams, FileSystems.newFileSystem, InetAddress, JEditorPane URL, XML/XSLT, or JShell and allows compliant declared or benign local usage", () => {
+  const blockedCases = [
+    {
+      name: "FileHandler(String)",
+      ref: {
+        owner: "java/util/logging/FileHandler",
+        name: "<init>",
+        descriptor: "(Ljava/lang/String;)V",
+      },
+      expectedCategory: "filesystem_io",
+    },
+    {
+      name: "FileImageInputStream(File)",
+      ref: {
+        owner: "javax/imageio/stream/FileImageInputStream",
+        name: "<init>",
+        descriptor: "(Ljava/io/File;)V",
+      },
+      expectedCategory: "filesystem_io",
+    },
+    {
+      name: "FileImageOutputStream(File)",
+      ref: {
+        owner: "javax/imageio/stream/FileImageOutputStream",
+        name: "<init>",
+        descriptor: "(Ljava/io/File;)V",
+      },
+      expectedCategory: "filesystem_io",
+    },
+    {
+      name: "FileSystems.newFileSystem",
+      ref: {
+        owner: "java/nio/file/FileSystems",
+        name: "newFileSystem",
+        descriptor: "(Ljava/net/URI;Ljava/util/Map;)Ljava/nio/file/FileSystem;",
+      },
+      expectedCategory: "filesystem_io",
+    },
+    {
+      name: "InetAddress.getByName",
+      ref: {
+        owner: "java/net/InetAddress",
+        name: "getByName",
+        descriptor: "(Ljava/lang/String;)Ljava/net/InetAddress;",
+      },
+      expectedCategory: "network_io",
+    },
+    {
+      name: "JEditorPane(URL)",
+      ref: {
+        owner: "javax/swing/JEditorPane",
+        name: "<init>",
+        descriptor: "(Ljava/net/URL;)V",
+      },
+      expectedCategory: "network_io",
+    },
+    {
+      name: "JEditorPane.setPage(String)",
+      ref: {
+        owner: "javax/swing/JEditorPane",
+        name: "setPage",
+        descriptor: "(Ljava/lang/String;)V",
+      },
+      expectedCategory: "network_io",
+    },
+    {
+      name: "DocumentBuilder.parse(String)",
+      ref: {
+        owner: "javax/xml/parsers/DocumentBuilder",
+        name: "parse",
+        descriptor: "(Ljava/lang/String;)Lorg/w3c/dom/Document;",
+      },
+      expectedCategory: "network_io",
+    },
+    {
+      name: "DocumentBuilder.parse(File)",
+      ref: {
+        owner: "javax/xml/parsers/DocumentBuilder",
+        name: "parse",
+        descriptor: "(Ljava/io/File;)Lorg/w3c/dom/Document;",
+      },
+      expectedCategory: "filesystem_io",
+    },
+    {
+      name: "SAXParser.parse(InputSource, DefaultHandler)",
+      ref: {
+        owner: "javax/xml/parsers/SAXParser",
+        name: "parse",
+        descriptor: "(Lorg/xml/sax/InputSource;Lorg/xml/sax/helpers/DefaultHandler;)V",
+      },
+      expectedCategory: "network_io",
+    },
+    {
+      name: "StreamSource(File)",
+      ref: {
+        owner: "javax/xml/transform/stream/StreamSource",
+        name: "<init>",
+        descriptor: "(Ljava/io/File;)V",
+      },
+      expectedCategory: "filesystem_io",
+    },
+    {
+      name: "StreamResult(File)",
+      ref: {
+        owner: "javax/xml/transform/stream/StreamResult",
+        name: "<init>",
+        descriptor: "(Ljava/io/File;)V",
+      },
+      expectedCategory: "filesystem_io",
+    },
+    {
+      name: "Transformer.transform",
+      ref: {
+        owner: "javax/xml/transform/Transformer",
+        name: "transform",
+        descriptor: "(Ljavax/xml/transform/Source;Ljavax/xml/transform/Result;)V",
+      },
+      expectedCategory: "dynamic_loading_or_reflection",
+      expectedRiskLevel: "high",
+    },
+    {
+      name: "TransformerFactory.newInstance",
+      ref: {
+        owner: "javax/xml/transform/TransformerFactory",
+        name: "newInstance",
+        descriptor: "()Ljavax/xml/transform/TransformerFactory;",
+      },
+      expectedCategory: "dynamic_loading_or_reflection",
+      expectedRiskLevel: "high",
+    },
+    {
+      name: "JShell.create",
+      ref: {
+        owner: "jdk/jshell/JShell",
+        name: "create",
+        descriptor: "()Ljdk/jshell/JShell;",
+      },
+      expectedCategory: "dynamic_loading_or_reflection",
+      expectedRiskLevel: "high",
+    },
+  ];
+
+  for (const tc of blockedCases) {
+    const manifest = makeJavaManifest({
+      permissions: [],
+      methodRefs: [tc.ref],
+    });
+    assert.ok(
+      manifest.bytecodeAudit.undeclaredCapabilities.includes(tc.expectedCategory),
+      `${tc.name} should flag ${tc.expectedCategory}`,
+    );
+    assert.notEqual(manifest.bytecodeAudit.riskLevel, "low", tc.name);
+    if (tc.expectedRiskLevel) {
+      assert.equal(manifest.bytecodeAudit.riskLevel, tc.expectedRiskLevel, tc.name);
+    }
+    const eligibility = evaluateAutoMergeEligibility(manifest);
+    assert.equal(eligibility.eligible, false, tc.name);
+    assert.ok(
+      eligibility.manualReviewReasons.some((r) => r.code === "undeclared_capabilities"),
+      tc.name,
+    );
+    const prPayload = buildSubmissionPrPayload(manifest);
+    assert.equal(prPayload.autoMergeEligible, false, tc.name);
+    assert.equal(prPayload.labels.includes(LABEL_NEEDS_SECURITY_REVIEW), true, tc.name);
+  }
+
+  // Compliant Java JAR declaring matching file.read, file.write, and network.fetch (no host.unsafe/JShell) remains eligible
+  const compliantManifest = makeJavaManifest({
+    permissions: [
+      { id: "turboism.file.read", scope: "user", reason: "Read image and XML files." },
+      { id: "turboism.file.write", scope: "user", reason: "Write logs and exported files." },
+      {
+        id: "turboism.network.fetch",
+        scope: "user",
+        reason: "Resolve hosts and fetch remote XML.",
+      },
+    ],
+    methodRefs: [
+      {
+        owner: "java/util/logging/FileHandler",
+        name: "<init>",
+        descriptor: "(Ljava/lang/String;)V",
+      },
+      {
+        owner: "javax/imageio/stream/FileImageInputStream",
+        name: "<init>",
+        descriptor: "(Ljava/io/File;)V",
+      },
+      {
+        owner: "javax/imageio/stream/FileImageOutputStream",
+        name: "<init>",
+        descriptor: "(Ljava/io/File;)V",
+      },
+      {
+        owner: "java/nio/file/FileSystems",
+        name: "newFileSystem",
+        descriptor: "(Ljava/net/URI;Ljava/util/Map;)Ljava/nio/file/FileSystem;",
+      },
+      {
+        owner: "java/net/InetAddress",
+        name: "getByName",
+        descriptor: "(Ljava/lang/String;)Ljava/net/InetAddress;",
+      },
+      {
+        owner: "javax/swing/JEditorPane",
+        name: "<init>",
+        descriptor: "(Ljava/net/URL;)V",
+      },
+      {
+        owner: "javax/xml/parsers/DocumentBuilder",
+        name: "parse",
+        descriptor: "(Ljava/lang/String;)Lorg/w3c/dom/Document;",
+      },
+      {
+        owner: "javax/xml/transform/stream/StreamSource",
+        name: "<init>",
+        descriptor: "(Ljava/io/File;)V",
+      },
+      {
+        owner: "javax/xml/transform/stream/StreamResult",
+        name: "<init>",
+        descriptor: "(Ljava/io/File;)V",
+      },
+    ],
+  });
+  assert.deepEqual(compliantManifest.bytecodeAudit.undeclaredCapabilities, []);
+  assert.equal(compliantManifest.bytecodeAudit.riskLevel, "medium");
+  assert.equal(evaluateAutoMergeEligibility(compliantManifest).eligible, true);
+  assert.equal(
+    buildSubmissionPrPayload(compliantManifest).labels.includes(LABEL_NEEDS_SECURITY_REVIEW),
+    false,
+  );
+
+  // Benign local usages stay low-risk and auto-mergeable without declaring permissions
+  const benignManifest = makeJavaManifest({
+    permissions: [],
+    methodRefs: [
+      {
+        owner: "java/nio/file/FileSystems",
+        name: "getDefault",
+        descriptor: "()Ljava/nio/file/FileSystem;",
+      },
+      { owner: "javax/swing/JEditorPane", name: "<init>", descriptor: "()V" },
+      {
+        owner: "javax/swing/JEditorPane",
+        name: "<init>",
+        descriptor: "(Ljava/lang/String;Ljava/lang/String;)V",
+      },
+      {
+        owner: "javax/xml/parsers/DocumentBuilder",
+        name: "parse",
+        descriptor: "(Ljava/io/InputStream;)Lorg/w3c/dom/Document;",
+      },
+      {
+        owner: "javax/xml/transform/stream/StreamSource",
+        name: "<init>",
+        descriptor: "(Ljava/io/InputStream;)V",
+      },
+      {
+        owner: "javax/xml/transform/stream/StreamResult",
+        name: "<init>",
+        descriptor: "(Ljava/io/OutputStream;)V",
+      },
+    ],
+  });
+  assert.equal(benignManifest.bytecodeAudit.riskLevel, "low");
+  assert.deepEqual(benignManifest.bytecodeAudit.findings, []);
+  assert.deepEqual(benignManifest.bytecodeAudit.undeclaredCapabilities, []);
+  assert.equal(evaluateAutoMergeEligibility(benignManifest).eligible, true);
+  assert.equal(
+    buildSubmissionPrPayload(benignManifest).labels.includes(LABEL_NEEDS_SECURITY_REVIEW),
+    false,
+  );
+});

@@ -50,7 +50,7 @@ export function AuthorProfileModal({
   onOpenChange: (open: boolean) => void;
   userLogin: string;
   initialProfile?: AuthorProfilePayload | null;
-  finalFocus?: RefObject<HTMLElement | null>;
+  finalFocus?: boolean | RefObject<HTMLElement | null>;
   onSaved?: (profile: AuthorProfilePayload) => void;
 }) {
   const { language } = useLanguage();
@@ -110,6 +110,9 @@ export function AuthorProfileModal({
         setWebsite(initialProfile.website);
         setEmail(initialProfile.email);
       }
+    } else {
+      setError(null);
+      setSaved(false);
     }
     onOpenChange(nextOpen);
   };
@@ -190,7 +193,7 @@ export function AuthorProfileModal({
               disabled={loading || saving}
               onChange={(e) => setNickname(e.target.value)}
               placeholder={profileCopy.nicknamePlaceholder.replace("{login}", userLogin)}
-              className="tb-focus-ring w-full rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] px-3.5 py-2 text-sm text-[var(--tb-ink)] placeholder:text-[var(--tb-muted)] disabled:opacity-60"
+              className="tb-focus-ring tb-form-control w-full rounded-xl border bg-[var(--tb-paper)] px-3.5 py-2 text-sm text-[var(--tb-ink)] placeholder:text-[var(--tb-muted)] transition-colors disabled:opacity-60"
             />
             <p className="mt-1 text-[11px] text-[var(--tb-muted)]">{profileCopy.nicknameHint}</p>
           </div>
@@ -211,7 +214,7 @@ export function AuthorProfileModal({
               disabled={loading || saving}
               onChange={(e) => setWebsite(e.target.value)}
               placeholder={profileCopy.websitePlaceholder}
-              className="tb-focus-ring w-full rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] px-3.5 py-2 text-sm text-[var(--tb-ink)] placeholder:text-[var(--tb-muted)] disabled:opacity-60"
+              className="tb-focus-ring tb-form-control w-full rounded-xl border bg-[var(--tb-paper)] px-3.5 py-2 text-sm text-[var(--tb-ink)] placeholder:text-[var(--tb-muted)] transition-colors disabled:opacity-60"
             />
           </div>
 
@@ -231,7 +234,7 @@ export function AuthorProfileModal({
               disabled={loading || saving}
               onChange={(e) => setEmail(e.target.value)}
               placeholder={profileCopy.emailPlaceholder}
-              className="tb-focus-ring w-full rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] px-3.5 py-2 text-sm text-[var(--tb-ink)] placeholder:text-[var(--tb-muted)] disabled:opacity-60"
+              className="tb-focus-ring tb-form-control w-full rounded-xl border bg-[var(--tb-paper)] px-3.5 py-2 text-sm text-[var(--tb-ink)] placeholder:text-[var(--tb-muted)] transition-colors disabled:opacity-60"
             />
           </div>
 

@@ -480,7 +480,7 @@ export type DirectoryListingEntry = Pick<
   routePath?: string;
   publisherSlug?: string;
   verifiedOwnerLogin?: string;
-  catalogAuthor?: string;
+  authorAliases?: string[];
   compatibility?: PluginHostCompatibility[];
   cover?: PluginMediaItem | null;
 };
@@ -525,13 +525,14 @@ function mapDirectoryListingEntry(
 ): DirectoryListingEntry {
   const ownerLogin = claims[plugin.id]?.ownerLogin?.trim() || null;
   const publisherSlug = resolvePluginPublisherSlug(plugin, ownerLogin);
+  const resolvedAuthor = resolveCardAuthor(plugin, ownerLogin, authorProfilesMap);
+  const manifestAuthor = typeof plugin.author === "string" ? plugin.author.trim() : "";
+  const authorAliases =
+    manifestAuthor && manifestAuthor.toLowerCase() !== resolvedAuthor.trim().toLowerCase()
+      ? [manifestAuthor]
+      : undefined;
   const media = mediaMap?.[plugin.id] ?? plugin.media;
   const cover = media?.cover ?? media?.screenshots?.[0] ?? null;
-  const resolvedAuthor = resolveCardAuthor(plugin, ownerLogin, authorProfilesMap);
-  const rawCatalogAuthor = plugin.author.trim();
-  const hasDistinctCatalogAuthor =
-    rawCatalogAuthor.length > 0 &&
-    rawCatalogAuthor.toLowerCase() !== resolvedAuthor.trim().toLowerCase();
   return {
     id: plugin.id,
     slug: plugin.slug,
@@ -543,7 +544,7 @@ function mapDirectoryListingEntry(
     localizations: plugin.localizations,
     trust: plugin.trust,
     author: resolvedAuthor,
-    ...(hasDistinctCatalogAuthor ? { catalogAuthor: rawCatalogAuthor } : {}),
+    ...(authorAliases ? { authorAliases } : {}),
     license: plugin.license,
     category: plugin.category,
     tags: plugin.tags,

@@ -70,6 +70,7 @@ import {
   normalizePermissionNamespaceParams,
   normalizeTurboismApiParam,
   paginateDirectoryItems,
+  resolveDirectoryResultsViewState,
   resolveLocalizedPlugin,
   shouldAutoSyncLikedMetrics,
   sortPlugins,
@@ -90,6 +91,7 @@ import {
   runtimeBadgeClassName,
   trustBadgeClassName,
 } from "@/components/plugin-directory-shared";
+import { DirectoryCardGridSkeleton } from "@/components/route-loading-skeleton";
 import { IconButton } from "@/components/ui/icon-button";
 import { LiveRegion } from "@/components/ui/live-region";
 import { Pagination } from "@/components/ui/pagination";
@@ -1661,28 +1663,39 @@ export function DirectoryBrowser({
   }, [activeFilterKeys, currentPagePluginIdsKey, filterOpen, hasActiveFilters]);
   const hasAnyFilter = Boolean(query || hasActiveFilters);
   const totalMatchingCount = paginated.totalItems;
-  const liveStatusMessage = serverPageError
-    ? copy.directoryPageErrorTitle
-    : serverPageLoading
-      ? copy.directoryPageLoading
-      : likedSyncPending && totalMatchingCount === 0
+  const resultsViewState = resolveDirectoryResultsViewState({
+    isServerPaginated,
+    isDefaultServerView,
+    serverPageLoading,
+    serverPageError,
+    hasServerPageData: serverPageState.data !== null,
+    itemCount: paginated.items.length,
+    likedSyncPending,
+    likedSyncError,
+  });
+  const liveStatusMessage =
+    resultsViewState === "server-error"
+      ? copy.directoryPageErrorTitle
+      : resultsViewState === "liked-sync-loading"
         ? copy.likedSyncLoading
-        : likedSyncError && totalMatchingCount === 0
-          ? copy.likedSyncErrorTitle
-          : totalMatchingCount === 0
-            ? likedOnly && likedPluginCount === 0
-              ? copy.noLikedPluginsTitle
-              : hasAnyFilter
-                ? copy.noMatchTitle
-                : copy.emptyTitle
-            : paginated.totalPages > FIRST_PAGE
-              ? `${copy.paginationRangeSummary
-                  .replace("{start}", String(paginated.startItem))
-                  .replace("{end}", String(paginated.endItem))
-                  .replace("{total}", String(paginated.totalItems))} · ${copy.paginationPageStatus
-                  .replace("{page}", String(paginated.page))
-                  .replace("{total}", String(paginated.totalPages))}`
-              : copy.filteredResultsCount.replace("{count}", String(totalMatchingCount));
+        : serverPageLoading
+          ? copy.directoryPageLoading
+          : resultsViewState === "liked-sync-error"
+            ? copy.likedSyncErrorTitle
+            : totalMatchingCount === 0
+              ? likedOnly && likedPluginCount === 0
+                ? copy.noLikedPluginsTitle
+                : hasAnyFilter
+                  ? copy.noMatchTitle
+                  : copy.emptyTitle
+              : paginated.totalPages > FIRST_PAGE
+                ? `${copy.paginationRangeSummary
+                    .replace("{start}", String(paginated.startItem))
+                    .replace("{end}", String(paginated.endItem))
+                    .replace("{total}", String(paginated.totalItems))} · ${copy.paginationPageStatus
+                    .replace("{page}", String(paginated.page))
+                    .replace("{total}", String(paginated.totalPages))}`
+                : copy.filteredResultsCount.replace("{count}", String(totalMatchingCount));
 
   return (
     <section
@@ -2491,10 +2504,12 @@ export function DirectoryBrowser({
       <div
         ref={resultsTopRef}
         tabIndex={-1}
-        aria-busy={serverPageLoading ? "true" : undefined}
+        aria-busy={
+          serverPageLoading || resultsViewState === "liked-sync-loading" ? "true" : undefined
+        }
         className="tb-focus-ring scroll-mt-24 rounded-2xl min-h-[calc(100vh-20rem)]"
       >
-        {serverPageError ? (
+        {resultsViewState === "server-error" ? (
           <StatusBanner
             tone="error"
             layout="custom"
@@ -2529,7 +2544,9 @@ export function DirectoryBrowser({
               )}
             </div>
           </StatusBanner>
-        ) : serverPageLoading && serverPageState.data === null && likedOnly ? (
+        ) : resultsViewState === "initial-page-loading" ? (
+          <DirectoryCardGridSkeleton label={copy.directoryPageLoading} />
+        ) : resultsViewState === "liked-sync-loading" ? (
           <StatusBanner
             tone="loading"
             layout="custom"
@@ -2538,14 +2555,17 @@ export function DirectoryBrowser({
             <div className="w-12 h-12 rounded-full bg-[var(--tb-soft)] flex items-center justify-center text-[var(--tb-violet)] mb-4">
               <Loader2 size={20} className="animate-spin" aria-hidden="true" />
             </div>
-            <p className="text-sm font-medium text-[var(--tb-ink)]">{copy.directoryPageLoading}</p>
+            <p className="text-sm font-medium text-[var(--tb-ink)]">{copy.likedSyncLoading}</p>
           </StatusBanner>
-        ) : paginated.items.length === 0 ? (
+        ) : resultsViewState === "empty-page-loading" ||
+          resultsViewState === "liked-sync-error" ||
+          resultsViewState === "empty" ? (
           <EmptyDirectory
             query={query}
             activeFilters={activeFilterChips}
             likedOnly={likedOnly}
-            likedSyncPending={likedSyncPending || serverPageLoading}
+            pageLoading={serverPageLoading}
+            likedSyncPending={likedSyncPending}
             likedSyncError={likedSyncError}
             hasAnyLikes={likedPluginCount > 0}
             onRetryLikedSync={syncMetrics}
@@ -2654,6 +2674,7 @@ function EmptyDirectory({
   query,
   activeFilters,
   likedOnly = false,
+  pageLoading = false,
   likedSyncPending = false,
   likedSyncError = false,
   hasAnyLikes = false,
@@ -2667,6 +2688,7 @@ function EmptyDirectory({
   query: string;
   activeFilters: readonly ActiveFilterChipItem[];
   likedOnly?: boolean;
+  pageLoading?: boolean;
   likedSyncPending?: boolean;
   likedSyncError?: boolean;
   hasAnyLikes?: boolean;
@@ -2684,7 +2706,7 @@ function EmptyDirectory({
   const hasFilter = hasQuery || activeFilters.length > 0;
   const canClearQueryOnly = Boolean(hasQuery && hasOtherFilters && onClearQuery);
 
-  if (likedSyncPending) {
+  if (likedSyncPending || pageLoading) {
     return (
       <StatusBanner
         tone="loading"
@@ -2694,7 +2716,9 @@ function EmptyDirectory({
         <div className="w-12 h-12 rounded-full bg-[var(--tb-soft)] flex items-center justify-center text-[var(--tb-violet)] mb-4">
           <Loader2 size={20} className="animate-spin" aria-hidden="true" />
         </div>
-        <p className="text-sm font-medium text-[var(--tb-ink)]">{copy.likedSyncLoading}</p>
+        <p className="text-sm font-medium text-[var(--tb-ink)]">
+          {likedSyncPending ? copy.likedSyncLoading : copy.directoryPageLoading}
+        </p>
       </StatusBanner>
     );
   }

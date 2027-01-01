@@ -48,10 +48,20 @@ export type NamespaceValidationResult =
   | { ok: true; isFirstClaim: boolean; existingClaim: OwnershipClaim | null }
   | { ok: false; errors: OwnershipIssue[] };
 
+export interface TrustedWorkflowRule {
+  workflow: string;
+  environment: string | null;
+}
+
+export type ParsePublishersManifestResult =
+  | { ok: true; publishers: Array<number | string>; trustedWorkflows: TrustedWorkflowRule[] }
+  | { ok: false; error: string };
+
 export interface PublisherVerificationInput {
   submitter: {
     githubId: number;
     login: string;
+    provider?: string;
   };
   repo: {
     private?: boolean;
@@ -65,10 +75,17 @@ export interface PublisherVerificationInput {
   };
   isPublicOrgMember?: boolean;
   publishersFileContent?: string | Buffer | Uint8Array | null;
+  ciWorkflow?: {
+    workflowPath: string;
+    environment?: string | null;
+  } | null;
 }
 
 export type PublisherVerificationResult =
-  | { ok: true; reason: "repo_owner" | "org_public_member" | "publishers_manifest" }
+  | {
+      ok: true;
+      reason: "repo_owner" | "org_public_member" | "publishers_manifest" | "trusted_ci_workflow";
+    }
   | { ok: false; error: string };
 
 export type AuthorDisplayNameValidationResult =
@@ -87,6 +104,9 @@ export function serializeOwnershipRegistry(registry: OwnershipRegistry): string;
 export function validatePluginNamespaceAndOwnership(
   input: NamespaceValidationInput,
 ): NamespaceValidationResult;
+export function parsePublishersManifest(
+  content: string | Buffer | Uint8Array,
+): ParsePublishersManifestResult;
 export function verifyRepositoryPublisher(
   input: PublisherVerificationInput,
 ): PublisherVerificationResult;

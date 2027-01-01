@@ -148,6 +148,17 @@ function loadSubmitWizardComponents(mediaManagerSpy) {
         return { createEmptyMediaManifest };
       }
       if (id === "@/components/publisher-sign-in-gate") return { PublisherSignInGate: () => null };
+      if (id === "@/components/author-profile-provider") {
+        return {
+          useAuthorProfile: () => ({
+            authorProfile: null,
+            userLogin: "alice",
+            isProfileModalOpen: false,
+            setAuthorProfile: () => {},
+            openAuthorProfileModal: () => {},
+          }),
+        };
+      }
       if (id === "@/components/use-publisher-auth-session") {
         return { usePublisherAuthSession: () => ({ session: null, loading: false, error: null }) };
       }
@@ -514,8 +525,8 @@ test("OptionalOverridesPanel: locks all inputs, select, textarea, clear-draft bu
       onCategoryChange: () => {},
       tagsInput: "live2d",
       onTagsInputChange: () => {},
-      authorOverride: "Alice",
-      onAuthorChange: () => {},
+      userLogin: "alice",
+      onOpenAuthorProfile: () => {},
       homepageUrl: "https://example.com",
       onHomepageUrlChange: () => {},
       supportUrl: "https://example.com/issues",
@@ -535,7 +546,8 @@ test("OptionalOverridesPanel: locks all inputs, select, textarea, clear-draft bu
 
   // Every <input>, <select>, and <textarea> inside OptionalOverridesPanel must be disabled
   const inputTags = html.match(/<input\b[^>]*>/g) ?? [];
-  assert.ok(inputTags.length >= 9, `Expected >= 9 inputs, got ${inputTags.length}`);
+  assert.ok(inputTags.length >= 8, `Expected >= 8 inputs, got ${inputTags.length}`);
+  assert.ok(!html.includes('id="submit-author-override"'));
   for (const tag of inputTags) {
     assert.match(tag, /\bdisabled=""/, `Expected input to be disabled: ${tag}`);
   }

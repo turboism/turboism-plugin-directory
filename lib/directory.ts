@@ -533,12 +533,6 @@ function mapDirectoryListingEntry(
       : undefined;
   const media = mediaMap?.[plugin.id] ?? plugin.media;
   const cover = media?.cover ?? media?.screenshots?.[0] ?? null;
-  const resolvedAuthor = resolveCardAuthor(plugin, ownerLogin, authorProfilesMap);
-  const manifestAuthor = typeof plugin.author === "string" ? plugin.author.trim() : "";
-  const authorAliases =
-    manifestAuthor && manifestAuthor.toLowerCase() !== resolvedAuthor.trim().toLowerCase()
-      ? [manifestAuthor]
-      : undefined;
   return {
     id: plugin.id,
     slug: plugin.slug,

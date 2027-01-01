@@ -141,6 +141,17 @@ function loadStep2PreflightAndSubmit(getActiveCopy, getActiveLocale, i18nModules
     if (id === "@/components/publisher-sign-in-gate") {
       return { PublisherSignInGate: () => null };
     }
+    if (id === "@/components/author-profile-provider") {
+      return {
+        useAuthorProfile: () => ({
+          authorProfile: null,
+          userLogin: null,
+          isProfileModalOpen: false,
+          setAuthorProfile: () => {},
+          openAuthorProfileModal: () => {},
+        }),
+      };
+    }
     if (id === "@/components/use-publisher-auth-session") {
       return { usePublisherAuthSession: () => ({ session: null, loading: false, error: null }) };
     }

@@ -19,6 +19,8 @@
     "check:ast-rules": "node scripts/sync-python-ast-rules.mjs",
     "sync:ast-rules": "node scripts/sync-python-ast-rules.mjs --write",
     "check:ast-parity": "node scripts/check-python-ast-parity.mjs",
+    "check:publish-contract": "node scripts/sync-publish-contract.mjs",
+    "sync:publish-contract": "node scripts/sync-publish-contract.mjs --write",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "lint": "eslint --cache --cache-location .next/cache/.eslintcache",

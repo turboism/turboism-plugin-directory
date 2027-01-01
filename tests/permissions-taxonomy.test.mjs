@@ -1021,11 +1021,13 @@ process.exit(2);
       },
       encoding: "utf8",
     });
-    assert.equal(
+    assert.notEqual(
       issueRun1.status,
       0,
-      `fallback issue run 1 failed:\n${issueRun1.stdout}\n${issueRun1.stderr}`,
+      `expected non-zero exit after tracking issue creation for missing-app-credentials:\n${issueRun1.stdout}\n${issueRun1.stderr}`,
     );
+    assert.match(issueRun1.stdout, /::error::/);
+    assert.match(issueRun1.stdout, /missing-app-credentials/);
     const stateAfterIssue1 = JSON.parse(readFileSync(stateFile, "utf8"));
     assert.equal(stateAfterIssue1.issueNumber, 218);
     assert.equal(
@@ -1084,11 +1086,13 @@ process.exit(2);
       },
       encoding: "utf8",
     });
-    assert.equal(
+    assert.notEqual(
       issueRun2.status,
       0,
-      `fallback issue run 2 failed:\n${issueRun2.stdout}\n${issueRun2.stderr}`,
+      `expected non-zero exit after tracking issue update for pr-api-preflight-failed:\n${issueRun2.stdout}\n${issueRun2.stderr}`,
     );
+    assert.match(issueRun2.stdout, /::error::/);
+    assert.match(issueRun2.stdout, /pr-api-preflight-failed/);
     const stateAfterIssue2 = JSON.parse(readFileSync(stateFile, "utf8"));
     assert.equal(
       stateAfterIssue2.issueBodies.length,
@@ -1156,99 +1160,21 @@ process.exit(2);
   }
 });
 
-test("notify-docs-contract-sync.yml is event-driven, fails explicitly on missing creds, and dispatches directory-permissions-updated", () => {
+test("notify-docs-contract-sync.yml is event-driven and calls pinned Turboism reusable cross-repo dispatch workflow", () => {
   const workflowPath = path.join(REPO_ROOT, ".github/workflows/notify-docs-contract-sync.yml");
   const workflow = readFileSync(workflowPath, "utf8");
   assert.match(workflow, /lib\/permissions\/permission-ids\.txt/);
   assert.match(workflow, /workflow_dispatch:/);
   assert.doesNotMatch(workflow, /^\s*schedule:/m);
   assert.match(workflow, /^permissions:\n  contents: read\n\n/m);
-  assert.match(workflow, /uses:\s*actions\/create-github-app-token@[0-9a-f]{40}\b/);
-  assert.match(workflow, /repositories:\s*turboism-docs/);
-  assert.match(workflow, /permission-contents:\s*write/);
-  assert.match(workflow, /event_type="directory-permissions-updated"/);
-
-  const stepMarker = "- name: Send repository_dispatch event to turboism-docs";
-  const stepStart = workflow.indexOf(stepMarker);
-  assert.notEqual(stepStart, -1, "could not find dispatch step in notify-docs-contract-sync.yml");
-  const runMarker = "        run: |\n";
-  const runStart = workflow.indexOf(runMarker, stepStart);
-  assert.notEqual(runStart, -1, "could not find run block in dispatch step");
-  const rawScript = workflow
-    .slice(runStart + runMarker.length)
-    .split("\n")
-    .map((line) => (line.startsWith("          ") ? line.slice(10) : line))
-    .join("\n");
-
-  const tempDir = mkdtempSync(path.join(os.tmpdir(), "turboism-docs-dispatch-"));
-  try {
-    const fakeBinDir = path.join(tempDir, "bin");
-    const callsLog = path.join(tempDir, "gh-calls.log");
-    const summaryFile = path.join(tempDir, "step-summary.md");
-    spawnSync("mkdir", ["-p", fakeBinDir]);
-
-    const mockGhPath = path.join(fakeBinDir, "gh");
-    writeFileSync(
-      mockGhPath,
-      `#!/usr/bin/env node
-import { appendFileSync } from "node:fs";
-appendFileSync(process.env.MOCK_GH_CALLS, JSON.stringify(process.argv.slice(2)) + "\\n");
-process.exit(0);
-`,
-      { mode: 0o755 },
-    );
-
-    const baseEnv = {
-      ...process.env,
-      PATH: `${fakeBinDir}:${process.env.PATH}`,
-      GITHUB_STEP_SUMMARY: summaryFile,
-      SOURCE_REF: "main",
-      SOURCE_SHA: "deadbeef",
-      SOURCE_REPO: "turboism/turboism-plugin-directory",
-      TARGET_REPO: "turboism/turboism-docs",
-      MOCK_GH_CALLS: callsLog,
-    };
-
-    // Case 1: Missing credentials -> fails explicitly with non-zero exit
-    const missingRun = spawnSync("bash", ["-c", rawScript], {
-      cwd: tempDir,
-      env: {
-        ...baseEnv,
-        GH_TOKEN: "",
-        APP_CONFIGURED: "false",
-        MISSING_ID: "true",
-        MISSING_KEY: "true",
-      },
-      encoding: "utf8",
-    });
-    assert.notEqual(missingRun.status, 0, "expected non-zero exit when credentials are missing");
-    assert.match(missingRun.stdout, /::error::/);
-    assert.match(missingRun.stdout, /PERMISSION_SYNC_APP_ID/);
-    assert.match(missingRun.stdout, /PERMISSION_SYNC_APP_PRIVATE_KEY/);
-    assert.match(readFileSync(summaryFile, "utf8"), /Dispatch Failed \(Missing Credentials\)/);
-
-    // Case 2: Valid credentials -> dispatches directory-permissions-updated to turboism/turboism-docs
-    writeFileSync(summaryFile, "", "utf8");
-    const okRun = spawnSync("bash", ["-c", rawScript], {
-      cwd: tempDir,
-      env: {
-        ...baseEnv,
-        GH_TOKEN: "fake-app-token",
-        APP_CONFIGURED: "true",
-        MISSING_ID: "false",
-        MISSING_KEY: "false",
-      },
-      encoding: "utf8",
-    });
-    assert.equal(okRun.status, 0, `Dispatch failed:\n${okRun.stdout}\n${okRun.stderr}`);
-    const calls = readFileSync(callsLog, "utf8")
-      .trim()
-      .split("\n")
-      .map((line) => JSON.parse(line));
-    assert.equal(calls.length, 1);
-    assert.ok(calls[0].includes("repos/turboism/turboism-docs/dispatches"));
-    assert.ok(calls[0].includes("event_type=directory-permissions-updated"));
-  } finally {
-    rmSync(tempDir, { recursive: true, force: true });
-  }
+  assert.match(
+    workflow,
+    /uses:\s*turboism\/Turboism\/\.github\/workflows\/reusable-cross-repo-dispatch\.yml@[0-9a-f]{40}\b/,
+  );
+  assert.match(workflow, /target_owner:\s*turboism/);
+  assert.match(workflow, /target_repo:\s*turboism-docs/);
+  assert.match(workflow, /event_type:\s*directory-permissions-updated/);
+  assert.match(workflow, /payload_ref_key:\s*source_ref/);
+  assert.match(workflow, /secrets:\s*inherit/);
+  assert.doesNotMatch(workflow, /PLUGIN_DIRECTORY_DISPATCH_TOKEN/);
 });

@@ -8,6 +8,7 @@ const RELEASE_CHECK_TASKS = [
   { label: "validate:directory", args: ["run", "validate:directory"] },
   { label: "check:permissions", args: ["run", "check:permissions"] },
   { label: "check:ast-parity", args: ["run", "check:ast-parity"] },
+  { label: "check:publish-contract", args: ["run", "check:publish-contract"] },
   { label: "lint", args: ["run", "lint"] },
   { label: "typecheck", args: ["run", "typecheck"] },
   { label: "format:check", args: ["run", "format:check"] },

@@ -523,7 +523,7 @@ test("AGENTS.md and README.md cover all release:check tasks and permission/AST s
   const readmeDoc = readRepoFile("README.md");
 
   const taskLabels = extractReleaseCheckTaskLabels(releaseCheckSource);
-  assert.equal(taskLabels.length, 8, "Expected 8 release:check tasks in run-release-check.mjs");
+  assert.equal(taskLabels.length, 9, "Expected 9 release:check tasks in run-release-check.mjs");
 
   for (const label of taskLabels) {
     assert.ok(
@@ -542,6 +542,8 @@ test("AGENTS.md and README.md cover all release:check tasks and permission/AST s
     "check:ast-rules",
     "sync:ast-rules",
     "check:ast-parity",
+    "check:publish-contract",
+    "sync:publish-contract",
   ];
   for (const scriptName of requiredScripts) {
     assert.ok(

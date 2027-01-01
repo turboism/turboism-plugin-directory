@@ -14,6 +14,7 @@ import {
 } from "../lib/storage/neon-store.mjs";
 
 const TEST_SECRET = "test-author-profile-session-secret-0123456789";
+const TEST_PUBLIC_ORIGIN = "https://turboism.dev";
 
 function makeSessionCookie(overrides = {}) {
   const token = sealSession(
@@ -30,14 +31,24 @@ function makeSessionCookie(overrides = {}) {
   return `${SESSION_COOKIE_NAME}=${token}`;
 }
 
-function makeRequest(method, body, cookie) {
+function makeRequest(method, body, cookie, extraHeaders = {}) {
   const headers = new Headers();
   if (cookie) headers.set("cookie", cookie);
+  if (method !== "GET" && method !== "HEAD") {
+    headers.set("origin", TEST_PUBLIC_ORIGIN);
+  }
   if (body !== undefined) headers.set("content-type", "application/json");
-  return new Request("https://turboism.dev/plugins/api/profile", {
+  for (const [key, value] of Object.entries(extraHeaders)) {
+    if (value === null || value === undefined) {
+      headers.delete(key);
+    } else {
+      headers.set(key, value);
+    }
+  }
+  return new Request(`${TEST_PUBLIC_ORIGIN}/plugins/api/profile`, {
     method,
     headers,
-    body: body !== undefined ? JSON.stringify(body) : undefined,
+    body: body !== undefined ? (typeof body === "string" ? body : JSON.stringify(body)) : undefined,
   });
 }
 
@@ -134,6 +145,72 @@ test("GET and PUT /api/profile require auth and persist author profile fields", 
   assert.equal(map["raintrap341"]?.nickname, "星见");
   assert.equal(map["raintrap341"]?.website, "https://turboism.dev");
   assert.equal(map["raintrap341"]?.email, "author@turboism.dev");
+});
+
+test("PUT and POST /api/profile reject cross-origin and non-JSON mutation requests without writing", async () => {
+  resetAuthorProfilesMemoryForTest();
+  const env = { AUTH_SESSION_SECRET: TEST_SECRET };
+  const cookie = makeSessionCookie();
+  const payload = {
+    nickname: "csrf-test-marker",
+    website: "https://example.invalid",
+    email: "test@example.invalid",
+  };
+
+  const rejectedOriginCases = [
+    {
+      label: "missing Origin header",
+      headers: { origin: null },
+    },
+    {
+      label: "cross-origin Origin header",
+      headers: { origin: "https://evil.example" },
+    },
+    {
+      label: "Sec-Fetch-Site: cross-site with matching Origin",
+      headers: { origin: TEST_PUBLIC_ORIGIN, "sec-fetch-site": "cross-site" },
+    },
+  ];
+
+  for (const method of ["PUT", "POST"]) {
+    for (const tc of rejectedOriginCases) {
+      const res = await handleUpsertAuthorProfile(
+        makeRequest(method, payload, cookie, tc.headers),
+        { env },
+      );
+      assert.equal(res.status, 403, `${method} /api/profile should reject ${tc.label}`);
+      const json = await res.json();
+      assert.equal(json.error?.code, "cross_origin_rejected");
+    }
+
+    const nonJsonRes = await handleUpsertAuthorProfile(
+      makeRequest(method, JSON.stringify(payload), cookie, { "content-type": "text/plain" }),
+      { env },
+    );
+    assert.equal(nonJsonRes.status, 415, `${method} /api/profile should reject text/plain`);
+    const nonJsonBody = await nonJsonRes.json();
+    assert.equal(nonJsonBody.error?.code, "unsupported_media_type");
+  }
+
+  const mapAfterRejected = await loadAuthorProfilesMap({ env });
+  assert.equal(mapAfterRejected["raintrap341"], undefined);
+
+  const validPostRes = await handleUpsertAuthorProfile(
+    makeRequest(
+      "POST",
+      {
+        nickname: "Valid Author",
+        website: "https://turboism.dev",
+        email: "author@turboism.dev",
+      },
+      cookie,
+      { "content-type": "application/json; charset=utf-8" },
+    ),
+    { env },
+  );
+  assert.equal(validPostRes.status, 200);
+  const validPostJson = await validPostRes.json();
+  assert.equal(validPostJson.profile.nickname, "Valid Author");
 });
 
 test("aggregatePublisherProfiles applies custom nickname, website, email, and default login fallback on cards", () => {

@@ -423,14 +423,14 @@ test("docs/plugin-directory-api-v2.md aligns with publish-contract.json and Open
   assert.doesNotMatch(readme, /intentionally empty/i);
 });
 
-test("every live app/api/v2 route, rating metric field, and OAuth provider is documented and OpenAPI info.description avoids schema-v3-only wording", () => {
+test("every live app/api route is documented or explicitly allowlisted, companion contracts are complete, and OpenAPI info.description avoids schema-v3-only wording", () => {
   const apiDoc = readFileSync(
     path.join(process.cwd(), "docs", "plugin-directory-api-v2.md"),
     "utf8",
   );
 
-  // Recursively discover all live app/api/v2/**/route.ts endpoints
-  const v2ApiRoot = path.join(process.cwd(), "app", "api", "v2");
+  // Recursively discover all live app/api/**/route.ts endpoints
+  const apiRoot = path.join(process.cwd(), "app", "api");
   const discoveredRoutes = [];
   const walkRoutes = (dir, prefix) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -442,14 +442,192 @@ test("every live app/api/v2 route, rating metric field, and OAuth provider is do
       }
     }
   };
-  walkRoutes(v2ApiRoot, "/api/v2");
+  walkRoutes(apiRoot, "/api");
   discoveredRoutes.sort();
 
-  assert.ok(discoveredRoutes.length >= 8, "Expected at least 8 live /api/v2 routes");
-  for (const routePath of discoveredRoutes) {
+  // Documented OAuth wildcard prefixes in docs/plugin-directory-api-v2.md
+  const documentedWildcardPrefixes = [
+    "/api/auth/github/",
+    "/api/auth/discord/",
+    "/api/auth/google/",
+  ];
+  for (const wildcardPrefix of documentedWildcardPrefixes) {
     assert.ok(
-      apiDoc.includes(`\`${routePath}\``),
-      `docs/plugin-directory-api-v2.md must document live route "${routePath}"`,
+      apiDoc.includes(`\`${wildcardPrefix}*\``),
+      `docs/plugin-directory-api-v2.md must document wildcard prefix "${wildcardPrefix}*"`,
+    );
+  }
+
+  // Reviewed internal auxiliary and legacy routes intentionally omitted from the public API contract table.
+  // Adding a new user-facing or external companion route MUST be documented in docs/plugin-directory-api-v2.md
+  // rather than added here without review.
+  const internalOrLegacyAllowlist = new Set([
+    // Internal submission wizard intermediate endpoints (driven by /plugins/submit UI)
+    "/api/submissions/metadata",
+    "/api/submissions/preflight",
+    "/api/submissions/releases",
+    "/api/submissions/repos",
+    "/api/submissions/submit",
+    "/api/submissions/visibility",
+    // Internal media asset retrieval route paired with /api/media/upload
+    "/api/media/[mediaId]",
+    // Legacy read-only /api/plugins route retained for backwards web compatibility
+    "/api/plugins",
+  ]);
+
+  const discoveredV2Routes = discoveredRoutes.filter((r) => r.startsWith("/api/v2/"));
+  assert.ok(discoveredV2Routes.length >= 8, "Expected at least 8 live /api/v2 routes");
+  assert.ok(discoveredRoutes.length >= 29, "Expected at least 29 live /api routes");
+
+  for (const allowlistedRoute of internalOrLegacyAllowlist) {
+    assert.ok(
+      discoveredRoutes.includes(allowlistedRoute),
+      `Stale internal/legacy allowlist entry "${allowlistedRoute}" does not exist under app/api`,
+    );
+  }
+
+  const undocumentedRoutes = [];
+  for (const routePath of discoveredRoutes) {
+    const isExplicitlyDocumented = apiDoc.includes(`\`${routePath}\``);
+    if (routePath.startsWith("/api/v2/")) {
+      assert.ok(
+        isExplicitlyDocumented,
+        `docs/plugin-directory-api-v2.md must explicitly document live /api/v2 route "${routePath}"`,
+      );
+      continue;
+    }
+    const matchesWildcard = documentedWildcardPrefixes.some((prefix) =>
+      routePath.startsWith(prefix),
+    );
+    const isAllowlisted = internalOrLegacyAllowlist.has(routePath);
+    if (!isExplicitlyDocumented && !matchesWildcard && !isAllowlisted) {
+      undocumentedRoutes.push(routePath);
+    }
+  }
+  assert.deepEqual(
+    undocumentedRoutes,
+    [],
+    `Undocumented live API routes found under app/api: ${undocumentedRoutes.join(", ")}. Document them in docs/plugin-directory-api-v2.md or add reviewed internal routes to internalOrLegacyAllowlist.`,
+  );
+
+  // Verify Section 2 Non-goals lists /api/profile and /api/rendered-doc
+  const nonGoalsMatch = apiDoc.match(/### Non-goals[\s\S]*?(?=## 3\.)/);
+  assert.ok(nonGoalsMatch, "Expected Non-goals subsection in docs/plugin-directory-api-v2.md");
+  for (const routePath of ["/api/profile", "/api/rendered-doc"]) {
+    assert.ok(
+      nonGoalsMatch[0].includes(`\`${routePath}\``),
+      `Section 2 Non-goals must list companion route "${routePath}"`,
+    );
+  }
+
+  // Verify Section 3 documents /api/profile, /api/rendered-doc, and POST/PUT /api/v2/reviews contracts
+  const section3Match = apiDoc.match(/## 3\.[\s\S]*?(?=## 4\.)/);
+  assert.ok(section3Match, "Expected Section 3 in docs/plugin-directory-api-v2.md");
+  const section3 = section3Match[0];
+
+  // /api/profile contract assertions
+  const profileMatch = section3.match(/`GET`, `PUT`, and `POST \/api\/profile`[\s\S]*?(?=\n\n|$)/);
+  assert.ok(profileMatch, "Section 3 must include a /api/profile contract paragraph");
+  const profileDoc = profileMatch[0];
+  for (const token of [
+    "Cache-Control: no-store",
+    "X-Content-Type-Options: nosniff",
+    "4,096",
+    "MAX_NICKNAME_LENGTH = 60",
+    "MAX_WEBSITE_LENGTH = 200",
+    "MAX_EMAIL_LENGTH = 120",
+    "http://",
+    "https://",
+    "updatedAt",
+    "403",
+    "cross_origin_rejected",
+    "Content-Type: application/json",
+    "415",
+    "unsupported_media_type",
+    "auth_required",
+    "invalid_request",
+    "invalid_nickname",
+    "invalid_website",
+    "invalid_email",
+    "413",
+    "profile_unavailable",
+  ]) {
+    assert.ok(
+      profileDoc.includes(token),
+      `/api/profile contract in Section 3 must document "${token}"`,
+    );
+  }
+
+  // /api/rendered-doc contract assertions
+  const renderedDocMatch = section3.match(/`GET` and `HEAD \/api\/rendered-doc`[\s\S]*?(?=\n\n|$)/);
+  assert.ok(renderedDocMatch, "Section 3 must include a /api/rendered-doc contract paragraph");
+  const renderedDoc = renderedDocMatch[0];
+  for (const token of [
+    "`kind`",
+    "`generationId`",
+    "`pluginId`",
+    "`version`",
+    "`locale`",
+    "`idPrefix`",
+    "readme-",
+    "changelog-",
+    "changelog-recommended-",
+    "history-changelog-<version>-",
+    "application/json; charset=utf-8",
+    "{ html, locale }",
+    "X-Content-Type-Options: nosniff",
+    "public, max-age=31536000, immutable",
+    "CATALOG_CACHE_CONTROL",
+    "public, max-age=60, stale-while-revalidate=300",
+    "invalid_request",
+    "invalid_kind",
+    "invalid_generation",
+    "invalid_plugin_id",
+    "invalid_version",
+    "invalid_locale",
+    "invalid_id_prefix",
+    "not_found",
+  ]) {
+    assert.ok(
+      renderedDoc.includes(token),
+      `/api/rendered-doc contract in Section 3 must document "${token}"`,
+    );
+  }
+
+  // POST/PUT /api/v2/reviews write contract assertions
+  const reviewsWriteMatch = section3.match(/`POST` and `PUT \/api\/v2\/reviews`[\s\S]*?(?=\n\n|$)/);
+  assert.ok(
+    reviewsWriteMatch,
+    "Section 3 must include a POST/PUT /api/v2/reviews write contract paragraph",
+  );
+  const reviewsWriteDoc = reviewsWriteMatch[0];
+  for (const token of [
+    "`pluginId`",
+    "`rating`",
+    "`pluginVersion`",
+    "`cubismVersion`",
+    "`body`",
+    "required: false",
+    'body: ""',
+    "2,000",
+    "16,384",
+    "`15`",
+    "`60`",
+    "429",
+    "rate_limited",
+    "Retry-After",
+    "auth_required",
+    "invalid_rating",
+    "invalid_plugin_version",
+    "invalid_cubism_version",
+    "invalid_review_body",
+    "plugin_not_found",
+    "413",
+    "reviews_unavailable",
+  ]) {
+    assert.ok(
+      reviewsWriteDoc.includes(token),
+      `POST/PUT /api/v2/reviews contract in Section 3 must document "${token}"`,
     );
   }
 
@@ -488,8 +666,8 @@ test("canonical permission taxonomy matches lib/permissions/permission-ids.txt",
 
   assert.equal(
     filePermissionIds.length,
-    82,
-    "Expected 82 canonical SDK permissions in permission-ids.txt",
+    85,
+    "Expected 85 canonical SDK permissions in permission-ids.txt",
   );
   assert.equal(
     taxonomyIds.length,

@@ -1578,6 +1578,66 @@ test("plugin metrics endpoints track downloads and toggle likes across web and d
   }
 });
 
+test("plugin download metrics count each actor and plugin version at most once", async () => {
+  resetMemoryMetricsForTest();
+  try {
+    const env = {};
+    const postDownload = (body, headers = {}) =>
+      handleRecordPluginDownload(
+        new Request(`${PUBLIC_ORIGIN}/plugins/api/v2/metrics/download`, {
+          method: "POST",
+          headers: { "content-type": "application/json", ...headers },
+          body: JSON.stringify(body),
+        }),
+        { env },
+      );
+
+    const first = await postDownload(
+      { pluginId: "com.acme.mesh-helper", source: "client", version: "1.0.0" },
+      { "x-turboism-client-id": "desktop-install-dedupe-a" },
+    );
+    assert.equal(first.status, 200);
+    assert.equal((await first.json()).downloads, 1);
+
+    const repeat = await postDownload(
+      { pluginId: "com.acme.mesh-helper", source: "client", version: "1.0.0" },
+      { "x-turboism-client-id": "desktop-install-dedupe-a" },
+    );
+    const repeatJson = await repeat.json();
+    assert.equal(repeatJson.downloads, 1);
+    assert.equal(repeatJson.counted, false);
+
+    const newerVersion = await postDownload(
+      { pluginId: "com.acme.mesh-helper", source: "client", version: "1.0.1" },
+      { "x-turboism-client-id": "desktop-install-dedupe-a" },
+    );
+    const newerJson = await newerVersion.json();
+    assert.equal(newerJson.downloads, 2);
+    assert.equal(newerJson.counted, true);
+
+    const secondActor = await postDownload(
+      { pluginId: "com.acme.mesh-helper", source: "client", version: "1.0.0" },
+      { "x-turboism-client-id": "desktop-install-dedupe-b" },
+    );
+    assert.equal((await secondActor.json()).downloads, 3);
+
+    const legacyFirst = await postDownload({
+      pluginId: "com.acme.mesh-helper",
+      source: "client",
+    });
+    assert.equal((await legacyFirst.json()).downloads, 4);
+    const legacyRepeat = await postDownload({
+      pluginId: "com.acme.mesh-helper",
+      source: "client",
+    });
+    const legacyRepeatJson = await legacyRepeat.json();
+    assert.equal(legacyRepeatJson.downloads, 4);
+    assert.equal(legacyRepeatJson.counted, false);
+  } finally {
+    resetMemoryMetricsForTest();
+  }
+});
+
 test("loadPluginMetrics queries a single plugin_id row in Neon and reads memory fallback without mutation", async () => {
   resetMemoryMetricsForTest();
   try {
@@ -2032,7 +2092,7 @@ test("Neon cold-start initialization coalesces concurrent callers and batches qu
       );
 
       // Baseline sequential formula was C * (8 + N) to C * (9 + N) HTTP requests.
-      const baselineMinHttpRequests = callers * (8 + claimCount);
+      const baselineMinHttpRequests = callers * (9 + claimCount);
       assert.equal(httpRequests.length, 1);
       assert.ok(httpRequests.length < baselineMinHttpRequests);
 
@@ -2052,7 +2112,7 @@ test("Neon cold-start initialization coalesces concurrent callers and batches qu
         q.query.trim().startsWith("SELECT catalog_version FROM catalog_snapshots"),
       );
 
-      assert.equal(ddlQueries.length, 8);
+      assert.equal(ddlQueries.length, 9);
       assert.equal(ownershipInserts.length, 1);
       assert.equal(ownershipInserts[0].params.length, claimCount * 8);
       assert.equal(catalogSelects.length, 0);
@@ -2061,7 +2121,7 @@ test("Neon cold-start initialization coalesces concurrent callers and batches qu
         catalogUpserts[0].query,
         /WHERE catalog_snapshots\.catalog_version < EXCLUDED\.catalog_version/,
       );
-      assert.equal(batchQueries.length, 10);
+      assert.equal(batchQueries.length, 11);
 
       // Subsequent call on the same connection string reuses the cached promise.
       const repeat = await ensureNeonStoreInitialized({
@@ -2099,7 +2159,7 @@ test("Neon cold-start initialization coalesces concurrent callers and batches qu
       callers: 3,
       connSuffix: "n2",
     });
-    assert.equal(benchN2.baselineMinHttpRequests, 30);
+    assert.equal(benchN2.baselineMinHttpRequests, 33);
     assert.equal(benchN2.postFixHttpRequests, 1);
 
     const benchN25 = await runConcurrentBenchmark({
@@ -2108,7 +2168,7 @@ test("Neon cold-start initialization coalesces concurrent callers and batches qu
       callers: 3,
       connSuffix: "n25",
     });
-    assert.equal(benchN25.baselineMinHttpRequests, 99);
+    assert.equal(benchN25.baselineMinHttpRequests, 102);
     assert.equal(benchN25.postFixHttpRequests, 1);
   } finally {
     neonConfig.fetchFunction = previousFetch;
@@ -2199,7 +2259,7 @@ test("Neon cold-start initialization chunks ownership inserts over 1000 rows and
       ownershipFile: fixture.ownershipFile,
     });
     assert.equal(fallbackOk, true);
-    assert.equal(queryLog.length, 10);
+    assert.equal(queryLog.length, 11);
     assert.ok(
       queryLog.some((q) => q.statement.includes("idx_plugin_visibility_owner_github_id")),
       "Cold-start schema init must create idx_plugin_visibility_owner_github_id",

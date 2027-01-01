@@ -414,7 +414,7 @@ export function PluginMediaManager({
                   })
                 }
                 placeholder={mediaCopy.coverAltPlaceholder}
-                className="tb-focus-ring w-full rounded-lg border border-[var(--tb-border)] bg-white px-3 py-1.5 text-xs text-[var(--tb-ink)] focus:border-[var(--tb-violet)]"
+                className="tb-focus-ring tb-form-control w-full rounded-lg border bg-white px-3 py-1.5 text-xs text-[var(--tb-ink)] transition-colors"
               />
             </div>
           </div>
@@ -542,7 +542,7 @@ export function PluginMediaManager({
                       value={shot.altText}
                       onChange={(event) => updateScreenshotAlt(idx, event.target.value)}
                       placeholder={mediaCopy.screenshotAltPlaceholder}
-                      className="tb-focus-ring w-full rounded-lg border border-[var(--tb-border)] bg-white px-2.5 py-1.5 text-xs text-[var(--tb-ink)] focus:border-[var(--tb-violet)]"
+                      className="tb-focus-ring tb-form-control w-full rounded-lg border bg-white px-2.5 py-1.5 text-xs text-[var(--tb-ink)] transition-colors"
                     />
                   </div>
 

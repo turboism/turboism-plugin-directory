@@ -15,6 +15,7 @@ import {
 } from "../../lib/directory.ts";
 import { handleGetPluginMetrics, handleTogglePluginLike } from "../../lib/metrics/http.mjs";
 import {
+  deletePluginReview,
   loadActorLikedPluginIds,
   loadPluginMedia,
   loadPluginMediaMap,
@@ -25,12 +26,14 @@ import {
   recordPluginDownload,
   resetMemoryMediaForTest,
   resetMemoryMetricsForTest,
+  resetMemoryReviewsForTest,
   resetNeonMediaCacheForTest,
   resetNeonMetricsCacheForTest,
   resetNeonSnapshotCacheForTest,
   savePluginMediaManifest,
   togglePluginLike,
   updateNeonPluginVisibility,
+  upsertPluginReview,
 } from "../../lib/storage/neon-store.mjs";
 import { deployPair, makeCatalog, makePlugin, makeRelease } from "./fixtures.mjs";
 
@@ -58,6 +61,7 @@ function createNeonHarness(state, options = {}) {
     metricsMapSelects: 0,
     mediaMapSelects: 0,
     mediaSingleSelects: 0,
+    summarySelects: 0,
   };
 
   const executeSingleQuery = (rawSql, params = []) => {
@@ -66,7 +70,8 @@ function createNeonHarness(state, options = {}) {
     if (
       sql.startsWith("CREATE TABLE") ||
       sql.startsWith("CREATE INDEX") ||
-      sql.startsWith("CREATE UNIQUE INDEX")
+      sql.startsWith("CREATE UNIQUE INDEX") ||
+      sql.startsWith("ALTER TABLE")
     ) {
       return sqlResult([], []);
     }
@@ -303,6 +308,247 @@ function createNeonHarness(state, options = {}) {
         [[String(current.downloads), String(current.likes)]],
       );
     }
+    if (sql.startsWith("WITH claimed AS")) {
+      const pluginId = String(params[0]);
+      const actorKey = String(params[1]);
+      const versionKey = String(params[2] ?? "");
+      if (!(state.downloadActors instanceof Set)) {
+        state.downloadActors = new Set();
+      }
+      const dedupeKey = `${pluginId}\u0000${actorKey}\u0000${versionKey}`;
+      const current = state.metrics.get(pluginId) ?? {
+        downloads: 0,
+        likes: 0,
+        ratingCount: 0,
+        ratingSum: 0,
+      };
+      let counted = false;
+      if (!state.downloadActors.has(dedupeKey)) {
+        state.downloadActors.add(dedupeKey);
+        current.downloads += 1;
+        state.metrics.set(pluginId, current);
+        counted = true;
+      }
+      return sqlResult(
+        [
+          { name: "downloads", dataTypeID: 20 },
+          { name: "likes", dataTypeID: 20 },
+          { name: "counted", dataTypeID: 16 },
+        ],
+        [[String(current.downloads), String(current.likes), counted ? "t" : "f"]],
+      );
+    }
+    if (sql.startsWith("WITH existing AS") && sql.includes("INSERT INTO plugin_reviews")) {
+      const [
+        reviewId,
+        pluginId,
+        authorKey,
+        authorGithubId,
+        authorProvider,
+        authorLogin,
+        authorName,
+        authorAvatarUrl,
+        rating,
+        body,
+        pluginVersion,
+        cubismVersion,
+        hasExplicitBody,
+      ] = params;
+      if (!(state.reviews instanceof Map)) {
+        state.reviews = new Map();
+      }
+      const key = `${pluginId}\u0000${authorKey}`;
+      const existing = state.reviews.get(key);
+      const numericRating = Number(rating);
+      const nowIso = new Date().toISOString();
+      const record = existing
+        ? {
+            ...existing,
+            authorProvider,
+            authorLogin,
+            authorName,
+            authorAvatarUrl,
+            rating: numericRating,
+            body: hasExplicitBody ? body : existing.body,
+            pluginVersion,
+            cubismVersion: cubismVersion ?? null,
+            hidden: false,
+            updatedAt: nowIso,
+          }
+        : {
+            reviewId: String(reviewId),
+            pluginId: String(pluginId),
+            authorKey: String(authorKey),
+            authorGithubId: Number(authorGithubId),
+            authorProvider: String(authorProvider),
+            authorLogin: String(authorLogin),
+            authorName: String(authorName ?? ""),
+            authorAvatarUrl: String(authorAvatarUrl ?? ""),
+            rating: numericRating,
+            body: String(body ?? ""),
+            pluginVersion: String(pluginVersion),
+            cubismVersion: cubismVersion ?? null,
+            hidden: false,
+            createdAt: nowIso,
+            updatedAt: nowIso,
+          };
+      state.reviews.set(key, record);
+
+      const countDelta = !existing || existing.hidden ? 1 : 0;
+      const sumDelta =
+        !existing || existing.hidden ? numericRating : numericRating - existing.rating;
+      const current = state.metrics.get(String(pluginId)) ?? {
+        downloads: 0,
+        likes: 0,
+        ratingCount: 0,
+        ratingSum: 0,
+      };
+      current.ratingCount = Math.max(0, (current.ratingCount ?? 0) + countDelta);
+      current.ratingSum = Math.max(0, (current.ratingSum ?? 0) + sumDelta);
+      state.metrics.set(String(pluginId), current);
+
+      return sqlResult(
+        [
+          { name: "review_id", dataTypeID: 25 },
+          { name: "plugin_id", dataTypeID: 25 },
+          { name: "author_provider", dataTypeID: 25 },
+          { name: "author_login", dataTypeID: 25 },
+          { name: "author_name", dataTypeID: 25 },
+          { name: "author_avatar_url", dataTypeID: 25 },
+          { name: "rating", dataTypeID: 23 },
+          { name: "body", dataTypeID: 25 },
+          { name: "plugin_version", dataTypeID: 25 },
+          { name: "cubism_version", dataTypeID: 25 },
+          { name: "created_at", dataTypeID: 25 },
+          { name: "updated_at", dataTypeID: 25 },
+          { name: "reply_author_github_id", dataTypeID: 20 },
+          { name: "reply_author_login", dataTypeID: 25 },
+          { name: "reply_author_name", dataTypeID: 25 },
+          { name: "reply_author_avatar_url", dataTypeID: 25 },
+          { name: "reply_body", dataTypeID: 25 },
+          { name: "reply_created_at", dataTypeID: 25 },
+          { name: "reply_updated_at", dataTypeID: 25 },
+          { name: "downloads", dataTypeID: 20 },
+          { name: "likes", dataTypeID: 20 },
+          { name: "rating_count", dataTypeID: 20 },
+          { name: "rating_sum", dataTypeID: 20 },
+        ],
+        [
+          [
+            record.reviewId,
+            record.pluginId,
+            record.authorProvider,
+            record.authorLogin,
+            record.authorName,
+            record.authorAvatarUrl,
+            String(record.rating),
+            record.body,
+            record.pluginVersion,
+            record.cubismVersion,
+            record.createdAt,
+            record.updatedAt,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            String(current.downloads),
+            String(current.likes),
+            String(current.ratingCount),
+            String(current.ratingSum),
+          ],
+        ],
+      );
+    }
+    if (sql.startsWith("WITH deleted AS") && sql.includes("DELETE FROM plugin_reviews")) {
+      const pluginId = String(params[0]);
+      const authorKey = String(params[1]);
+      if (!(state.reviews instanceof Map)) {
+        state.reviews = new Map();
+      }
+      const key = `${pluginId}\u0000${authorKey}`;
+      const existing = state.reviews.get(key);
+      let wasDeleted = false;
+      const current = state.metrics.get(pluginId) ?? {
+        downloads: 0,
+        likes: 0,
+        ratingCount: 0,
+        ratingSum: 0,
+      };
+      if (existing) {
+        state.reviews.delete(key);
+        wasDeleted = true;
+        if (!existing.hidden) {
+          current.ratingCount = Math.max(0, (current.ratingCount ?? 0) - 1);
+          current.ratingSum = Math.max(0, (current.ratingSum ?? 0) - existing.rating);
+        }
+      }
+      state.metrics.set(pluginId, current);
+      return sqlResult(
+        [
+          { name: "was_deleted", dataTypeID: 16 },
+          { name: "downloads", dataTypeID: 20 },
+          { name: "likes", dataTypeID: 20 },
+          { name: "rating_count", dataTypeID: 20 },
+          { name: "rating_sum", dataTypeID: 20 },
+        ],
+        [
+          [
+            wasDeleted ? "t" : "f",
+            String(current.downloads),
+            String(current.likes),
+            String(current.ratingCount ?? 0),
+            String(current.ratingSum ?? 0),
+          ],
+        ],
+      );
+    }
+    if (sql.includes("FROM plugin_reviews") && sql.includes("AS rating_count")) {
+      counts.summarySelects += 1;
+      const pluginId = String(params[0]);
+      const records =
+        state.reviews instanceof Map
+          ? [...state.reviews.values()].filter((r) => r.pluginId === pluginId && !r.hidden)
+          : [];
+      const stars = [0, 0, 0, 0, 0, 0];
+      let ratingSum = 0;
+      const pluginVersions = new Set();
+      const cubismVersions = new Set();
+      for (const r of records) {
+        ratingSum += r.rating;
+        if (r.rating >= 1 && r.rating <= 5) stars[r.rating] += 1;
+        if (r.pluginVersion) pluginVersions.add(r.pluginVersion);
+        if (r.cubismVersion) cubismVersions.add(r.cubismVersion);
+      }
+      return sqlResult(
+        [
+          { name: "rating_count", dataTypeID: 20 },
+          { name: "rating_sum", dataTypeID: 20 },
+          { name: "star_1", dataTypeID: 20 },
+          { name: "star_2", dataTypeID: 20 },
+          { name: "star_3", dataTypeID: 20 },
+          { name: "star_4", dataTypeID: 20 },
+          { name: "star_5", dataTypeID: 20 },
+          { name: "plugin_versions", dataTypeID: 1009 },
+          { name: "cubism_versions", dataTypeID: 1009 },
+        ],
+        [
+          [
+            String(records.length),
+            String(ratingSum),
+            String(stars[1]),
+            String(stars[2]),
+            String(stars[3]),
+            String(stars[4]),
+            String(stars[5]),
+            `{${[...pluginVersions].join(",")}}`,
+            `{${[...cubismVersions].join(",")}}`,
+          ],
+        ],
+      );
+    }
     if (sql.startsWith("WITH deleted AS")) {
       const pluginId = String(params[0]);
       const actorKey = String(params[1]);
@@ -480,7 +726,7 @@ test("loadLiveOwnershipClaims caches Neon plugin_visibility reads for 30s, dedup
   }
 });
 
-test("loadPluginMetricsMap caches by connection key within TTL, invalidates on download/like/visibility writes, and bypasses cache for injected sqlImpl", async () => {
+test("loadPluginMetricsMap caches by connection key within TTL, writes through on download/like, invalidates on visibility writes, and bypasses cache for injected sqlImpl", async () => {
   resetMemoryMetricsForTest();
   resetNeonSnapshotCacheForTest();
   const prevFetch = neonConfig.fetchFunction;
@@ -555,10 +801,10 @@ test("loadPluginMetricsMap caches by connection key within TTL, invalidates on d
     await loadPluginMetricsMap({ env: envB, ...fixture });
     assert.equal(harness.counts.metricsMapSelects, 2);
 
-    // recordPluginDownload invalidates envA's cached metrics map.
+    // recordPluginDownload writes through to envA's cached metrics map without re-querying Neon.
     await recordPluginDownload({ pluginId: "com.acme.ttl-plugin", env: envA });
     const afterDownload = await loadPluginMetricsMap({ env: envA, ...fixture });
-    assert.equal(harness.counts.metricsMapSelects, 3);
+    assert.equal(harness.counts.metricsMapSelects, 2);
     assert.deepEqual(afterDownload["com.acme.ttl-plugin"], {
       downloads: 11,
       likes: 3,
@@ -567,10 +813,10 @@ test("loadPluginMetricsMap caches by connection key within TTL, invalidates on d
       ratingAverage: null,
     });
 
-    // togglePluginLike invalidates envA's cached metrics map.
+    // togglePluginLike writes through to envA's cached metrics map without re-querying Neon.
     await togglePluginLike({ pluginId: "com.acme.ttl-plugin", actorKey: "u:42", env: envA });
     const afterLike = await loadPluginMetricsMap({ env: envA, ...fixture });
-    assert.equal(harness.counts.metricsMapSelects, 4);
+    assert.equal(harness.counts.metricsMapSelects, 2);
     assert.deepEqual(afterLike["com.acme.ttl-plugin"], {
       downloads: 11,
       likes: 4,
@@ -579,7 +825,7 @@ test("loadPluginMetricsMap caches by connection key within TTL, invalidates on d
       ratingAverage: null,
     });
 
-    // updateNeonPluginVisibility also invalidates envA's metrics map cache.
+    // updateNeonPluginVisibility still invalidates envA's metrics map cache.
     await updateNeonPluginVisibility({
       pluginId: "com.acme.ttl-plugin",
       hidden: true,
@@ -588,7 +834,7 @@ test("loadPluginMetricsMap caches by connection key within TTL, invalidates on d
       ...fixture,
     });
     await loadPluginMetricsMap({ env: envA, ...fixture });
-    assert.equal(harness.counts.metricsMapSelects, 5);
+    assert.equal(harness.counts.metricsMapSelects, 3);
 
     // Injected sqlImpl bypasses the connection-keyed cache completely.
     let injectedSelects = 0;
@@ -626,7 +872,7 @@ test("loadPluginMetricsMap caches by connection key within TTL, invalidates on d
   }
 });
 
-test("loadPluginMetrics reuses shared Neon TTL cache, coalesces with loadPluginMetricsMap and prefetchPluginMetrics, and invalidates on writes", async () => {
+test("loadPluginMetrics reuses shared Neon TTL cache, coalesces with loadPluginMetricsMap and prefetchPluginMetrics, and writes through on download/like", async () => {
   resetMemoryMetricsForTest();
   resetNeonSnapshotCacheForTest();
   const prevFetch = neonConfig.fetchFunction;
@@ -717,7 +963,7 @@ test("loadPluginMetrics reuses shared Neon TTL cache, coalesces with loadPluginM
     });
     assert.equal(harness.counts.metricsMapSelects, 1);
 
-    // recordPluginDownload invalidates shared cache for envA.
+    // recordPluginDownload writes through to shared cache for envA without full-table refetch.
     await recordPluginDownload({ pluginId: "com.acme.ttl-plugin", env: envA });
     assert.deepEqual(await loadPluginMetrics("com.acme.ttl-plugin", { env: envA, ...fixture }), {
       downloads: 13,
@@ -726,9 +972,9 @@ test("loadPluginMetrics reuses shared Neon TTL cache, coalesces with loadPluginM
       ratingSum: 0,
       ratingAverage: null,
     });
-    assert.equal(harness.counts.metricsMapSelects, 2);
+    assert.equal(harness.counts.metricsMapSelects, 1);
 
-    // togglePluginLike invalidates shared cache for envA.
+    // togglePluginLike writes through to shared cache for envA without full-table refetch.
     await togglePluginLike({ pluginId: "com.acme.ttl-plugin", actorKey: "u:99", env: envA });
     assert.deepEqual(await loadPluginMetrics("com.acme.ttl-plugin", { env: envA, ...fixture }), {
       downloads: 13,
@@ -737,12 +983,12 @@ test("loadPluginMetrics reuses shared Neon TTL cache, coalesces with loadPluginM
       ratingSum: 0,
       ratingAverage: null,
     });
-    assert.equal(harness.counts.metricsMapSelects, 3);
+    assert.equal(harness.counts.metricsMapSelects, 1);
 
     // prefetchPluginMetrics warms envB in parallel so a subsequent loadPluginMetrics coalesces into 1 query.
     prefetchPluginMetrics({ env: envB, ...fixture });
     const prefetched = await loadPluginMetrics("com.acme.ttl-plugin", { env: envB, ...fixture });
-    assert.equal(harness.counts.metricsMapSelects, 4);
+    assert.equal(harness.counts.metricsMapSelects, 2);
     assert.deepEqual(prefetched, {
       downloads: 13,
       likes: 5,
@@ -762,7 +1008,7 @@ test("loadPluginMetrics reuses shared Neon TTL cache, coalesces with loadPluginM
     prefetchPluginMetrics({ env: {} });
     prefetchPluginMetrics({ env: envA, sqlImpl: guardSql, ...fixture });
     assert.equal(injectedCalls, 0);
-    assert.equal(harness.counts.metricsMapSelects, 4);
+    assert.equal(harness.counts.metricsMapSelects, 2);
 
     // prefetchPluginMetrics silently swallows Neon errors without unhandled rejections.
     let unhandledRejection = null;
@@ -1522,4 +1768,343 @@ test("PluginDetailView reuses SSR initialMetric for anonymous visitors and reque
     /pluginId=\$\{encodeURIComponent\(trimmedPluginId\)\}/,
     "fetchPluginMetrics must encode pluginId as a query parameter when provided",
   );
+});
+
+test("Neon metrics cache skips no-op writes and applies single-plugin in-place write-through across downloads, likes, and reviews within 30s TTL", async () => {
+  resetMemoryMetricsForTest();
+  resetMemoryReviewsForTest();
+  resetNeonSnapshotCacheForTest();
+  const prevFetch = neonConfig.fetchFunction;
+  const realDateNow = Date.now;
+  const fixture = setupTempCatalogDir();
+  try {
+    let fakeNow = 1_700_000_000_000;
+    Date.now = () => fakeNow;
+
+    const state = {
+      visibility: new Map(),
+      metrics: new Map([
+        ["com.acme.ttl-plugin", { downloads: 10, likes: 3, ratingCount: 1, ratingSum: 5 }],
+        ["com.acme.other-plugin", { downloads: 20, likes: 8, ratingCount: 2, ratingSum: 9 }],
+      ]),
+      likesByActor: new Map(),
+      downloadActors: new Set(["com.acme.ttl-plugin\u0000actor:repeat\u00001.0.0"]),
+      reviews: new Map([
+        [
+          "com.acme.ttl-plugin\u0000u:github:1",
+          {
+            reviewId: "rev-existing",
+            pluginId: "com.acme.ttl-plugin",
+            authorKey: "u:github:1",
+            authorGithubId: 1,
+            authorProvider: "github",
+            authorLogin: "seed-user",
+            authorName: "Seed User",
+            authorAvatarUrl: "",
+            rating: 5,
+            body: "Great plugin",
+            pluginVersion: "1.0.0",
+            cubismVersion: null,
+            hidden: false,
+            createdAt: "2026-12-20T00:00:00.000Z",
+            updatedAt: "2026-12-20T00:00:00.000Z",
+          },
+        ],
+      ]),
+    };
+    const harness = createNeonHarness(state, { delayMs: 0 });
+    neonConfig.fetchFunction = harness.fetchFn;
+    const env = { DATABASE_URL: uniqueDatabaseUrl("write-through") };
+
+    // Initial load warms the full-table metrics cache (1 SELECT).
+    const initialReadonly = await loadPluginMetricsMap({ env, readonly: true, ...fixture });
+    assert.equal(harness.counts.metricsMapSelects, 1);
+    assert.deepEqual(initialReadonly["com.acme.ttl-plugin"], {
+      downloads: 10,
+      likes: 3,
+      ratingCount: 1,
+      ratingSum: 5,
+      ratingAverage: 5,
+    });
+
+    // 1. Deduplicated download (counted === false) skips invalidation and write-through.
+    const dupDownload = await recordPluginDownload({
+      pluginId: "com.acme.ttl-plugin",
+      actorKey: "actor:repeat",
+      versionKey: "1.0.0",
+      env,
+    });
+    assert.equal(dupDownload.counted, false);
+    assert.equal(dupDownload.downloads, 10);
+    const afterDupReadonly = await loadPluginMetricsMap({ env, readonly: true, ...fixture });
+    assert.equal(harness.counts.metricsMapSelects, 1);
+    assert.equal(afterDupReadonly, initialReadonly);
+
+    // 2. Effective download writes through downloads/likes while preserving existing ratingCount & ratingSum.
+    fakeNow += 5_000;
+    const countedDownload = await recordPluginDownload({
+      pluginId: "com.acme.ttl-plugin",
+      actorKey: "actor:fresh",
+      versionKey: "1.0.0",
+      env,
+    });
+    assert.equal(countedDownload.counted, true);
+    assert.equal(countedDownload.downloads, 11);
+    const afterDownloadReadonly = await loadPluginMetricsMap({ env, readonly: true, ...fixture });
+    assert.equal(harness.counts.metricsMapSelects, 1);
+    assert.equal(Object.isFrozen(afterDownloadReadonly), true);
+    assert.equal(Object.isFrozen(afterDownloadReadonly["com.acme.ttl-plugin"]), true);
+    assert.equal(
+      afterDownloadReadonly["com.acme.other-plugin"],
+      initialReadonly["com.acme.other-plugin"],
+    );
+    assert.deepEqual(afterDownloadReadonly["com.acme.ttl-plugin"], {
+      downloads: 11,
+      likes: 3,
+      ratingCount: 1,
+      ratingSum: 5,
+      ratingAverage: 5,
+    });
+
+    // 3. Partial write-through on a plugin not yet in cache initializes ratingCount/ratingSum to 0.
+    const newPluginDownload = await recordPluginDownload({
+      pluginId: "com.acme.brand-new",
+      actorKey: "actor:new",
+      versionKey: "1.0.0",
+      env,
+    });
+    assert.equal(newPluginDownload.counted, true);
+    assert.deepEqual(await loadPluginMetrics("com.acme.brand-new", { env, ...fixture }), {
+      downloads: 1,
+      likes: 0,
+      ratingCount: 0,
+      ratingSum: 0,
+      ratingAverage: null,
+    });
+    assert.equal(harness.counts.metricsMapSelects, 1);
+
+    // 4. togglePluginLike writes through while preserving existing ratings.
+    const liked = await togglePluginLike({
+      pluginId: "com.acme.ttl-plugin",
+      actorKey: "u:42",
+      env,
+    });
+    assert.equal(liked.liked, true);
+    assert.deepEqual(await loadPluginMetrics("com.acme.ttl-plugin", { env, ...fixture }), {
+      downloads: 11,
+      likes: 4,
+      ratingCount: 1,
+      ratingSum: 5,
+      ratingAverage: 5,
+    });
+    assert.equal(harness.counts.metricsMapSelects, 1);
+
+    // 5. upsertPluginReview writes through all 4 metric counters without full-table refetch.
+    const upserted = await upsertPluginReview({
+      pluginId: "com.acme.ttl-plugin",
+      authorKey: "u:github:2",
+      authorGithubId: 2,
+      authorProvider: "github",
+      authorLogin: "reviewer-two",
+      rating: 3,
+      body: "Solid",
+      pluginVersion: "1.0.0",
+      env,
+    });
+    assert.equal(upserted.metrics.ratingCount, 2);
+    assert.equal(upserted.metrics.ratingSum, 8);
+    assert.equal(harness.counts.summarySelects, 1);
+    assert.deepEqual(await loadPluginMetrics("com.acme.ttl-plugin", { env, ...fixture }), {
+      downloads: 11,
+      likes: 4,
+      ratingCount: 2,
+      ratingSum: 8,
+      ratingAverage: 4,
+    });
+    assert.equal(harness.counts.metricsMapSelects, 1);
+
+    // 6. deletePluginReview for a non-existent review (was_deleted === false) skips both metrics and summary invalidation.
+    const readonlyBeforeMiss = await loadPluginMetricsMap({ env, readonly: true, ...fixture });
+    const missedDelete = await deletePluginReview({
+      pluginId: "com.acme.ttl-plugin",
+      authorKey: "u:github:999",
+      env,
+    });
+    assert.equal(missedDelete.deleted, false);
+    assert.equal(harness.counts.summarySelects, 1);
+    assert.equal(harness.counts.metricsMapSelects, 1);
+    assert.equal(
+      await loadPluginMetricsMap({ env, readonly: true, ...fixture }),
+      readonlyBeforeMiss,
+    );
+
+    // 7. deletePluginReview for an existing review (was_deleted === true) writes through metrics and refreshes summary.
+    const deleted = await deletePluginReview({
+      pluginId: "com.acme.ttl-plugin",
+      authorKey: "u:github:2",
+      env,
+    });
+    assert.equal(deleted.deleted, true);
+    assert.equal(harness.counts.summarySelects, 2);
+    assert.equal(harness.counts.metricsMapSelects, 1);
+    const afterDeleteReadonly = await loadPluginMetricsMap({ env, readonly: true, ...fixture });
+    assert.equal(harness.counts.metricsMapSelects, 1);
+    assert.equal(Object.isFrozen(afterDeleteReadonly), true);
+    assert.equal(Object.isFrozen(afterDeleteReadonly["com.acme.ttl-plugin"]), true);
+    assert.deepEqual(afterDeleteReadonly["com.acme.ttl-plugin"], {
+      downloads: 11,
+      likes: 4,
+      ratingCount: 1,
+      ratingSum: 5,
+      ratingAverage: 5,
+    });
+
+    // 8. Write-through preserves original expiresAtMs: advancing past 30s from initial load triggers a full refresh.
+    fakeNow += 26_000; // total 31s since initial load (26s since last write-through)
+    await loadPluginMetricsMap({ env, ...fixture });
+    assert.equal(harness.counts.metricsMapSelects, 2);
+
+    // 9. updateNeonPluginVisibility still invalidates the metrics cache immediately.
+    await updateNeonPluginVisibility({
+      pluginId: "com.acme.ttl-plugin",
+      hidden: true,
+      ownerGithubId: 42,
+      env,
+      ...fixture,
+    });
+    await loadPluginMetricsMap({ env, ...fixture });
+    assert.equal(harness.counts.metricsMapSelects, 3);
+  } finally {
+    Date.now = realDateNow;
+    neonConfig.fetchFunction = prevFetch;
+    resetMemoryMetricsForTest();
+    resetMemoryReviewsForTest();
+    resetNeonSnapshotCacheForTest();
+    rmSync(fixture.dir, { recursive: true, force: true });
+  }
+});
+
+test("Neon metrics cache merges concurrent single-plugin writes into an in-flight full-table SELECT without discarding it", async () => {
+  resetMemoryMetricsForTest();
+  resetMemoryReviewsForTest();
+  resetNeonSnapshotCacheForTest();
+  const prevFetch = neonConfig.fetchFunction;
+  const fixture = setupTempCatalogDir();
+  try {
+    const state = {
+      visibility: new Map(),
+      metrics: new Map([
+        ["com.acme.ttl-plugin", { downloads: 10, likes: 3, ratingCount: 0, ratingSum: 0 }],
+        ["com.acme.other-plugin", { downloads: 5, likes: 1, ratingCount: 0, ratingSum: 0 }],
+      ]),
+      likesByActor: new Map(),
+      downloadActors: new Set(),
+      reviews: new Map(),
+    };
+
+    let releaseInflightSelect;
+    let notifySelectStarted;
+    const selectStarted = new Promise((resolve) => {
+      notifySelectStarted = resolve;
+    });
+    const selectGate = new Promise((resolve) => {
+      releaseInflightSelect = resolve;
+    });
+    let pausedOnce = false;
+
+    const harness = createNeonHarness(state, {
+      delayMs: 0,
+      async beforeExecute(body) {
+        const sql = String(body.query ?? "").trim();
+        if (
+          !pausedOnce &&
+          sql.startsWith(
+            "SELECT plugin_id, downloads, likes, rating_count, rating_sum FROM plugin_metrics",
+          )
+        ) {
+          pausedOnce = true;
+          notifySelectStarted();
+          await selectGate;
+        }
+      },
+    });
+    neonConfig.fetchFunction = harness.fetchFn;
+    const env = { DATABASE_URL: uniqueDatabaseUrl("inflight-merge") };
+
+    // Start a cold-cache full-table load that pauses mid-flight.
+    const inflightLoadPromise = loadPluginMetricsMap({ env, readonly: true, ...fixture });
+    await selectStarted;
+
+    // While the full-table SELECT is in flight, execute review + download + like writes.
+    // Even if the in-flight SELECT observes stale pre-write values, pending patches must win.
+    await upsertPluginReview({
+      pluginId: "com.acme.ttl-plugin",
+      authorKey: "u:github:77",
+      authorGithubId: 77,
+      authorProvider: "github",
+      authorLogin: "concurrent-reviewer",
+      rating: 4,
+      body: "Concurrent review",
+      pluginVersion: "1.0.0",
+      env,
+    });
+    await recordPluginDownload({
+      pluginId: "com.acme.ttl-plugin",
+      actorKey: "actor:concurrent",
+      versionKey: "1.0.0",
+      env,
+    });
+    await togglePluginLike({
+      pluginId: "com.acme.ttl-plugin",
+      actorKey: "u:77",
+      env,
+    });
+
+    // Simulate the in-flight SELECT returning stale snapshot rows from before the concurrent writes.
+    state.metrics.set("com.acme.ttl-plugin", {
+      downloads: 10,
+      likes: 3,
+      ratingCount: 0,
+      ratingSum: 0,
+    });
+
+    releaseInflightSelect();
+    const resolvedMap = await inflightLoadPromise;
+
+    // The in-flight query was NOT discarded or retried.
+    assert.equal(harness.counts.metricsMapSelects, 1);
+    assert.equal(Object.isFrozen(resolvedMap), true);
+    assert.equal(Object.isFrozen(resolvedMap["com.acme.ttl-plugin"]), true);
+    assert.deepEqual(resolvedMap["com.acme.ttl-plugin"], {
+      downloads: 11,
+      likes: 4,
+      ratingCount: 1,
+      ratingSum: 4,
+      ratingAverage: 4,
+    });
+    assert.deepEqual(resolvedMap["com.acme.other-plugin"], {
+      downloads: 5,
+      likes: 1,
+      ratingCount: 0,
+      ratingSum: 0,
+      ratingAverage: null,
+    });
+
+    // Subsequent read hits the freshly populated cache with all merged concurrent writes intact.
+    const cachedFollowup = await loadPluginMetrics("com.acme.ttl-plugin", { env, ...fixture });
+    assert.equal(harness.counts.metricsMapSelects, 1);
+    assert.deepEqual(cachedFollowup, {
+      downloads: 11,
+      likes: 4,
+      ratingCount: 1,
+      ratingSum: 4,
+      ratingAverage: 4,
+    });
+  } finally {
+    neonConfig.fetchFunction = prevFetch;
+    resetMemoryMetricsForTest();
+    resetMemoryReviewsForTest();
+    resetNeonSnapshotCacheForTest();
+    rmSync(fixture.dir, { recursive: true, force: true });
+  }
 });

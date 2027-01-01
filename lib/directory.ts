@@ -96,6 +96,7 @@ import {
   resolveNeonConnectionString,
 } from "./storage/neon-store.mjs";
 import { resolveAuthorDisplayName } from "./profile/author-profile.mjs";
+import { computePublisherMetrics, type PublisherAggregateMetrics } from "./publisher-metrics.mjs";
 import type { PluginMetricCounts } from "./metrics/client";
 import { resolveReadOnlyActorKey } from "./metrics/http.mjs";
 import { NO_STORE_CACHE } from "./http/v2-json.mjs";
@@ -572,6 +573,12 @@ function mapDirectoryListingEntry(
 ): DirectoryListingEntry {
   const ownerLogin = claims[plugin.id]?.ownerLogin?.trim() || null;
   const publisherSlug = resolvePluginPublisherSlug(plugin, ownerLogin);
+  const resolvedAuthor = resolveCardAuthor(plugin, ownerLogin, authorProfilesMap);
+  const manifestAuthor = typeof plugin.author === "string" ? plugin.author.trim() : "";
+  const authorAliases =
+    manifestAuthor && manifestAuthor.toLowerCase() !== resolvedAuthor.trim().toLowerCase()
+      ? [manifestAuthor]
+      : undefined;
   const media = mediaMap?.[plugin.id] ?? plugin.media;
   const cover = media?.cover ?? media?.screenshots?.[0] ?? null;
   return {
@@ -1157,20 +1164,17 @@ export async function handleGetDirectoryPage(
   return Response.json(payload, { status: 200, headers });
 }
 
-export { OFFICIAL_PUBLISHER_SLUG, buildPublisherProfilePath, resolvePluginPublisherSlug };
+export {
+  OFFICIAL_PUBLISHER_SLUG,
+  buildPublisherProfilePath,
+  computePublisherMetrics,
+  resolvePluginPublisherSlug,
+  type PublisherAggregateMetrics,
+};
 export type { DirectoryPermissionSummary, SystemPermissionNamespace };
 
 const OFFICIAL_PUBLISHER_DISPLAY_NAME = "Turboism";
 const OFFICIAL_PUBLISHER_GITHUB_URL = "https://github.com/turboism";
-
-export interface PublisherAggregateMetrics {
-  pluginCount: number;
-  totalDownloads: number;
-  totalLikes: number;
-  ratingCount: number;
-  ratingSum: number;
-  weightedRatingAverage: number | null;
-}
 
 export interface PublisherProfile {
   slug: string;
@@ -1184,59 +1188,6 @@ export interface PublisherProfile {
   latestPublishedAt: string;
   plugins: DirectoryListingEntry[];
   metrics: PublisherAggregateMetrics;
-}
-
-/** Computes aggregate download, like, and weighted rating metrics across a publisher's visible plugins. */
-export function computePublisherMetrics(
-  plugins: readonly Pick<DirectoryListingEntry, "id">[],
-  metricsMap: Readonly<Record<string, PluginMetricCounts>> = {},
-): PublisherAggregateMetrics {
-  let totalDownloads = 0;
-  let totalLikes = 0;
-  let ratingCount = 0;
-  let ratingSum = 0;
-
-  for (const plugin of plugins) {
-    const metric = metricsMap[plugin.id];
-    if (!metric) continue;
-    if (Number.isFinite(metric.downloads) && metric.downloads > 0) {
-      totalDownloads += Math.floor(metric.downloads);
-    }
-    if (Number.isFinite(metric.likes) && metric.likes > 0) {
-      totalLikes += Math.floor(metric.likes);
-    }
-    const count =
-      typeof metric.ratingCount === "number" &&
-      Number.isFinite(metric.ratingCount) &&
-      metric.ratingCount > 0
-        ? Math.floor(metric.ratingCount)
-        : 0;
-    if (count > 0) {
-      ratingCount += count;
-      if (
-        typeof metric.ratingSum === "number" &&
-        Number.isFinite(metric.ratingSum) &&
-        metric.ratingSum > 0
-      ) {
-        ratingSum += metric.ratingSum;
-      } else if (
-        typeof metric.ratingAverage === "number" &&
-        Number.isFinite(metric.ratingAverage) &&
-        metric.ratingAverage > 0
-      ) {
-        ratingSum += metric.ratingAverage * count;
-      }
-    }
-  }
-
-  return {
-    pluginCount: plugins.length,
-    totalDownloads,
-    totalLikes,
-    ratingCount,
-    ratingSum,
-    weightedRatingAverage: ratingCount > 0 ? Math.round((ratingSum / ratingCount) * 10) / 10 : null,
-  };
 }
 
 function parsePublishedTimestampMs(publishedAt: string | null | undefined): number {

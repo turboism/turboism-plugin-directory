@@ -143,7 +143,7 @@ export async function fetchPluginReviews(
 export async function submitPluginReview(input: {
   pluginId: string;
   rating: number;
-  body: string;
+  body?: string;
   pluginVersion: string;
   cubismVersion?: string | null;
 }): Promise<{

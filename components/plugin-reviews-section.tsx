@@ -553,7 +553,6 @@ export function PluginReviewsSection({
         const result = await submitPluginReview({
           pluginId: plugin.id,
           rating: formRating,
-          body: "",
           pluginVersion:
             formPluginVersion || plugin.recommendedVersion || plugin.latestVersion || "1.0.0",
           cubismVersion: formCubismVersion || null,
@@ -698,6 +697,7 @@ export function PluginReviewsSection({
   const returnPath = `${pathname.startsWith("/") ? pathname : `/${pathname}`}#plugin-reviews`;
   const isAuthenticated = Boolean(session?.authenticated && session.user);
   const devMockEnabled = Boolean(session?.capabilities?.devMockEnabled);
+  const hasLegacyReviewBody = Boolean(ownReview?.body.trim());
   const formattedAverage =
     summary.ratingCount > 0 && summary.ratingAverage !== null
       ? formatRatingAverage(summary.ratingAverage)
@@ -903,7 +903,7 @@ export function PluginReviewsSection({
                     id="review-plugin-version"
                     value={formPluginVersion}
                     onChange={(e) => setFormPluginVersion(e.target.value)}
-                    className="tb-focus-ring w-full appearance-none rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] px-3.5 py-2 pr-9 font-mono text-xs text-[var(--tb-ink)]"
+                    className="tb-focus-ring tb-form-control w-full appearance-none rounded-xl border bg-[var(--tb-paper)] px-3.5 py-2 pr-9 font-mono text-xs text-[var(--tb-ink)] transition-colors"
                   >
                     {pluginVersionOptions.map((ver) => (
                       <option key={ver} value={ver}>
@@ -931,7 +931,7 @@ export function PluginReviewsSection({
                     id="review-cubism-version"
                     value={formCubismVersion}
                     onChange={(e) => setFormCubismVersion(e.target.value)}
-                    className="tb-focus-ring w-full appearance-none rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] px-3.5 py-2 pr-9 font-mono text-xs text-[var(--tb-ink)]"
+                    className="tb-focus-ring tb-form-control w-full appearance-none rounded-xl border bg-[var(--tb-paper)] px-3.5 py-2 pr-9 font-mono text-xs text-[var(--tb-ink)] transition-colors"
                   >
                     <option value="">{reviewsCopy.cubismVersionOptionalNone}</option>
                     {cubismVersionOptions.map((cv) => (
@@ -948,6 +948,30 @@ export function PluginReviewsSection({
                 </div>
               </div>
             </div>
+
+            {hasLegacyReviewBody && ownReview && (
+              <div
+                data-testid="legacy-review-body-notice"
+                className="rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] px-4 py-3 space-y-2"
+              >
+                <p className="text-xs leading-relaxed text-[var(--tb-ink)]">
+                  {reviewsCopy.legacyReviewBodyPreservedNotice}
+                </p>
+                <details className="group">
+                  <summary className="tb-focus-ring inline-flex cursor-pointer list-none items-center gap-1.5 rounded-md text-xs font-semibold text-[var(--tb-violet)] hover:underline">
+                    <ChevronDown
+                      size={13}
+                      aria-hidden="true"
+                      className="transition-transform group-open:rotate-180"
+                    />
+                    <span>{reviewsCopy.legacyReviewBodySummaryLabel}</span>
+                  </summary>
+                  <p className="mt-2 rounded-lg border border-[var(--tb-border)] bg-white px-3 py-2 text-xs leading-relaxed text-[var(--tb-ink)] whitespace-pre-wrap break-words">
+                    {ownReview.body}
+                  </p>
+                </details>
+              </div>
+            )}
 
             {formErrorMessage && (
               <StatusBanner id="review-form-error" tone="error" density="compact">
@@ -1056,7 +1080,7 @@ export function PluginReviewsSection({
               setSort(e.target.value as ReviewSortOption);
               setPage(1);
             }}
-            className="tb-focus-ring appearance-none rounded-full border border-[var(--tb-border)] bg-white pl-3.5 pr-8 py-1.5 text-xs font-medium text-[var(--tb-ink)] cursor-pointer"
+            className="tb-focus-ring tb-form-control appearance-none rounded-full border bg-white pl-3.5 pr-8 py-1.5 text-xs font-medium text-[var(--tb-ink)] transition-colors cursor-pointer"
           >
             <option value="newest">{reviewsCopy.sortNewest}</option>
             <option value="rating-desc">{reviewsCopy.sortHighest}</option>
@@ -1081,7 +1105,7 @@ export function PluginReviewsSection({
               setRatingFilter(e.target.value ? Number(e.target.value) : null);
               setPage(1);
             }}
-            className="tb-focus-ring appearance-none rounded-full border border-[var(--tb-border)] bg-white pl-3.5 pr-8 py-1.5 text-xs font-medium text-[var(--tb-ink)] cursor-pointer"
+            className="tb-focus-ring tb-form-control appearance-none rounded-full border bg-white pl-3.5 pr-8 py-1.5 text-xs font-medium text-[var(--tb-ink)] transition-colors cursor-pointer"
           >
             <option value="">{reviewsCopy.allRatings}</option>
             {STAR_LEVELS.map((star) => (
@@ -1109,7 +1133,7 @@ export function PluginReviewsSection({
               setPluginVersionFilter(e.target.value);
               setPage(1);
             }}
-            className="tb-focus-ring appearance-none rounded-full border border-[var(--tb-border)] bg-white pl-3.5 pr-8 py-1.5 font-mono text-xs font-medium text-[var(--tb-ink)] cursor-pointer"
+            className="tb-focus-ring tb-form-control appearance-none rounded-full border bg-white pl-3.5 pr-8 py-1.5 font-mono text-xs font-medium text-[var(--tb-ink)] transition-colors cursor-pointer"
           >
             <option value="">{reviewsCopy.allPluginVersions}</option>
             {pluginVersionOptions.map((ver) => (
@@ -1138,7 +1162,7 @@ export function PluginReviewsSection({
                 setCubismVersionFilter(e.target.value);
                 setPage(1);
               }}
-              className="tb-focus-ring appearance-none rounded-full border border-[var(--tb-border)] bg-white pl-3.5 pr-8 py-1.5 font-mono text-xs font-medium text-[var(--tb-ink)] cursor-pointer"
+              className="tb-focus-ring tb-form-control appearance-none rounded-full border bg-white pl-3.5 pr-8 py-1.5 font-mono text-xs font-medium text-[var(--tb-ink)] transition-colors cursor-pointer"
             >
               <option value="">{reviewsCopy.allCubismVersions}</option>
               {cubismVersionOptions.map((cv) => (
@@ -1429,7 +1453,7 @@ export function PluginReviewsSection({
                         value={replyDraft}
                         onChange={(e) => setReplyDraft(e.target.value)}
                         placeholder={reviewsCopy.replyPlaceholder}
-                        className="tb-focus-ring w-full rounded-xl border border-[var(--tb-border)] bg-white px-3 py-2 text-sm text-[var(--tb-ink)] placeholder:text-[var(--tb-muted)]"
+                        className="tb-focus-ring tb-form-control w-full rounded-xl border bg-white px-3 py-2 text-sm text-[var(--tb-ink)] placeholder:text-[var(--tb-muted)] transition-colors"
                       />
                       <div className="flex flex-wrap items-center gap-2">
                         <button
@@ -1513,10 +1537,14 @@ export function PluginReviewsSection({
           <div className="flex items-start justify-between gap-4 mb-4">
             <DialogHeader>
               <DialogTitle className="text-base font-bold text-[var(--tb-ink)]">
-                {reviewsCopy.deleteReviewConfirmTitle}
+                {hasLegacyReviewBody
+                  ? reviewsCopy.deleteReviewWithBodyConfirmTitle
+                  : reviewsCopy.deleteReviewConfirmTitle}
               </DialogTitle>
               <DialogDescription className="text-sm text-[var(--tb-muted)] leading-relaxed">
-                {reviewsCopy.deleteReviewConfirmDescription}
+                {hasLegacyReviewBody
+                  ? reviewsCopy.deleteReviewWithBodyConfirmDescription
+                  : reviewsCopy.deleteReviewConfirmDescription}
               </DialogDescription>
             </DialogHeader>
             <DialogClose
@@ -1574,7 +1602,11 @@ export function PluginReviewsSection({
                 <Trash2 size={13} aria-hidden="true" />
               )}
               <span>
-                {deleting ? reviewsCopy.deletingReview : reviewsCopy.deleteReviewConfirmButton}
+                {deleting
+                  ? reviewsCopy.deletingReview
+                  : hasLegacyReviewBody
+                    ? reviewsCopy.deleteReviewWithBodyConfirmButton
+                    : reviewsCopy.deleteReviewConfirmButton}
               </span>
             </button>
           </DialogFooter>

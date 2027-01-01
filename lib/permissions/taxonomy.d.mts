@@ -1,10 +1,9 @@
 export type PermissionRiskTier = "system" | "model_data" | "editor_ui";
 
+export type SystemPermissionNamespace = "file" | "network" | "process" | "host";
+
 export type PermissionNamespaceKey =
-  | "process"
-  | "network"
-  | "file"
-  | "host"
+  | SystemPermissionNamespace
   | "cubism"
   | "config"
   | "mcp"
@@ -14,6 +13,13 @@ export type PermissionNamespaceKey =
   | "plugin"
   | "ui"
   | "unknown";
+
+export interface DirectoryPermissionSummary {
+  total: number;
+  hasSystemAccess: boolean;
+  systemPermissionIds?: string[];
+  systemNamespaces?: SystemPermissionNamespace[];
+}
 
 export interface PermissionTaxonomyEntry {
   readonly riskTier: PermissionRiskTier;
@@ -72,6 +78,7 @@ export const PERMISSION_FILE_WRITE: "turboism.file.write";
 export const PERMISSION_HOST_UNSAFE: "turboism.host.unsafe";
 
 export const SENSITIVE_SYSTEM_PERMISSIONS: readonly string[];
+export const SYSTEM_PERMISSION_NAMESPACES: readonly SystemPermissionNamespace[];
 export const PERMISSION_RISK_TIERS: Readonly<{
   SYSTEM: "system";
   MODEL_DATA: "model_data";
@@ -90,6 +97,9 @@ export function groupPermissionsByRiskTier<T extends { id: string }>(
 export function summarizePermissionRisks<T extends { id: string }>(
   permissions: readonly T[] | null | undefined,
 ): PermissionRiskSummary<T>;
+export function buildCompactPermissionSummary<T extends { id: string }>(
+  permissions: readonly T[] | null | undefined,
+): DirectoryPermissionSummary;
 export function classifyReleaseDiffPermissions<T extends { id: string; scope: string }>(
   diffPermissions:
     | {

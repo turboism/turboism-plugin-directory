@@ -19,10 +19,12 @@ import {
   GitBranch,
   GitPullRequest,
   Loader2,
+  Pencil,
   RefreshCw,
   ShieldAlert,
   ShieldCheck,
   Upload,
+  User,
   X,
 } from "lucide-react";
 import {
@@ -35,6 +37,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { useAuthorProfile } from "@/components/author-profile-provider";
 import { trustBadgeClassName } from "@/components/plugin-directory-shared";
 import { useLanguage, type Copy } from "@/components/language-provider";
 import { PermissionRiskSummaryStrip, PermissionTieredList } from "@/components/permission-list";
@@ -63,6 +66,7 @@ import { withBasePath } from "@/lib/base-path.mjs";
 import { OFFICIAL_CATEGORIES } from "@/lib/catalog-v2/categories.mjs";
 import { resolveLocalizedPlugin } from "@/lib/directory-view.mjs";
 import { summarizePermissionRisks } from "@/lib/permissions/taxonomy.mjs";
+import type { AuthorProfilePayload } from "@/lib/profile/constants.mjs";
 import { evaluateAutoMergeEligibility } from "@/lib/submissions/auto-merge-policy.mjs";
 import { resolvePluginPublicRoutePath } from "@/lib/submissions/slug-namespace.mjs";
 import {
@@ -286,13 +290,14 @@ export function SubmitWizard() {
     slugOverride,
     categoryOverride,
     tagsInput,
-    authorOverride,
     homepageUrl,
     supportUrl,
     summaryOverrides,
     mediaManifest,
     changelogInput,
   } = draft;
+
+  const { authorProfile, userLogin, openAuthorProfileModal } = useAuthorProfile();
 
   const setMode = useCallback(
     (nextMode: SubmissionMode) => dispatch({ type: "SET_MODE", mode: nextMode }),
@@ -345,10 +350,6 @@ export function SubmitWizard() {
   );
   const setTagsInput = useCallback(
     (value: string) => dispatch({ type: "SET_DRAFT_FIELD", field: "tagsInput", value }),
-    [dispatch],
-  );
-  const setAuthorOverride = useCallback(
-    (value: string) => dispatch({ type: "SET_DRAFT_FIELD", field: "authorOverride", value }),
     [dispatch],
   );
   const setHomepageUrl = useCallback(
@@ -731,7 +732,6 @@ export function SubmitWizard() {
       slug: slugOverride.trim() || undefined,
       category: mode === "upload" ? categoryOverride.trim() || undefined : undefined,
       tags: mode === "upload" && parsedTags.length > 0 ? parsedTags : undefined,
-      authorOverride: authorOverride.trim() || undefined,
       homepageUrl: homepageUrl.trim() || undefined,
       supportUrl: supportUrl.trim() || undefined,
       summaryOverrides:
@@ -1695,8 +1695,9 @@ export function SubmitWizard() {
                       onCategoryChange={setCategoryOverride}
                       tagsInput={tagsInput}
                       onTagsInputChange={setTagsInput}
-                      authorOverride={authorOverride}
-                      onAuthorChange={setAuthorOverride}
+                      authorProfile={authorProfile}
+                      userLogin={userLogin ?? session?.user?.login ?? null}
+                      onOpenAuthorProfile={openAuthorProfileModal}
                       homepageUrl={homepageUrl}
                       onHomepageUrlChange={setHomepageUrl}
                       supportUrl={supportUrl}
@@ -1808,7 +1809,7 @@ export function SubmitWizard() {
                             void loadReleasesForRepo(val);
                           }}
                           disabled={reposLoading}
-                          className="tb-focus-ring w-full rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] px-3.5 py-2.5 text-sm text-[var(--tb-ink)] focus:border-[var(--tb-violet)]"
+                          className="tb-focus-ring tb-form-control w-full rounded-xl border bg-[var(--tb-paper)] px-3.5 py-2.5 text-sm text-[var(--tb-ink)] transition-colors"
                         >
                           <option value="">
                             {reposLoading
@@ -1842,7 +1843,7 @@ export function SubmitWizard() {
                               dispatch({ type: "SET_REPO_INPUT", repoInput: event.target.value })
                             }
                             placeholder={submitCopy.manualRepoPlaceholder}
-                            className="tb-focus-ring flex-1 min-w-0 rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] px-3.5 py-2.5 text-sm font-mono text-[var(--tb-ink)] focus:border-[var(--tb-violet)]"
+                            className="tb-focus-ring tb-form-control flex-1 min-w-0 rounded-xl border bg-[var(--tb-paper)] px-3.5 py-2.5 text-sm font-mono text-[var(--tb-ink)] transition-colors"
                           />
                           <button
                             type="button"
@@ -1931,7 +1932,7 @@ export function SubmitWizard() {
                                 }
                                 value={selectedTag}
                                 onChange={(event) => handleReleaseChange(event.target.value)}
-                                className="tb-focus-ring w-full rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] px-3.5 py-2.5 text-sm font-mono text-[var(--tb-ink)] focus:border-[var(--tb-violet)]"
+                                className="tb-focus-ring tb-form-control w-full rounded-xl border bg-[var(--tb-paper)] px-3.5 py-2.5 text-sm font-mono text-[var(--tb-ink)] transition-colors"
                               >
                                 {releasesData.releases.map((rel) => (
                                   <option key={rel.id} value={rel.tagName}>
@@ -1958,7 +1959,7 @@ export function SubmitWizard() {
                                     assetName: event.target.value,
                                   })
                                 }
-                                className="tb-focus-ring w-full rounded-xl border border-[var(--tb-border)] bg-[var(--tb-paper)] px-3.5 py-2.5 text-sm font-mono text-[var(--tb-ink)] focus:border-[var(--tb-violet)]"
+                                className="tb-focus-ring tb-form-control w-full rounded-xl border bg-[var(--tb-paper)] px-3.5 py-2.5 text-sm font-mono text-[var(--tb-ink)] transition-colors"
                               >
                                 {(selectedRelease?.assets ?? []).map((asset) => (
                                   <option key={asset.id} value={asset.name}>
@@ -1989,8 +1990,9 @@ export function SubmitWizard() {
                             onCategoryChange={setCategoryOverride}
                             tagsInput={tagsInput}
                             onTagsInputChange={setTagsInput}
-                            authorOverride={authorOverride}
-                            onAuthorChange={setAuthorOverride}
+                            authorProfile={authorProfile}
+                            userLogin={userLogin ?? session?.user?.login ?? null}
+                            onOpenAuthorProfile={openAuthorProfileModal}
                             homepageUrl={homepageUrl}
                             onHomepageUrlChange={setHomepageUrl}
                             supportUrl={supportUrl}
@@ -2082,6 +2084,8 @@ export function SubmitWizard() {
               onSubmit={() => void handleSubmitPr()}
               onReset={resetWizardForAnother}
               catalogLocale={catalogLocale}
+              authorProfile={authorProfile}
+              onOpenAuthorProfile={openAuthorProfileModal}
               step2HeadingRef={step2HeadingRef}
               submitSuccessHeadingRef={submitSuccessHeadingRef}
             />
@@ -2395,8 +2399,9 @@ export function OptionalOverridesPanel({
   onCategoryChange,
   tagsInput,
   onTagsInputChange,
-  authorOverride,
-  onAuthorChange,
+  authorProfile,
+  userLogin,
+  onOpenAuthorProfile,
   homepageUrl,
   onHomepageUrlChange,
   supportUrl,
@@ -2432,8 +2437,9 @@ export function OptionalOverridesPanel({
   onCategoryChange: (val: string) => void;
   tagsInput: string;
   onTagsInputChange: (val: string) => void;
-  authorOverride: string;
-  onAuthorChange: (val: string) => void;
+  authorProfile?: AuthorProfilePayload | null;
+  userLogin?: string | null;
+  onOpenAuthorProfile?: (trigger?: HTMLElement | null) => void;
   homepageUrl: string;
   onHomepageUrlChange: (val: string) => void;
   supportUrl: string;
@@ -2470,6 +2476,7 @@ export function OptionalOverridesPanel({
     }
   };
   const [changelogTab, setChangelogTab] = useState<"edit" | "preview">("edit");
+  const editAuthorButtonRef = useRef<HTMLButtonElement | null>(null);
   const lastChangelogEditNonceRef = useRef(changelogEditRequestNonce);
   useEffect(() => {
     if (changelogEditRequestNonce !== lastChangelogEditNonceRef.current) {
@@ -2484,7 +2491,6 @@ export function OptionalOverridesPanel({
     () =>
       countConfiguredOptionalOverrides({
         slugOverride,
-        authorOverride,
         categoryOverride,
         tagsInput,
         homepageUrl,
@@ -2495,7 +2501,6 @@ export function OptionalOverridesPanel({
       }),
     [
       slugOverride,
-      authorOverride,
       categoryOverride,
       tagsInput,
       homepageUrl,
@@ -2520,12 +2525,16 @@ export function OptionalOverridesPanel({
 
   const isFieldInvalid = (fieldId: string) => Boolean(invalidFieldIds?.has(fieldId));
   const slugInvalid = slugError || isFieldInvalid("submit-slug-override");
-  const authorInvalid = isFieldInvalid("submit-author-override");
   const categoryInvalid = isFieldInvalid("submit-category-override");
   const tagsInvalid = isFieldInvalid("submit-tags-override");
   const homepageInvalid = isFieldInvalid("submit-homepage-url");
   const supportInvalid = isFieldInvalid("submit-support-url");
   const changelogInvalid = changelogBytes > 64 * 1024 || isFieldInvalid("submit-changelog-input");
+  const trimmedNickname = authorProfile?.nickname?.trim() ?? "";
+  const effectiveUserLogin = userLogin?.trim() ?? "";
+  const publicAuthorDisplay =
+    trimmedNickname || (effectiveUserLogin ? `@${effectiveUserLogin}` : "");
+  const isLoginFallback = trimmedNickname.length === 0 && effectiveUserLogin.length > 0;
 
   const slugDescribedBy = [
     "submit-slug-override-hint",
@@ -2542,8 +2551,8 @@ export function OptionalOverridesPanel({
 
   const inputStateClassName = (invalid: boolean) =>
     invalid
-      ? "border-rose-400 bg-rose-50/40 ring-2 ring-rose-200 focus:border-rose-500"
-      : "border-[var(--tb-border)] bg-white focus:border-[var(--tb-violet)]";
+      ? "tb-form-control tb-form-control-error bg-rose-50/40 ring-2 ring-rose-200 transition-colors"
+      : "tb-form-control bg-white transition-colors";
 
   return (
     <div
@@ -2652,25 +2661,38 @@ export function OptionalOverridesPanel({
             </p>
           </label>
 
-          <label className="block space-y-1.5">
-            <span
-              className={`text-xs font-medium ${authorInvalid ? "text-rose-800 font-semibold" : "text-[var(--tb-ink)]"}`}
-            >
-              {sharedCopy.authorOverrideLabel}
-            </span>
-            <input
-              id="submit-author-override"
-              type="text"
-              maxLength={120}
-              disabled={disabled}
-              value={authorOverride}
-              onChange={(event) => onAuthorChange(event.target.value)}
-              placeholder={sharedCopy.authorOverridePlaceholder}
-              aria-invalid={authorInvalid}
-              aria-describedby={authorInvalid ? "submit-preflight-error" : undefined}
-              className={`tb-focus-ring w-full rounded-xl border px-3 py-2 text-sm text-[var(--tb-ink)] disabled:opacity-60 disabled:cursor-not-allowed ${inputStateClassName(authorInvalid)}`}
-            />
-          </label>
+          <div className="rounded-xl border border-[var(--tb-border)] bg-white p-3.5 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0 space-y-1">
+                <p className="text-xs font-medium text-[var(--tb-muted)]">
+                  {sharedCopy.publicAuthorLabel}
+                </p>
+                <p
+                  data-testid="submit-public-author-preview"
+                  className={`flex items-center gap-1.5 text-sm font-semibold text-[var(--tb-ink)] break-words ${isLoginFallback ? "font-mono" : ""}`}
+                >
+                  <User size={14} aria-hidden="true" className="shrink-0 text-[var(--tb-violet)]" />
+                  <span>{publicAuthorDisplay || "—"}</span>
+                </p>
+              </div>
+              {onOpenAuthorProfile && (
+                <button
+                  ref={editAuthorButtonRef}
+                  type="button"
+                  aria-haspopup="dialog"
+                  disabled={disabled}
+                  onClick={() => onOpenAuthorProfile(editAuthorButtonRef.current)}
+                  className="tb-focus-ring inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[var(--tb-border)] bg-[var(--tb-paper)] px-3 py-1.5 text-xs font-medium text-[var(--tb-ink)] hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)] transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  <Pencil size={12} aria-hidden="true" />
+                  {sharedCopy.editAuthorProfileButton}
+                </button>
+              )}
+            </div>
+            <p className="text-[11px] leading-relaxed text-[var(--tb-muted)]">
+              {submitCopy.authorOverrideHint}
+            </p>
+          </div>
 
           {showClassificationFields && (
             <>
@@ -2820,7 +2842,7 @@ export function OptionalOverridesPanel({
                     onChange={(event) =>
                       onChangelogLocaleChange(event.target.value as PublisherSummaryLocale)
                     }
-                    className="tb-focus-ring rounded-lg border border-[var(--tb-border)] bg-white px-2 py-0.5 text-[11px] font-medium text-[var(--tb-ink)] focus:border-[var(--tb-violet)] disabled:opacity-50"
+                    className="tb-focus-ring tb-form-control rounded-lg border bg-white px-2 py-0.5 text-[11px] font-medium text-[var(--tb-ink)] transition-colors disabled:opacity-50"
                   >
                     {PUBLISHER_SUMMARY_LOCALES.map((loc) => (
                       <option key={loc} value={loc}>
@@ -2910,7 +2932,6 @@ export function OptionalOverridesPanel({
 
 export function countConfiguredOptionalOverrides(params: {
   slugOverride?: string;
-  authorOverride?: string;
   categoryOverride?: string;
   tagsInput?: string;
   homepageUrl?: string;
@@ -2921,7 +2942,6 @@ export function countConfiguredOptionalOverrides(params: {
 }): number {
   let count = 0;
   if (params.slugOverride?.trim()) count += 1;
-  if (params.authorOverride?.trim()) count += 1;
   if (params.categoryOverride?.trim()) count += 1;
   if (params.tagsInput?.trim()) count += 1;
   if (params.homepageUrl?.trim()) count += 1;
@@ -2943,7 +2963,6 @@ export function countConfiguredOptionalOverrides(params: {
 
 export function resolveOverrideFieldId(issuePath: string, errorCode?: string): string | null {
   if (issuePath === "overrides.slug") return "submit-slug-override";
-  if (issuePath === "overrides.author") return "submit-author-override";
   if (issuePath === "overrides.category") return "submit-category-override";
   if (issuePath === "overrides.tags" || issuePath.startsWith("overrides.tags[")) {
     return "submit-tags-override";
@@ -2961,7 +2980,7 @@ export function resolveOverrideFieldId(issuePath: string, errorCode?: string): s
   if (issuePath === "overrides.changelogs" || issuePath.startsWith("overrides.changelogs.")) {
     return "submit-changelog-input";
   }
-  if (issuePath === "overrides") return "submit-author-override";
+  if (issuePath === "overrides") return "submit-slug-override";
   if (errorCode === "slug_collision") return "submit-slug-override";
   return null;
 }
@@ -3419,6 +3438,8 @@ export function Step2PreflightAndSubmit({
   onSubmit,
   onReset,
   catalogLocale,
+  authorProfile,
+  onOpenAuthorProfile,
   step2HeadingRef,
   submitSuccessHeadingRef,
 }: {
@@ -3438,15 +3459,20 @@ export function Step2PreflightAndSubmit({
   onSubmit: () => void;
   onReset: () => void;
   catalogLocale: string;
+  authorProfile?: AuthorProfilePayload | null;
+  onOpenAuthorProfile?: (trigger?: HTMLElement | null) => void;
   step2HeadingRef?: RefObject<HTMLHeadingElement | null>;
   submitSuccessHeadingRef?: RefObject<HTMLHeadingElement | null>;
 }) {
   const { copy, language } = useLanguage();
   const submitCopy = getSubmitWizardCopy(language);
   const sharedCopy = getPublisherSharedCopy(language);
+  const editAuthorStep2ButtonRef = useRef<HTMLButtonElement | null>(null);
   const [failedCoverUrl, setFailedCoverUrl] = useState<string | null>(null);
   const showCoverImage = Boolean(coverMedia?.url) && failedCoverUrl !== coverMedia?.url;
   const { manifest, preview, isFirstClaim } = preflightResult;
+  const resolvedPublicAuthor =
+    authorProfile?.nickname?.trim() || manifest.submitter.login.trim() || preview.card.author;
   const isDirectUpload = manifest.submitter.verificationReason === "direct_package_upload";
   const releaseSummary = useMemo(
     () => readManifestReleaseSummary(manifest.release),
@@ -3780,10 +3806,22 @@ export function Step2PreflightAndSubmit({
                   {submitCopy.publicAuthorLabel}
                 </dt>
                 <dd className="text-xs font-semibold text-[var(--tb-ink)] flex flex-wrap items-center gap-2">
-                  <span>{preview.card.author}</span>
+                  <span>{resolvedPublicAuthor}</span>
                   <span className="rounded-full border border-emerald-300 bg-emerald-50 px-2 py-0.5 font-mono text-[11px] font-medium text-emerald-800">
                     @{manifest.submitter.login}
                   </span>
+                  {onOpenAuthorProfile && (
+                    <button
+                      ref={editAuthorStep2ButtonRef}
+                      type="button"
+                      aria-haspopup="dialog"
+                      onClick={() => onOpenAuthorProfile(editAuthorStep2ButtonRef.current)}
+                      className="tb-focus-ring inline-flex items-center gap-1 rounded-full border border-[var(--tb-border)] bg-white px-2.5 py-0.5 text-[11px] font-medium text-[var(--tb-ink)] hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)] transition-colors cursor-pointer"
+                    >
+                      <Pencil size={11} aria-hidden="true" />
+                      {sharedCopy.editAuthorProfileButton}
+                    </button>
+                  )}
                 </dd>
               </div>
 
@@ -4167,7 +4205,7 @@ export function Step2PreflightAndSubmit({
                   </h4>
                   <p className="text-xs font-medium text-[var(--tb-muted)] mb-2">
                     {copy.authorFilterLabel}:{" "}
-                    <span className="text-[var(--tb-ink)]">{preview.card.author}</span>
+                    <span className="text-[var(--tb-ink)]">{resolvedPublicAuthor}</span>
                   </p>
                   <p className="text-sm text-[var(--tb-muted)] leading-relaxed mb-4">
                     {localizedPreview.summary}
@@ -4330,7 +4368,7 @@ export function Step2PreflightAndSubmit({
                             placeholder={submitCopy.slugOverridePlaceholder}
                             aria-invalid="true"
                             aria-describedby="submit-pr-error step2-slug-recovery-hint"
-                            className="tb-focus-ring w-full rounded-xl border border-rose-300 bg-white px-3.5 py-2 text-sm font-mono text-[var(--tb-ink)] focus:border-[var(--tb-violet)]"
+                            className="tb-focus-ring tb-form-control w-full rounded-xl border bg-white px-3.5 py-2 text-sm font-mono text-[var(--tb-ink)] transition-colors"
                           />
                           <p
                             id="step2-slug-recovery-hint"

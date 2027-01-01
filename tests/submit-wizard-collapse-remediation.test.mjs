@@ -121,6 +121,17 @@ function loadSubmitWizardExports() {
       return { createEmptyMediaManifest: () => ({ cover: null, screenshots: [] }) };
     }
     if (id === "@/components/publisher-sign-in-gate") return { PublisherSignInGate: () => null };
+    if (id === "@/components/author-profile-provider") {
+      return {
+        useAuthorProfile: () => ({
+          authorProfile: null,
+          userLogin: "alice",
+          isProfileModalOpen: false,
+          setAuthorProfile: () => {},
+          openAuthorProfileModal: () => {},
+        }),
+      };
+    }
     if (id === "@/components/use-publisher-auth-session") {
       return { usePublisherAuthSession: () => ({ session: null, loading: false, error: null }) };
     }
@@ -191,8 +202,8 @@ function makeBaseOverridesProps(overrides = {}) {
     onCategoryChange: () => {},
     tagsInput: "",
     onTagsInputChange: () => {},
-    authorOverride: "",
-    onAuthorChange: () => {},
+    userLogin: "alice",
+    onOpenAuthorProfile: () => {},
     homepageUrl: "",
     onHomepageUrlChange: () => {},
     supportUrl: "",
@@ -297,7 +308,6 @@ test("countConfiguredOptionalOverrides accurately counts text fields, 4-locale s
   assert.equal(
     countConfiguredOptionalOverrides({
       slugOverride: "my-plugin",
-      authorOverride: "Alice",
       categoryOverride: "workflow",
       tagsInput: "live2d, rig",
       homepageUrl: "https://example.com",
@@ -309,7 +319,7 @@ test("countConfiguredOptionalOverrides accurately counts text fields, 4-locale s
       },
       changelogInput: "## 1.0.0\n- Initial release",
     }),
-    13,
+    12,
   );
 });
 
@@ -366,7 +376,7 @@ test("OptionalOverridesPanel auto-expands for draftRestored, changelogPrefilledF
   );
   assert.match(
     homepageInvalidHtml,
-    /<input[^>]*id="submit-homepage-url"[^>]*aria-invalid="true"[^>]*border-rose-400/,
+    /<input[^>]*id="submit-homepage-url"[^>]*aria-invalid="true"[^>]*tb-form-control-error/,
   );
 });
 

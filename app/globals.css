@@ -14,6 +14,9 @@
     --tb-star-gold: #b57600;
     --tb-star-gold-stroke: #a16207;
     --tb-star-gold-text: #7c5300;
+    --tb-input-border: #8a809e;
+    --tb-input-border-hover: var(--tb-muted);
+    --tb-input-border-error: #e11d48;
   }
 
   body {
@@ -50,7 +53,37 @@
   outline: none;
 }
 
+/* Dedicated >= 3:1 form control border utility (WCAG 2.2 SC 1.4.11). */
+.tb-form-control {
+  border-color: var(--tb-input-border);
+}
+
+.tb-form-control:hover:not(:disabled) {
+  border-color: var(--tb-input-border-hover);
+}
+
+.tb-form-control:focus-visible,
+.tb-form-control:focus-within {
+  border-color: var(--tb-violet);
+}
+
+.tb-form-control[aria-invalid="true"],
+.tb-form-control-error,
+.tb-form-control[aria-invalid="true"]:hover:not(:disabled),
+.tb-form-control-error:hover:not(:disabled),
+.tb-form-control[aria-invalid="true"]:focus-visible,
+.tb-form-control[aria-invalid="true"]:focus-within,
+.tb-form-control-error:focus-visible,
+.tb-form-control-error:focus-within {
+  border-color: var(--tb-input-border-error);
+}
+
 @media (forced-colors: active) {
+  .tb-focus-ring:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+
   .tb-focus-ring-inset:focus-visible {
     outline: 2px solid Highlight;
     outline-offset: -4px;
@@ -63,6 +96,20 @@
 
   .tb-search-field:focus-within:has(> button:focus-visible) {
     outline: none;
+  }
+
+  .tb-form-control {
+    border-color: CanvasText;
+  }
+
+  .tb-form-control:hover:not(:disabled),
+  .tb-form-control:focus-visible,
+  .tb-form-control:focus-within {
+    border-color: Highlight;
+  }
+
+  .tb-form-control:disabled {
+    border-color: GrayText;
   }
 }
 

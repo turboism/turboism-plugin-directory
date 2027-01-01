@@ -3,6 +3,8 @@ name: Check Upstream Python AST Rules
 on:
   repository_dispatch:
     types: [upstream-python-ast-rules-updated]
+  schedule:
+    - cron: "0 6 * * *"
   workflow_dispatch:
     inputs:
       upstream_ref:
@@ -19,9 +21,7 @@ on:
         type: string
 
 permissions:
-  contents: write
-  pull-requests: write
-  issues: write
+  contents: read
 
 concurrency:
   group: check-upstream-python-ast-rules-${{ github.ref }}
@@ -32,6 +32,12 @@ jobs:
     name: Compare Python AST rules with upstream Turboism
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    outputs:
+      fallback_needed: ${{ steps.sync.outputs.fallback_needed }}
+      fallback_reason: ${{ steps.sync.outputs.fallback_reason }}
+      fallback_error_b64: ${{ steps.sync.outputs.fallback_error_b64 }}
+      branch_pushed: ${{ steps.sync.outputs.branch_pushed }}
+      summary_md_b64: ${{ steps.sync.outputs.summary_md_b64 }}
     steps:
       - name: Check out plugin directory
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.0.2
@@ -79,11 +85,21 @@ jobs:
         run: |
           set -euo pipefail
           trimmed_id="$(printf '%s' "${APP_ID:-}" | tr -d '[:space:]')"
-          if [ -n "$trimmed_id" ] && [ -n "${APP_PRIVATE_KEY:-}" ]; then
+          missing_id=false
+          missing_key=false
+          if [ -z "$trimmed_id" ]; then
+            missing_id=true
+          fi
+          if [ -z "${APP_PRIVATE_KEY:-}" ]; then
+            missing_key=true
+          fi
+          if [ "$missing_id" = "false" ] && [ "$missing_key" = "false" ]; then
             echo "configured=true" >> "$GITHUB_OUTPUT"
           else
             echo "configured=false" >> "$GITHUB_OUTPUT"
           fi
+          echo "missing_id=${missing_id}" >> "$GITHUB_OUTPUT"
+          echo "missing_key=${missing_key}" >> "$GITHUB_OUTPUT"
 
       - name: Mint least-privilege GitHub App installation token
         id: app_token
@@ -93,48 +109,20 @@ jobs:
         with:
           client-id: ${{ vars.PERMISSION_SYNC_APP_ID || secrets.PERMISSION_SYNC_APP_ID }}
           private-key: ${{ secrets.PERMISSION_SYNC_APP_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
-          repositories: ${{ github.event.repository.name }}
+          owner: turboism
+          repositories: turboism-plugin-directory
           permission-contents: write
           permission-pull-requests: write
-          permission-issues: write
-
-      - name: Resolve sync authentication token
-        id: auth
-        if: steps.verify.outputs.drift_detected == 'true'
-        env:
-          APP_TOKEN: ${{ steps.app_token.outputs.token }}
-          FINE_GRAINED_PAT: ${{ secrets.PERMISSION_SYNC_PR_TOKEN }}
-          DEFAULT_GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          if [ -n "${APP_TOKEN:-}" ]; then
-            echo "::add-mask::${APP_TOKEN}"
-            {
-              echo "token=${APP_TOKEN}"
-              echo "token_source=github-app"
-            } >> "$GITHUB_OUTPUT"
-          elif [ -n "${FINE_GRAINED_PAT:-}" ]; then
-            echo "::add-mask::${FINE_GRAINED_PAT}"
-            {
-              echo "token=${FINE_GRAINED_PAT}"
-              echo "token_source=fine-grained-pat"
-            } >> "$GITHUB_OUTPUT"
-          else
-            {
-              echo "token=${DEFAULT_GITHUB_TOKEN}"
-              echo "token_source=github-token"
-            } >> "$GITHUB_OUTPUT"
-          fi
 
       - name: Sync snapshot and create or update draft PR
+        id: sync
         if: steps.verify.outputs.drift_detected == 'true'
         env:
-          GH_TOKEN: ${{ steps.auth.outputs.token }}
-          TOKEN_SOURCE: ${{ steps.auth.outputs.token_source }}
+          GH_TOKEN: ${{ steps.app_token.outputs.token }}
+          APP_CONFIGURED: ${{ steps.app_creds.outputs.configured }}
+          MISSING_ID: ${{ steps.app_creds.outputs.missing_id }}
+          MISSING_KEY: ${{ steps.app_creds.outputs.missing_key }}
           GITHUB_REPOSITORY: ${{ github.repository }}
-          GITHUB_SERVER_URL: ${{ github.server_url }}
-          GITHUB_RUN_ID: ${{ github.run_id }}
           SYNC_BRANCH: automation/sync-upstream-python-ast-rules
           UPSTREAM_REF: ${{ github.event.client_payload.upstream_ref || inputs.upstream_ref || 'main' }}
           UPSTREAM_SHA: ${{ github.event.client_payload.upstream_sha || '' }}
@@ -142,6 +130,27 @@ jobs:
           set -euo pipefail
           SUMMARY_JSON="$RUNNER_TEMP/python-ast-rules-drift.json"
           SUMMARY_MD="$RUNNER_TEMP/python-ast-rules-drift.md"
+
+          emit_fallback() {
+            local reason="$1"
+            local pushed="$2"
+            local err_text="$3"
+            local summary_b64=""
+            local error_b64=""
+            if [ -f "$SUMMARY_MD" ]; then
+              summary_b64="$(base64 < "$SUMMARY_MD" | tr -d '\n')"
+            fi
+            error_b64="$(printf '%s' "$err_text" | base64 | tr -d '\n')"
+            if [ -n "${GITHUB_OUTPUT:-}" ]; then
+              {
+                echo "fallback_needed=true"
+                echo "fallback_reason=${reason}"
+                echo "branch_pushed=${pushed}"
+                echo "summary_md_b64=${summary_b64}"
+                echo "fallback_error_b64=${error_b64}"
+              } >> "$GITHUB_OUTPUT"
+            fi
+          }
 
           node scripts/sync-python-ast-rules.mjs \
             --write \
@@ -159,13 +168,66 @@ jobs:
             exit 1
           fi
 
+          # Pre-flight validation: verify GitHub App installation token is present before pushing
+          # so missing credentials never leave an orphaned automation/sync-upstream-python-ast-rules branch.
+          if [ "${APP_CONFIGURED:-false}" != "true" ] || [ -z "${GH_TOKEN:-}" ]; then
+            missing_parts=()
+            if [ "${MISSING_ID:-false}" = "true" ]; then
+              missing_parts+=("variable PERMISSION_SYNC_APP_ID")
+            fi
+            if [ "${MISSING_KEY:-false}" = "true" ]; then
+              missing_parts+=("secret PERMISSION_SYNC_APP_PRIVATE_KEY")
+            fi
+            if [ "${#missing_parts[@]}" -gt 0 ]; then
+              missing_desc="$(IFS=", "; echo "${missing_parts[*]}")"
+            else
+              missing_desc="GitHub App installation token"
+            fi
+            ERR_MSG="Missing ${missing_desc}. Configure repository variable PERMISSION_SYNC_APP_ID and secret PERMISSION_SYNC_APP_PRIVATE_KEY for the dedicated GitHub App installed on ${GITHUB_REPOSITORY} with 'Contents: write' and 'Pull requests: write'."
+            echo "::warning::Aborting before git push --force to avoid leaving an orphaned '${SYNC_BRANCH}' branch: ${ERR_MSG} Falling back to deduplicated tracking issue."
+            if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+              {
+                echo "### Draft PR Sync Aborted (Missing GitHub App Credentials)"
+                echo "- Aborted before pushing \`${SYNC_BRANCH}\` to prevent leaving an orphaned branch."
+                echo "- Missing: ${missing_desc}."
+                echo "- Fallback: Handing off to the \`report-drift-issue\` job to create or update the deduplicated tracking issue."
+                echo "- Remediation: Configure repository variable \`PERMISSION_SYNC_APP_ID\` and secret \`PERMISSION_SYNC_APP_PRIVATE_KEY\` for the dedicated GitHub App installed on \`${GITHUB_REPOSITORY}\` with **Contents: Read and write** and **Pull requests: Read and write**."
+              } >> "$GITHUB_STEP_SUMMARY"
+            fi
+            emit_fallback "missing-app-credentials" "false" "$ERR_MSG"
+            exit 0
+          fi
+
+          # Pre-flight validation: verify token can access the repository Pull Requests API
+          # before force-pushing the sync branch.
+          if ! PR_PREFLIGHT_OUT="$(gh api \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "repos/${GITHUB_REPOSITORY}/pulls?state=open&per_page=1" 2>&1 >/dev/null)"; then
+            echo "::warning::Aborting before git push --force to avoid leaving an orphaned '${SYNC_BRANCH}' branch: GitHub App installation token cannot access Pull Requests API on ${GITHUB_REPOSITORY}. Falling back to deduplicated tracking issue."
+            if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+              {
+                echo "### Draft PR Sync Aborted (Pull Requests API Pre-flight Failed)"
+                echo "- Aborted before pushing \`${SYNC_BRANCH}\` to prevent leaving an orphaned branch."
+                echo "- Fallback: Handing off to the \`report-drift-issue\` job to create or update the deduplicated tracking issue."
+                echo "- Remediation: Verify the GitHub App installation on \`${GITHUB_REPOSITORY}\` has **Contents: Read and write** and **Pull requests: Read and write**."
+                echo ""
+                echo '```text'
+                printf '%s\n' "$PR_PREFLIGHT_OUT"
+                echo '```'
+              } >> "$GITHUB_STEP_SUMMARY"
+            fi
+            emit_fallback "pr-api-preflight-failed" "false" "$PR_PREFLIGHT_OUT"
+            exit 0
+          fi
+
           git checkout -B "$SYNC_BRANCH"
           git add lib/submissions/python-ast-rules.json
           git -c user.name='github-actions[bot]' \
               -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
               commit -m "chore(ast-rules): sync upstream Turboism python-ast-rules.json"
 
-          git push \
+          GIT_TERMINAL_PROMPT=0 git push \
             "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" \
             "HEAD:refs/heads/${SYNC_BRANCH}" \
             --force
@@ -186,23 +248,23 @@ jobs:
                 --repo "$GITHUB_REPOSITORY" \
                 --title "$PR_TITLE" \
                 --body-file "$SUMMARY_MD" 2>&1)"; then
-                echo "::notice::Updated existing draft Python AST rules sync PR #${EXISTING_PR} (token_source=${TOKEN_SOURCE})."
+                echo "::notice::Updated existing draft Python AST rules sync PR #${EXISTING_PR}."
                 PR_OK=true
               else
                 PR_ERROR="$PR_OUT"
               fi
             else
-              if PR_URL="$(gh pr create \
+              if PR_OUT="$(gh pr create \
                 --repo "$GITHUB_REPOSITORY" \
                 --draft \
                 --base main \
                 --head "$SYNC_BRANCH" \
                 --title "$PR_TITLE" \
                 --body-file "$SUMMARY_MD" 2>&1)"; then
-                echo "::notice::Created draft Python AST rules sync PR: ${PR_URL} (token_source=${TOKEN_SOURCE})."
+                echo "::notice::Created draft Python AST rules sync PR: ${PR_OUT}."
                 PR_OK=true
               else
-                PR_ERROR="$PR_URL"
+                PR_ERROR="$PR_OUT"
               fi
             fi
           else
@@ -210,50 +272,97 @@ jobs:
           fi
 
           if [ "$PR_OK" = "true" ]; then
+            if [ -n "${GITHUB_OUTPUT:-}" ]; then
+              echo "fallback_needed=false" >> "$GITHUB_OUTPUT"
+            fi
             exit 0
           fi
 
-          MANUAL_PR_URL="${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY}/compare/main...${SYNC_BRANCH}?expand=1"
-          RUN_URL="${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID:-}"
-          echo "::warning::Draft PR creation failed (token_source=${TOKEN_SOURCE}): ${PR_ERROR}. Falling back to deduplicated tracking issue and job summary."
-
-          ISSUE_BODY_FILE="$RUNNER_TEMP/python-ast-rules-drift-issue.md"
-          {
-            echo "<!-- python-ast-rules-drift-tracker -->"
-            cat "$SUMMARY_MD"
-            echo ""
-            echo "---"
-            echo "### Automated Draft PR Fallback"
-            echo "- Sync branch pushed: \`${SYNC_BRANCH}\`"
-            echo "- Create draft PR manually: ${MANUAL_PR_URL}"
-            if [ -n "${GITHUB_RUN_ID:-}" ]; then
-              echo "- Workflow run: ${RUN_URL}"
-            fi
-            echo "- Token source: \`${TOKEN_SOURCE}\`"
-            echo ""
-            echo "<details>"
-            echo "<summary>PR creation error details</summary>"
-            echo ""
-            echo '```text'
-            printf '%s\n' "$PR_ERROR"
-            echo '```'
-            echo "</details>"
-            echo ""
-            echo "To re-enable automated draft PR creation, configure least-privilege GitHub App credentials (\`PERMISSION_SYNC_APP_ID\` and \`PERMISSION_SYNC_APP_PRIVATE_KEY\` with \`contents: write\`, \`pull-requests: write\`, \`issues: write\`) or enable **Allow GitHub Actions to create and approve pull requests** in repository settings."
-          } > "$ISSUE_BODY_FILE"
-
+          echo "::warning::Failed to create or update draft PR for '${SYNC_BRANCH}': ${PR_ERROR}. Falling back to deduplicated tracking issue."
           if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
             {
-              echo "### Draft PR Creation Fallback"
-              echo "- Sync branch pushed: \`${SYNC_BRANCH}\`"
-              echo "- Manual PR link: [Create PR for \`${SYNC_BRANCH}\`](${MANUAL_PR_URL})"
-              echo "- Token source: \`${TOKEN_SOURCE}\`"
+              echo "### Draft PR Creation Failed (Falling Back to Tracking Issue)"
+              echo "- Sync branch: \`${SYNC_BRANCH}\`"
+              echo "- Remediation: Verify the GitHub App installation on \`${GITHUB_REPOSITORY}\` has **Pull requests: Read and write**."
               echo ""
               echo '```text'
               printf '%s\n' "$PR_ERROR"
               echo '```'
             } >> "$GITHUB_STEP_SUMMARY"
           fi
+          emit_fallback "pr-create-failed" "true" "$PR_ERROR"
+          exit 0
+
+  report-drift-issue:
+    name: Update deduplicated Python AST rules drift tracking issue
+    needs: check-upstream-python-ast-rules
+    if: needs.check-upstream-python-ast-rules.outputs.fallback_needed == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Create or update deduplicated tracking issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_SERVER_URL: ${{ github.server_url }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+          SYNC_BRANCH: automation/sync-upstream-python-ast-rules
+          FALLBACK_REASON: ${{ needs.check-upstream-python-ast-rules.outputs.fallback_reason }}
+          BRANCH_PUSHED: ${{ needs.check-upstream-python-ast-rules.outputs.branch_pushed }}
+          SUMMARY_MD_B64: ${{ needs.check-upstream-python-ast-rules.outputs.summary_md_b64 }}
+          FALLBACK_ERROR_B64: ${{ needs.check-upstream-python-ast-rules.outputs.fallback_error_b64 }}
+        run: |
+          set -euo pipefail
+          SUMMARY_MD="$RUNNER_TEMP/python-ast-rules-drift.md"
+          FALLBACK_ERR_FILE="$RUNNER_TEMP/python-ast-rules-fallback-error.txt"
+          ISSUE_BODY_FILE="$RUNNER_TEMP/python-ast-rules-drift-issue.md"
+
+          if [ -n "${SUMMARY_MD_B64:-}" ]; then
+            printf '%s' "$SUMMARY_MD_B64" | base64 -d > "$SUMMARY_MD"
+          else
+            printf '## Upstream Python AST Rules Drift Detected\n' > "$SUMMARY_MD"
+          fi
+
+          if [ -n "${FALLBACK_ERROR_B64:-}" ]; then
+            printf '%s' "$FALLBACK_ERROR_B64" | base64 -d > "$FALLBACK_ERR_FILE"
+          else
+            : > "$FALLBACK_ERR_FILE"
+          fi
+
+          MANUAL_PR_URL="${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY}/compare/main...${SYNC_BRANCH}?expand=1"
+          RUN_URL="${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID:-}"
+
+          {
+            echo "<!-- python-ast-rules-drift-tracker -->"
+            cat "$SUMMARY_MD"
+            echo ""
+            echo "---"
+            echo "### Automated Draft PR Fallback"
+            echo "- Fallback reason: \`${FALLBACK_REASON:-unknown}\`"
+            if [ "${BRANCH_PUSHED:-false}" = "true" ]; then
+              echo "- Sync branch pushed: \`${SYNC_BRANCH}\`"
+              echo "- Create draft PR manually: ${MANUAL_PR_URL}"
+            else
+              echo "- Sync branch: not pushed (aborted before \`git push --force\` to avoid leaving an orphaned \`${SYNC_BRANCH}\` branch)"
+              echo "- Manual sync command: \`node scripts/sync-python-ast-rules.mjs --write --upstream ../Turboism\`"
+            fi
+            if [ -n "${GITHUB_RUN_ID:-}" ]; then
+              echo "- Workflow run: ${RUN_URL}"
+            fi
+            echo ""
+            echo "<details>"
+            echo "<summary>Fallback diagnostic details</summary>"
+            echo ""
+            echo '```text'
+            cat "$FALLBACK_ERR_FILE"
+            echo ""
+            echo '```'
+            echo "</details>"
+            echo ""
+            echo "To re-enable automated draft PR creation, configure repository variable \`PERMISSION_SYNC_APP_ID\` and secret \`PERMISSION_SYNC_APP_PRIVATE_KEY\` for the dedicated least-privilege GitHub App installed on \`${GITHUB_REPOSITORY}\` with **Contents: Read and write** and **Pull requests: Read and write**."
+          } > "$ISSUE_BODY_FILE"
 
           ISSUE_TITLE="chore(ast-rules): upstream Turboism python-ast-rules.json drift"
           EXISTING_ISSUE="$(gh issue list \
@@ -268,10 +377,26 @@ jobs:
               --repo "$GITHUB_REPOSITORY" \
               --body-file "$ISSUE_BODY_FILE"
             echo "::notice::Updated existing Python AST rules drift tracking issue #${EXISTING_ISSUE}."
+            ISSUE_REF="#${EXISTING_ISSUE}"
           else
             ISSUE_URL="$(gh issue create \
               --repo "$GITHUB_REPOSITORY" \
               --title "$ISSUE_TITLE" \
               --body-file "$ISSUE_BODY_FILE")"
             echo "::notice::Created Python AST rules drift tracking issue: ${ISSUE_URL}"
+            ISSUE_REF="${ISSUE_URL}"
+          fi
+
+          if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+            {
+              echo "### Tracking Issue Fallback"
+              echo "- Tracking issue: ${ISSUE_REF}"
+              echo "- Fallback reason: \`${FALLBACK_REASON:-unknown}\`"
+              if [ "${BRANCH_PUSHED:-false}" = "true" ]; then
+                echo "- Manual PR link: [Create PR for \`${SYNC_BRANCH}\`](${MANUAL_PR_URL})"
+              else
+                echo "- Manual sync command: \`node scripts/sync-python-ast-rules.mjs --write --upstream ../Turboism\`"
+              fi
+              echo "- Remediation: Configure repository variable \`PERMISSION_SYNC_APP_ID\` and secret \`PERMISSION_SYNC_APP_PRIVATE_KEY\` for the dedicated GitHub App installed on \`${GITHUB_REPOSITORY}\` with **Contents: Read and write** and **Pull requests: Read and write**."
+            } >> "$GITHUB_STEP_SUMMARY"
           fi

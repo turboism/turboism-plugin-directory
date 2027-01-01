@@ -7,6 +7,10 @@ const publisherAuthBar = readFileSync(
   new URL("../components/publisher-auth-bar.tsx", import.meta.url),
   "utf8",
 );
+const authorProfileModal = readFileSync(
+  new URL("../components/author-profile-modal.tsx", import.meta.url),
+  "utf8",
+);
 
 test("Dialog wrapper uses @base-ui/react/dialog primitives", () => {
   assert.match(dialogWrapper, /from "@base-ui\/react\/dialog"/);
@@ -51,5 +55,109 @@ test("PublisherAuthBar filters out unconfigured OAuth providers instead of rende
     publisherAuthBar,
     /<StatusBanner tone="warning">\{copy\.auth\.oauthUnavailable\}<\/StatusBanner>/,
     "When no providers are configured, PublisherAuthBar must render the oauthUnavailable warning banner",
+  );
+});
+
+test("AuthorProfileModal declares input autoComplete, nickname hint aria-describedby, and decorative close icon semantics", () => {
+  assert.match(
+    authorProfileModal,
+    /id="author-profile-nickname"[\s\S]*?autoComplete="nickname"/,
+    'Nickname input must declare autoComplete="nickname" (WCAG 2.2 SC 1.3.5)',
+  );
+  assert.match(
+    authorProfileModal,
+    /id="author-profile-website"[\s\S]*?autoComplete="url"/,
+    'Website input must declare autoComplete="url" (WCAG 2.2 SC 1.3.5)',
+  );
+  assert.match(
+    authorProfileModal,
+    /id="author-profile-email"[\s\S]*?autoComplete="email"/,
+    'Email input must declare autoComplete="email" (WCAG 2.2 SC 1.3.5)',
+  );
+  assert.match(
+    authorProfileModal,
+    /NICKNAME_HINT_ID = "author-profile-nickname-hint"/,
+    "Nickname hint must define the author-profile-nickname-hint ID",
+  );
+  assert.match(
+    authorProfileModal,
+    /<p id=\{NICKNAME_HINT_ID\}[\s\S]*?\{profileCopy\.nicknameHint\}/,
+    "Nickname hint paragraph must carry id={NICKNAME_HINT_ID} (WCAG 2.2 SC 1.3.1)",
+  );
+  assert.match(
+    authorProfileModal,
+    /id="author-profile-nickname"[\s\S]*?aria-describedby=\{nicknameDescribedBy\}/,
+    "Nickname input must reference nickname hint via aria-describedby",
+  );
+  assert.match(
+    authorProfileModal,
+    /<DialogClose[\s\S]*?<X size=\{16\} aria-hidden="true" \/>[\s\S]*?<\/DialogClose>/,
+    'Decorative X icon inside DialogClose must set aria-hidden="true"',
+  );
+});
+
+test("AuthorProfileModal maps field-level validation errors to aria-invalid, aria-describedby, and focus management", () => {
+  assert.match(
+    authorProfileModal,
+    /FORM_ERROR_ID = "author-profile-form-error"/,
+    "Form error banner must define the author-profile-form-error ID",
+  );
+  assert.match(
+    authorProfileModal,
+    /function resolveProfileErrorField[\s\S]*?"invalid_nickname"[\s\S]*?"invalid_website"[\s\S]*?"invalid_email"/,
+    "AuthorProfileModal must map invalid_nickname, invalid_website, and invalid_email to field keys",
+  );
+  assert.match(
+    authorProfileModal,
+    /<StatusBanner[\s\S]*?id=\{FORM_ERROR_ID\}[\s\S]*?tone="error"[\s\S]*?density="compact"/,
+    "Error StatusBanner must expose id={FORM_ERROR_ID} for aria-describedby binding",
+  );
+  assert.match(
+    authorProfileModal,
+    /errorField === "nickname" \? `\$\{NICKNAME_HINT_ID\} \$\{FORM_ERROR_ID\}` : NICKNAME_HINT_ID/,
+    "Nickname aria-describedby must preserve hint ID and append form error ID when invalid",
+  );
+  assert.match(
+    authorProfileModal,
+    /id="author-profile-nickname"[\s\S]*?aria-invalid=\{errorField === "nickname" \? "true" : undefined\}/,
+    'Nickname input must set aria-invalid="true" when nickname validation fails',
+  );
+  assert.match(
+    authorProfileModal,
+    /id="author-profile-website"[\s\S]*?aria-invalid=\{errorField === "website" \? "true" : undefined\}[\s\S]*?aria-describedby=\{websiteDescribedBy\}/,
+    "Website input must bind aria-invalid and aria-describedby when website validation fails",
+  );
+  assert.match(
+    authorProfileModal,
+    /id="author-profile-email"[\s\S]*?aria-invalid=\{errorField === "email" \? "true" : undefined\}[\s\S]*?aria-describedby=\{emailDescribedBy\}/,
+    "Email input must bind aria-invalid and aria-describedby when email validation fails",
+  );
+  assert.match(
+    authorProfileModal,
+    /state\.error\?\.kind === "save" \? resolveProfileErrorField\(state\.error\.code\) : null/,
+    "errorField must be derived from save error state so editing any field via UPDATE_FIELD clears aria-invalid",
+  );
+  assert.match(
+    authorProfileModal,
+    /if \(!open \|\| !isEditable \|\| !errorField\) return;[\s\S]*?targetInput\?\.focus\(\);/,
+    "Field-level errors must focus the invalid input once loading and saving finish",
+  );
+});
+
+test("AuthorProfileModal resets transient feedback state synchronously on open transition before paint", () => {
+  assert.match(
+    authorProfileModal,
+    /const \[prevOpen, setPrevOpen\] = useState\(open\);/,
+    "AuthorProfileModal must track prevOpen to detect controlled open transitions during render",
+  );
+  assert.match(
+    authorProfileModal,
+    /if \(open !== prevOpen\) \{\s*setPrevOpen\(open\);\s*if \(open\) \{\s*dispatch\(\{ type: "OPEN", initialProfile \}\);\s*\} else \{\s*dispatch\(\{ type: "CLOSE" \}\);\s*\}/,
+    "Opening AuthorProfileModal must synchronously dispatch OPEN during render before paint to clear error, errorField, and saved",
+  );
+  assert.match(
+    authorProfileModal,
+    /<Dialog open=\{open\} onOpenChange=\{handleDialogOpenChange\}>/,
+    "Dialog must route close requests through handleDialogOpenChange while render-phase OPEN handles controlled reopen reset",
   );
 });

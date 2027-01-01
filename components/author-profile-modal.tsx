@@ -30,6 +30,17 @@ import {
 } from "@/lib/profile/constants.mjs";
 
 const PROFILE_API_PATH = "/api/profile";
+const NICKNAME_HINT_ID = "author-profile-nickname-hint";
+const FORM_ERROR_ID = "author-profile-form-error";
+
+type ProfileErrorField = "nickname" | "website" | "email";
+
+function resolveProfileErrorField(code: string | undefined): ProfileErrorField | null {
+  if (code === "invalid_nickname") return "nickname";
+  if (code === "invalid_website") return "website";
+  if (code === "invalid_email") return "email";
+  return null;
+}
 
 /**
  * Modal editor allowing signed-in authors to configure their public nickname,
@@ -64,6 +75,10 @@ export function AuthorProfileModal({
   const prevShowDiscardConfirmRef = useRef(false);
   const restoreCancelFocusRef = useRef(false);
 
+  const nicknameInputRef = useRef<HTMLInputElement | null>(null);
+  const websiteInputRef = useRef<HTMLInputElement | null>(null);
+  const emailInputRef = useRef<HTMLInputElement | null>(null);
+
   if (open !== prevOpen) {
     setPrevOpen(open);
     if (open) {
@@ -81,6 +96,8 @@ export function AuthorProfileModal({
   const errorMessage = state.error
     ? resolveProfileErrorMessage(state.error.code, profileCopy, state.error.kind)
     : null;
+  const errorField: ProfileErrorField | null =
+    state.error?.kind === "save" ? resolveProfileErrorField(state.error.code) : null;
 
   useEffect(() => {
     if (!open) return;
@@ -148,6 +165,17 @@ export function AuthorProfileModal({
     closeAndReset();
   };
 
+  useEffect(() => {
+    if (!open || !isEditable || !errorField) return;
+    const targetInput =
+      errorField === "nickname"
+        ? nicknameInputRef.current
+        : errorField === "website"
+          ? websiteInputRef.current
+          : emailInputRef.current;
+    targetInput?.focus();
+  }, [open, isEditable, errorField]);
+
   const handleDialogOpenChange = (nextOpen: boolean) => {
     if (!nextOpen) {
       requestClose();
@@ -193,6 +221,11 @@ export function AuthorProfileModal({
     }
   };
 
+  const nicknameDescribedBy =
+    errorField === "nickname" ? `${NICKNAME_HINT_ID} ${FORM_ERROR_ID}` : NICKNAME_HINT_ID;
+  const websiteDescribedBy = errorField === "website" ? FORM_ERROR_ID : undefined;
+  const emailDescribedBy = errorField === "email" ? FORM_ERROR_ID : undefined;
+
   return (
     <Dialog open={open} onOpenChange={handleDialogOpenChange}>
       <DialogContent
@@ -213,7 +246,7 @@ export function AuthorProfileModal({
             className="rounded-md p-1 text-[var(--tb-muted)] hover:bg-[var(--tb-soft)] hover:text-[var(--tb-ink)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--tb-violet)] disabled:opacity-50"
             aria-label={profileCopy.closeLabel}
           >
-            <X size={16} />
+            <X size={16} aria-hidden="true" />
           </DialogClose>
         </div>
 
@@ -227,18 +260,24 @@ export function AuthorProfileModal({
               <span>{profileCopy.nicknameLabel}</span>
             </label>
             <input
+              ref={nicknameInputRef}
               id="author-profile-nickname"
               type="text"
+              autoComplete="nickname"
               maxLength={MAX_NICKNAME_LENGTH}
               value={state.fields.nickname}
               disabled={!isEditable}
+              aria-invalid={errorField === "nickname" ? "true" : undefined}
+              aria-describedby={nicknameDescribedBy}
               onChange={(e) =>
                 dispatch({ type: "UPDATE_FIELD", field: "nickname", value: e.target.value })
               }
               placeholder={profileCopy.nicknamePlaceholder.replace("{login}", userLogin)}
               className="tb-focus-ring tb-form-control w-full rounded-xl border bg-[var(--tb-paper)] px-3.5 py-2 text-sm text-[var(--tb-ink)] placeholder:text-[var(--tb-muted)] transition-colors disabled:opacity-60"
             />
-            <p className="mt-1 text-[11px] text-[var(--tb-muted)]">{profileCopy.nicknameHint}</p>
+            <p id={NICKNAME_HINT_ID} className="mt-1 text-[11px] text-[var(--tb-muted)]">
+              {profileCopy.nicknameHint}
+            </p>
           </div>
 
           <div>
@@ -250,11 +289,15 @@ export function AuthorProfileModal({
               <span>{profileCopy.websiteLabel}</span>
             </label>
             <input
+              ref={websiteInputRef}
               id="author-profile-website"
               type="url"
+              autoComplete="url"
               maxLength={MAX_WEBSITE_LENGTH}
               value={state.fields.website}
               disabled={!isEditable}
+              aria-invalid={errorField === "website" ? "true" : undefined}
+              aria-describedby={websiteDescribedBy}
               onChange={(e) =>
                 dispatch({ type: "UPDATE_FIELD", field: "website", value: e.target.value })
               }
@@ -272,11 +315,15 @@ export function AuthorProfileModal({
               <span>{profileCopy.emailLabel}</span>
             </label>
             <input
+              ref={emailInputRef}
               id="author-profile-email"
               type="email"
+              autoComplete="email"
               maxLength={MAX_EMAIL_LENGTH}
               value={state.fields.email}
               disabled={!isEditable}
+              aria-invalid={errorField === "email" ? "true" : undefined}
+              aria-describedby={emailDescribedBy}
               onChange={(e) =>
                 dispatch({ type: "UPDATE_FIELD", field: "email", value: e.target.value })
               }
@@ -287,6 +334,7 @@ export function AuthorProfileModal({
 
           {errorMessage && (
             <StatusBanner
+              id={FORM_ERROR_ID}
               tone="error"
               density="compact"
               actions={

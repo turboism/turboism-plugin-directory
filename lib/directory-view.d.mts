@@ -333,9 +333,9 @@ export function filterPlugins<
   > & {
     trust?: PluginTrust;
     runtime?: PluginRuntime;
+    authorAliases?: readonly string[];
     requiresCubism?: boolean;
     turboismApi?: string;
-    authorAliases?: readonly string[];
     releases?: readonly Pick<
       PluginReleaseEntry,
       "status" | "turboismApi" | "requiresCubism" | "cubismVersions"

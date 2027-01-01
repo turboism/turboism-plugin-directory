@@ -1157,6 +1157,82 @@ test("plugin-reviews-section.tsx satisfies star radiogroup keyboard navigation, 
   assert.doesNotMatch(source, /placeholder:text-\[var\(--tb-muted\)\]\/70/);
 });
 
+function parseHexToRgb(hex) {
+  const match = /^#([0-9a-f]{6})$/i.exec(hex.trim());
+  assert.ok(match, `Expected 6-digit hex color, got: ${hex}`);
+  const value = Number.parseInt(match[1], 16);
+  return [(value >> 16) & 0xff, (value >> 8) & 0xff, value & 0xff];
+}
+
+function relativeLuminance(hex) {
+  const [r, g, b] = parseHexToRgb(hex).map((channel) => {
+    const srgb = channel / 255;
+    return srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+function contrastRatio(hexA, hexB) {
+  const lumA = relativeLuminance(hexA);
+  const lumB = relativeLuminance(hexB);
+  const lighter = Math.max(lumA, lumB);
+  const darker = Math.min(lumA, lumB);
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+function readCssCustomPropertyHex(cssSource, tokenName) {
+  const escaped = tokenName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const match = new RegExp(`${escaped}\\s*:\\s*(#[0-9a-fA-F]{6})\\s*[;}]`).exec(cssSource);
+  assert.ok(match, `Expected ${tokenName} to be defined as a 6-digit hex color`);
+  return match[1];
+}
+
+test("app/globals.css star gold design tokens satisfy WCAG 2.2 AA contrast thresholds across all surfaces", () => {
+  const globalsCss = readFileSync(path.join(REPO_ROOT, "app/globals.css"), "utf8");
+  const brandCss = readFileSync(path.join(REPO_ROOT, "brand/brand.css"), "utf8");
+
+  const starGold = readCssCustomPropertyHex(globalsCss, "--tb-star-gold");
+  const starGoldStroke = readCssCustomPropertyHex(globalsCss, "--tb-star-gold-stroke");
+  const starGoldText = readCssCustomPropertyHex(globalsCss, "--tb-star-gold-text");
+
+  const paperSurface = readCssCustomPropertyHex(brandCss, "--tb-paper");
+  const softSurface = readCssCustomPropertyHex(brandCss, "--tb-soft");
+
+  const surfaces = [
+    { name: "white (#ffffff)", hex: "#ffffff" },
+    { name: `--tb-paper (${paperSurface})`, hex: paperSurface },
+    { name: `--tb-soft (${softSurface})`, hex: softSurface },
+    { name: "hover:bg-yellow-50/70 on white (#fefdef)", hex: "#fefdef" },
+  ];
+
+  // Ensure surface tokens remain anchored to expected values
+  assert.equal(paperSurface.toUpperCase(), "#FCFBF7");
+  assert.equal(softSurface.toUpperCase(), "#F1EEF9");
+
+  // WCAG 2.2 SC 1.4.11 Non-text Contrast (>= 3.0:1) for filled stars, strokes, and histogram bars
+  for (const [tokenName, tokenHex] of [
+    ["--tb-star-gold", starGold],
+    ["--tb-star-gold-stroke", starGoldStroke],
+  ]) {
+    for (const surface of surfaces) {
+      const ratio = contrastRatio(tokenHex, surface.hex);
+      assert.ok(
+        ratio >= 3.0,
+        `Expected ${tokenName} (${tokenHex}) on ${surface.name} to have >= 3.0:1 contrast, got ${ratio.toFixed(2)}:1`,
+      );
+    }
+  }
+
+  // WCAG 2.2 SC 1.4.3 Contrast (Minimum) (>= 4.5:1) for normal-size rating text and hover links
+  for (const surface of surfaces) {
+    const ratio = contrastRatio(starGoldText, surface.hex);
+    assert.ok(
+      ratio >= 4.5,
+      `Expected --tb-star-gold-text (${starGoldText}) on ${surface.name} to have >= 4.5:1 contrast, got ${ratio.toFixed(2)}:1`,
+    );
+  }
+});
+
 test("plugin-reviews-section.tsx satisfies maintainer reply label, 24px target size, reply focus restoration, and delete dialog finalFocus fallback contracts", () => {
   const source = readFileSync(
     path.join(REPO_ROOT, "components/plugin-reviews-section.tsx"),

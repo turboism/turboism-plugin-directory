@@ -707,18 +707,21 @@ export function PluginDetailView({
     };
   }, [hasInitialMetric, plugin.id, setLiked, setMetric]);
 
-  const handleDetailDownload = useCallback(() => {
-    setMetric((prev) => ({ ...prev, downloads: prev.downloads + 1 }));
-    void trackPluginDownload(plugin.id).then((updated) => {
-      if (updated) {
-        setMetric((prev) => ({
-          ...prev,
-          downloads: updated.downloads,
-          likes: updated.likes,
-        }));
-      }
-    });
-  }, [plugin.id, setMetric]);
+  const handleDetailDownload = useCallback(
+    (version: string) => {
+      setMetric((prev) => ({ ...prev, downloads: prev.downloads + 1 }));
+      void trackPluginDownload(plugin.id, version).then((updated) => {
+        if (updated) {
+          setMetric((prev) => ({
+            ...prev,
+            downloads: updated.downloads,
+            likes: updated.likes,
+          }));
+        }
+      });
+    },
+    [plugin.id, setMetric],
+  );
   const likeButtonRef = useRef<HTMLButtonElement | null>(null);
 
   const handleDetailToggleLike = useCallback(async () => {
@@ -994,7 +997,7 @@ export function PluginDetailView({
             href={activeRelease?.downloadUrl ?? plugin.recommendedDownloadUrl}
             target="_blank"
             rel="noreferrer"
-            onClick={handleDetailDownload}
+            onClick={() => handleDetailDownload(activeVersion)}
             className="inline-flex items-center gap-2 rounded-full bg-[var(--tb-violet)] text-white px-5 py-2.5 text-sm font-medium shadow-sm hover:bg-[var(--tb-deep)] transition-colors"
           >
             <Download size={15} aria-hidden="true" />
@@ -2014,7 +2017,7 @@ export function PluginDetailView({
                                 href={release.downloadUrl}
                                 target="_blank"
                                 rel="noreferrer"
-                                onClick={handleDetailDownload}
+                                onClick={() => handleDetailDownload(release.version)}
                                 className="inline-flex items-center gap-1 text-xs font-medium text-[var(--tb-violet)] hover:text-[var(--tb-deep)] transition-colors"
                               >
                                 <Download size={12} />

@@ -526,10 +526,10 @@ function mapDirectoryListingEntry(
   const ownerLogin = claims[plugin.id]?.ownerLogin?.trim() || null;
   const publisherSlug = resolvePluginPublisherSlug(plugin, ownerLogin);
   const resolvedAuthor = resolveCardAuthor(plugin, ownerLogin, authorProfilesMap);
-  const rawManifestAuthor = plugin.author.trim();
+  const manifestAuthor = typeof plugin.author === "string" ? plugin.author.trim() : "";
   const authorAliases =
-    rawManifestAuthor && rawManifestAuthor.toLowerCase() !== resolvedAuthor.trim().toLowerCase()
-      ? [rawManifestAuthor]
+    manifestAuthor && manifestAuthor.toLowerCase() !== resolvedAuthor.trim().toLowerCase()
+      ? [manifestAuthor]
       : undefined;
   const media = mediaMap?.[plugin.id] ?? plugin.media;
   const cover = media?.cover ?? media?.screenshots?.[0] ?? null;

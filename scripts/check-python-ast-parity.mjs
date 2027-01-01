@@ -57,7 +57,10 @@ for case in payload["cases"]:
         "syntaxError": syn_err,
         "timeoutError": timeout_err,
     })
-sys.stdout.write(json.dumps({"results": results}))
+sys.stdout.write(json.dumps({
+    "pythonVersion": [sys.version_info.major, sys.version_info.minor],
+    "results": results,
+}))
 `;
 
 /**
@@ -134,6 +137,13 @@ export function verifyJsCorpus(corpus) {
   return { ok: errors.length === 0, errors, results };
 }
 
+function isPythonVersionAtLeast(actual, required) {
+  if (!Array.isArray(actual) || actual.length < 2) return false;
+  if (!Array.isArray(required) || required.length < 2) return true;
+  if (actual[0] !== required[0]) return actual[0] > required[0];
+  return actual[1] >= required[1];
+}
+
 /**
  * Runs the upstream Turboism Python CLI AST scanner on the same corpus via python3
  * and compares every case against the JS scanner results.
@@ -171,15 +181,50 @@ export function verifyUpstreamPythonParity(
   });
 
   const parsed = JSON.parse(stdout);
+  const pythonVersion = Array.isArray(parsed.pythonVersion) ? parsed.pythonVersion : null;
+  const caseById = new Map(corpus.cases.map((tc) => [tc.id, tc]));
   const pyById = new Map(parsed.results.map((item) => [item.id, item]));
   const errors = [];
 
   for (const jsRes of jsResults) {
+    const tc = caseById.get(jsRes.id);
     const pyRes = pyById.get(jsRes.id);
     if (!pyRes) {
       errors.push(`[Parity] ${jsRes.id}: missing Python CLI result`);
       continue;
     }
+
+    const requiresNewerPython =
+      Array.isArray(tc?.minPythonVersion) &&
+      !isPythonVersionAtLeast(pythonVersion, tc.minPythonVersion);
+
+    if (requiresNewerPython) {
+      // On Python versions below the case's minimum grammar version (e.g. Python < 3.14 for
+      // PEP 750 t-strings), verify the Python CLI fails closed with ast-parse-error while the
+      // JS scanner detects undeclared high-risk capabilities on malicious samples.
+      const hasFailClosedParseError =
+        Boolean(pyRes.syntaxError) &&
+        pyRes.findings.some(
+          (f) =>
+            typeof f.symbol === "string" &&
+            f.symbol.startsWith("ast-parse-error") &&
+            f.declaredPermissionMatched === false,
+        ) &&
+        pyRes.undeclaredCategories.length > 0;
+      if (!hasFailClosedParseError) {
+        errors.push(
+          `[Parity] ${jsRes.id}: expected Python CLI fail-closed ast-parse-error on Python ${JSON.stringify(pythonVersion)} < ${JSON.stringify(tc.minPythonVersion)}, got syntaxError=${JSON.stringify(pyRes.syntaxError)} findings=${JSON.stringify(pyRes.findings)}`,
+        );
+      }
+      const expectsUndeclared = (tc?.expectedUndeclaredCategories ?? []).length > 0;
+      if (expectsUndeclared && jsRes.undeclaredCategories.length === 0) {
+        errors.push(
+          `[Parity] ${jsRes.id}: JS scanner failed to flag undeclared capabilities for minPythonVersion ${JSON.stringify(tc.minPythonVersion)} sample`,
+        );
+      }
+      continue;
+    }
+
     if (pyRes.syntaxError) {
       errors.push(`[Python] ${jsRes.id}: unexpected syntaxError: ${pyRes.syntaxError}`);
     }
@@ -206,7 +251,7 @@ export function verifyUpstreamPythonParity(
     }
   }
 
-  return { ok: errors.length === 0, errors, pyResults: parsed.results };
+  return { ok: errors.length === 0, errors, pyResults: parsed.results, pythonVersion };
 }
 
 function parseCliArgs(argv) {

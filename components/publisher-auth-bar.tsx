@@ -4,17 +4,15 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { FolderGit2, LogIn, LogOut, Pencil, PlusCircle, Sparkles, User, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
-import { AuthorProfileModal } from "@/components/author-profile-modal";
+import { useRef, useState } from "react";
+import { useAuthorProfile } from "@/components/author-profile-provider";
 import { DiscordIcon, GitHubIcon, GoogleIcon } from "@/components/auth-provider-icons";
 import { useLanguage } from "@/components/language-provider";
 import { OAuthErrorBanner } from "@/components/oauth-error-banner";
 import { usePublisherAuthSession } from "@/components/use-publisher-auth-session";
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { StatusBanner } from "@/components/ui/status-banner";
-import { withBasePath } from "@/lib/base-path.mjs";
 import { getAuthorProfileCopy } from "@/lib/i18n/author-profile";
-import type { AuthorProfilePayload } from "@/lib/profile/constants.mjs";
 import {
   buildDiscordLoginHref,
   buildGitHubLoginHref,
@@ -33,39 +31,18 @@ export function PublisherAuthBar() {
   const profileCopy = getAuthorProfileCopy(language);
   const pathname = usePathname() || "/";
   const { session, loading, setSession } = usePublisherAuthSession();
+  const {
+    authorProfile: effectiveAuthorProfile,
+    setAuthorProfile,
+    openAuthorProfileModal,
+  } = useAuthorProfile();
   const [signingOut, setSigningOut] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
-  const [profileModalOpen, setProfileModalOpen] = useState(false);
-  const [authorProfile, setAuthorProfile] = useState<AuthorProfilePayload | null>(null);
   const [signInReturnPath, setSignInReturnPath] = useState<string | null>(null);
   const signInButtonRef = useRef<HTMLButtonElement | null>(null);
   const nominateButtonRef = useRef<HTMLButtonElement | null>(null);
   const profileButtonRef = useRef<HTMLButtonElement | null>(null);
   const finalFocusRef = useRef<HTMLButtonElement | null>(null);
-
-  useEffect(() => {
-    if (!session?.authenticated || !session.user) {
-      return;
-    }
-    const controller = new AbortController();
-    void fetch(withBasePath("/api/profile"), {
-      method: "GET",
-      credentials: "same-origin",
-      cache: "no-store",
-      signal: controller.signal,
-    })
-      .then(async (response) => {
-        if (!response.ok) return;
-        const payload = (await response.json()) as { profile?: AuthorProfilePayload };
-        if (!controller.signal.aborted && payload.profile) {
-          setAuthorProfile(payload.profile);
-        }
-      })
-      .catch(() => {});
-    return () => controller.abort();
-  }, [session?.authenticated, session?.user]);
-
-  const effectiveAuthorProfile = session?.authenticated && session.user ? authorProfile : null;
 
   const handleSignOut = async () => {
     setSigningOut(true);
@@ -136,7 +113,7 @@ export function PublisherAuthBar() {
               type="button"
               aria-haspopup="dialog"
               title={profileCopy.editProfileAria}
-              onClick={() => setProfileModalOpen(true)}
+              onClick={() => openAuthorProfileModal(profileButtonRef.current)}
               className="tb-focus-ring inline-flex min-h-[42px] items-center gap-2 rounded-[5px] border border-[var(--tb-border)] bg-white px-3 text-xs font-medium text-[var(--tb-ink)] transition-colors hover:border-[var(--tb-violet)] hover:text-[var(--tb-violet)] cursor-pointer"
             >
               {isSafeAvatarUrl(session.user.avatarUrl) ? (
@@ -272,17 +249,6 @@ export function PublisherAuthBar() {
             )}
           </DialogContent>
         </Dialog>
-
-        {session?.authenticated && session.user && (
-          <AuthorProfileModal
-            open={profileModalOpen}
-            onOpenChange={setProfileModalOpen}
-            userLogin={session.user.login}
-            initialProfile={effectiveAuthorProfile}
-            finalFocus={profileButtonRef}
-            onSaved={(savedProfile) => setAuthorProfile(savedProfile)}
-          />
-        )}
       </div>
       <OAuthErrorBanner
         returnPath={returnPath}

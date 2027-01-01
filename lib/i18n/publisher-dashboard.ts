@@ -2,8 +2,9 @@ import type { Language } from "@/components/language-provider";
 
 export type MetadataEditorCopy = {
   requiredIndicator: string;
-  authorLabel: string;
-  authorPlaceholder: string;
+  publicAuthorLabel: string;
+  publicAuthorHint: string;
+  editAuthorProfileButton: string;
   categoryLabel: string;
   categoryPlaceholder: string;
   tagsLabel: string;
@@ -189,8 +190,10 @@ const dashboardCopy: Record<Language, DashboardCopy> = {
       "미답변 리뷰 집계 서비스를 일시적으로 불러올 수 없습니다. 플러그인 관리 기능은 정상적으로 이용할 수 있습니다.",
     metadataEditor: {
       requiredIndicator: "필수",
-      authorLabel: "표시 작성자 / 스튜디오 이름",
-      authorPlaceholder: "예: Studio Aria",
+      publicAuthorLabel: "공개 작성자 이름",
+      publicAuthorHint:
+        "계정 작성자 정보에서 일괄 관리되며 내 계정의 모든 플러그인에 함께 적용됩니다.",
+      editAuthorProfileButton: "작성자 정보 수정",
       categoryLabel: "플러그인 카테고리",
       categoryPlaceholder: "카테고리를 선택하세요",
       tagsLabel: "태그 (선택, 쉼표로 구분)",
@@ -315,8 +318,10 @@ const dashboardCopy: Record<Language, DashboardCopy> = {
       "Unreplied review statistics are temporarily unavailable. Plugin management remains available.",
     metadataEditor: {
       requiredIndicator: "Required",
-      authorLabel: "Display author / studio name",
-      authorPlaceholder: "e.g. Studio Aria",
+      publicAuthorLabel: "Public author name",
+      publicAuthorHint:
+        "Managed in your account author profile and applied across all plugins under your account.",
+      editAuthorProfileButton: "Edit author profile",
       categoryLabel: "Plugin category",
       categoryPlaceholder: "Select a category",
       tagsLabel: "Tags (optional, comma-separated)",
@@ -435,8 +440,9 @@ const dashboardCopy: Record<Language, DashboardCopy> = {
     statsDegradedReviewsNotice: "待回复评论统计服务暂时不可用，但不影响您正常管理插件。",
     metadataEditor: {
       requiredIndicator: "必填",
-      authorLabel: "展示作者 / 工作室名称",
-      authorPlaceholder: "例如：Studio Aria",
+      publicAuthorLabel: "公开作者署名",
+      publicAuthorHint: "由账号作者信息统一控制，并同步应用于您名下的全部插件。",
+      editAuthorProfileButton: "编辑作者信息",
       categoryLabel: "插件分类",
       categoryPlaceholder: "请选择分类",
       tagsLabel: "标签（可选，逗号分隔）",
@@ -558,8 +564,10 @@ const dashboardCopy: Record<Language, DashboardCopy> = {
       "未返信レビューの集計が一時的に利用できません。プラグイン管理機能は引き続き利用できます。",
     metadataEditor: {
       requiredIndicator: "必須",
-      authorLabel: "表示作成者 / スタジオ名",
-      authorPlaceholder: "例: Studio Aria",
+      publicAuthorLabel: "公開される作者名",
+      publicAuthorHint:
+        "アカウントの作者情報で一括管理され、このアカウントの全プラグインに反映されます。",
+      editAuthorProfileButton: "作者情報を編集",
       categoryLabel: "プラグインカテゴリ",
       categoryPlaceholder: "カテゴリを選択してください",
       tagsLabel: "タグ（任意・カンマ区切り）",

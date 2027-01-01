@@ -199,7 +199,7 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
       "repacked-zip": "폴더/ZIP 구조 자동 정규화 Python ZIP 패키징",
     },
     authorOverrideHint:
-      "공개 목록에 표시되는 이름입니다. 소유권은 인증된 게시자 계정에 안전하게 귀속됩니다.",
+      "디렉터리 카드, 상세 페이지, 게시자 페이지의 공개 작성자 이름은 계정 작성자 정보에서 일괄 관리됩니다. plugin.json의 author 값은 매니페스트 기록 및 게시자 페이지의 이전 명의로만 유지됩니다.",
     homepageUrlHint:
       "HTTPS URL만 허용됩니다. GitHub 저장소가 없는 직접 업로드 시 소개 페이지로 표시됩니다.",
     loginRequiredTitle: "계속하려면 로그인하세요",
@@ -439,7 +439,7 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
       "repacked-zip": "Normalized & packed into a Python ZIP from folder / ZIP tree",
     },
     authorOverrideHint:
-      "Shown publicly on directory cards while keeping ownership bound to your verified publisher account.",
+      "Public attribution on directory cards, detail pages, and your publisher page is managed in your account author profile. The author field in plugin.json is kept only as manifest metadata and historical alias on your publisher page.",
     homepageUrlHint:
       "Any public HTTPS URL. Defaults to your repository or plugin.json website when omitted.",
     loginRequiredTitle: "Sign in to continue",
@@ -676,7 +676,7 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
       "repacked-zip": "已将文件夹/ZIP 目录树自动标准化封装为 Python ZIP",
     },
     authorOverrideHint:
-      "在插件市场与桌面端公开展示的创作者昵称；底层归属权仍安全绑定至您登录的发布者账号。",
+      "目录卡片、插件详情页与发布者主页的公开署名由账号作者信息统一控制；plugin.json 中的 author 仅作为清单记录与发布者主页的历史署名来源。",
     homepageUrlHint:
       "支持任意公开 HTTPS 网址；未建 GitHub 仓库直接上传时可用于展示您的作品主页或发布帖。",
     loginRequiredTitle: "请先登录后提交",
@@ -913,7 +913,7 @@ const submitWizardCopy: Record<Language, SubmitWizardCopy> = {
       "repacked-zip": "フォルダ / ZIP ツリーから正規化 Python ZIP を自動生成",
     },
     authorOverrideHint:
-      "ディレクトリ上で公開表示される名前です。所有権は認証済みの公開者アカウントに安全に紐づきます。",
+      "ディレクトリカード・詳細ページ・公開者ページの公開作者名はアカウントの作者情報で統一管理されます。plugin.json の author はマニフェスト記録および公開者ページの過去名義として保持されます。",
     homepageUrlHint:
       "任意の公開 HTTPS URL を指定できます。GitHub リポジトリを使わない直接アップロード時に便利です。",
     loginRequiredTitle: "続行するにはサインインしてください",

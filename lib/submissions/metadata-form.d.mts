@@ -13,7 +13,6 @@ export const RE_TAG_SPLIT: RegExp;
 export const RE_WHITESPACE_RUN: RegExp;
 
 export interface MetadataEditorFormValues {
-  author: string;
   category: string;
   tagsInput: string;
   homepageUrl: string;
@@ -22,7 +21,6 @@ export interface MetadataEditorFormValues {
 }
 
 export interface NormalizedMetadataFormSnapshot {
-  author: string;
   category: string;
   tags: string[];
   homepageUrl: string;

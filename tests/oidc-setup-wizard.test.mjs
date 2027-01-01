@@ -199,7 +199,11 @@ test("PublisherDashboard gates CI OIDC setup button on !isDirectHosted and resto
   assert.match(modal, /withBasePath\("\/api\/submissions\/ci-release"\)/);
   assert.match(modal, /publicAppOrigin\?\.trim\(\) \|\| DEFAULT_OIDC_PUBLIC_ORIGIN/);
   assert.match(modal, /oidcCopy\.previewOriginNotice/);
-  assert.match(modal, /setCopyStatus\(\{ target, state: "error" \}\)/);
+  assert.match(modal, /setCopyStatus\(\{ target, state: "error", seq \}\)/);
+  assert.match(
+    modal,
+    /<span className="sr-only" role="status" aria-live="polite" aria-atomic="true">[\s\S]*?oidcCopy\.copiedAnnouncement[\s\S]*?oidcCopy\.copyFailedNotice[\s\S]*?<\/span>/,
+  );
   assert.match(modal, /<StatusBanner tone="error" density="compact">/);
   assert.match(modal, /oidcCopy\.copyFailedNotice/);
 });

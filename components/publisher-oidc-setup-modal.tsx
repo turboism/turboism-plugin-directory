@@ -42,7 +42,7 @@ export interface PublisherOidcSetupModalProps {
 }
 
 type CopyTarget = "manifest" | "workflow";
-type CopyStatus = { target: CopyTarget; state: "copied" | "error" } | null;
+type CopyStatus = { target: CopyTarget; state: "copied" | "error"; seq: number } | null;
 
 async function copyTextToClipboard(text: string): Promise<boolean> {
   if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
@@ -90,6 +90,7 @@ function OidcSetupModalBody({
   const [dryRun, setDryRun] = useState(false);
   const [copyStatus, setCopyStatus] = useState<CopyStatus>(null);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const copySeqRef = useRef(0);
   const [browserOrigin] = useState<string | null>(() =>
     typeof window !== "undefined" && window.location?.origin
       ? window.location.origin.replace(/\/+$/, "")
@@ -154,11 +155,12 @@ function OidcSetupModalBody({
       copyTimerRef.current = null;
     }
     const ok = await copyTextToClipboard(content);
+    const seq = ++copySeqRef.current;
     if (!ok) {
-      setCopyStatus({ target, state: "error" });
+      setCopyStatus({ target, state: "error", seq });
       return;
     }
-    setCopyStatus({ target, state: "copied" });
+    setCopyStatus({ target, state: "copied", seq });
     copyTimerRef.current = setTimeout(() => {
       setCopyStatus(null);
       copyTimerRef.current = null;
@@ -380,8 +382,14 @@ function OidcSetupModalBody({
           </div>
         </div>
 
-        <span className="sr-only" aria-live="polite">
-          {copyStatus?.state === "copied" ? oidcCopy.copiedAnnouncement : ""}
+        <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+          <span key={copyStatus?.seq ?? 0}>
+            {copyStatus?.state === "copied"
+              ? oidcCopy.copiedAnnouncement
+              : copyStatus?.state === "error"
+                ? oidcCopy.copyFailedNotice
+                : ""}
+          </span>
         </span>
 
         {copyStatus?.state === "error" ? (

@@ -65,6 +65,7 @@ export interface PluginReviewsCopy {
   paginationPageLabel: string;
   paginationRangeSummary: string;
   paginationStatus: string;
+  liveStatusWithSort: string;
   previousPage: string;
   nextPage: string;
   loadingReviews: string;
@@ -159,6 +160,7 @@ const PLUGIN_REVIEWS_COPY: Record<Language, PluginReviewsCopy> = {
     paginationPageLabel: "Page {page}",
     paginationRangeSummary: "Showing {start}–{end} of {total}",
     paginationStatus: "Page {page} of {total}",
+    liveStatusWithSort: "{summary} · Sorted by {sort}",
     previousPage: "Previous",
     nextPage: "Next",
     loadingReviews: "Loading reviews...",
@@ -257,6 +259,7 @@ const PLUGIN_REVIEWS_COPY: Record<Language, PluginReviewsCopy> = {
     paginationPageLabel: "第 {page} 页",
     paginationRangeSummary: "显示第 {start}–{end} 条，共 {total} 条评价",
     paginationStatus: "第 {page} / {total} 页",
+    liveStatusWithSort: "{summary} · 排序：{sort}",
     previousPage: "上一页",
     nextPage: "下一页",
     loadingReviews: "正在加载评价...",
@@ -349,6 +352,7 @@ const PLUGIN_REVIEWS_COPY: Record<Language, PluginReviewsCopy> = {
     paginationPageLabel: "{page}ページ",
     paginationRangeSummary: "{total} 件中 {start}–{end} 件を表示",
     paginationStatus: "{page} / {total} ページ",
+    liveStatusWithSort: "{summary} · 並び順：{sort}",
     previousPage: "前へ",
     nextPage: "次へ",
     loadingReviews: "レビューを読み込み中...",
@@ -446,6 +450,7 @@ const PLUGIN_REVIEWS_COPY: Record<Language, PluginReviewsCopy> = {
     paginationPageLabel: "{page}페이지",
     paginationRangeSummary: "전체 {total}개 중 {start}–{end} 표시",
     paginationStatus: "{page} / {total} 페이지",
+    liveStatusWithSort: "{summary} · 정렬: {sort}",
     previousPage: "이전",
     nextPage: "다음",
     loadingReviews: "리뷰 불러오는 중...",

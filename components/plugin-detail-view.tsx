@@ -1375,6 +1375,10 @@ export function PluginDetailView({
                       <span>{copy.changelogColumnLabel}</span>
                     </th>
                     <td className="px-4 py-3 text-[var(--tb-ink)] align-top">
+                      <LiveRegion
+                        message={changelogStatus === "loading" ? copy.changelogLoading : ""}
+                        debounceMs={0}
+                      />
                       {changelogStatus === "loading" ? (
                         <div
                           className="flex items-center gap-1.5 text-xs text-[var(--tb-muted)]"

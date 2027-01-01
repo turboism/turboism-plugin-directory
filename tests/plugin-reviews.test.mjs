@@ -20,6 +20,7 @@ import {
 } from "../lib/reviews/http.mjs";
 import {
   extractReviewErrorDescriptor,
+  formatReviewsLiveStatus,
   getViewerIdentityKey,
   resolveNextStarFromKey,
   resolveReviewErrorMessage,
@@ -2669,12 +2670,192 @@ test("PluginReviewsSection and i18n implement unreplied filter toggle, URL sync,
   assert.match(section, /unreplied:\s*unrepliedOnly/);
   assert.match(reviewsClient, /if \(params\.unreplied\) search\.set\("unreplied", "true"\);/);
 
-  for (const key of ["filterUnrepliedOnly", "noUnrepliedReviews"]) {
+  for (const key of ["filterUnrepliedOnly", "noUnrepliedReviews", "liveStatusWithSort"]) {
     const matches = reviewsI18n.match(new RegExp(`\\b${key}:`, "g")) ?? [];
     assert.equal(
       matches.length,
       5,
       `Expected ${key} in PluginReviewsCopy interface plus all 4 locales (en, zh, ja, ko), found ${matches.length}`,
     );
+  }
+});
+
+test("formatReviewsLiveStatus formats loading, error suppression, empty, sort-only, and paginated status messages across en/zh/ja/ko", () => {
+  const i18nSource = readFileSync(path.join(REPO_ROOT, "lib/i18n/plugin-reviews.ts"), "utf8");
+  const dictMatch = i18nSource.match(
+    /const PLUGIN_REVIEWS_COPY: Record<Language, PluginReviewsCopy> = (\{[\s\S]*?\n\});/,
+  );
+  assert.ok(dictMatch);
+  const dictionaries = vm.runInNewContext(`(${dictMatch[1]})`);
+
+  for (const locale of ["en", "zh", "ja", "ko"]) {
+    const copy = dictionaries[locale];
+    assert.match(copy.liveStatusWithSort, /\{summary\}/);
+    assert.match(copy.liveStatusWithSort, /\{sort\}/);
+
+    // 1. Suppresses initial-load chatter before user interaction
+    assert.equal(
+      formatReviewsLiveStatus(
+        {
+          hasInteracted: false,
+          loading: true,
+          reviewsCount: 0,
+          pagination: { page: 1, pageSize: 10, totalItems: 0, totalPages: 1 },
+          sort: "newest",
+        },
+        copy,
+      ),
+      "",
+    );
+    assert.equal(
+      formatReviewsLiveStatus(
+        {
+          hasInteracted: false,
+          loading: false,
+          reviewsCount: 5,
+          pagination: { page: 1, pageSize: 10, totalItems: 5, totalPages: 1 },
+          sort: "newest",
+        },
+        copy,
+      ),
+      "",
+    );
+
+    // 2. Loading after interaction announces loadingReviews
+    assert.equal(
+      formatReviewsLiveStatus(
+        {
+          hasInteracted: true,
+          loading: true,
+          reviewsCount: 0,
+          pagination: { page: 1, pageSize: 10, totalItems: 0, totalPages: 1 },
+          sort: "newest",
+        },
+        copy,
+      ),
+      copy.loadingReviews,
+    );
+
+    // 3. Error state returns empty string so StatusBanner (tone="error") announces without duplication
+    assert.equal(
+      formatReviewsLiveStatus(
+        {
+          hasInteracted: true,
+          loading: false,
+          loadError: { status: 500 },
+          reviewsCount: 0,
+          pagination: { page: 1, pageSize: 10, totalItems: 0, totalPages: 1 },
+          sort: "newest",
+        },
+        copy,
+      ),
+      "",
+    );
+
+    // 4. Empty states distinguish unreplied-only, active filters, and no reviews yet
+    assert.equal(
+      formatReviewsLiveStatus(
+        {
+          hasInteracted: true,
+          loading: false,
+          reviewsCount: 0,
+          hasActiveFilters: true,
+          unrepliedOnly: true,
+          hasOtherFilters: false,
+        },
+        copy,
+      ),
+      copy.noUnrepliedReviews,
+    );
+    assert.equal(
+      formatReviewsLiveStatus(
+        {
+          hasInteracted: true,
+          loading: false,
+          reviewsCount: 0,
+          hasActiveFilters: true,
+          unrepliedOnly: true,
+          hasOtherFilters: true,
+        },
+        copy,
+      ),
+      copy.noFilteredReviews,
+    );
+    assert.equal(
+      formatReviewsLiveStatus(
+        {
+          hasInteracted: true,
+          loading: false,
+          reviewsCount: 0,
+          hasActiveFilters: false,
+          unrepliedOnly: false,
+          hasOtherFilters: false,
+        },
+        copy,
+      ),
+      copy.noReviewsYet,
+    );
+
+    // 5. Single-page results include count and sort label; changing only sort produces distinct text
+    const newestMsg = formatReviewsLiveStatus(
+      {
+        hasInteracted: true,
+        loading: false,
+        reviewsCount: 4,
+        pagination: { page: 1, pageSize: 10, totalItems: 4, totalPages: 1 },
+        sort: "newest",
+      },
+      copy,
+    );
+    const highestMsg = formatReviewsLiveStatus(
+      {
+        hasInteracted: true,
+        loading: false,
+        reviewsCount: 4,
+        pagination: { page: 1, pageSize: 10, totalItems: 4, totalPages: 1 },
+        sort: "rating-desc",
+      },
+      copy,
+    );
+    const lowestMsg = formatReviewsLiveStatus(
+      {
+        hasInteracted: true,
+        loading: false,
+        reviewsCount: 4,
+        pagination: { page: 1, pageSize: 10, totalItems: 4, totalPages: 1 },
+        sort: "rating-asc",
+      },
+      copy,
+    );
+
+    assert.notEqual(newestMsg, highestMsg);
+    assert.notEqual(highestMsg, lowestMsg);
+    assert.ok(newestMsg.includes(copy.sortNewest));
+    assert.ok(highestMsg.includes(copy.sortHighest));
+    assert.ok(lowestMsg.includes(copy.sortLowest));
+    assert.doesNotMatch(newestMsg, /\{[a-zA-Z]+\}/);
+    assert.doesNotMatch(highestMsg, /\{[a-zA-Z]+\}/);
+    assert.doesNotMatch(lowestMsg, /\{[a-zA-Z]+\}/);
+
+    // 6. Multi-page results include range summary, page status, and sort label
+    const pagedMsg = formatReviewsLiveStatus(
+      {
+        hasInteracted: true,
+        loading: false,
+        reviewsCount: 10,
+        pagination: { page: 2, pageSize: 10, totalItems: 25, totalPages: 3 },
+        sort: "rating-desc",
+      },
+      copy,
+    );
+    const expectedRange = copy.paginationRangeSummary
+      .replace("{start}", "11")
+      .replace("{end}", "20")
+      .replace("{total}", "25");
+    const expectedPage = copy.paginationStatus.replace("{page}", "2").replace("{total}", "3");
+    assert.ok(pagedMsg.includes(expectedRange));
+    assert.ok(pagedMsg.includes(expectedPage));
+    assert.ok(pagedMsg.includes(copy.sortHighest));
+    assert.doesNotMatch(pagedMsg, /\{[a-zA-Z]+\}/);
   }
 });

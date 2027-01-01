@@ -27,6 +27,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { LiveRegion } from "@/components/ui/live-region";
 import { Pagination } from "@/components/ui/pagination";
 import { StatusBanner } from "@/components/ui/status-banner";
 import {
@@ -51,6 +52,7 @@ import {
 import {
   type ReviewErrorDescriptor,
   extractReviewErrorDescriptor,
+  formatReviewsLiveStatus,
   getViewerIdentityKey,
   resolveNextStarFromKey,
   resolveReviewErrorMessage,
@@ -178,6 +180,7 @@ export function PluginReviewsSection({
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<ReviewErrorDescriptor | null>(null);
   const [refreshToken, setRefreshToken] = useState(0);
+  const [hasInteracted, setHasInteracted] = useState(false);
 
   // Review composer state
   const [formRating, setFormRating] = useState<number>(0);
@@ -338,6 +341,7 @@ export function PluginReviewsSection({
       const totalPages = Math.max(FIRST_PAGE, pagination.totalPages);
       const clamped = Math.min(Math.max(FIRST_PAGE, nextPage), totalPages);
       if (clamped === page) return;
+      setHasInteracted(true);
       setPage(clamped);
 
       const target = reviewsListTopRef.current;
@@ -463,6 +467,7 @@ export function PluginReviewsSection({
     if (prevPluginIdRef.current !== plugin.id) {
       prevPluginIdRef.current = plugin.id;
       resetViewerScopedState();
+      setHasInteracted(false);
       setPage(1);
     }
   }, [plugin.id, resetViewerScopedState]);
@@ -671,13 +676,12 @@ export function PluginReviewsSection({
     [plugin.id, clearReplyFeedback],
   );
 
-  const hasActiveFilters =
-    ratingFilter !== null ||
-    pluginVersionFilter !== "" ||
-    cubismVersionFilter !== "" ||
-    unrepliedOnly;
+  const hasOtherFilters =
+    ratingFilter !== null || pluginVersionFilter !== "" || cubismVersionFilter !== "";
+  const hasActiveFilters = hasOtherFilters || unrepliedOnly;
 
   const handleToggleUnreplied = useCallback(() => {
+    setHasInteracted(true);
     setUnrepliedOnly((prev) => {
       const next = !prev;
       syncUnrepliedQueryParam(next);
@@ -687,6 +691,7 @@ export function PluginReviewsSection({
   }, [syncUnrepliedQueryParam]);
 
   const clearFilters = () => {
+    setHasInteracted(true);
     setRatingFilter(null);
     setPluginVersionFilter("");
     setCubismVersionFilter("");
@@ -720,6 +725,35 @@ export function PluginReviewsSection({
   const deleteReplyErrorMessage = deleteReplyError
     ? resolveReviewErrorMessage(deleteReplyError, "replyDelete", reviewsCopy)
     : null;
+  const reviewsLiveStatusMessage = useMemo(
+    () =>
+      formatReviewsLiveStatus(
+        {
+          hasInteracted,
+          loading,
+          loadError,
+          reviewsCount: reviews.length,
+          pagination,
+          sort,
+          hasActiveFilters,
+          unrepliedOnly,
+          hasOtherFilters,
+        },
+        reviewsCopy,
+      ),
+    [
+      hasInteracted,
+      loading,
+      loadError,
+      reviews.length,
+      pagination,
+      sort,
+      hasActiveFilters,
+      unrepliedOnly,
+      hasOtherFilters,
+      reviewsCopy,
+    ],
+  );
 
   return (
     <section
@@ -773,6 +807,7 @@ export function PluginReviewsSection({
                 key={star}
                 type="button"
                 onClick={() => {
+                  setHasInteracted(true);
                   setRatingFilter((prev) => (prev === star ? null : star));
                   setPage(1);
                 }}
@@ -1053,6 +1088,7 @@ export function PluginReviewsSection({
             aria-label={reviewsCopy.sortLabel}
             value={sort}
             onChange={(e) => {
+              setHasInteracted(true);
               setSort(e.target.value as ReviewSortOption);
               setPage(1);
             }}
@@ -1078,6 +1114,7 @@ export function PluginReviewsSection({
             aria-label={reviewsCopy.filterRatingLabel}
             value={ratingFilter ? String(ratingFilter) : ""}
             onChange={(e) => {
+              setHasInteracted(true);
               setRatingFilter(e.target.value ? Number(e.target.value) : null);
               setPage(1);
             }}
@@ -1106,6 +1143,7 @@ export function PluginReviewsSection({
             aria-label={reviewsCopy.filterPluginVersionLabel}
             value={pluginVersionFilter}
             onChange={(e) => {
+              setHasInteracted(true);
               setPluginVersionFilter(e.target.value);
               setPage(1);
             }}
@@ -1135,6 +1173,7 @@ export function PluginReviewsSection({
               aria-label={reviewsCopy.filterCubismVersionLabel}
               value={cubismVersionFilter}
               onChange={(e) => {
+                setHasInteracted(true);
                 setCubismVersionFilter(e.target.value);
                 setPage(1);
               }}
@@ -1180,6 +1219,9 @@ export function PluginReviewsSection({
         )}
       </div>
 
+      {/* Persistently mounted polite live region for filter, sort, pagination, and loading updates */}
+      <LiveRegion message={reviewsLiveStatusMessage} />
+
       {/* Review List */}
       <div ref={reviewsListTopRef} tabIndex={-1} className="tb-focus-ring scroll-mt-24 rounded-2xl">
         {loading ? (
@@ -1201,7 +1243,10 @@ export function PluginReviewsSection({
             actions={
               <button
                 type="button"
-                onClick={() => setRefreshToken((n) => n + 1)}
+                onClick={() => {
+                  setHasInteracted(true);
+                  setRefreshToken((n) => n + 1);
+                }}
                 className="tb-focus-ring inline-flex items-center gap-1.5 rounded-full border border-rose-300 bg-white px-3 py-1 text-xs font-semibold text-rose-800 hover:bg-rose-100 transition-colors cursor-pointer"
               >
                 <RotateCw size={12} aria-hidden="true" />

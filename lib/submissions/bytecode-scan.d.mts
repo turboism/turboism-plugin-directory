@@ -48,7 +48,7 @@ export type DeclaredPermissionInput = string | { id: string };
 export function scanClassBytes(
   classBytes: Buffer | Uint8Array,
   entryName?: string,
-  declaredPermissions?: readonly DeclaredPermissionInput[],
+  declaredPermissions?: readonly DeclaredPermissionInput[] | ReadonlySet<string>,
 ): ClassScanResult;
 
 export function scanJarBytecode(

@@ -241,12 +241,13 @@ test("check-upstream-python-ast-rules.yml validates token and PR API before push
       fakeBinDir,
       runnerTemp,
       path.join(workRepo, "lib/submissions"),
-      path.join(workRepo, "scripts"),
+      path.join(workRepo, "scripts/lib"),
       path.join(workRepo, "upstream-turboism/scripts/python_sdk_template"),
     ]);
 
     for (const rel of [
       "lib/submissions/python-ast-rules.json",
+      "scripts/lib/upstream-sync-cli.mjs",
       "scripts/sync-python-ast-rules.mjs",
     ]) {
       writeFileSync(path.join(workRepo, rel), readFileSync(path.join(REPO_ROOT, rel), "utf8"));

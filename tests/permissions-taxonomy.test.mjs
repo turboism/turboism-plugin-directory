@@ -77,8 +77,8 @@ test("all canonical SDK permission IDs and live catalog IDs are classified in ta
   const snapshotPath = path.join(REPO_ROOT, "lib/permissions/permission-ids.txt");
   const snapshotIds = parsePermissionIdsText(readFileSync(snapshotPath, "utf8"), snapshotPath);
   assert.ok(
-    snapshotIds.length >= 85,
-    `expected at least 85 canonical SDK permission IDs, got ${snapshotIds.length}`,
+    snapshotIds.length >= 92,
+    `expected at least 92 canonical SDK permission IDs, got ${snapshotIds.length}`,
   );
   assert.equal(
     CANONICAL_PERMISSION_IDS.length,
@@ -356,6 +356,13 @@ const NEW_CUBISM_PERMISSIONS = Object.freeze([
   "turboism.cubism.archive.read",
   "turboism.cubism.archive.write",
   "turboism.cubism.archive.intercept",
+  "turboism.cubism.import.observe",
+  "turboism.cubism.import.intercept",
+  "turboism.cubism.deform-brush.intercept",
+  "turboism.cubism.modeling-guide.intercept",
+  "turboism.cubism.art-mesh-mirror.intercept",
+  "turboism.cubism.temp-snapshot.intercept",
+  "turboism.cubism.modeling-solo.intercept",
 ]);
 
 const NEW_PLUGIN_PERMISSIONS = Object.freeze([
@@ -1156,11 +1163,12 @@ process.exit(2);
   }
 });
 
-test("notify-docs-contract-sync.yml is event-driven, fails explicitly on missing creds, and dispatches directory-permissions-updated", () => {
+test("notify-docs-contract-sync.yml is event-driven, degrades gracefully on missing creds by default, fails in verify_connectivity mode, and dispatches directory-permissions-updated", () => {
   const workflowPath = path.join(REPO_ROOT, ".github/workflows/notify-docs-contract-sync.yml");
   const workflow = readFileSync(workflowPath, "utf8");
   assert.match(workflow, /lib\/permissions\/permission-ids\.txt/);
   assert.match(workflow, /workflow_dispatch:/);
+  assert.match(workflow, /verify_connectivity:/);
   assert.doesNotMatch(workflow, /^\s*schedule:/m);
   assert.match(workflow, /^permissions:\n  contents: read\n\n/m);
   assert.match(workflow, /uses:\s*actions\/create-github-app-token@[0-9a-f]{40}\b/);
@@ -1192,7 +1200,11 @@ test("notify-docs-contract-sync.yml is event-driven, fails explicitly on missing
       mockGhPath,
       `#!/usr/bin/env node
 import { appendFileSync } from "node:fs";
-appendFileSync(process.env.MOCK_GH_CALLS, JSON.stringify(process.argv.slice(2)) + "\\n");
+const args = process.argv.slice(2);
+appendFileSync(process.env.MOCK_GH_CALLS, JSON.stringify(args) + "\\n");
+if (args.includes("--jq")) {
+  process.stdout.write("turboism/turboism-docs\\n");
+}
 process.exit(0);
 `,
       { mode: 0o755 },
@@ -1209,7 +1221,7 @@ process.exit(0);
       MOCK_GH_CALLS: callsLog,
     };
 
-    // Case 1: Missing credentials -> fails explicitly with non-zero exit
+    // Case 1: Missing credentials (default) -> gracefully degrades with warning and exit 0
     const missingRun = spawnSync("bash", ["-c", rawScript], {
       cwd: tempDir,
       env: {
@@ -1218,16 +1230,42 @@ process.exit(0);
         APP_CONFIGURED: "false",
         MISSING_ID: "true",
         MISSING_KEY: "true",
+        VERIFY_CONNECTIVITY: "false",
       },
       encoding: "utf8",
     });
-    assert.notEqual(missingRun.status, 0, "expected non-zero exit when credentials are missing");
-    assert.match(missingRun.stdout, /::error::/);
+    assert.equal(missingRun.status, 0, "expected graceful exit 0 when credentials are missing");
+    assert.match(missingRun.stdout, /::warning::/);
     assert.match(missingRun.stdout, /PERMISSION_SYNC_APP_ID/);
     assert.match(missingRun.stdout, /PERMISSION_SYNC_APP_PRIVATE_KEY/);
-    assert.match(readFileSync(summaryFile, "utf8"), /Dispatch Failed \(Missing Credentials\)/);
+    assert.match(readFileSync(summaryFile, "utf8"), /Dispatch Skipped \(Missing Credentials\)/);
 
-    // Case 2: Valid credentials -> dispatches directory-permissions-updated to turboism/turboism-docs
+    // Case 2: Missing credentials with verify_connectivity=true -> fails explicitly with exit 1
+    writeFileSync(summaryFile, "", "utf8");
+    const verifyMissingRun = spawnSync("bash", ["-c", rawScript], {
+      cwd: tempDir,
+      env: {
+        ...baseEnv,
+        GH_TOKEN: "",
+        APP_CONFIGURED: "false",
+        MISSING_ID: "true",
+        MISSING_KEY: "true",
+        VERIFY_CONNECTIVITY: "true",
+      },
+      encoding: "utf8",
+    });
+    assert.notEqual(
+      verifyMissingRun.status,
+      0,
+      "expected non-zero exit when credentials are missing in verify_connectivity mode",
+    );
+    assert.match(verifyMissingRun.stdout, /::error::/);
+    assert.match(
+      readFileSync(summaryFile, "utf8"),
+      /Connectivity Check Failed \(Missing Credentials\)/,
+    );
+
+    // Case 3: Valid credentials with verify_connectivity=true -> verifies repo access and dispatches directory-permissions-updated
     writeFileSync(summaryFile, "", "utf8");
     const okRun = spawnSync("bash", ["-c", rawScript], {
       cwd: tempDir,
@@ -1237,6 +1275,7 @@ process.exit(0);
         APP_CONFIGURED: "true",
         MISSING_ID: "false",
         MISSING_KEY: "false",
+        VERIFY_CONNECTIVITY: "true",
       },
       encoding: "utf8",
     });
@@ -1245,9 +1284,10 @@ process.exit(0);
       .trim()
       .split("\n")
       .map((line) => JSON.parse(line));
-    assert.equal(calls.length, 1);
-    assert.ok(calls[0].includes("repos/turboism/turboism-docs/dispatches"));
-    assert.ok(calls[0].includes("event_type=directory-permissions-updated"));
+    assert.equal(calls.length, 2);
+    assert.ok(calls[0].includes("repos/turboism/turboism-docs"));
+    assert.ok(calls[1].includes("repos/turboism/turboism-docs/dispatches"));
+    assert.ok(calls[1].includes("event_type=directory-permissions-updated"));
   } finally {
     rmSync(tempDir, { recursive: true, force: true });
   }

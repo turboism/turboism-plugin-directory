@@ -16,6 +16,19 @@ export function buildProfileActorKey(session: {
   provider?: "github" | "discord" | "google";
 }): string;
 
+export function toPublicProfilePayload(
+  session: {
+    login: string;
+    provider?: "github" | "discord" | "google";
+  },
+  record?: {
+    nickname?: string;
+    website?: string;
+    email?: string;
+    updatedAt?: string | null;
+  } | null,
+): AuthorProfilePayload;
+
 export function resolveAuthorDisplayName(input?: {
   nickname?: string | null;
   ownerLogin?: string | null;

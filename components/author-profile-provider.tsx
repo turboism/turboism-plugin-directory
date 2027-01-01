@@ -4,7 +4,6 @@ import {
   createContext,
   useCallback,
   useContext,
-  useEffect,
   useMemo,
   useRef,
   useState,
@@ -12,7 +11,6 @@ import {
 } from "react";
 import { AuthorProfileModal } from "@/components/author-profile-modal";
 import { usePublisherAuthSession } from "@/components/use-publisher-auth-session";
-import { withBasePath } from "@/lib/base-path.mjs";
 import type { AuthorProfilePayload } from "@/lib/profile/constants.mjs";
 
 export interface OpenAuthorProfileModalOptions {
@@ -51,38 +49,21 @@ const AuthorProfileContext = createContext<AuthorProfileContextValue>(DEFAULT_CO
  * and `SubmitWizard` so nickname edits synchronize everywhere immediately.
  */
 export function AuthorProfileProvider({ children }: { children: ReactNode }) {
-  const { session } = usePublisherAuthSession();
-  const [authorProfile, setAuthorProfile] = useState<AuthorProfilePayload | null>(null);
+  const { session, setSession } = usePublisherAuthSession();
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
   const [deferFocusReturn, setDeferFocusReturn] = useState(false);
   const finalFocusRef = useRef<HTMLElement | null>(null);
 
   const isAuthenticated = Boolean(session?.authenticated && session.user);
   const userLogin = isAuthenticated ? (session?.user?.login ?? null) : null;
+  const effectiveAuthorProfile = isAuthenticated ? (session?.profile ?? null) : null;
 
-  useEffect(() => {
-    if (!isAuthenticated) {
-      return;
-    }
-    const controller = new AbortController();
-    void fetch(withBasePath("/api/profile"), {
-      method: "GET",
-      credentials: "same-origin",
-      cache: "no-store",
-      signal: controller.signal,
-    })
-      .then(async (response) => {
-        if (!response.ok) return;
-        const payload = (await response.json()) as { profile?: AuthorProfilePayload };
-        if (!controller.signal.aborted && payload.profile) {
-          setAuthorProfile(payload.profile);
-        }
-      })
-      .catch(() => {});
-    return () => controller.abort();
-  }, [isAuthenticated]);
-
-  const effectiveAuthorProfile = isAuthenticated ? authorProfile : null;
+  const setAuthorProfile = useCallback(
+    (nextProfile: AuthorProfilePayload | null) => {
+      setSession((prev) => (prev ? { ...prev, profile: nextProfile } : prev));
+    },
+    [setSession],
+  );
 
   const openAuthorProfileModal = useCallback(
     (trigger?: HTMLElement | null, options?: OpenAuthorProfileModalOptions) => {
@@ -108,7 +89,13 @@ export function AuthorProfileProvider({ children }: { children: ReactNode }) {
       setAuthorProfile,
       openAuthorProfileModal,
     }),
-    [effectiveAuthorProfile, isProfileModalOpen, openAuthorProfileModal, userLogin],
+    [
+      effectiveAuthorProfile,
+      isProfileModalOpen,
+      openAuthorProfileModal,
+      setAuthorProfile,
+      userLogin,
+    ],
   );
 
   return (

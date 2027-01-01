@@ -96,7 +96,7 @@ export interface PublicRepositorySummary {
 
 export interface RemotePublisherVerificationResult {
   ok: boolean;
-  reason?: "repo_owner" | "org_public_member" | "publishers_manifest";
+  reason?: "repo_owner" | "org_public_member" | "publishers_manifest" | "trusted_ci_workflow";
   error?: string;
   repo?: {
     id: number;
@@ -329,7 +329,8 @@ export function listPublicUserRepositories(params: {
 export function verifyRemoteRepositoryPublisher(params: {
   owner: string;
   repo: string;
-  submitter: { githubId: number; login: string };
+  submitter: { githubId: number; login: string; provider?: string };
+  ciWorkflow?: { workflowPath: string; environment?: string | null } | null;
   fetchImpl?: typeof fetch;
   authToken?: string;
 }): Promise<RemotePublisherVerificationResult>;

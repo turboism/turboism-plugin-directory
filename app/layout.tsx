@@ -4,6 +4,7 @@ import './globals.css';
 import '@/brand/brand.css';
 import '@/brand/typography.css';
 import { LanguageProvider } from '@/components/language-provider';
+import { PublisherAuthSessionProvider } from '@/components/publisher-auth-session-provider';
 import { AuthorProfileProvider } from '@/components/author-profile-provider';
 import { SiteFooter, SiteHeader, SiteActions } from '@/components/site-shell';
 import { AnnouncementBanner } from '@/components/announcement-banner';
@@ -54,19 +55,21 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
           dangerouslySetInnerHTML={{ __html: directoryJsonLd }}
         />
         <LanguageProvider>
-          <AuthorProfileProvider>
-            <SiteHeader />
-            <AnnouncementBanner />
-            <main
-              id="main-content"
-              tabIndex={-1}
-              className="tb-directory-main flex-1 relative z-10 pt-20"
-            >
-              <SiteActions />
-              {children}
-            </main>
-            <SiteFooter />
-          </AuthorProfileProvider>
+          <PublisherAuthSessionProvider>
+            <AuthorProfileProvider>
+              <SiteHeader />
+              <AnnouncementBanner />
+              <main
+                id="main-content"
+                tabIndex={-1}
+                className="tb-directory-main flex-1 relative z-10 pt-20"
+              >
+                <SiteActions />
+                {children}
+              </main>
+              <SiteFooter />
+            </AuthorProfileProvider>
+          </PublisherAuthSessionProvider>
         </LanguageProvider>
       </body>
     </html>

@@ -49,7 +49,13 @@ import {
   togglePluginLikeRequest,
   trackPluginDownload,
 } from "@/lib/metrics/client";
-import { AUTH_SESSION_SYNCED_EVENT, getLastKnownAuthenticated } from "@/lib/auth/client";
+import {
+  AUTH_SESSION_SYNCED_EVENT,
+  type AuthSessionSyncedDetail,
+  getLastKnownAuthIdentityKey,
+  getLastKnownAuthenticated,
+  hasKnownAuthSession,
+} from "@/lib/auth/client";
 import { OFFICIAL_CATEGORIES } from "@/lib/catalog-v2/categories.mjs";
 import {
   DIRECTORY_PAGE_SIZE,
@@ -70,6 +76,7 @@ import {
   normalizePermissionNamespaceParams,
   normalizeTurboismApiParam,
   paginateDirectoryItems,
+  resolveDirectoryAuthSyncAction,
   resolveLocalizedPlugin,
   shouldAutoSyncLikedMetrics,
   sortPlugins,
@@ -264,7 +271,9 @@ export function DirectoryBrowser({
     data: null,
   });
   const [serverRefreshNonce, setServerRefreshNonce] = useState(0);
+  const hasKnownAuthStateRef = useRef<boolean>(hasKnownAuthSession());
   const wasAuthenticatedRef = useRef<boolean>(getLastKnownAuthenticated());
+  const lastAuthIdentityRef = useRef<string | null>(getLastKnownAuthIdentityKey());
   const [togglingLikeId, setTogglingLikeId] = useState<string | null>(null);
   const [likeErrorById, setLikeErrorById] = useState<Record<string, boolean>>({});
   const likedOnly = searchParams.get("liked") === "1";
@@ -329,24 +338,45 @@ export function DirectoryBrowser({
 
   useEffect(() => {
     const handleAuthSessionSync = (event: Event) => {
-      const authenticated = Boolean(
-        (event as CustomEvent<{ authenticated?: boolean }>).detail?.authenticated,
-      );
+      const detail = (event as CustomEvent<Partial<AuthSessionSyncedDetail>>).detail;
+      const authenticated = Boolean(detail?.authenticated);
+      const identityKey =
+        typeof detail?.identityKey === "string" && detail.identityKey.length > 0
+          ? detail.identityKey
+          : authenticated
+            ? "__authenticated__"
+            : null;
+      const wasKnown = hasKnownAuthStateRef.current;
       const wasAuthenticated = wasAuthenticatedRef.current;
+      const previousIdentityKey = lastAuthIdentityRef.current;
+
+      hasKnownAuthStateRef.current = true;
       wasAuthenticatedRef.current = authenticated;
-      if (authenticated || hasClientLikeIdentity()) {
+      lastAuthIdentityRef.current = identityKey;
+
+      const decision = resolveDirectoryAuthSyncAction({
+        status: likedSyncStatusRef.current,
+        wasKnown,
+        wasAuthenticated,
+        previousIdentityKey,
+        authenticated,
+        identityKey,
+        hasClientLikeIdentity: hasClientLikeIdentity(),
+        isServerPaginated,
+        likedOnly,
+      });
+
+      if (decision.action === "sync") {
         syncMetrics();
-        if (isServerPaginated && likedOnly) {
-          setServerRefreshNonce((prev) => prev + 1);
-        }
-      } else if (wasAuthenticated) {
+      } else if (decision.action === "signed-out") {
         activeMetricsControllerRef.current?.abort();
         activeMetricsControllerRef.current = null;
         setLikedIds((prev) => (prev.size === 0 ? prev : new Set()));
         applyLikedSyncEvent("signed-out");
-        if (isServerPaginated && likedOnly) {
-          setServerRefreshNonce((prev) => prev + 1);
-        }
+      }
+
+      if (decision.refreshServerPage) {
+        setServerRefreshNonce((prev) => prev + 1);
       }
     };
 

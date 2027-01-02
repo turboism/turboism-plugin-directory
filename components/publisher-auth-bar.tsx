@@ -17,7 +17,6 @@ import {
   buildDiscordLoginHref,
   buildGitHubLoginHref,
   buildGoogleLoginHref,
-  fetchAuthSession,
   isSafeAvatarUrl,
   logoutAuthSession,
 } from "@/lib/auth/client";
@@ -47,10 +46,11 @@ export function PublisherAuthBar() {
   const handleSignOut = async () => {
     setSigningOut(true);
     try {
-      await logoutAuthSession();
-      setAuthorProfile(null);
-      const nextSession = await fetchAuthSession().catch(() => null);
-      setSession(nextSession);
+      const loggedOut = await logoutAuthSession();
+      if (loggedOut) {
+        setAuthorProfile(null);
+        setSession((prev) => (prev ? { ...prev, authenticated: false, user: null } : null));
+      }
     } finally {
       setSigningOut(false);
     }

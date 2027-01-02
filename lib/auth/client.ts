@@ -17,19 +17,71 @@ import type { PluginMediaManifest } from "@/lib/media/media-manifest.d.mts";
 export const AUTH_CHANGED_EVENT = "turboism:auth-changed";
 export const AUTH_SESSION_SYNCED_EVENT = "turboism:auth-session-synced";
 
+export interface AuthSessionSyncedDetail {
+  authenticated: boolean;
+  identityKey: string | null;
+}
+
+let hasKnownAuthSessionState = false;
 let lastKnownAuthenticated = false;
+let lastKnownAuthIdentityKey: string | null = null;
+let inFlightAuthSessionPromise: Promise<AuthSessionState> | null = null;
+
+/** Returns whether an auth session sync has been observed in this window. */
+export function hasKnownAuthSession(): boolean {
+  return hasKnownAuthSessionState;
+}
 
 /** Returns whether the most recent synced auth session in this window was authenticated. */
 export function getLastKnownAuthenticated(): boolean {
   return lastKnownAuthenticated;
 }
 
-function publishAuthSessionSync(authenticated: boolean): void {
+/** Returns the canonical identity key of the most recent synced auth session, if authenticated. */
+export function getLastKnownAuthIdentityKey(): string | null {
+  return lastKnownAuthIdentityKey;
+}
+
+/** Builds a stable identity key for an authenticated session, or null when unauthenticated. */
+export function getAuthSessionIdentityKey(
+  session: AuthSessionState | null | undefined,
+): string | null {
+  if (!session?.authenticated || !session.user) {
+    return null;
+  }
+  const provider = session.user.provider ?? "github";
+  const idPart =
+    typeof session.user.githubId === "number" && Number.isFinite(session.user.githubId)
+      ? String(session.user.githubId)
+      : session.user.login;
+  return `${provider}:${idPart}:${session.user.login}`;
+}
+
+function createAbortError(signal: AbortSignal): unknown {
+  if (signal.reason !== undefined) {
+    return signal.reason;
+  }
+  return new DOMException("The operation was aborted.", "AbortError");
+}
+
+function publishAuthSessionSync(
+  authenticated: boolean,
+  identityKey: string | null = authenticated ? "__authenticated__" : null,
+): void {
+  if (
+    hasKnownAuthSessionState &&
+    authenticated === lastKnownAuthenticated &&
+    identityKey === lastKnownAuthIdentityKey
+  ) {
+    return;
+  }
+  hasKnownAuthSessionState = true;
   lastKnownAuthenticated = authenticated;
+  lastKnownAuthIdentityKey = identityKey;
   if (typeof window !== "undefined") {
     window.dispatchEvent(
-      new CustomEvent<{ authenticated: boolean }>(AUTH_SESSION_SYNCED_EVENT, {
-        detail: { authenticated },
+      new CustomEvent<AuthSessionSyncedDetail>(AUTH_SESSION_SYNCED_EVENT, {
+        detail: { authenticated, identityKey },
       }),
     );
   }
@@ -186,21 +238,74 @@ export interface PluginMetadataUpdateResponse {
 }
 
 /**
- * Fetches the current GitHub OAuth session state without caching.
+ * Fetches the current OAuth session state without caching, coalescing concurrent
+ * in-flight requests while isolating per-caller AbortSignals.
  */
-export async function fetchAuthSession(signal?: AbortSignal): Promise<AuthSessionState> {
-  const response = await fetch(withBasePath("/api/auth/session"), {
-    method: "GET",
-    credentials: "same-origin",
-    cache: "no-store",
-    signal,
-  });
-  if (!response.ok) {
-    throw new Error(`Session request failed with status ${response.status}`);
+export function fetchAuthSession(signal?: AbortSignal): Promise<AuthSessionState> {
+  if (signal?.aborted) {
+    return Promise.reject(createAbortError(signal));
   }
-  const session = (await response.json()) as AuthSessionState;
-  publishAuthSessionSync(Boolean(session.authenticated));
-  return session;
+
+  if (!inFlightAuthSessionPromise) {
+    let settled = false;
+    let requestPromise: Promise<AuthSessionState> | null = null;
+    requestPromise = (async () => {
+      try {
+        const response = await fetch(withBasePath("/api/auth/session"), {
+          method: "GET",
+          credentials: "same-origin",
+          cache: "no-store",
+        });
+        if (!response.ok) {
+          throw new Error(`Session request failed with status ${response.status}`);
+        }
+        const session = (await response.json()) as AuthSessionState;
+        publishAuthSessionSync(Boolean(session.authenticated), getAuthSessionIdentityKey(session));
+        return session;
+      } finally {
+        settled = true;
+        if (inFlightAuthSessionPromise === requestPromise) {
+          inFlightAuthSessionPromise = null;
+        }
+      }
+    })();
+    if (!settled) {
+      inFlightAuthSessionPromise = requestPromise;
+    }
+    if (!signal) {
+      return requestPromise;
+    }
+    return wrapWithAbortSignal(requestPromise, signal);
+  }
+
+  const sharedPromise = inFlightAuthSessionPromise;
+  if (!signal) {
+    return sharedPromise;
+  }
+  return wrapWithAbortSignal(sharedPromise, signal);
+}
+
+function wrapWithAbortSignal<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    if (signal.aborted) {
+      reject(createAbortError(signal));
+      return;
+    }
+    const onAbort = () => {
+      reject(createAbortError(signal));
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(value);
+      },
+      (error) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(error);
+      },
+    );
+  });
 }
 
 /**
@@ -212,8 +317,11 @@ export async function logoutAuthSession(): Promise<boolean> {
     credentials: "same-origin",
   });
   if (response.ok) {
-    publishAuthSessionSync(false);
-    window.dispatchEvent(new CustomEvent(AUTH_CHANGED_EVENT));
+    inFlightAuthSessionPromise = null;
+    publishAuthSessionSync(false, null);
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent(AUTH_CHANGED_EVENT));
+    }
     return true;
   }
   return false;

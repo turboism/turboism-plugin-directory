@@ -484,6 +484,29 @@ export function transitionLikedSyncStatus(
 
 export function shouldAutoSyncLikedMetrics(input?: ShouldAutoSyncLikedMetricsInput): boolean;
 
+export type DirectoryAuthSyncAction = "sync" | "signed-out" | "noop";
+
+export interface ResolveDirectoryAuthSyncActionInput {
+  status?: LikedSyncStatus;
+  wasKnown?: boolean;
+  wasAuthenticated?: boolean;
+  previousIdentityKey?: string | null;
+  authenticated?: boolean;
+  identityKey?: string | null;
+  hasClientLikeIdentity?: boolean;
+  isServerPaginated?: boolean;
+  likedOnly?: boolean;
+}
+
+export interface DirectoryAuthSyncDecision {
+  action: DirectoryAuthSyncAction;
+  refreshServerPage: boolean;
+}
+
+export function resolveDirectoryAuthSyncAction(
+  input?: ResolveDirectoryAuthSyncActionInput,
+): DirectoryAuthSyncDecision;
+
 export function parsePublishedTimestampMs(publishedAt: string | null | undefined): number;
 
 export function sortPluginsByPublishedDesc<T extends { id: string; publishedAt?: string | null }>(
